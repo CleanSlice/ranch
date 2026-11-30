@@ -3192,7 +3192,7 @@ export class UsersService {
   }
 
   /**
-   * One account's agent access as the caller may see it: the allowed and denied agents among the ones the caller reaches, what the lists come to, and whether there is more the caller cannot see. Owner: any account. Admin: accounts with the User role.
+   * One account's agent access as the caller may see it: the allowed and denied agents among the ones the caller reaches, what the lists come to among those, and whether there is more the caller cannot see (never what, nor how much). Owner: any account. Admin: accounts with the User role.
    */
   public static getUserAgentAccess<ThrowOnError extends boolean = false>(
     options: Options<GetUserAgentAccessData, ThrowOnError>,

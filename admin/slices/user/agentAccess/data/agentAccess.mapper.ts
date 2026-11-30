@@ -19,13 +19,13 @@ export class AgentAccessMapper {
     if (!raw || typeof raw !== 'object') return null;
     const o = raw as Record<string, unknown>;
     if (typeof o.userId !== 'string') return null;
-    const outcome = this.toOutcome(o.outcome);
-    if (!outcome) return null;
+    const visibleOutcome = this.toOutcome(o.visibleOutcome);
+    if (!visibleOutcome) return null;
     return {
       userId: o.userId,
       allowed: ids(o.allowed),
       denied: ids(o.denied),
-      outcome,
+      visibleOutcome,
       needsReview: o.needsReview === true,
       hasEntriesOutsideView: o.hasEntriesOutsideView === true,
       version: typeof o.version === 'string' ? o.version : null,

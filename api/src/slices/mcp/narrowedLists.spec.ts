@@ -63,11 +63,17 @@ import { installationHarness } from '#/stats/domain/__fixtures__/installationSta
 import { StatsTool } from '#/stats/stats.tool';
 import { IUsageGateway } from '#/usage/domain';
 import { UsageTool } from '#/usage/usage.tool';
+import {
+  ACCESS_AGENT_UNKNOWN,
+  AgentAccessTool,
+  OUTSIDE_VIEW_SENTENCE,
+} from '#/user/agentAccess/agentAccess.tool';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import {
   ADMIN,
   ADMIN2,
   OWNER,
+  USER,
   accessHarness,
   usersGateway,
 } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
@@ -147,6 +153,12 @@ const AGENTS = IDS.map(
 
 const { service: access, gateway: lists } = accessHarness(IDS);
 lists.seed(ADMIN.id, true, [{ agentId: A, list: 'allowed' }]);
+// A User limited to alpha and bravo, whose access the Admins read
+// (CLEAN-284): ADMIN sees half of it.
+lists.seed(USER.id, true, [
+  { agentId: A, list: 'allowed' },
+  { agentId: B, list: 'allowed' },
+]);
 
 const agents = {
   findAll: () => Promise.resolve(AGENTS),
@@ -525,6 +537,7 @@ const llmModule = {
 } as unknown as ModuleRef;
 
 const instances = new Map<unknown, unknown>([
+  [AgentAccessTool, new AgentAccessTool(access, usersGateway(), agents)],
   [
     AgentEventTool,
     new AgentEventTool(events as never, unused('destinations'), agents, access),
@@ -870,9 +883,19 @@ const REACH_TOOLS = toolFiles(SLICES)
  */
 const ACROSS: Record<
   string,
-  { args?: object; byAgent?: boolean; counts?: boolean; viaService?: boolean }
+  {
+    args?: object;
+    byAgent?: boolean;
+    counts?: boolean;
+    viaService?: boolean;
+    listsOnly?: boolean;
+  }
 > = {
   get_usage_overview: {},
+  // One account's access lists, as far as the caller can see them
+  // (CLEAN-284). The lists never hold the assistant (CLEAN-240), so the
+  // Owner's answer has no row of it either: `listsOnly`.
+  get_user_agent_access: { args: { userId: USER.id }, listsOnly: true },
   list_agent_events: { byAgent: true },
   list_agent_incidents: { byAgent: true },
   list_agent_limits: {},
@@ -924,6 +947,8 @@ const NOT_A_LIST: Record<string, string> = {
     'names two topics: one with no conversation the caller reads is not found, in the words for a key that names nothing',
   summarize_chat: 'names one chat',
   get_share_link: 'names one agent',
+  set_user_agent_access:
+    'a change to one account: the view it answers with is the one get_user_agent_access gives, `scope` included, inside `access` or `wouldBe`',
   create_share_link: 'names one agent',
   regenerate_share_link: 'names one agent',
   revoke_share_link: 'names one agent',
@@ -981,7 +1006,12 @@ describe('the sentence', () => {
 });
 
 describe.each(Object.keys(ACROSS))('%s', (name) => {
-  const { args = {}, byAgent = false, counts = false } = ACROSS[name];
+  const {
+    args = {},
+    byAgent = false,
+    counts = false,
+    listsOnly = false,
+  } = ACROSS[name];
 
   it('an Admin limited to one agent: that agent’s rows, and the field', async () => {
     const said = await asLimited(name, args);
@@ -1021,7 +1051,7 @@ describe.each(Object.keys(ACROSS))('%s', (name) => {
       expect(result).not.toHaveProperty(OWNER_ONLY_LEFT_OUT_FIELD);
       if (!counts) {
         expect(said).toContain(B);
-        expect(said).toContain(RANCH);
+        if (!listsOnly) expect(said).toContain(RANCH);
       }
     }
   });
@@ -1918,6 +1948,8 @@ const OUTSIDE_THE_MANAGE_RULE: Record<string, string> = {
     'deletes a credential, not an agent: the reach only decides which agents its sentence names',
   merge_chat_topics:
     'folds one topic of the installation’s vocabulary into another, not an agent: the reach only decides which topics the caller may name, and one raised only with the assistant is not found for anybody but the Owner: `supervised` (CLEAN-270)',
+  set_user_agent_access:
+    'changes one account’s access lists, not an agent: the assistant is on no list (`ASSISTANT_NOT_LISTED`, CLEAN-240), and the reach only decides which agents the caller may name and the `scope` of the view it answers with (CLEAN-284)',
 };
 
 describe('writing tools that name an agent and stand outside the manage rule', () => {
@@ -1965,7 +1997,8 @@ function reachServices(dir: string): string[] {
 }
 
 const REACH_SERVICES: Record<string, string> = {
-  'agentAccess.service.ts': 'the rule itself',
+  'agentAccess.service.ts':
+    'the rule itself; get_user_agent_access and set_user_agent_access read their views through it, and ask the reach for `scope` in their own file, so they are filed above',
   'consoleReach.service.ts':
     'the chat hub: which agents a console session may talk to; no tool',
   'peerAccess.ts':
@@ -2045,5 +2078,66 @@ describe('get_installation_stats: the assistant’s records are in no figure of 
     expect(JSON.parse(said)).not.toHaveProperty('notIncluded');
     expect(said).not.toContain(RANCH);
     expect(said).not.toMatch(/assistant|Rancher/);
+  });
+});
+
+// ── One account's access, read by an Admin who sees part of it ─
+//
+// CLEAN-284: an Admin limited to alpha asked about a User whose access is
+// alpha and bravo, and about bravo by id. Through the real handler: what is
+// outside the Admin's view is said to exist, never what it is, and an agent
+// out of view is refused in the words for one that does not exist.
+
+describe('get_user_agent_access / set_user_agent_access as a limited Admin', () => {
+  it('the part the Admin sees, the line about the rest, and the scope', async () => {
+    const said = await asLimited('get_user_agent_access', { userId: USER.id });
+    const result = JSON.parse(said) as Result;
+
+    expect(result).toMatchObject({
+      allowed: [{ id: A, name: NAMES[A] }],
+      denied: [],
+      visibleOutcome: { kind: 'only', count: 1 },
+      sentence: `Reaches only these 1 of the agents you can see. ${OUTSIDE_VIEW_SENTENCE}`,
+      needsReview: false,
+      hasEntriesOutsideView: true,
+      scope: ACCESS_SCOPE_TEXT,
+    });
+    expect(said).not.toContain(B);
+    expect(said).not.toContain(NAMES[B]);
+  });
+
+  it('the Owner: the whole account, and neither line', async () => {
+    const result = await parsed(
+      asOwner('get_user_agent_access', { userId: USER.id }),
+    );
+
+    expect(result).toMatchObject({
+      visibleOutcome: { kind: 'only', count: 2 },
+      sentence: 'Reaches only these 2',
+      hasEntriesOutsideView: false,
+    });
+    expect(result).not.toHaveProperty(ACCESS_SCOPE_FIELD);
+  });
+
+  it('an agent out of view and an id that names nothing: one answer, byte for byte', async () => {
+    for (const confirm of [undefined, true]) {
+      for (const move of ['allow', 'deny', 'clear']) {
+        const ask = (id: string) =>
+          asLimited('set_user_agent_access', {
+            userId: USER.id,
+            [move]: [id],
+            ...(confirm ? { confirm } : {}),
+          });
+        const hidden = await ask(B);
+        const unknown = await ask(GHOST);
+
+        expect(hidden).toBe(unknown);
+        expect(hidden).toContain(ACCESS_AGENT_UNKNOWN);
+        expect(hidden).not.toContain(B);
+        expect(hidden).not.toMatch(/delet|mistyp|typo/i);
+      }
+    }
+    // Nothing was changed by any of them.
+    expect((await lists.load(USER.id)).entries).toHaveLength(2);
   });
 });

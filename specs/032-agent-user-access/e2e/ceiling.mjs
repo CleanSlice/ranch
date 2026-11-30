@@ -17,14 +17,24 @@
 // Every edit is made on the second User, and its access is put back through
 // the API at the end, whatever happened. The first User is only looked at.
 //
+// CLEAN-284: a User whose only access is outside the Admin's view. As the
+// Admin the editor says what the account comes to among the agents the
+// Admin can see ("Reaches none of the agents you can see"), and one line
+// that there is more, which the Owner sees; never "only these 0", and no
+// agent or number from outside the view. As the Owner, the whole account and
+// no such line. Screenshots of those go to <E2E_OUT>/shots-284.
+//
 // Runs at 390 px and 1440 px. Fails on any console error and any failed
 // request that is not listed in EXPECTED below.
 //
 // Needs: API :3333 (after seed.mjs), admin :3001.
+import { mkdirSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
   ADMIN,
   ADMIN_USER,
   AGENTS,
+  OUT,
   OWNER,
   TEMPLATE,
   USER,
@@ -57,7 +67,10 @@ const EXPECTED = [
   { status: 404, url: /\/agents\/admin\/current$/ },
 ];
 
-const OUTSIDE_TEXT = 'This account also has access you cannot manage.';
+const OUTSIDE_TEXT = "Part of this account's access is about agents you cannot see. The Owner sees all of it.";
+const SHOTS_284 = resolve(OUT, 'shots-284');
+mkdirSync(SHOTS_284, { recursive: true });
+const shot284 = (page, name) => page.screenshot({ path: resolve(SHOTS_284, `${name}.png`) });
 const CEILING_TEXT = 'This would open agents you do not have. Ask the Owner.';
 
 const users = (await api('/users', { as: OWNER })).body;
@@ -69,13 +82,13 @@ const accessOf = async (userId, as = OWNER) => (await api(path(userId), { as }))
 const put = (userId, as, body) => api(path(userId), { method: 'PUT', as, body });
 const sorted = (list) => [...(list ?? [])].sort().join(',');
 /** The second User's access as seed.mjs leaves it: open, no entries. Restored at the end. */
-const baseline = { allowed: [], denied: [], outcome: { kind: 'all' } };
+const baseline = { allowed: [], denied: [], visibleOutcome: { kind: 'all' } };
 /** What this run found on that account: put back exactly, at the end. */
 const found = await accessOf(ids.user2);
 
 async function restore(to = baseline) {
   const now = await accessOf(ids.user2);
-  if (sorted(now.allowed) === sorted(to.allowed) && sorted(now.denied) === sorted(to.denied) && now.outcome.kind === to.outcome.kind) return true;
+  if (sorted(now.allowed) === sorted(to.allowed) && sorted(now.denied) === sorted(to.denied) && now.visibleOutcome.kind === to.visibleOutcome.kind) return true;
   const res = await put(ids.user2, OWNER, { allowed: to.allowed, denied: to.denied, version: now.version, confirmOpen: true });
   return res.status === 200;
 }
@@ -137,7 +150,9 @@ try {
     const cardText = await textOf(page, '[data-access-card]');
     check(![AGENTS.c.name, AGENTS.ranch.name, 'local-agent'].some((n) => cardText.includes(n)), 'no agent outside the Admin’s view is named anywhere in the card');
     check((await count(page, '[data-access-outside]')) === 1 && (await textOf(page, '[data-access-outside]')) === OUTSIDE_TEXT, `the outside-view note reads "${await textOf(page, '[data-access-outside]')}"`);
-    check((await outcomeKind(page)) === 'all_except' && (await textOf(page, '[data-access-outcome]')) === 'Reaches every agent you can see', `the outcome counts only what the Admin may see: "${await textOf(page, '[data-access-outcome]')}"`);
+    // The denial is outside the view: among the agents the Admin can see the
+    // account reaches every one, and that a hidden agent is denied is not told.
+    check((await outcomeKind(page)) === 'all' && (await textOf(page, '[data-access-outcome]')) === 'Reaches every agent you can see', `the outcome is of what the Admin can see: "${await textOf(page, '[data-access-outcome]')}"`);
     await page.locator('[data-access-card]').scrollIntoViewIfNeeded();
     await shot(page, `ceiling-admin-editor-${width}`);
 
@@ -147,7 +162,7 @@ try {
     await until(async () => (await count(page, '[data-access-changed]')) === 0 && (await page.locator('[data-access-save]').isDisabled()) && (await page.locator('[data-access-save]').innerText()).trim() === 'Save access', { timeout: 10000 });
     let stored = await accessOf(ids.user2);
     check(sorted(stored.denied) === sorted([AGENTS.b.id, AGENTS.c.id]) && stored.allowed.length === 0, `saved: ${AGENTS.b.name} is denied, and the denial of ${AGENTS.c.name} is carried over`);
-    check((await count(page, '[data-access-error]')) === 0 && (await textOf(page, '[data-access-outcome]')) === 'Reaches every agent except 1', `the editor reads "${await textOf(page, '[data-access-outcome]')}"`);
+    check((await count(page, '[data-access-error]')) === 0 && (await textOf(page, '[data-access-outcome]')) === 'Reaches every agent you can see except 1', `the editor reads "${await textOf(page, '[data-access-outcome]')}"`);
 
     // ----------------------------------------------------------- the ceiling
     check((await ownerSets([AGENTS.a.id], [])).status === 200, `the Owner limits the second User to ${AGENTS.a.name}`);
@@ -163,7 +178,7 @@ try {
     check((await textOf(page, '[data-access-error]')) === CEILING_TEXT, `the server's sentence, as received: "${await textOf(page, '[data-access-error]')}"`);
     check((await valueOf(page, AGENTS.a)) === 'none' && (await row(page, AGENTS.a).getAttribute('data-access-changed')) !== null, 'the refused choice is still selected, still pending');
     stored = await accessOf(ids.user2);
-    check(stored.outcome.kind === 'only' && sorted(stored.allowed) === AGENTS.a.id, 'and nothing was saved');
+    check(stored.visibleOutcome.kind === 'only' && sorted(stored.allowed) === AGENTS.a.id, 'and nothing was saved');
     check(refused.join() === '409', `one refused request, the 409 (${refused.join() || 'none'})`);
     await page.locator('[data-access-card]').scrollIntoViewIfNeeded();
     await shot(page, `ceiling-admin-refused-${width}`);
@@ -180,7 +195,7 @@ try {
     // ------------------------------------- the first User, only looked at
     await openUser(page, ids.user);
     check((await valueOf(page, AGENTS.a)) === 'denied' && (await valueOf(page, AGENTS.b)) === 'none', `the first User: ${AGENTS.a.name} shows Denied`);
-    check((await textOf(page, '[data-access-outcome]')) === 'Reaches every agent except 1' && (await count(page, '[data-access-outside]')) === 1, 'with the outcome and the outside-view note');
+    check((await textOf(page, '[data-access-outcome]')) === 'Reaches every agent you can see except 1' && (await count(page, '[data-access-outside]')) === 1, 'with the outcome and the outside-view note');
 
     // ------------------------------- accounts the Admin may not edit: a line
     await openUser(page, ids.admin);
@@ -193,6 +208,48 @@ try {
 
     check(problems.length === 0, `no console error, no unexpected failed request${problems.length ? `: ${problems.join(' | ')}` : ''}`);
     await context.close();
+
+    // ------------------------- CLEAN-284: every entry outside the Admin's view
+    section(`Admin console, ${width} px: a User whose only access is outside the Admin's view (CLEAN-284)`);
+    check((await ownerSets([AGENTS.c.id], [])).status === 200, `the Owner limits the second User to ${AGENTS.c.name}, which the Admin cannot see`);
+    const user2Name = users.find((u) => u.id === ids.user2)?.name ?? USER2.email;
+    {
+      const { context, page, problems } = await watchedPage(browser, { width, height, expected: EXPECTED });
+      await loginAs(page, ADMIN_USER, ADMIN);
+      await openUser(page, ids.user2);
+      const headline = await textOf(page, '[data-access-outcome]');
+      check((await outcomeKind(page)) === 'only' && headline === 'Reaches none of the agents you can see', `as the Admin, the headline is about the agents they can see: "${headline}"`);
+      check((await count(page, '[data-access-outside]')) === 1 && (await textOf(page, '[data-access-outside]')) === OUTSIDE_TEXT, `and one line says there is more, which the Owner sees: "${await textOf(page, '[data-access-outside]')}"`);
+      const card = await textOf(page, '[data-access-card]');
+      check(!/only these 0|Reaches no agents|cannot manage/.test(card), 'no sentence reads as "this account reaches nothing"');
+      check(!card.includes(AGENTS.c.name) && !card.includes(AGENTS.c.id), `${AGENTS.c.name} is named nowhere in the card`);
+      check((await count(page, '[data-access-review]')) === 0, 'and it is not shown as needing review: it is not');
+      check((await valueOf(page, AGENTS.a)) === 'none' && (await valueOf(page, AGENTS.b)) === 'none', 'the Admin’s two rows are on neither list');
+      await page.locator('[data-access-card]').scrollIntoViewIfNeeded();
+      await shot284(page, `admin-outside-view-${width}`);
+
+      await page.goto(`${ADMIN}/users`, { waitUntil: 'networkidle' });
+      const mark = page.locator('tr', { hasText: user2Name }).locator('[data-user-access]').first();
+      await mark.waitFor({ state: 'visible', timeout: 15000 });
+      check((await mark.getAttribute('data-user-access')) === 'only' && (await mark.locator('[data-user-access-restricted]').count()) === 1 && (await mark.locator('[data-user-access-review]').count()) === 0, 'the user list marks the account Restricted, of the whole account, and not Needs review');
+      await shot284(page, `admin-users-list-${width}`);
+      check(problems.length === 0, `no console error, no unexpected failed request${problems.length ? `: ${problems.join(' | ')}` : ''}`);
+      await context.close();
+    }
+    {
+      const { context, page, problems } = await watchedPage(browser, { width, height, expected: EXPECTED });
+      await loginAs(page, OWNER, ADMIN);
+      await openUser(page, ids.user2);
+      const headline = await textOf(page, '[data-access-outcome]');
+      check((await outcomeKind(page)) === 'only' && headline === 'Reaches only these 1', `as the Owner, the whole account: "${headline}"`);
+      check((await count(page, '[data-access-outside]')) === 0, 'and no line about access the Owner cannot see');
+      check((await valueOf(page, AGENTS.c)) === 'allowed', `${AGENTS.c.name} is a row, Allowed`);
+      await page.locator('[data-access-card]').scrollIntoViewIfNeeded();
+      await shot284(page, `owner-whole-account-${width}`);
+      check(problems.length === 0, `no console error, no unexpected failed request${problems.length ? `: ${problems.join(' | ')}` : ''}`);
+      await context.close();
+    }
+    check(await restore(), 'the second User is open again');
   }
 
   // ------------------------------------------------------- from the script
@@ -257,7 +314,7 @@ try {
     res = await put(ids.user2, USER2, { allowed: [], denied: [], version: seen.version, confirmOpen: true });
     check(res.status === 403, `PUT as a User, on their own access: 403 (${res.status})`);
     const adminAfter = await accessOf(ids.admin);
-    check(sorted(adminAfter.allowed) === sorted([AGENTS.a.id, AGENTS.b.id]) && adminAfter.outcome.kind === 'only', 'the Admin is still limited to the two seeded agents');
+    check(sorted(adminAfter.allowed) === sorted([AGENTS.a.id, AGENTS.b.id]) && adminAfter.visibleOutcome.kind === 'only', 'the Admin is still limited to the two seeded agents');
     check(await unchanged(), 'and the second User’s access is exactly as it was before the hand-made requests');
 
     // Inside the view the Admin's change goes through, and the hidden entry stays.

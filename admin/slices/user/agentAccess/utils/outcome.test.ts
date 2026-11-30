@@ -7,6 +7,7 @@ import {
   choiceOf,
   filterByName,
   managedByLine,
+  OUTSIDE_VIEW_TEXT,
   outcomeSentence,
   predictOutcome,
   type IAccessStored,
@@ -15,7 +16,7 @@ import {
 const stored = (over: Partial<IAccessStored> = {}): IAccessStored => ({
   allowed: [],
   denied: [],
-  outcome: { kind: 'all', count: 0 },
+  visibleOutcome: { kind: 'all', count: 0 },
   hasEntriesOutsideView: false,
   ...over,
 });
@@ -32,21 +33,32 @@ describe('the outcome sentence', () => {
     );
   });
 
-  test('denied only agents the viewer cannot see: no "except 0"', () => {
-    expect(outcomeSentence({ kind: 'all_except', count: 0 })).toBe(
-      'Reaches every agent you can see',
-    );
-    const p = predictOutcome(
-      stored({ outcome: { kind: 'all_except', count: 0 }, hasEntriesOutsideView: true }),
-      { allowed: [], denied: [] },
-    );
-    expect(p.outcome).toEqual({ kind: 'all_except', count: 0 });
+  // CLEAN-284: with access outside the viewer's view, every sentence is
+  // about the agents the viewer can see, and none reads as the whole account.
+  test('with access outside the view: the part the viewer can see, and it says so', () => {
+    const outside = (kind: 'all' | 'all_except' | 'only' | 'none', count: number) =>
+      outcomeSentence({ kind, count }, true);
+    expect(outside('all', 0)).toBe('Reaches every agent you can see');
+    expect(outside('all_except', 2)).toBe('Reaches every agent you can see except 2');
+    expect(outside('only', 3)).toBe('Reaches only these 3 of the agents you can see');
+    expect(outside('only', 0)).toBe('Reaches none of the agents you can see');
+    expect(outside('none', 0)).toBe('Reaches no agents — needs review');
   });
 
-  test('limited to agents the viewer cannot see: no "these 0"', () => {
-    expect(outcomeSentence({ kind: 'only', count: 0 })).toBe(
-      'Reaches only agents you cannot manage',
+  test('the note under it names nothing and counts nothing', () => {
+    expect(OUTSIDE_VIEW_TEXT).toBe(
+      "Part of this account's access is about agents you cannot see. The Owner sees all of it.",
     );
+    expect(/\d/.test(OUTSIDE_VIEW_TEXT)).toBe(false);
+  });
+
+  test('denials outside the view are not predicted: the visible part is open', () => {
+    const p = predictOutcome(
+      stored({ visibleOutcome: { kind: 'all', count: 0 }, hasEntriesOutsideView: true }),
+      { allowed: [], denied: [] },
+    );
+    expect(p.outcome).toEqual({ kind: 'all', count: 0 });
+    expect(p.opens).toBe(false);
   });
 });
 
@@ -102,7 +114,7 @@ describe('what a pending change would come to', () => {
 
   test('removing the last allowed agent opens the account', () => {
     const p = predictOutcome(
-      stored({ allowed: ['a'], outcome: { kind: 'only', count: 1 } }),
+      stored({ allowed: ['a'], visibleOutcome: { kind: 'only', count: 1 } }),
       { allowed: [], denied: ['b'] },
     );
     expect(p.outcome).toEqual({ kind: 'all_except', count: 1 });
@@ -111,7 +123,7 @@ describe('what a pending change would come to', () => {
   });
 
   test('an account that needs review opens on any save without an allowed agent', () => {
-    const p = predictOutcome(stored({ outcome: { kind: 'none', count: 0 } }), {
+    const p = predictOutcome(stored({ visibleOutcome: { kind: 'none', count: 0 } }), {
       allowed: [],
       denied: [],
     });
@@ -124,7 +136,7 @@ describe('what a pending change would come to', () => {
     const p = predictOutcome(
       stored({
         allowed: ['a'],
-        outcome: { kind: 'only', count: 1 },
+        visibleOutcome: { kind: 'only', count: 1 },
         hasEntriesOutsideView: true,
       }),
       { allowed: [], denied: [] },
@@ -135,7 +147,7 @@ describe('what a pending change would come to', () => {
 
   test('limited by agents outside the view only: it stays limited', () => {
     const p = predictOutcome(
-      stored({ outcome: { kind: 'only', count: 0 }, hasEntriesOutsideView: true }),
+      stored({ visibleOutcome: { kind: 'only', count: 0 }, hasEntriesOutsideView: true }),
       { allowed: [], denied: ['a'] },
     );
     expect(p.outcome).toEqual({ kind: 'only', count: 0 });

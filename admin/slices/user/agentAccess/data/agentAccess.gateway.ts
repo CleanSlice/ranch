@@ -39,7 +39,7 @@ export class AgentAccessGateway extends BaseGateway implements IAgentAccessGatew
    * Hey API's axios client never throws: a failed call comes back as
    * `{ error, response }`, where `error` is the response body. The API does
    * not wrap error bodies in its `{ success, data }` envelope, so a refusal
-   * is `error = { code, message }`, with `outcome` next to them on
+   * is `error = { code, message }`, with `visibleOutcome` next to them on
    * ACCESS_OPEN_NEEDS_CONFIRM. The sentence is kept as received. A
    * network-level failure has no body at all: `error` is then an empty
    * object.
@@ -50,7 +50,7 @@ export class AgentAccessGateway extends BaseGateway implements IAgentAccessGatew
       const status = res.response?.status ?? null;
       const body = (typeof err === 'object' ? err : {}) as Record<string, unknown>;
       const code = typeof body.code === 'string' && body.code ? body.code : null;
-      const outcome = this.mapper.toOutcome(body.outcome);
+      const outcome = this.mapper.toOutcome(body.visibleOutcome);
       if (typeof body.message === 'string' && body.message) {
         throw new AgentAccessRefusal(body.message, code, status, outcome);
       }

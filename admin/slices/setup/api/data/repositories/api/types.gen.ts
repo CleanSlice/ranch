@@ -2355,11 +2355,11 @@ export type AssistantSettingsAppliedDto = {
 
 export type AgentAccessOutcomeDto = {
   /**
-   * `all`: reaches every agent. `all_except`: every agent except `count` denied. `only`: only the `count` allowed. `none`: limited with no allowed agent left, needs review.
+   * Among the agents the caller can see (every agent, for the Owner). `all`: reaches every one of them. `all_except`: every one except `count` denied. `only`: only the `count` allowed; 0 when every allowed agent is outside the view. `none`: limited with no allowed agent left anywhere, needs review. Not a statement about the whole account when `hasEntriesOutsideView` is true.
    */
   kind: AgentAccessOutcomeKinds;
   /**
-   * The entries behind the sentence that the caller may see: denied for `all_except`, allowed for `only`, 0 otherwise.
+   * The entries behind `kind` that the caller can see: denied for `all_except`, allowed for `only`, 0 otherwise. Never a count of anything outside the view.
    */
   count: number;
 };
@@ -2374,10 +2374,16 @@ export type AgentAccessDto = {
    * Denied agents, among the ones the caller reaches.
    */
   denied: Array<string>;
-  outcome: AgentAccessOutcomeDto;
+  /**
+   * What the lists come to among the agents the caller can see.
+   */
+  visibleOutcome: AgentAccessOutcomeDto;
+  /**
+   * Of the whole account: limited with no allowed agent left, so it reaches no agents until somebody edits its access.
+   */
   needsReview: boolean;
   /**
-   * True when the account has entries, or reaches agents, that the caller cannot see. No id or name of those is returned.
+   * True when the account has entries, or reaches agents, that the caller cannot see. No id, name or number of those is returned.
    */
   hasEntriesOutsideView: boolean;
   /**
@@ -7579,7 +7585,7 @@ export type SetUserAgentAccessErrors = {
    */
   404: unknown;
   /**
-   * `ACCESS_EXCEEDS_CEILING`: an Admin would open agents they do not reach. `ACCESS_OPEN_NEEDS_CONFIRM`: the change turns a limited account into an open one and `confirmOpen` is not true; carries the resulting `outcome`. `ACCESS_CHANGED`: `version` is not current.
+   * `ACCESS_EXCEEDS_CEILING`: an Admin would open agents they do not reach. `ACCESS_OPEN_NEEDS_CONFIRM`: the change turns a limited account into an open one and `confirmOpen` is not true; carries the resulting `visibleOutcome`. `ACCESS_CHANGED`: `version` is not current.
    */
   409: unknown;
 };

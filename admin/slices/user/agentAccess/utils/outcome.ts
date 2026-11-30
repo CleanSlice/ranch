@@ -18,9 +18,13 @@ export const ACCESS_CHOICE_LABELS: Record<AccessChoice, string> = {
   denied: 'Denied',
 };
 
+/**
+ * What the lists come to among the agents the viewer can see (CLEAN-284):
+ * the whole account for the Owner, the part inside their view for an Admin.
+ */
 export interface IAccessOutcome {
   kind: AccessOutcomeKind;
-  /** Denied for `all_except`, allowed for `only`, 0 otherwise. */
+  /** Visible denied for `all_except`, visible allowed for `only`, 0 otherwise. */
   count: number;
 }
 
@@ -31,33 +35,49 @@ export interface IAccessLists {
 
 /** What the server said about the account, as far as a prediction needs it. */
 export interface IAccessStored extends IAccessLists {
-  outcome: IAccessOutcome;
+  visibleOutcome: IAccessOutcome;
   hasEntriesOutsideView: boolean;
 }
 
 export const REVIEW_TEXT =
   'The last allowed agent was deleted. This account reaches no agents until you choose.';
-export const OUTSIDE_VIEW_TEXT = 'This account also has access you cannot manage.';
+// The same line the assistant's `get_user_agent_access` adds (CLEAN-284):
+// that there is more, never what or how much.
+export const OUTSIDE_VIEW_TEXT =
+  "Part of this account's access is about agents you cannot see. The Owner sees all of it.";
 export const CONFIRM_OPEN_TEXT =
   'This account will reach every agent that is not denied.';
 
-/** The four sentences of data-model.md, with the count the viewer may see. */
-export function outcomeSentence(outcome: IAccessOutcome): string {
+/**
+ * The headline of the editor. With nothing outside the viewer's view, the
+ * four sentences of data-model.md, about the whole account. With something
+ * outside it (`hasEntriesOutsideView`), each is about the agents the viewer
+ * can see and says so, and `OUTSIDE_VIEW_TEXT` stands under it: "Reaches
+ * only these 2" read as the whole account to an Admin who could not see the
+ * rest (CLEAN-284). The same sentences as the API's `outcomeSentence`.
+ */
+export function outcomeSentence(outcome: IAccessOutcome, outsideView = false): string {
+  if (!outsideView) {
+    switch (outcome.kind) {
+      case 'all':
+        return 'Reaches every agent';
+      case 'all_except':
+        return `Reaches every agent except ${outcome.count}`;
+      case 'only':
+        return `Reaches only these ${outcome.count}`;
+      case 'none':
+        return 'Reaches no agents — needs review';
+    }
+  }
   switch (outcome.kind) {
     case 'all':
-      return 'Reaches every agent';
+      return 'Reaches every agent you can see';
     case 'all_except':
-      // An Admin looking at an account whose denied agents are all outside
-      // the Admin's view: open, as far as the Admin can see.
-      return outcome.count > 0
-        ? `Reaches every agent except ${outcome.count}`
-        : 'Reaches every agent you can see';
+      return `Reaches every agent you can see except ${outcome.count}`;
     case 'only':
-      // An Admin looking at an account whose allowed agents are all outside
-      // the Admin's view: limited, and none of it is the Admin's to count.
       return outcome.count > 0
-        ? `Reaches only these ${outcome.count}`
-        : 'Reaches only agents you cannot manage';
+        ? `Reaches only these ${outcome.count} of the agents you can see`
+        : 'Reaches none of the agents you can see';
     case 'none':
       return 'Reaches no agents — needs review';
   }
@@ -126,26 +146,23 @@ export function predictOutcome(
   if (allowed > 0) {
     return { outcome: { kind: 'only', count: allowed }, opens: false, certain: true };
   }
-  const wasLimited =
-    stored.outcome.kind === 'only' || stored.outcome.kind === 'none';
+  const stays = stored.visibleOutcome.kind;
+  const wasLimited = stays === 'only' || stays === 'none';
   // Limited with no allowed agent in view: the allowed agents are all
   // outside it, the server carries them over, and the account stays limited.
-  if (stored.outcome.kind === 'only' && stored.allowed.length === 0) {
+  if (stays === 'only' && stored.allowed.length === 0) {
     return { outcome: { kind: 'only', count: 0 }, opens: false, certain: true };
   }
-  // Open with no denied agent in view: the denials are all outside it and
-  // are carried over, so the account stays "all except".
-  const hiddenDenials =
-    stored.outcome.kind === 'all_except' && stored.denied.length === 0;
+  // Denials outside the view are carried over too, and are not counted
+  // here: among the agents the viewer can see, an open account with no
+  // denied one among them reaches all of them.
   const open: IAccessOutcome =
-    denied > 0 || hiddenDenials
-      ? { kind: 'all_except', count: denied }
-      : { kind: 'all', count: 0 };
+    denied > 0 ? { kind: 'all_except', count: denied } : { kind: 'all', count: 0 };
   if (!wasLimited) return { outcome: open, opens: false, certain: true };
   return {
     outcome: open,
     opens: true,
-    certain: !(stored.outcome.kind === 'only' && stored.hasEntriesOutsideView),
+    certain: !(stays === 'only' && stored.hasEntriesOutsideView),
   };
 }
 

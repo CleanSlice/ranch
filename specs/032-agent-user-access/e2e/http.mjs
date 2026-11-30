@@ -403,7 +403,7 @@ try {
   const stored = (userId) => prisma.userAgentAccessEntry.findMany({ where: { userId }, orderBy: { agentId: 'asc' } });
 
   let view = (await access(ids.user2, OWNER)).body;
-  check(view?.outcome?.kind === 'all' && view.version === null && view.allowed.length === 0, 'an account nobody edited: open, no version');
+  check(view?.visibleOutcome?.kind === 'all' && view.version === null && view.allowed.length === 0, 'an account nobody edited: open, no version');
   check((await access(ids.user2, USER)).status === 403, 'a User reads no lists (403)');
   check((await access(ids.user, USER)).status === 403, 'not even their own (403)');
 
@@ -413,7 +413,7 @@ try {
   check(res.status === 400, `no version in the body: 400 (${res.status})`);
 
   res = await put(ids.user2, OWNER, { allowed: [AGENTS.a.id], denied: [AGENTS.c.id], version: null });
-  check(res.status === 200 && res.body?.outcome?.kind === 'only' && res.body?.outcome?.count === 1, `the Owner allows alpha and denies charlie: "only 1" (${res.status})`);
+  check(res.status === 200 && res.body?.visibleOutcome?.kind === 'only' && res.body?.visibleOutcome?.count === 1, `the Owner allows alpha and denies charlie: "only 1" (${res.status})`);
   const v1 = res.body?.version;
   res = await put(ids.user2, OWNER, { allowed: [AGENTS.a.id, AGENTS.b.id], denied: [AGENTS.c.id], version: null });
   check(res.status === 409 && code(res) === 'ACCESS_CHANGED', `a version that is no longer current: 409 ACCESS_CHANGED (${res.status} ${code(res)})`);
@@ -475,12 +475,12 @@ try {
   view = (await access(ids.user2, OWNER)).body;
   res = await put(ids.user2, OWNER, { allowed: [], denied: [AGENTS.c.id], version: view.version });
   check(
-    res.status === 409 && code(res) === 'ACCESS_OPEN_NEEDS_CONFIRM' && (res.raw?.outcome ?? res.body?.outcome)?.kind === 'all_except',
+    res.status === 409 && code(res) === 'ACCESS_OPEN_NEEDS_CONFIRM' && (res.raw?.visibleOutcome ?? res.body?.visibleOutcome)?.kind === 'all_except',
     `409 ACCESS_OPEN_NEEDS_CONFIRM, carrying the outcome (${res.status} ${code(res)})`,
   );
   check((await access(ids.user2, OWNER)).body?.version === view.version, 'nothing saved');
   res = await put(ids.user2, OWNER, { allowed: [], denied: [AGENTS.c.id], version: view.version, confirmOpen: true });
-  check(res.status === 200 && res.body?.outcome?.kind === 'all_except', `with confirmOpen: saved, "every agent except 1" (${res.status})`);
+  check(res.status === 200 && res.body?.visibleOutcome?.kind === 'all_except', `with confirmOpen: saved, "every agent except 1" (${res.status})`);
 
   section('4. An agent is never on both lists');
   view = res.body;
@@ -508,7 +508,7 @@ try {
   });
   view = (await access(ids.user2, OWNER)).body;
   res = await put(ids.user2, OWNER, { allowed: [throwaway.id], denied: [], version: view.version });
-  check(res.status === 200 && res.body?.outcome?.kind === 'only' && res.body?.outcome?.count === 1, 'the second User is limited to a throwaway agent');
+  check(res.status === 200 && res.body?.visibleOutcome?.kind === 'only' && res.body?.visibleOutcome?.count === 1, 'the second User is limited to a throwaway agent');
   // The assistant is not an agent a list allows or takes away (CLEAN-240):
   // a User has it by its own switch, on by default. So the second User's
   // GET /agents is the one agent of their list and the assistant.
@@ -544,7 +544,7 @@ try {
   section('6. Pins are per account');
   // The second User is put back to open first.
   res = await put(ids.user2, OWNER, { allowed: [], denied: [], version: view.version, confirmOpen: true });
-  check(res.status === 200 && res.body?.outcome?.kind === 'all', 'the second User is open again');
+  check(res.status === 200 && res.body?.visibleOutcome?.kind === 'all', 'the second User is open again');
   const pinnedFor = async (who) => ((await api('/agents', { as: who })).body ?? []).filter((a) => a.pinned).map((a) => a.name).sort().join();
   res = await api(`/agents/${AGENTS.b.id}/pin`, { method: 'PUT', as: USER2 });
   check(res.status === 204, `a User pins access-bravo: 204 (${res.status})`);
@@ -781,13 +781,25 @@ try {
       check(!out.text.includes(AGENTS.c.name) && !out.text.includes(AGENTS.c.id), `${tool} as the Admin does not mention access-charlie`);
     }
 
+    // The Admin reaches alpha and bravo; the second User, open, also reaches
+    // charlie. What the Admin is told is the part they can see, and that
+    // there is more (CLEAN-284), with nothing about what.
+    const OUTSIDE_LINE = "Part of this account's access is about agents you cannot see. The Owner sees all of it";
     out = await adminMcp.call('get_user_agent_access', { userId: ids.user2 });
     check(!out.refused && out.text.includes(AGENTS.b.name), 'get_user_agent_access as the Admin shows the second User: bravo denied');
+    check(
+      out.text.includes(`"sentence": "Reaches every agent you can see except 1. ${OUTSIDE_LINE}"`) && out.text.includes('"hasEntriesOutsideView": true') && out.text.includes('"scope"') && !out.text.includes(AGENTS.c.name) && !out.text.includes(AGENTS.c.id),
+      'and says it is the part the Admin can see, that there is more, which the Owner sees, and nothing about charlie',
+    );
     out = await adminMcp.call('set_user_agent_access', { userId: ids.user2, clear: [AGENTS.b.id] });
-    check(!out.refused && /"changed": false/.test(out.text) && out.text.includes('Reaches every agent'), 'set_user_agent_access without confirm changes nothing and states the outcome');
+    check(!out.refused && /"changed": false/.test(out.text) && out.text.includes('Reaches every agent you can see'), 'set_user_agent_access without confirm changes nothing and states the outcome');
     check((await stored(ids.user2)).length === 1, 'nothing was saved by it');
     out = await adminMcp.call('set_user_agent_access', { userId: ids.user2, allow: [AGENTS.c.id], confirm: true });
-    check(out.refused && /Agent not found/.test(out.text) && !out.text.includes(AGENTS.c.name), `naming charlie through the tool: refused as unknown ("${out.text.slice(0, 60)}")`);
+    const nowhere = await adminMcp.call('set_user_agent_access', { userId: ids.user2, allow: ['agent-00000032-0000-4000-8000-0000000000ee'], confirm: true });
+    check(
+      out.refused && out.text === nowhere.text && /not available to you or does not exist, and I cannot tell which/.test(out.text) && !/delet|mistyp|typo/i.test(out.text) && !out.text.includes(AGENTS.c.name),
+      `naming charlie through the tool: the answer for an id that names nothing, byte for byte ("${out.text.slice(0, 70)}")`,
+    );
     out = await adminMcp.call('set_user_agent_access', { userId: ids.owner, deny: [AGENTS.a.id], confirm: true });
     check(out.refused, "the Owner's access through the tool: refused");
     out = await adminMcp.call('set_user_agent_access', { userId: ids.user2, clear: [AGENTS.b.id], confirm: true });

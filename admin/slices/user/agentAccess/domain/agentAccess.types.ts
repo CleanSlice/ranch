@@ -16,7 +16,9 @@ export interface IAgentAccessData {
   userId: string;
   allowed: string[];
   denied: string[];
-  outcome: IAccessOutcome;
+  /** What the lists come to among the agents the viewer can see. */
+  visibleOutcome: IAccessOutcome;
+  /** Of the whole account. */
   needsReview: boolean;
   hasEntriesOutsideView: boolean;
   /** Sent back with a save; null for an account never edited. */
@@ -51,8 +53,11 @@ export class AgentAccessRefusal extends Error {
     message: string,
     readonly code: string | null,
     readonly status: number | null,
-    /** With ACCESS_OPEN_NEEDS_CONFIRM: what the change would come to. */
-    readonly outcome: IAccessOutcome | null = null,
+    /**
+     * With ACCESS_OPEN_NEEDS_CONFIRM: what the change would come to, among
+     * the agents the viewer can see.
+     */
+    readonly visibleOutcome: IAccessOutcome | null = null,
   ) {
     super(message);
     this.name = 'AgentAccessRefusal';

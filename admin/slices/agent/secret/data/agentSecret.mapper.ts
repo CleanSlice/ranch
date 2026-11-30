@@ -29,7 +29,7 @@ export class AgentSecretMapper {
     if (typeof o.name !== 'string') return null;
     return {
       name: o.name,
-      value: typeof o.value === 'string' ? o.value : '',
+      set: o.set === true,
       updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : null,
     };
   }

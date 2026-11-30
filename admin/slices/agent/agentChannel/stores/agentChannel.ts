@@ -1,9 +1,13 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
-import type { AgentChannelService, IAgentChannel } from '#agentChannel/domain';
+import type {
+  AgentChannelService,
+  IAgentChannel,
+  IAgentChannelInput,
+} from '#agentChannel/domain';
 
 // Re-export the domain type so `agentChannel/Provider.vue` (and any future
 // consumer importing from `#agentChannel/stores/agentChannel`) keeps working.
-export type { IAgentChannel } from '#agentChannel/domain';
+export type { IAgentChannel, IAgentChannelInput } from '#agentChannel/domain';
 
 const getService = createServiceGetter<AgentChannelService>(
   '$agentChannelService',
@@ -28,7 +32,7 @@ export const useAgentChannelStore = defineStore('agentChannel', () => {
 
   async function setForAgent(
     agentId: string,
-    channels: IAgentChannel[],
+    channels: IAgentChannelInput[],
   ): Promise<IAgentChannel[]> {
     const updated = await getService().setForAgent(agentId, channels);
     channelsByAgent.value = { ...channelsByAgent.value, [agentId]: updated };

@@ -17,11 +17,18 @@ import type {
   AuthControllerMeData,
   AuthControllerEmbedTokenData,
   SettingControllerFindAllData,
+  SettingControllerFindAllResponse,
   SettingControllerFindPublicAuthGroupData,
+  SettingControllerFindPublicAuthGroupResponse,
+  CheckGithubTokenData,
+  CheckGithubTokenResponse,
   SettingControllerFindByGroupData,
+  SettingControllerFindByGroupResponse,
   SettingControllerRemoveData,
   SettingControllerFindByKeyData,
+  SettingControllerFindByKeyResponse,
   SettingControllerUpsertData,
+  SettingControllerUpsertResponse,
   ApiKeyControllerFindAllData,
   ApiKeyControllerCreateData,
   ApiKeyControllerRemoveData,
@@ -29,10 +36,12 @@ import type {
   LlmControllerFindAllData,
   LlmControllerFindAllResponse,
   LlmControllerCreateData,
+  LlmControllerCreateResponse,
   LlmControllerRemoveData,
   LlmControllerFindByIdData,
   LlmControllerFindByIdResponse,
   LlmControllerUpdateData,
+  LlmControllerUpdateResponse,
   HealthCheckLlmCredentialData,
   HealthCheckLlmCredentialResponse,
   TemplateControllerFindAllData,
@@ -162,12 +171,14 @@ import type {
   McpServerControllerFindAllData,
   McpServerControllerFindAllResponse,
   McpServerControllerCreateData,
+  McpServerControllerCreateResponse,
   McpServerControllerListToolsData,
   McpServerControllerListToolsResponse,
   McpServerControllerRemoveData,
   McpServerControllerFindByIdData,
   McpServerControllerFindByIdResponse,
   McpServerControllerUpdateData,
+  McpServerControllerUpdateResponse,
   GetKnowledgesData,
   GetKnowledgesResponse,
   CreateKnowledgeData,
@@ -632,7 +643,7 @@ export class SettingsService {
     options?: Options<SettingControllerFindAllData, ThrowOnError>,
   ) {
     return (options?.client ?? _heyApiClient).get<
-      unknown,
+      SettingControllerFindAllResponse,
       unknown,
       ThrowOnError
     >({
@@ -648,11 +659,27 @@ export class SettingsService {
     ThrowOnError extends boolean = false,
   >(options?: Options<SettingControllerFindPublicAuthGroupData, ThrowOnError>) {
     return (options?.client ?? _heyApiClient).get<
-      unknown,
+      SettingControllerFindPublicAuthGroupResponse,
       unknown,
       ThrowOnError
     >({
       url: "/settings/auth",
+      ...options,
+    });
+  }
+
+  /**
+   * Ask GitHub whether the stored integrations.github_pat works: the account, its scopes, the rate limit. The token is never returned (CLEAN-275); the console checked it in the browser while it could read it.
+   */
+  public static checkGithubToken<ThrowOnError extends boolean = false>(
+    options?: Options<CheckGithubTokenData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).post<
+      CheckGithubTokenResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/settings/github/check",
       ...options,
     });
   }
@@ -664,7 +691,7 @@ export class SettingsService {
     ThrowOnError extends boolean = false,
   >(options: Options<SettingControllerFindByGroupData, ThrowOnError>) {
     return (options.client ?? _heyApiClient).get<
-      unknown,
+      SettingControllerFindByGroupResponse,
       unknown,
       ThrowOnError
     >({
@@ -696,7 +723,7 @@ export class SettingsService {
     ThrowOnError extends boolean = false,
   >(options: Options<SettingControllerFindByKeyData, ThrowOnError>) {
     return (options.client ?? _heyApiClient).get<
-      unknown,
+      SettingControllerFindByKeyResponse,
       unknown,
       ThrowOnError
     >({
@@ -706,13 +733,13 @@ export class SettingsService {
   }
 
   /**
-   * Create or replace a setting
+   * Create or replace a setting. A secret is written and never read back: the answer says set, not the value (CLEAN-275). To keep a stored secret, do not send it; to clear it, DELETE the setting.
    */
   public static settingControllerUpsert<ThrowOnError extends boolean = false>(
     options: Options<SettingControllerUpsertData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).put<
-      unknown,
+      SettingControllerUpsertResponse,
       unknown,
       ThrowOnError
     >({
@@ -804,7 +831,7 @@ export class LlmsService {
     options: Options<LlmControllerCreateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).post<
-      unknown,
+      LlmControllerCreateResponse,
       unknown,
       ThrowOnError
     >({
@@ -850,13 +877,13 @@ export class LlmsService {
   }
 
   /**
-   * Update an LLM credential. The credential the Ranch assistant runs on is the Owner’s to change or delete: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271).
+   * Update an LLM credential. An omitted or empty apiKey keeps the stored key, which is never returned (CLEAN-275). The credential the Ranch assistant runs on is the Owner’s to change or delete: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271).
    */
   public static llmControllerUpdate<ThrowOnError extends boolean = false>(
     options: Options<LlmControllerUpdateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).put<
-      unknown,
+      LlmControllerUpdateResponse,
       unknown,
       ThrowOnError
     >({
@@ -1320,7 +1347,7 @@ export class AgentsService {
   }
 
   /**
-   * Env vars the agent pod receives on its next deploy. Built from the same code as the real pod manifest — the source of truth, never a hand-maintained copy. The UI masks secret values for display.
+   * Env vars the agent pod receives on its next deploy. Built from the same code as the real pod manifest — the source of truth, never a hand-maintained copy. A secret’s value is withheld for everybody, the Owner included (CLEAN-275): withheld true, value null; MCP_SERVERS_B64 comes without the servers’ credentials.
    */
   public static getAgentEnv<ThrowOnError extends boolean = false>(
     options: Options<GetAgentEnvData, ThrowOnError>,
@@ -1496,7 +1523,7 @@ export class AgentsService {
   }
 
   /**
-   * Replace the agent's channels. Writes agents/{id}/data/channels/<type>.json (read-modify-write — the runtime-owned group registry in the same file is preserved). Body is the exhaustive list — anything omitted is tombstoned (removed: true), never deleted, so a restart can't resurrect it from stale pod env vars. Pass [] to clear. Panel-side changes reach a running agent on its next restart (env re-injection at pod submit); agent-side (chat tool) changes apply immediately.
+   * Replace the agent's channels. A channel's botToken omitted or empty keeps the stored token; the answer says botTokenSet, never the token (CLEAN-275). Writes agents/{id}/data/channels/<type>.json (read-modify-write — the runtime-owned group registry in the same file is preserved). Body is the exhaustive list — anything omitted is tombstoned (removed: true), never deleted, so a restart can't resurrect it from stale pod env vars. Pass [] to clear. Panel-side changes reach a running agent on its next restart (env re-injection at pod submit); agent-side (chat tool) changes apply immediately.
    */
   public static setAgentChannels<ThrowOnError extends boolean = false>(
     options: Options<SetAgentChannelsData, ThrowOnError>,
@@ -2385,7 +2412,7 @@ export class McpServersService {
     options: Options<McpServerControllerCreateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).post<
-      unknown,
+      McpServerControllerCreateResponse,
       unknown,
       ThrowOnError
     >({
@@ -2447,13 +2474,13 @@ export class McpServersService {
   }
 
   /**
-   * Update an MCP server. A server the Ranch assistant is handed (attached to its template, or one of the built-ins every agent gets) receives its calls, and the Ranch server its token: 403 ASSISTANT_BUILT_FROM for anybody but the Owner, here and on DELETE (CLEAN-271).
+   * Update an MCP server. authValue: omitted or empty keeps the stored credential, null clears it, a value replaces it; the answer says only authValueSet (CLEAN-275). A server the Ranch assistant is handed (attached to its template, or one of the built-ins every agent gets) receives its calls, and the Ranch server its token: 403 ASSISTANT_BUILT_FROM for anybody but the Owner, here and on DELETE (CLEAN-271).
    */
   public static mcpServerControllerUpdate<ThrowOnError extends boolean = false>(
     options: Options<McpServerControllerUpdateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).patch<
-      unknown,
+      McpServerControllerUpdateResponse,
       unknown,
       ThrowOnError
     >({
@@ -4229,7 +4256,7 @@ export class SecretsService {
   }
 
   /**
-   * List secrets stored for an agent. AWS source pulls from AWS Secrets Manager (aws_secret_prefix/<agentId>); file source lists S3 under agents/<agentId>/data/secrets/.
+   * List the secrets stored for an agent: names, whether each holds a value, and when it changed. Values are write-only, for everybody (CLEAN-275). AWS source pulls from AWS Secrets Manager (aws_secret_prefix/<agentId>); file source lists S3 under agents/<agentId>/data/secrets/.
    */
   public static secretControllerList<ThrowOnError extends boolean = false>(
     options: Options<SecretControllerListData, ThrowOnError>,
@@ -4245,7 +4272,7 @@ export class SecretsService {
   }
 
   /**
-   * Create or update a secret for an agent (upsert). Returns the full secret list.
+   * Create or update a secret for an agent (upsert). Returns the full secret list, without values.
    */
   public static secretControllerSet<ThrowOnError extends boolean = false>(
     options: Options<SecretControllerSetData, ThrowOnError>,

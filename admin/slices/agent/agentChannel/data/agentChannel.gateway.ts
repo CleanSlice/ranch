@@ -1,9 +1,12 @@
 import { AgentsService } from '#api/data';
-import type { AgentChannelDto } from '#api/data/repositories/api/types.gen';
+import type { AgentChannelViewDto } from '#api/data/repositories/api/types.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { IAgentChannelGateway } from '../domain/agentChannel.gateway';
-import type { IAgentChannel } from '../domain/agentChannel.types';
+import type {
+  IAgentChannel,
+  IAgentChannelInput,
+} from '../domain/agentChannel.types';
 import { AgentChannelMapper } from './agentChannel.mapper';
 
 export class AgentChannelGateway
@@ -24,24 +27,24 @@ export class AgentChannelGateway
           typeof message === 'string' && message ? message : 'Failed to load channels',
         );
       }
-      const dto = unwrapEnvelope<AgentChannelDto[]>(res.data);
+      const dto = unwrapEnvelope<AgentChannelViewDto[]>(res.data);
       return dto ? this.mapper.toList(dto) : [];
     });
   }
 
   setForAgent(
     agentId: string,
-    channels: IAgentChannel[],
+    channels: IAgentChannelInput[],
   ): Promise<IAgentChannel[]> {
     return this.execute(async () => {
       const res = await AgentsService.setAgentChannels({
         path: { id: agentId },
         body: { channels: this.mapper.toDtoList(channels) },
       });
-      const dto = unwrapEnvelope<AgentChannelDto[]>(res.data);
+      const dto = unwrapEnvelope<AgentChannelViewDto[]>(res.data);
       // On an empty envelope, fall back to the just-submitted channels so the
       // caller's optimistic view stays correct.
-      return dto ? this.mapper.toList(dto) : channels;
+      return dto ? this.mapper.toList(dto) : this.mapper.toSubmittedViews(channels);
     });
   }
 }

@@ -95,13 +95,13 @@ export interface INotificationLastDelivery {
 
 /**
  * Where the team is told. The secret — the webhook address or the bot token —
- * never comes back from the API, only `hint`, its last characters, so nothing
- * here can leak it. The bot's channel id is not a secret.
+ * never comes back from the API, nor any part of it (CLEAN-275): `configured`
+ * says one is stored, and nothing here can leak it. The bot's channel id is
+ * not a secret.
  */
 export interface INotificationDestination {
   configured: boolean;
   kind: DestinationKindTypes | null;
-  hint: string | null;
   channelId: string | null;
   /** The installation's label on every message ([dev], [prod-eu]); null when none is set. */
   environment: string | null;

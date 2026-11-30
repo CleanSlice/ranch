@@ -1,4 +1,5 @@
 import { SettingsService } from '#api/data';
+import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 
 interface IPublicAuthSettings {
   registrationEnabled: boolean;
@@ -27,8 +28,12 @@ export function useRegistrationEnabled() {
       const res = await SettingsService.settingControllerFindByGroup({
         path: { group: 'auth' },
       });
-      const env = res.data as { success: boolean; data: ISettingItem[] } | undefined;
-      const item = env?.data?.find((s) => s.name === 'registration_enabled');
+      // The rows come typed now (CLEAN-275: a secret row carries no value);
+      // this one is public and read as it is.
+      const rows = unwrapEnvelope<ISettingItem[]>(res.data);
+      const item = Array.isArray(rows)
+        ? rows.find((s) => s.name === 'registration_enabled')
+        : undefined;
       enabled.value = item?.value === true || item?.value === 'true';
     } catch (err) {
       error.value = (err as Error).message ?? 'Failed to load auth settings';

@@ -1,10 +1,14 @@
 import type { AgentChannelDto } from '#api/data/repositories/api/types.gen';
-import type { IAgentChannel } from '../domain/agentChannel.types';
+import type {
+  IAgentChannel,
+  IAgentChannelInput,
+} from '../domain/agentChannel.types';
 
 /**
- * Maps the agent-channels API onto the domain shape. `IAgentChannel` is
- * structurally the wire `AgentChannelDto`; the mapper still exists to keep
- * `#api` types out of the domain and to drop malformed channels defensively.
+ * Maps the agent-channels API onto the domain shape. A channel is read with
+ * `botTokenSet` and written with an optional `botToken`: the token is
+ * write-only for everybody (CLEAN-275). The mapper keeps `#api` types out of
+ * the domain and drops malformed channels defensively.
  */
 export class AgentChannelMapper {
   toList(raw: unknown): IAgentChannel[] {
@@ -14,11 +18,31 @@ export class AgentChannelMapper {
       .filter((c): c is IAgentChannel => c !== null);
   }
 
-  toDtoList(channels: IAgentChannel[]): AgentChannelDto[] {
+  /** An empty token is sent as none: the stored one is kept. */
+  toDtoList(channels: IAgentChannelInput[]): AgentChannelDto[] {
+    return channels.map((c) => {
+      const botToken = c.config.botToken?.trim();
+      return {
+        type: c.type,
+        config: {
+          ...(botToken ? { botToken } : {}),
+          botName: c.config.botName,
+          adminIds: c.config.adminIds,
+        },
+      };
+    });
+  }
+
+  /**
+   * What was just submitted, as a page shows it, for an answer that came back
+   * empty. Every channel the API accepts holds a token: an existing one kept
+   * its own, a new one was refused without one.
+   */
+  toSubmittedViews(channels: IAgentChannelInput[]): IAgentChannel[] {
     return channels.map((c) => ({
       type: c.type,
       config: {
-        botToken: c.config.botToken,
+        botTokenSet: true,
         botName: c.config.botName,
         adminIds: c.config.adminIds,
       },
@@ -33,11 +57,10 @@ export class AgentChannelMapper {
       o.config && typeof o.config === 'object'
         ? (o.config as Record<string, unknown>)
         : {};
-    if (typeof config.botToken !== 'string') return null;
     return {
       type: 'telegram',
       config: {
-        botToken: config.botToken,
+        botTokenSet: config.botTokenSet === true,
         botName: typeof config.botName === 'string' ? config.botName : undefined,
         adminIds: typeof config.adminIds === 'string' ? config.adminIds : undefined,
       },

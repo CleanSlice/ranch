@@ -3,7 +3,11 @@ import type { UpsertSettingDto } from '#api/data/repositories/api/types.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { ISettingGateway } from '../domain/setting.gateway';
-import type { ISettingData, SettingValueTypes } from '../domain/setting.types';
+import type {
+  IGithubTokenCheck,
+  ISettingData,
+  SettingValueTypes,
+} from '../domain/setting.types';
 import { SettingMapper } from './setting.mapper';
 
 export class SettingGateway extends BaseGateway implements ISettingGateway {
@@ -39,6 +43,13 @@ export class SettingGateway extends BaseGateway implements ISettingGateway {
   remove(group: string, name: string): Promise<void> {
     return this.execute(async () => {
       await SettingsService.settingControllerRemove({ path: { group, name } });
+    });
+  }
+
+  checkGithubToken(): Promise<IGithubTokenCheck> {
+    return this.execute(async () => {
+      const res = await SettingsService.checkGithubToken();
+      return this.mapper.toGithubCheck(unwrapEnvelope(res.data));
     });
   }
 }

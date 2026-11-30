@@ -200,7 +200,9 @@ export class AgentMapper {
       .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
       .map((e) => ({
         name: typeof e.name === 'string' ? e.name : '',
-        value: typeof e.value === 'string' ? e.value : '',
+        // A withheld value never reaches a page, whatever the entry says.
+        value: e.withheld === true || typeof e.value !== 'string' ? null : e.value,
+        withheld: e.withheld === true,
       }));
   }
 

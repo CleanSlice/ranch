@@ -1,5 +1,5 @@
 import type { IAgentChannelGateway } from './agentChannel.gateway';
-import type { IAgentChannel } from './agentChannel.types';
+import type { IAgentChannel, IAgentChannelInput } from './agentChannel.types';
 
 /**
  * Domain service for an agent's channels. The store layers a per-agent cache
@@ -14,7 +14,7 @@ export class AgentChannelService {
 
   setForAgent(
     agentId: string,
-    channels: IAgentChannel[],
+    channels: IAgentChannelInput[],
   ): Promise<IAgentChannel[]> {
     return this.gateway.setForAgent(agentId, channels);
   }

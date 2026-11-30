@@ -6,7 +6,8 @@ export interface ILlmCredentialData {
   model: string;
   fallbackModel: string | null;
   label: string | null;
-  apiKey: string;
+  /** Whether a key is stored. The key itself is write-only, never read back (CLEAN-275). */
+  apiKeySet: boolean;
   status: string;
   supportsChat: boolean;
   supportsEmbedding: boolean;
@@ -27,6 +28,10 @@ export interface ILlmHealthCheckResult {
 export interface ILlmCredentialInput {
   provider: string;
   model: string;
+  /**
+   * A new key. Required to create; on an update an empty one keeps the stored
+   * key, which the form never holds (CLEAN-275).
+   */
   apiKey: string;
   fallbackModel?: string;
   label?: string;

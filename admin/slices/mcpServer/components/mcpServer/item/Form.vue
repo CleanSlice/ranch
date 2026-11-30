@@ -17,6 +17,24 @@ const emit = defineEmits<{
 const isEdit = computed(() => !!props.initialValues);
 const isBuiltIn = computed(() => props.initialValues?.builtIn ?? false);
 
+// A stored credential is write-only (CLEAN-275): the field is never filled
+// with it. Left empty it keeps the stored one, typed into it replaces it, and
+// "Remove credential" clears it on save.
+const authValueSet = computed(() => props.initialValues?.authValueSet ?? false);
+const removeCredential = ref(false);
+const needsCredential = computed(
+  () => form.authType !== 'none' && form.authType !== 'oauth',
+);
+
+function authValueToSend(): string | null | undefined {
+  // A type that takes no credential leaves none behind.
+  if (!needsCredential.value) return authValueSet.value ? null : undefined;
+  const typed = form.authValue.trim();
+  if (typed) return typed;
+  if (removeCredential.value && authValueSet.value) return null;
+  return isEdit.value ? undefined : null;
+}
+
 const form = reactive<{
   name: string;
   description: string;
@@ -31,7 +49,7 @@ const form = reactive<{
   url: props.initialValues?.url ?? '',
   transport: props.initialValues?.transport ?? 'streamableHttp',
   authType: props.initialValues?.authType ?? 'none',
-  authValue: props.initialValues?.authValue ?? '',
+  authValue: '',
   enabled: props.initialValues?.enabled ?? true,
 });
 
@@ -51,10 +69,7 @@ function onSubmit() {
     url: form.url.trim(),
     transport: form.transport,
     authType: form.authType,
-    authValue:
-      form.authType === 'none' || form.authType === 'oauth'
-        ? null
-        : (form.authValue.trim() || null),
+    authValue: authValueToSend(),
     enabled: form.enabled,
   });
 }
@@ -160,21 +175,58 @@ function onSubmit() {
           OAuth metadata at <code>/.well-known/oauth-authorization-server</code>.
         </p>
 
-        <div v-if="form.authType !== 'none' && form.authType !== 'oauth'" class="grid gap-2">
-          <Label for="mcp-authValue">
-            {{ form.authType === 'bearer' ? 'Token' : 'Header (Header-Name: value)' }}
-          </Label>
+        <div v-if="needsCredential" class="grid gap-2">
+          <div class="flex items-center justify-between gap-2">
+            <Label for="mcp-authValue">
+              {{ form.authType === 'bearer' ? 'Token' : 'Header (Header-Name: value)' }}
+            </Label>
+            <SecretState v-if="isEdit" :set="authValueSet && !removeCredential" />
+          </div>
           <!-- The colon form is what the runtime parses (mcp.gateway.ts
                buildAuthHeaders) and what the API DTO documents; the JSON
                spelling this label used to show was never read by the agent. -->
           <Input
             id="mcp-authValue"
             v-model="form.authValue"
-            :placeholder="form.authType === 'bearer' ? '${RANCH_API_TOKEN}  or  ghp_...' : 'X-Token: ...'"
+            :placeholder="
+              isEdit && authValueSet && !removeCredential
+                ? 'Set · replace'
+                : isEdit
+                  ? 'Not set'
+                  : form.authType === 'bearer'
+                    ? '${RANCH_API_TOKEN}  or  ghp_...'
+                    : 'X-Token: ...'
+            "
             type="password"
-            autocomplete="off"
+            autocomplete="new-password"
+            data-secret-field="authValue"
             :disabled="submitting || isBuiltIn"
           />
+          <div
+            v-if="isEdit && authValueSet && !isBuiltIn && !readOnly"
+            class="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
+          >
+            <template v-if="removeCredential">
+              <span data-secret-removal="pending">The stored credential is removed on save.</span>
+              <Button type="button" variant="link" size="sm" class="h-auto p-0 text-xs" @click="removeCredential = false">
+                Keep it
+              </Button>
+            </template>
+            <template v-else>
+              <span>Leave empty to keep the stored credential; a new one replaces it.</span>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                class="h-auto p-0 text-xs text-destructive"
+                data-action="remove-secret"
+                :disabled="submitting"
+                @click="removeCredential = true; form.authValue = ''"
+              >
+                Remove credential
+              </Button>
+            </template>
+          </div>
           <p class="text-xs text-muted-foreground">
             Use <code>${'$'}{RANCH_API_TOKEN}</code> to inject the agent's service token at runtime.
           </p>

@@ -6,9 +6,9 @@ import { formatStamp } from '#common/utils/format';
 /**
  * Where the team is told when an agent goes down. Not a `SettingForm`: the
  * secret — a webhook address or a bot token — is not a settings row. The API
- * takes it and never hands it back, so this form can show that one is set
- * (its last four characters, who set it, when), can replace or remove it,
- * but never display it again.
+ * takes it and never hands it back, nor any part of it (CLEAN-275), so this
+ * form can show that one is set (and when), can replace or remove it, but
+ * never display it again.
  *
  * Two kinds (CLEAN-165): the incoming webhook of CLEAN-139, and a bot that
  * keeps one message per incident with its story in the thread.
@@ -74,6 +74,10 @@ const canSave = computed(() =>
   kind.value === 'bot'
     ? token.value.trim() !== '' && channel.value.trim() !== ''
     : address.value.trim() !== '',
+);
+/** The kind whose secret is stored now, or null when none is. */
+const storedKind = computed(() =>
+  destination.value?.configured ? destination.value.kind : null,
 );
 const configuredLabel = computed(
   () => KINDS.find((k) => k.key === destination.value?.kind)?.label ?? 'Slack',
@@ -148,7 +152,9 @@ async function remove() {
       >
         <div>
           <div class="font-medium">
-            {{ configuredLabel }} · ends in <code>{{ destination.hint }}</code>
+            {{ configuredLabel }} ·
+            {{ destination.kind === 'bot' ? 'bot token' : 'webhook address' }}
+            <SecretState :set="true" />
             <template v-if="destination.channelId">
               · channel <code>{{ destination.channelId }}</code>
             </template>
@@ -160,11 +166,19 @@ async function remove() {
           </div>
         </div>
         <div v-if="canEdit && !replacing" class="flex gap-2">
-          <Button variant="outline" size="sm" @click="replacing = true"> Replace </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-action="replace-secret"
+            @click="replacing = true"
+          >
+            Replace
+          </Button>
           <Button
             variant="outline"
             size="sm"
             class="text-destructive"
+            data-action="remove-secret"
             @click="confirmRemoveOpen = true"
           >
             Remove
@@ -208,8 +222,13 @@ async function remove() {
               id="notification-destination-address"
               v-model="address"
               type="password"
-              autocomplete="off"
-              placeholder="https://hooks.slack.com/services/…"
+              autocomplete="new-password"
+              data-secret-field="webhookUrl"
+              :placeholder="
+                storedKind === 'webhook'
+                  ? 'Set · replace'
+                  : 'https://hooks.slack.com/services/…'
+              "
             />
             <p class="text-xs text-muted-foreground">
               In Slack: create an app from scratch, turn on
@@ -230,6 +249,7 @@ async function remove() {
             v-model:token="token"
             v-model:channel="channel"
             :current-channel="destination?.channelId"
+            :token-set="storedKind === 'bot'"
           />
           <AgentEventDestinationBotGuide />
         </template>

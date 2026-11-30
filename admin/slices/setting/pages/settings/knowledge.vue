@@ -84,9 +84,16 @@ function readString(name: string): string {
 const enabled = ref<boolean>(readEnabled());
 const ocrEnabled = ref<boolean>(readOcrEnabled());
 const ocrMaxPages = ref<number>(readOcrMaxPages());
+// A secret is write-only for everybody (CLEAN-275): the API answers
+// `secret: true` with no value. Its field starts empty, keeps the stored value
+// when saved empty and is replaced by what is typed; Remove clears it.
+function isSecret(f: ITextField): boolean {
+  return f.type === 'password' || settingStore.get(SETTING_GROUP, f.name)?.secret === true;
+}
+
 const values = reactive<Record<string, string>>({});
 for (const f of TEXT_FIELDS) {
-  values[f.name] = readString(f.name);
+  values[f.name] = isSecret(f) ? '' : readString(f.name);
 }
 const chatCredentialId = ref<string>(readString('chat_credential_id'));
 const embeddingCredentialId = ref<string>(readString('embedding_credential_id'));
@@ -108,6 +115,26 @@ function credentialLabel(c: ILlmCredentialData): string {
 const saving = ref(false);
 const savedAt = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
+const removing = ref<string | null>(null);
+
+/** Clears a stored secret: DELETE /settings/knowledge/:name. */
+async function onRemoveSecret(f: ITextField): Promise<void> {
+  removing.value = f.name;
+  errorMessage.value = null;
+  try {
+    await settingStore.remove(SETTING_GROUP, f.name);
+    values[f.name] = '';
+  } catch (err: unknown) {
+    const e = err as {
+      response?: { data?: { message?: string } };
+      message?: string;
+    };
+    errorMessage.value =
+      e?.response?.data?.message ?? e?.message ?? 'Remove failed';
+  } finally {
+    removing.value = null;
+  }
+}
 
 async function onSave(): Promise<void> {
   if (
@@ -160,6 +187,12 @@ async function onSave(): Promise<void> {
 
     for (const f of TEXT_FIELDS) {
       const next = values[f.name] ?? '';
+      if (isSecret(f)) {
+        if (next.trim()) {
+          tasks.push(settingStore.upsert(SETTING_GROUP, f.name, next, 'string'));
+        }
+        continue;
+      }
       const current = settingStore.get(SETTING_GROUP, f.name)?.value;
       if (next !== (typeof current === 'string' ? current : '')) {
         tasks.push(settingStore.upsert(SETTING_GROUP, f.name, next, 'string'));
@@ -191,6 +224,9 @@ async function onSave(): Promise<void> {
     }
 
     await Promise.all(tasks);
+    for (const f of TEXT_FIELDS) {
+      if (isSecret(f)) values[f.name] = '';
+    }
     savedAt.value = formatClockSeconds(new Date());
   } catch (err: unknown) {
     const e = err as {
@@ -365,17 +401,53 @@ async function onSave(): Promise<void> {
       </CardHeader>
       <CardContent class="grid max-w-xl gap-4">
         <div v-for="field in TEXT_FIELDS" :key="field.name" class="grid gap-2">
-          <Label :for="`knowledge-${field.name}`">{{ field.label }}</Label>
-          <Input
-            :id="`knowledge-${field.name}`"
-            v-model="values[field.name]"
-            :type="field.type ?? 'text'"
-            :placeholder="field.placeholder"
-            :autocomplete="field.type === 'password' ? 'new-password' : 'off'"
-            spellcheck="false"
-            data-1p-ignore
-            data-lpignore="true"
-          />
+          <template v-if="isSecret(field)">
+            <div class="flex items-center justify-between gap-2">
+              <Label :for="`knowledge-${field.name}`">{{ field.label }}</Label>
+              <SecretState :set="settingStore.isSet(SETTING_GROUP, field.name)" />
+            </div>
+            <div class="flex items-center gap-2">
+              <Input
+                :id="`knowledge-${field.name}`"
+                v-model="values[field.name]"
+                type="password"
+                :placeholder="
+                  settingStore.isSet(SETTING_GROUP, field.name)
+                    ? 'Set · replace'
+                    : (field.placeholder ?? 'Not set')
+                "
+                autocomplete="new-password"
+                :data-secret-field="`${SETTING_GROUP}.${field.name}`"
+                spellcheck="false"
+                data-1p-ignore
+                data-lpignore="true"
+              />
+              <Button
+                v-if="settingStore.isSet(SETTING_GROUP, field.name)"
+                type="button"
+                variant="outline"
+                size="sm"
+                data-action="remove-secret"
+                :disabled="removing === field.name"
+                @click="onRemoveSecret(field)"
+              >
+                {{ removing === field.name ? 'Removing…' : 'Remove' }}
+              </Button>
+            </div>
+          </template>
+          <template v-else>
+            <Label :for="`knowledge-${field.name}`">{{ field.label }}</Label>
+            <Input
+              :id="`knowledge-${field.name}`"
+              v-model="values[field.name]"
+              :type="field.type ?? 'text'"
+              :placeholder="field.placeholder"
+              autocomplete="off"
+              spellcheck="false"
+              data-1p-ignore
+              data-lpignore="true"
+            />
+          </template>
           <p v-if="field.description" class="text-xs text-muted-foreground">
             {{ field.description }}
           </p>

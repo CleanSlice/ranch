@@ -58,12 +58,13 @@ function onCancel() {
       <fieldset :disabled="locked" class="contents">
       <LlmItemForm
         :read-only="locked"
+        :api-key-set="credential.apiKeySet"
         :initial-values="{
           provider: credential.provider,
           model: credential.model,
           fallbackModel: credential.fallbackModel ?? undefined,
           label: credential.label ?? undefined,
-          apiKey: credential.apiKey,
+          apiKey: '',
           status: credential.status,
           supportsChat: credential.supportsChat,
           supportsEmbedding: credential.supportsEmbedding,

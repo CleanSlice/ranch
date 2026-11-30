@@ -68,7 +68,13 @@ export interface IAgentLogSummary {
 
 export interface IAgentEnvVar {
   name: string;
-  value: string;
+  /** The value; null when it is withheld. */
+  value: string | null;
+  /**
+   * A secret (or a name not filed as shown): its value is not returned, to
+   * anybody, the Owner included (CLEAN-275). The pod still receives it.
+   */
+  withheld: boolean;
 }
 
 export interface IAgentData {

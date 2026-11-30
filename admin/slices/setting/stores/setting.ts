@@ -1,9 +1,14 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
-import type { ISettingData, SettingService, SettingValueTypes } from '#setting/domain';
+import type {
+  IGithubTokenCheck,
+  ISettingData,
+  SettingService,
+  SettingValueTypes,
+} from '#setting/domain';
 
 // Re-export the domain types so consumers importing them from
 // `#setting/stores/setting` keep working.
-export type { ISettingData, SettingValueTypes } from '#setting/domain';
+export type { IGithubTokenCheck, ISettingData, SettingValueTypes } from '#setting/domain';
 
 const getService = createServiceGetter<SettingService>('$settingService');
 
@@ -49,5 +54,18 @@ export const useSettingStore = defineStore('setting', () => {
     );
   }
 
-  return { settings, fetchAll, get, getValue, upsert, remove };
+  /**
+   * Whether a secret setting holds a value. Its value is write-only
+   * (CLEAN-275): a page can say "set" or "not set", never what it is.
+   */
+  function isSet(group: string, name: string): boolean {
+    return get(group, name)?.set === true;
+  }
+
+  /** Not an entity: a one-off answer about the stored PAT, kept by the caller. */
+  function checkGithubToken(): Promise<IGithubTokenCheck> {
+    return getService().checkGithubToken();
+  }
+
+  return { settings, fetchAll, get, getValue, isSet, upsert, remove, checkGithubToken };
 });

@@ -86,7 +86,6 @@ export class AgentEventMapper {
     return {
       configured: dto.configured === true,
       kind: dto.kind === 'bot' || dto.kind === 'webhook' ? dto.kind : null,
-      hint: dto.hint ?? null,
       channelId: dto.channelId ?? null,
       environment: dto.environment ?? null,
       apiReplicas: dto.apiReplicas ?? 1,

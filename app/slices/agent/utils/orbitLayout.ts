@@ -255,6 +255,40 @@ export function ringTurn(count: number, innerAngles: readonly number[]): number 
   return best;
 }
 
+/**
+ * A curve from one point to another that gets wider as it goes: the outline
+ * of a quadratic curve through `q`, `w0` wide at the start and `w1` at the
+ * end, as an SVG path. Drawn filled, it says which way something goes by its
+ * form alone, with no arrow to read and no motion to wait for (RANCH-3).
+ */
+export function taperedCurve(
+  a: { x: number; y: number },
+  q: { x: number; y: number },
+  b: { x: number; y: number },
+  w0: number,
+  w1: number,
+  steps = 14,
+): string {
+  const left: string[] = [];
+  const right: string[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const u = 1 - t;
+    const x = u * u * a.x + 2 * u * t * q.x + t * t * b.x;
+    const y = u * u * a.y + 2 * u * t * q.y + t * t * b.y;
+    // The curve's direction here, turned a quarter: the way to its edge.
+    const dx = 2 * u * (q.x - a.x) + 2 * t * (b.x - q.x);
+    const dy = 2 * u * (q.y - a.y) + 2 * t * (b.y - q.y);
+    const length = Math.hypot(dx, dy) || 1;
+    const half = (w0 + (w1 - w0) * t) / 2;
+    const nx = (-dy / length) * half;
+    const ny = (dx / length) * half;
+    left.push(`${(x + nx).toFixed(1)} ${(y + ny).toFixed(1)}`);
+    right.push(`${(x - nx).toFixed(1)} ${(y - ny).toFixed(1)}`);
+  }
+  return `M ${left.join(' L ')} L ${right.reverse().join(' L ')} Z`;
+}
+
 /** A drawn connection between two placed agents. */
 export interface OrbitLink {
   from: string;

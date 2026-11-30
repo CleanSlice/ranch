@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
-import { orbitLayout, orbitLinks } from '#agent/utils/orbitLayout';
+import { orbitLayout, orbitLinks, taperedCurve } from '#agent/utils/orbitLayout';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
 import { kindMeta } from '#agent/utils/activityKinds';
 import { ownerMark, type OwnerMarkTypes } from '#agent/utils/agentOwnership';
@@ -228,6 +228,49 @@ const linkPaths = computed(() => {
   return out;
 });
 
+// Questions between agents that are open right now (RANCH-3), over the
+// lines. Each is a shape that widens from the asking agent to the asked one,
+// so the direction reads from its form and does not wait for anything to
+// move; a spark travels the same way where motion is allowed. Two agents
+// with no line between them get the shape all the same: the question is
+// real whether or not the map knew they could talk. One that was refused or
+// failed is steady and red for a moment. A question whose other end the
+// viewer may not know has no `to`, and nothing is drawn for it.
+const EXCHANGE_THIN = 1.2;
+const EXCHANGE_WIDE = 7;
+const { paused: motionPaused } = useMotionPref();
+const exchangePaths = computed(() => {
+  const { cx, cy } = geometry.value;
+  const byId = new Map<string, PlacedNode>();
+  for (const node of nodes.value) byId.set(node.id, node);
+  const out: Array<{
+    id: string;
+    from: string;
+    to: string;
+    look: 'open' | 'failed';
+    shape: string;
+    path: string;
+  }> = [];
+  for (const exchange of activityStore.drawnExchanges) {
+    if (!exchange.to) continue;
+    const a = byId.get(exchange.from);
+    const b = byId.get(exchange.to);
+    if (!a || !b) continue;
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const q = { x: mx + (cx - mx) * LINK_BEND, y: my + (cy - my) * LINK_BEND };
+    out.push({
+      id: exchange.id,
+      from: exchange.from,
+      to: exchange.to,
+      look: exchange.look,
+      shape: taperedCurve(a, q, b, EXCHANGE_THIN, EXCHANGE_WIDE),
+      path: `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`,
+    });
+  }
+  return out;
+});
+
 const hasSearchMiss = computed(
   () => !!term.value && nodes.value.length > 0 && !nodes.value.some((n) => n.match),
 );
@@ -317,6 +360,31 @@ function onKeydown(event: KeyboardEvent) {
           />
           <circle v-if="link.lit && !reduceMotion && !link.dim" r="2.6" fill="#f5a16b">
             <animateMotion :path="link.d" dur="2.6s" repeatCount="indefinite" />
+          </circle>
+        </template>
+      </g>
+      <!-- Open questions between agents, above the lines they travel. -->
+      <g v-if="exchangePaths.length" data-orbit-exchanges>
+        <template v-for="exchange in exchangePaths" :key="exchange.id">
+          <path
+            :d="exchange.shape"
+            :fill="exchange.look === 'failed' ? '#e5645b' : '#d9b8f0'"
+            fill-opacity="0.92"
+            :stroke="exchange.look === 'failed' ? '#e5645b' : '#d9b8f0'"
+            stroke-width="0.6"
+            stroke-linejoin="round"
+            data-orbit-exchange
+            :data-look="exchange.look"
+            :data-from="exchange.from"
+            :data-to="exchange.to"
+          />
+          <circle
+            v-if="exchange.look === 'open' && !motionPaused"
+            r="3"
+            fill="#ffffff"
+            data-orbit-exchange-spark
+          >
+            <animateMotion :path="exchange.path" dur="1.6s" repeatCount="indefinite" />
           </circle>
         </template>
       </g>

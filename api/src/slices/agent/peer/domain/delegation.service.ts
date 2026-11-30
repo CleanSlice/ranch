@@ -173,6 +173,20 @@ export class DelegationService {
     });
 
     this.publish(input.callerAgentId, turn, row, masked);
+    // The fact of the question, for the list and the map (RANCH-3): who
+    // asked whom and in whose conversation. Never the task or the reason.
+    const exchange = {
+      id: row.id,
+      from: input.callerAgentId,
+      to: peer.origin === PeerOrigins.Internal ? peer.peerAgentId : null,
+      clientId: turn?.clientId ?? null,
+      masked,
+    };
+    this.hub.noteExchange({
+      ...exchange,
+      status: 'open',
+      lastsMs: timeoutMs + HANDOVER_SLACK_SECONDS * 1000,
+    });
 
     const startedAt = Date.now();
     let status: DelegationStatus = DelegationStatuses.Failed;
@@ -274,6 +288,17 @@ export class DelegationService {
     }
 
     const durationMs = Date.now() - startedAt;
+    // Said before the row is finished: a write that fails must not leave a
+    // line lit on somebody's map.
+    this.hub.noteExchange({
+      ...exchange,
+      status:
+        status === DelegationStatuses.Answered
+          ? 'answered'
+          : status === DelegationStatuses.Rejected
+            ? 'refused'
+            : 'failed',
+    });
     const finished = await this.delegations.finish(row.id, {
       status,
       errorCode: errorCode ?? null,

@@ -1139,7 +1139,7 @@ export type ArchiveTranscriptResponseDto = {
 export type AgentActivityDto = {
   agentId: string;
   /**
-   * waiting | analysing | writing | new_reply | unfinished. A console shows a kind it does not know as general work.
+   * waiting | analysing | writing | asking | new_reply | unfinished. A console shows a kind it does not know as general work.
    */
   kind: string;
   /**
@@ -1148,11 +1148,35 @@ export type AgentActivityDto = {
   since: string;
 };
 
+export type AgentExchangeDto = {
+  id: string;
+  /**
+   * The asking agent.
+   */
+  from: string;
+  /**
+   * The asked agent; null where it is outside this installation or the caller does not reach it.
+   */
+  to: string | null;
+  /**
+   * open | answered | refused | failed | closed. A snapshot lists open ones only.
+   */
+  status: string;
+  /**
+   * True when it was asked in the caller own conversation. False for an Owner or Admin who manages both agents: the fact, and nothing of whose conversation it is.
+   */
+  own: boolean;
+};
+
 export type ActivitySnapshotDto = {
   /**
    * Only agents the caller reaches, and only those with something to report. An idle fleet answers with an empty list.
    */
   agents: Array<AgentActivityDto>;
+  /**
+   * Open questions between agents the caller may see. Never the task, the reason or the answer.
+   */
+  exchanges: Array<AgentExchangeDto>;
   /**
    * The server clock of this answer, ISO 8601.
    */

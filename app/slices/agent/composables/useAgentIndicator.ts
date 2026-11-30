@@ -113,15 +113,29 @@ export function useAgentIndicator(
     if (waiting) clearTimeout(waiting);
   });
 
+  // Another agent, as far as this viewer may know it: the server sends an id
+  // only for an agent the viewer reaches, and the name is the one the agent
+  // list already has. No id, or an agent that is not in the list: no name.
+  const peerOf = (agentId: string | null) => ({
+    agentId,
+    name: agentId ? (agentStore.byId(agentId)?.name ?? null) : null,
+  });
+
   const indicator = computed(() => {
     const agent = id.value ? agentStore.byId(id.value) : undefined;
+    // Questions between agents (RANCH-3): the one this agent has open in the
+    // person's own conversation, and the agent whose question it answers.
+    const asked = id.value ? activityStore.askedBy(id.value) : null;
+    const asker = id.value ? activityStore.askerOf(id.value) : null;
     return indicatorFor({
+      asking: asked?.look === 'open' ? peerOf(asked.exchange.to) : null,
+      askFailed: asked?.look === 'failed' ? peerOf(asked.exchange.to) : null,
       lifecycle: agent?.status,
       local: openHere.value
         ? { phase: shown.value.phase, since: shown.value.startedAt }
         : null,
       feed: toValue(options.feed) ?? (id.value ? activityStore.forAgent(id.value) : null),
-      answering: null,
+      answering: asker ? peerOf(asker) : null,
     });
   });
 

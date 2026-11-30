@@ -27,6 +27,7 @@ Rules:
 - `agents` lists only agents the caller reaches and only those with something to report. An idle fleet answers with two empty arrays.
 - A state is computed from the caller's own conversation (`channel = 'bridle'`, the caller's chat identity). No parameter widens that.
 - `exchanges` holds the open ones the caller may see: asked in their own conversation, or, for Owner and Admin, between two agents they reach. `to` is null where the asked agent is external or not visible to the caller.
+- As built (RANCH-3): an entry of `agents` carries no `peer`. The console takes the asked agent from the matching entry of `exchanges` and its name from the agent list it already holds, so the server sends no agent name here.
 - No text of a message, a step, a task or an answer appears anywhere in the response.
 - The cost is three indexed reads and one pass over the hub's open turns for this person, whatever the size of the fleet.
 
@@ -39,7 +40,7 @@ Server to client:
 | Event | Payload | Sent when |
 |-------|---------|-----------|
 | `activity` | `{ agentId, kind, since, peer }`, `kind: null` to clear | the state of that agent for this person changes |
-| `exchange` | `{ id, from, to, status, own }` | an exchange this person may see opens or closes |
+| `exchange` | `{ id, from, to, status, own }`, `status` one of `open`, `answered`, `refused`, `failed`, `closed` | an exchange this person may see opens or closes; `closed` when its turn ended before an outcome was known |
 | `resync` | none | the server cannot vouch for what it sent (after its own restart); the client fetches the snapshot |
 
 Client to server: nothing. The client fetches `GET /me/activity` on connect and on every reconnect.

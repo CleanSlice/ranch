@@ -67,6 +67,7 @@ const TABLE: readonly IActivityKindMeta[] = [
   row('needs_you', 40, 'turn.needs_you', true, 'you', 'mark', false),
   row('waiting_decision', 50, 'turn.waiting_decision', false, 'muted', 'thin', false),
   row('new_reply', 60, 'turn.new_reply', true, 'work', 'dot', false),
+  row('ask_failed', 65, 'turn.ask_failed', false, 'bad', 'dotted', false),
   row('asking', 70, 'turn.asking', false, 'work', 'dotted', true),
   row('writing', 80, 'turn.writing', false, 'work', 'solid', true),
   row('analysing', 90, 'turn.working', false, 'work', 'dotted', true),

@@ -45,6 +45,13 @@ export interface IIndicatorInput {
   feed: IFeedActivity | null;
   /** Set while another agent's question to this one is open. */
   answering: IActivityPeer | null;
+  /**
+   * Set while a question this agent asked in the viewer's own conversation
+   * is open (RANCH-3): whom it asked, as far as the viewer may know.
+   */
+  asking?: IActivityPeer | null;
+  /** Set for a short time after such a question was refused or failed. */
+  askFailed?: IActivityPeer | null;
 }
 
 export interface IIndicator {
@@ -71,7 +78,8 @@ function build(
   const named = peer?.name ? peer.name : null;
   // A peer is named only where the viewer may see it; otherwise the same
   // state is said without a name.
-  const wantsName = meta.kind === 'asking' || meta.kind === 'answering';
+  const wantsName =
+    meta.kind === 'asking' || meta.kind === 'answering' || meta.kind === 'ask_failed';
   return {
     kind: meta.kind === 'generic' ? kind : meta.kind,
     labelKey: wantsName && !named ? `${meta.labelKey}_unnamed` : meta.labelKey,
@@ -97,8 +105,33 @@ function build(
  *     shown: it is on the screen;
  *  4. another agent's open question to this one;
  *  5. nothing.
+ *
+ * Over that, a question this agent has open to another agent: work that
+ * waits on somebody else is "asking", and one that was just refused says
+ * so. Neither hides anything the person has to act on.
  */
 export function indicatorFor(input: IIndicatorInput): IIndicator | null {
+  const base = baseIndicator(input);
+  if (input.lifecycle !== undefined && input.lifecycle !== 'running') return base;
+  const peer = input.asking ?? input.askFailed ?? null;
+  if (!peer) return base;
+  if (base && !WORK_KINDS.has(base.kind)) return base;
+  const kind = input.asking ? 'asking' : 'ask_failed';
+  return build(kind, base?.since ?? null, peer, base?.source === 'local' ? 'local' : 'feed');
+}
+
+/** Kinds a question to another agent may speak over: work, or nothing at all. */
+const WORK_KINDS = new Set([
+  'waiting',
+  'analysing',
+  'writing',
+  'quiet',
+  'asking',
+  'answering',
+  'generic',
+]);
+
+function baseIndicator(input: IIndicatorInput): IIndicator | null {
   if (input.lifecycle !== undefined && input.lifecycle !== 'running') return null;
 
   if (input.local) {

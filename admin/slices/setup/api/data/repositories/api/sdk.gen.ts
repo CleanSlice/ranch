@@ -2193,7 +2193,7 @@ export class BridleService {
 
 export class ActivityService {
   /**
-   * What each agent is doing in the caller own conversation with it (CLEAN-285): working (waiting, analysing, writing), a reply the caller has not seen, or a turn that was not finished. Nothing of another person conversation is in the answer, whatever the role, and no text of a message or a step. The console reads this when it connects to the feed and after every reconnect.
+   * What each agent is doing in the caller own conversation with it (CLEAN-285): working (waiting, analysing, writing), a reply the caller has not seen, or a turn that was not finished. Nothing of another person conversation is in the answer, whatever the role, and no text of a message or a step. With it, the open questions between agents the caller may see (RANCH-3): those asked in their own conversation and, for an Owner or Admin who manages both agents, the fact that the two are talking, with nothing of whose conversation it is. The console reads this when it connects to the feed and after every reconnect.
    */
   public static getMyActivity<ThrowOnError extends boolean = false>(
     options?: Options<GetMyActivityData, ThrowOnError>,

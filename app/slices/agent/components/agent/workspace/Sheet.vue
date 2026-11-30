@@ -135,7 +135,10 @@ const turnWord = computed<{ key: string; params: Record<string, string> } | null
   const shown = indicator.value;
   if (!shown) return null;
   // A step's text is the agent's and is shown as received, not as a key.
-  if (turn.value.phase === 'step' && turn.value.stepLabel) return null;
+  // Except while the step is a question to another agent (RANCH-3): then the
+  // line says who is being asked, like the row and the map do.
+  const aboutPeer = shown.kind === 'asking' || shown.kind === 'ask_failed';
+  if (turn.value.phase === 'step' && turn.value.stepLabel && !aboutPeer) return null;
   if (turn.value.phase === 'sending_slow') {
     return { key: 'sheet.phase_sending_slow', params: {} };
   }
@@ -322,7 +325,14 @@ const failedKey = computed(() => {
           :aria-label="$t('sheet.turn_line')"
         >
           <span :key="turn.phase" class="agent-sheet__turn-flip flex min-w-0 items-baseline gap-1.5">
-            <span v-if="turnWord" class="shrink-0 uppercase" data-turn-word>
+            <!-- May shorten with an ellipsis: with another agent's name in
+                 it the line can be longer than the room beside the toolbar. -->
+            <span
+              v-if="turnWord"
+              class="min-w-0 truncate uppercase"
+              :title="$t(turnWord.key, turnWord.params)"
+              data-turn-word
+            >
               {{ $t(turnWord.key, turnWord.params) }}
             </span>
             <!-- The agent's own words: shown as received, never translated,

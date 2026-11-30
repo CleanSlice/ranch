@@ -9,6 +9,7 @@ import {
   IBridleAgentEvent,
   IHubTurn,
   IHubTurnChange,
+  IHubExchange,
 } from '../domain/bridle.gateway';
 import type {
   IBridleHealthData,
@@ -351,6 +352,20 @@ export class BridleGateway extends IBridleGateway {
       });
     }
     return expired;
+  }
+
+  // ── Questions between agents (RANCH-3) ──
+  // Passed on and not kept: the delegation's row is the record, and the
+  // activity feed holds what is open for as long as it shows it.
+
+  private readonly exchangeChanges = new Subject<IHubExchange>();
+
+  get exchangeChanges$(): Observable<IHubExchange> {
+    return this.exchangeChanges.asObservable();
+  }
+
+  noteExchange(exchange: IHubExchange): void {
+    this.exchangeChanges.next(exchange);
   }
 
   /**

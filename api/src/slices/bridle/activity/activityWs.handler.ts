@@ -13,7 +13,8 @@ import {
   type IConsoleSession,
 } from '../domain/chatIdentity';
 import { ConsoleReachService } from '../domain/consoleReach.service';
-import { ActivityService } from './activity.service';
+import { ActivityService, type IExchangeChange } from './activity.service';
+import { exchangeViewOf, seesLinks } from './exchangeView';
 
 /**
  * The personal feed (CLEAN-285): one socket per open console, on which a
@@ -36,6 +37,7 @@ export class ActivityWsHandler
 
   private readonly logger = new Logger(ActivityWsHandler.name);
   private subscription: Subscription | undefined;
+  private exchangeSubscription: Subscription | undefined;
   private stopListening: (() => void) | undefined;
   /** Every socket of the feed, by socket id. */
   private readonly open = new Map<string, Socket>();
@@ -50,6 +52,9 @@ export class ActivityWsHandler
     this.subscription = this.activity.changes$.subscribe((change) => {
       void this.send(change.clientId, change.agentId, change.activity);
     });
+    this.exchangeSubscription = this.activity.exchanges$.subscribe(
+      (exchange) => void this.sendExchange(exchange),
+    );
     // An account that lost its access loses the feed with it.
     this.stopListening = this.reach.onRemoved((userId) => {
       for (const socket of this.open.values()) {
@@ -61,6 +66,7 @@ export class ActivityWsHandler
 
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
+    this.exchangeSubscription?.unsubscribe();
     this.stopListening?.();
   }
 
@@ -87,6 +93,34 @@ export class ActivityWsHandler
     client.data = { clientId: identity.clientId, session };
     this.open.set(client.id, client);
     client.on('disconnect', () => this.open.delete(client.id));
+  }
+
+  /**
+   * A question between agents, to every socket whose person may see it and
+   * as far as they may (`exchangeView.ts`): the conversation's own person,
+   * and an Owner or Admin who manages both agents. Asked per socket: what a
+   * person reaches is their own account's business.
+   */
+  private async sendExchange(exchange: IExchangeChange): Promise<void> {
+    for (const socket of this.open.values()) {
+      const session = socket.data?.session as IConsoleSession | undefined;
+      const clientId = socket.data?.clientId as string | undefined;
+      if (!session || !clientId) continue;
+      try {
+        const view = await exchangeViewOf(exchange, {
+          clientId,
+          seesLinks: seesLinks(session.role),
+          reaches: (agentId) => this.reach.admits(session, agentId),
+          manages: (agentId) => this.reach.manages(session, agentId),
+        });
+        if (view) socket.emit('exchange', view);
+      } catch (err) {
+        this.logger.warn(
+          'exchange frame skipped: ' +
+            (err instanceof Error ? err.message : String(err)),
+        );
+      }
+    }
   }
 
   /**

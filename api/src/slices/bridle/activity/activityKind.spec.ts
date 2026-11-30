@@ -43,6 +43,22 @@ describe('activityOf', () => {
     expect(asked(10 * 60_000)?.kind).toBe('unfinished');
   });
 
+  it('a turn with a question to another agent open is asking, whatever its phase', () => {
+    const turn = { phase: 'analysing' as const, since: NOW - 4000 };
+    expect(activityOf({ ...base, turn, asking: true })).toEqual({
+      agentId: 'a1',
+      kind: 'asking',
+      since: NOW - 4000,
+    });
+    expect(
+      activityOf({ ...base, turn: { ...turn, phase: 'writing' }, asking: true })?.kind,
+    ).toBe('asking');
+  });
+
+  it('an open question without an open turn is not a state', () => {
+    expect(activityOf({ ...base, asking: true })).toBeNull();
+  });
+
   it('a conversation whose last speaker is unknown says nothing', () => {
     expect(
       activityOf({ ...base, unseen: { lastRole: null, lastMessageAt: NOW - 500_000 } }),

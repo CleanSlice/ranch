@@ -136,6 +136,13 @@ const updatedRelative = computed(() => relativeTime(props.agent.updatedAt));
 // name the same thing. While there is one, its word stands where the
 // lifecycle word does; with none, the row is as it always was.
 const { indicator } = useAgentIndicator(() => props.agent.id);
+
+// A pencil beside an agent whose message box holds unsent text, so a thought
+// left half-written is not forgotten in another chat.
+const bridleStore = useBridleStore();
+const hasDraft = computed(
+  () => !props.active && bridleStore.hasComposing(props.agent.id),
+);
 const TONE_TEXT: Record<string, string> = {
   work: 'text-[#c9a1e4]',
   you: 'text-primary',
@@ -181,6 +188,18 @@ const TONE_TEXT: Record<string, string> = {
           data-pinned
         >
           <Icon name="pin" :size="12" />
+        </span>
+        <!-- Something was typed for this agent and not sent (CLEAN-285). Not
+             on the open agent: its message box shows the text itself. -->
+        <span
+          v-if="hasDraft"
+          class="shrink-0 text-muted-foreground"
+          role="img"
+          :title="$t('rail.draft')"
+          :aria-label="$t('rail.draft')"
+          data-draft-mark
+        >
+          <Icon name="pencil" :size="12" />
         </span>
         <span
           v-if="agent.isAdmin"

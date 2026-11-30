@@ -131,7 +131,7 @@
 
 ### Tests for User Story 4
 
-- [ ] T037 [P] [US4] Write `api/src/slices/bridle/domain/turnPhase.spec.ts`: `waiting` from `awaitingSince` alone, `analysing` with an active turn id, `writing` with an open stream, `null` otherwise
+- [X] T037 [P] [US4] Write `api/src/slices/bridle/domain/turnPhase.spec.ts`: `waiting` from `awaitingSince` alone, `analysing` with an active turn id, `writing` with an open stream, `null` otherwise
 - [ ] T038 [P] [US4] Extend `api/src/slices/bridle/data/bridle.gateway.spec.ts`: a turn change is emitted only when the phase differs from the last one emitted, never for a stream frame; a channel whose turn is open is kept past its expiry and deleted after the turn closes; a `peer:` conversation emits nothing
 - [ ] T039 [P] [US4] Extend `api/src/slices/chat/data/chat.gateway.spec.ts` and `api/src/slices/chat/myChat.controller.spec.ts`: `markSeen` only moves forward and only on the caller's own row, answers 204 with no row, 404 for an agent the caller does not reach
 - [ ] T040 [P] [US4] Write `api/src/slices/activity/domain/activityKind.spec.ts`: each kind of data-model.md from plain facts, the urgency order, `needs_you` for a manager and `waiting_decision` for anyone else

@@ -45,3 +45,6 @@ export interface IUpdateMcpServerData {
   oauthClientId?: string | null;
   enabled?: boolean;
 }
+
+/** What of a server is write-only: never in an answer (CLEAN-275). */
+export const MCP_SERVER_SECRET_FIELDS = ['authValue', 'oauthClientId'] as const;

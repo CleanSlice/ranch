@@ -91,7 +91,6 @@ const view = (configured = true) => ({
   channelId: null as string | null,
   environment: null as string | null,
   apiReplicas: 1,
-  hint: configured ? 'CRET' : null,
   updatedBy: configured ? 'user-1' : null,
   updatedAt: configured ? at : null,
   consoleLinks: true,
@@ -343,7 +342,6 @@ describe('AgentEventTool — reading', () => {
     expect(result.destination).toEqual({
       configured: true,
       kind: 'webhook',
-      hint: 'CRET',
       channelId: null,
       environment: null,
       apiReplicas: 1,
@@ -425,6 +423,9 @@ describe('AgentEventTool — the destination', () => {
     );
 
     expect(text).toContain('stop sending agent failure notifications');
+    // CLEAN-275: the sentence names the kind, never a piece of the secret.
+    expect(text).toContain('the webhook');
+    expect(text).not.toContain('CRET');
     expect(destinations.remove).not.toHaveBeenCalled();
   });
 
@@ -479,6 +480,9 @@ describe('AgentEventTool — no result carries the address', () => {
     for (const result of results) {
       expect(textOf(result)).not.toContain('SECRETSECRET');
       expect(textOf(result)).not.toContain('webhookUrl');
+      // Not even the last four characters (the old hint).
+      expect(textOf(result)).not.toContain('CRET');
+      expect(textOf(result)).not.toContain('hint');
     }
   });
 });
@@ -520,7 +524,6 @@ describe('AgentEventTool — the bot destination', () => {
       ...view(),
       kind: 'bot',
       channelId: 'C0123456789',
-      hint: 'CRET',
     });
 
     const destination = jsonOf(

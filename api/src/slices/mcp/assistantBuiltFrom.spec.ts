@@ -1273,16 +1273,40 @@ describe('an Admin cannot take over the key an ingredient is found by', () => {
   });
 });
 
-// ── Reading is not changing, except for a secret ─────────────
+// ── Reading is not changing, and a stored secret is read by nobody ──
 
+/**
+ * CLEAN-271 withheld the secrets of the assistant's ingredients from an
+ * Admin and showed them to the Owner. CLEAN-275 retired that exception: a
+ * stored secret is write-only for everybody, so an agent that shares an
+ * ingredient with the assistant is read like any other, by anybody.
+ */
 describe('get_agent_env of an agent that shares an ingredient with the assistant', () => {
   const SERVER_KEY = 'key-of-mcp-owner-tools';
-  const servers = (said: string) => {
-    const env = JSON.parse(said) as { name: string; value: string }[];
-    return Buffer.from(
-      env.find((e) => e.name === 'MCP_SERVERS_B64')!.value,
-      'base64',
-    ).toString('utf8');
+  const ALPHA_SERVER_KEY = 'key-of-mcp-alpha-tools';
+  type Entry = { name: string; value: string | null; withheld: boolean };
+  const entries = (said: string) => JSON.parse(said) as Entry[];
+  const servers = (said: string) =>
+    JSON.parse(
+      Buffer.from(
+        entries(said).find((e) => e.name === 'MCP_SERVERS_B64')!.value!,
+        'base64',
+      ).toString('utf8'),
+    ) as { id: string; authValueSet: boolean; authValue?: unknown }[];
+  /** No key and no server credential anywhere in the answer, decoded or not. */
+  const expectNoSecret = (said: string) => {
+    const decoded = JSON.stringify(servers(said));
+    for (const secret of ['sk-of-llm-ranch', SERVER_KEY, ALPHA_SERVER_KEY]) {
+      expect(said).not.toContain(secret);
+      expect(said).not.toContain(Buffer.from(secret).toString('base64'));
+      expect(decoded).not.toContain(secret);
+    }
+    expect(decoded).not.toContain('"authValue"');
+    expect(entries(said).find((e) => e.name === 'LLM_API_KEY')).toEqual({
+      name: 'LLM_API_KEY',
+      value: null,
+      withheld: true,
+    });
   };
 
   beforeEach(async () => {
@@ -1295,30 +1319,160 @@ describe('get_agent_env of an agent that shares an ingredient with the assistant
     ]);
   });
 
-  it('an Admin is shown the agent’s env without the credential of the server the assistant is handed', async () => {
+  it('an Admin gets no key and no server credential, the assistant’s or the agent’s own; the servers are listed with authValueSet', async () => {
     const said = await asAdmin('get_agent_env', { id: ALPHA });
-    expect(said).not.toContain('sk-of-llm-ranch');
-    expect(servers(said)).not.toContain(SERVER_KEY);
-    expect(servers(said)).toContain('(withheld: only the Owner can read it)');
-    // The agent's own server is as the tool always showed it.
-    expect(servers(said)).toContain('key-of-mcp-alpha-tools');
+    expectNoSecret(said);
+    const listed = servers(said);
+    expect(listed.find((s) => s.id === OF_RANCH.mcpServer)).toMatchObject({
+      authValueSet: true,
+    });
+    expect(listed.find((s) => s.id === OF_ALPHA.mcpServer)).toMatchObject({
+      authValueSet: true,
+    });
+    expect(listed.find((s) => s.id === CLEANSLICE_MCP_ID)).toMatchObject({
+      authValueSet: false,
+    });
   });
 
-  it('the Owner is shown it as before', async () => {
-    expect(servers(await asOwner('get_agent_env', { id: ALPHA }))).toContain(
-      SERVER_KEY,
-    );
+  it('the Owner gets exactly what the Admin gets: no exception for the Owner', async () => {
+    const owners = await asOwner('get_agent_env', { id: ALPHA });
+    expectNoSecret(owners);
+    expect(owners).toBe(await asAdmin('get_agent_env', { id: ALPHA }));
   });
 
-  it('a lookup that failed withholds the servers whole', async () => {
+  it('the pod is still built with both: withholding is the answer’s, not the deploy’s', async () => {
+    const alpha = (await world.agents.findById(ALPHA))!;
+    const preview = await world.workflows.previewAgentEnv(alpha);
+    const raw = JSON.stringify(preview);
+    expect(raw).toContain('sk-of-llm-ranch');
+    const b64 = preview.find((e) => e.name === 'MCP_SERVERS_B64')!.value;
+    expect(Buffer.from(b64, 'base64').toString('utf8')).toContain(SERVER_KEY);
+  });
+
+  it('a build lookup that fails changes nothing: the answer does not depend on it', async () => {
+    const before = await asAdmin('get_agent_env', { id: ALPHA });
     buildResolver = {
       ingredients: () => Promise.reject(new Error('database away')),
     };
     const said = await asAdmin('get_agent_env', { id: ALPHA });
-    expect(said).not.toContain(Buffer.from(SERVER_KEY).toString('base64'));
-    expect(said).toContain('(withheld: only the Owner can read it)');
+    expectNoSecret(said);
+    expect(said).toBe(before);
   });
 });
+
+// ── An empty secret keeps the stored one (CLEAN-275) ─────────
+
+/**
+ * Nobody reads a stored secret back any more, so no form or tool call can
+ * resend it: an edit that leaves the field empty, or leaves it out, must
+ * keep the stored value, or saving a label would wipe the key a running
+ * agent uses. Proved on an ordinary agent's pod, byte for byte, and on the
+ * assistant's for the Owner's own edit.
+ */
+describe('an edit that leaves a secret empty keeps it: the agent’s next pod is byte-identical', () => {
+  const ALPHA_KEY = 'sk-of-llm-alpha';
+  const ALPHA_SERVER_KEY = 'key-of-mcp-alpha-tools';
+
+  it('update_llm with apiKey "": nothing to change, the key stays in ALPHA’s pod', async () => {
+    const pod = await world.assembled(ALPHA);
+    expect(pod).toContain(ALPHA_KEY);
+    const said = await asAdmin('update_llm', {
+      id: OF_ALPHA.llmCredential,
+      apiKey: '',
+    });
+    expect(said).toContain('Nothing to change');
+    expect(said).not.toContain(ALPHA_KEY);
+    expect(await world.assembled(ALPHA)).toBe(pod);
+  });
+
+  it('update_llm with the key empty or left out, changing only the label: the key stays', async () => {
+    const pod = await world.assembled(ALPHA);
+    for (const args of [
+      { id: OF_ALPHA.llmCredential, apiKey: '', label: 'Renamed' },
+      { id: OF_ALPHA.llmCredential, label: 'Renamed again' },
+    ]) {
+      const said = await asAdmin('update_llm', args);
+      expect(said).toContain('"changed": [\n    "label"\n  ]');
+      expect(said).toContain('"apiKeySet": true');
+      expect(said).not.toContain(ALPHA_KEY);
+      expect((await world.llms.findById(OF_ALPHA.llmCredential))!.apiKey).toBe(
+        ALPHA_KEY,
+      );
+      expect(await world.assembled(ALPHA)).toBe(pod);
+    }
+  });
+
+  it('update_mcp_server with authValue "": the server still sends the stored credential', async () => {
+    const pod = await world.assembled(ALPHA);
+    expect(pod).not.toContain(ALPHA_SERVER_KEY); // it travels encoded
+    expect(serversOf(pod)).toContain(ALPHA_SERVER_KEY);
+    const said = await asAdmin('update_mcp_server', {
+      id: OF_ALPHA.mcpServer,
+      authValue: '',
+    });
+    expect(said).not.toContain(ALPHA_SERVER_KEY);
+    expect(await world.assembled(ALPHA)).toBe(pod);
+    // With another field beside it: the field moves, the credential stays.
+    await asAdmin('update_mcp_server', {
+      id: OF_ALPHA.mcpServer,
+      authValue: '',
+      description: 'Renamed tools',
+    });
+    expect(serversOf(await world.assembled(ALPHA))).toContain(ALPHA_SERVER_KEY);
+  });
+
+  it('a new key replaces the old one: the pod changes and carries it', async () => {
+    const pod = await world.assembled(ALPHA);
+    await asAdmin('update_llm', {
+      id: OF_ALPHA.llmCredential,
+      apiKey: 'sk-new-alpha-key',
+    });
+    const withKey = await world.assembled(ALPHA);
+    expect(withKey).not.toBe(pod);
+    expect(withKey).toContain('sk-new-alpha-key');
+    expect(withKey).not.toContain(ALPHA_KEY);
+
+    await asAdmin('update_mcp_server', {
+      id: OF_ALPHA.mcpServer,
+      authValue: 'key-new-alpha-tools',
+    });
+    const withServerKey = await world.assembled(ALPHA);
+    expect(withServerKey).not.toBe(withKey);
+    expect(serversOf(withServerKey)).toContain('key-new-alpha-tools');
+    expect(serversOf(withServerKey)).not.toContain(ALPHA_SERVER_KEY);
+  });
+
+  it('the Owner’s edit of the assistant’s credential with the key left empty: its pod is byte-identical too', async () => {
+    const pod = await world.assembled();
+    await asOwner('update_llm', {
+      id: OF_RANCH.llmCredential,
+      apiKey: '',
+      label: 'The assistant’s',
+    });
+    await asOwner('update_mcp_server', {
+      id: OF_RANCH.mcpServer,
+      authValue: '',
+    });
+    expect(await world.assembled()).toBe(pod);
+  });
+
+  // set_agent_channels: the world assembles no channels (ranchWorld has
+  // none), so the bot token's "omitted keeps it" is held by the gateway's
+  // spec and agentChannel.tool.spec.ts, not here.
+});
+
+/** The servers a pod is sent, decoded from MCP_SERVERS_B64. */
+function serversOf(pod: string): string {
+  const submitted = (
+    JSON.parse(pod) as {
+      submitted: { env: { name: string; value: string }[] }[];
+    }
+  ).submitted;
+  return Buffer.from(
+    submitted[0].env.find((e) => e.name === 'MCP_SERVERS_B64')!.value,
+    'base64',
+  ).toString('utf8');
+}
 
 // ── The bulk tools ───────────────────────────────────────────
 

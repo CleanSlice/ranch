@@ -46,6 +46,7 @@ import {
   servingAgentId,
   servingAssistant,
   settingScopeState,
+  withApprovedSettings,
   withLiveSettings,
   type ISettingData,
 } from '#/setting/domain';
@@ -1009,6 +1010,211 @@ describe('a request made for the assistant reads the approved settings', () => {
     );
     // Whether anything is kept back at this instant does not decide it.
     expect(states).toEqual(['approved', 'live']);
+  });
+});
+
+// ── A person reading the settings is shown them live (CLEAN-275) ──
+
+/**
+ * The approved values are what the assistant is deployed and served from.
+ * A person reading the settings, in the console or by asking the assistant,
+ * is none of that: a request that carries the assistant's token is entered
+ * approved by the interceptor, and `list_settings` called through it used
+ * to answer the value kept back for the assistant, not the one the
+ * installation runs on. The reads below say they are a person's
+ * (`readingSettingsAsShown`); the rest of the request stays approved.
+ */
+describe('a person reading the settings is shown the live value, through the assistant or not', () => {
+  const interceptor = new AssistantSettingInterceptor();
+  const through = <T>(req: object, handle: () => Promise<T>): Promise<T> =>
+    lastValueFrom(
+      interceptor.intercept(
+        {
+          getType: () => 'http',
+          switchToHttp: () => ({ getRequest: () => req }),
+        } as unknown as ExecutionContext,
+        { handle: () => defer(handle) },
+      ),
+    ) as Promise<T>;
+  /** What a tool call through the assistant arrives with: its runtime's token. */
+  const assistantsRequest = () => ({
+    user: { sub: `agent:${RANCH}`, email: '', roles: [UserRoleTypes.Owner] },
+    params: {},
+  });
+  const bucketOf = (rows: unknown) =>
+    (rows as ISettingData[]).find(
+      (row) => row.group === 'integrations' && row.name === 's3_bucket',
+    )?.value;
+
+  beforeEach(() =>
+    settingsController.upsert(
+      'integrations',
+      's3_bucket',
+      { value: 'admins-bucket', valueType: 'string' },
+      http(ADMIN),
+    ),
+  );
+
+  it('the bucket is kept back: the assistant is served the approved value, everybody else the live one', async () => {
+    expect(db.pins.has('integrations.s3_bucket')).toBe(true);
+    expect(await approved('integrations', 's3_bucket')).toBe(
+      'approved-integrations-s3_bucket',
+    );
+    expect(await live('integrations', 's3_bucket')).toBe('admins-bucket');
+  });
+
+  it('list_settings and get_setting, with the assistant’s token acting for a person: the live value', async () => {
+    for (const who of [OWNER, ADMIN]) {
+      const [state, listed, one] = await through(
+        assistantsRequest(),
+        async () => [
+          // The interceptor did enter the approved scope for this request.
+          settingScopeState(),
+          text(
+            await rancherTool.listSettings(
+              { group: 'integrations' },
+              null,
+              viaAssistant(who),
+            ),
+          ),
+          text(
+            await settingTool.getSetting(
+              { group: 'integrations', name: 's3_bucket' },
+              null,
+              viaAssistant(who),
+            ),
+          ),
+        ],
+      );
+      expect([who.role, state]).toEqual([who.role, 'approved']);
+      for (const said of [listed, one]) {
+        expect([who.role, said]).toEqual([
+          who.role,
+          expect.stringContaining('admins-bucket'),
+        ]);
+        expect(said).not.toContain('approved-integrations-s3_bucket');
+      }
+      // Every setting, not one group: the same.
+      const all = text(
+        await through(assistantsRequest(), () =>
+          rancherTool.listSettings({}, null, viaAssistant(who)),
+        ),
+      );
+      expect(all).toContain('admins-bucket');
+      expect(all).not.toContain('approved-integrations-s3_bucket');
+    }
+  });
+
+  it('the same reads made inside the approved scope directly: still live, and the scope is left as it was', async () => {
+    await withApprovedSettings(async () => {
+      const said = text(
+        await settingTool.getSetting(
+          { group: 'integrations', name: 's3_bucket' },
+          null,
+          viaAssistant(ADMIN),
+        ),
+      );
+      expect(said).toContain('admins-bucket');
+      expect(settingScopeState()).toBe('approved');
+      expect(await read('integrations', 's3_bucket')).toBe(
+        'approved-integrations-s3_bucket',
+      );
+    });
+  });
+
+  it('the assistant’s own work in that request still reads the approved value: its deploy and its env preview', async () => {
+    const pod = await world.assembled();
+    const assistant = (await world.agents.findById(RANCH))!;
+    const [bucket, assembled, env] = await through(
+      assistantsRequest(),
+      async () => {
+        // A person's read in the same request does not switch it to live.
+        await rancherTool.listSettings({}, null, viaAssistant(OWNER));
+        return [
+          await read('integrations', 's3_bucket'),
+          await world.assembled(),
+          await servingAssistant(true, () =>
+            world.workflows.previewAgentEnv(assistant),
+          ),
+        ] as const;
+      },
+    );
+    expect(bucket).toBe('approved-integrations-s3_bucket');
+    expect(assembled).toBe(pod);
+    expect(env.find((e) => e.name === 'S3_BUCKET')?.value).toBe(
+      'approved-integrations-s3_bucket',
+    );
+    // Outside any request, the deploy path says whom it serves: the same.
+    const preview = await servingAssistant(true, () =>
+      world.workflows.previewAgentEnv(assistant),
+    );
+    expect(preview.find((e) => e.name === 'S3_BUCKET')?.value).toBe(
+      'approved-integrations-s3_bucket',
+    );
+    // An ordinary agent's is the live one.
+    const alpha = (await world.agents.findById(ALPHA))!;
+    const ordinary = await servingAssistant(false, () =>
+      world.workflows.previewAgentEnv(alpha),
+    );
+    expect(ordinary.find((e) => e.name === 'S3_BUCKET')?.value).toBe(
+      'admins-bucket',
+    );
+  });
+
+  it('the settings routes read live, even inside the approved scope and for a request that names the assistant', async () => {
+    const routes = async () => ({
+      all: bucketOf(await settingsController.findAll()),
+      group: bucketOf(await settingsController.findByGroup('integrations')),
+      one: (await settingsController.findByKey('integrations', 's3_bucket'))
+        .value,
+    });
+    const expected = {
+      all: 'admins-bucket',
+      group: 'admins-bucket',
+      one: 'admins-bucket',
+    };
+    expect(await withApprovedSettings(routes)).toEqual(expected);
+    expect(
+      await through({ user: http(OWNER).user, params: { id: RANCH } }, routes),
+    ).toEqual(expected);
+    expect(await through(assistantsRequest(), routes)).toEqual(expected);
+    // And the request's own reads stay approved after them.
+    expect(
+      await withApprovedSettings(async () => {
+        await routes();
+        return read('integrations', 's3_bucket');
+      }),
+    ).toBe('approved-integrations-s3_bucket');
+  });
+
+  it('a secret kept back is shown to nobody: neither the live value nor the approved one', async () => {
+    await settingsController.upsert(
+      'integrations',
+      'bridle_api_key',
+      { value: 'ADMINS-HUB-KEY', valueType: 'string' },
+      http(ADMIN),
+    );
+    const listed = text(
+      await through(assistantsRequest(), () =>
+        rancherTool.listSettings({}, null, viaAssistant(OWNER)),
+      ),
+    );
+    const routed = JSON.stringify(
+      await withApprovedSettings(() => settingsController.findAll()),
+    );
+    for (const said of [listed, routed]) {
+      expect(said).not.toContain('ADMINS-HUB-KEY');
+      expect(said).not.toContain('APPROVED-HUB-KEY');
+      expect(said).not.toContain('APPROVED-SECRET-KEY');
+    }
+    const row = (await withApprovedSettings(() =>
+      settingsController.findByKey('integrations', 'bridle_api_key'),
+    )) as { value: unknown; secret: boolean; set: boolean };
+    expect(row).toMatchObject({ value: null, secret: true, set: true });
+    // The assistant's deploy still gets the approved one.
+    expect(await approved('integrations', 'bridle_api_key')).toBe(
+      'APPROVED-HUB-KEY',
+    );
   });
 });
 

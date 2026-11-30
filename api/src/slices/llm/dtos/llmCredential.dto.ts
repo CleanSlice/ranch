@@ -16,8 +16,11 @@ export class LlmCredentialDto {
   @ApiPropertyOptional()
   label: string | null;
 
-  @ApiProperty()
-  apiKey: string;
+  @ApiProperty({
+    description:
+      'Whether a key is stored. The key itself is write-only: no answer returns it or any part of it (CLEAN-275).',
+  })
+  apiKeySet: boolean;
 
   @ApiProperty({ example: 'active', enum: ['active', 'disabled'] })
   status: string;

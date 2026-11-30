@@ -29,6 +29,7 @@ import { join } from 'path';
 import {
   ForbiddenException,
   NotFoundException,
+  ValidationPipe,
   type ExecutionContext,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -50,6 +51,7 @@ import { ManifestGateway } from '#/agent/templateInstall/data/manifest.gateway';
 import { TemplateInstallService } from '#/agent/templateInstall/domain/templateInstall.service';
 import { TemplateInstallController } from '#/agent/templateInstall/templateInstall.controller';
 import { LlmController } from '#/llm/llm.controller';
+import { UpdateLlmCredentialDto } from '#/llm/dtos/updateLlmCredential.dto';
 import {
   CLEANSLICE_MCP_ID,
   DOCUMENTS_MCP_ID,
@@ -57,6 +59,8 @@ import {
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { McpServerController } from '#/mcpServer/mcpServer.controller';
+import { UpdateMcpServerDto } from '#/mcpServer/dtos/updateMcpServer.dto';
+import { agentEnvAsRead } from '#/workflow/domain/agentEnvAsRead';
 import { KnowledgeController } from '#/reins/knowledge/knowledge.controller';
 import { SourceController } from '#/reins/source/source.controller';
 import { SettingController } from '#/setting/setting.controller';
@@ -65,6 +69,7 @@ import { PaddockScenarioController } from '#/paddock/scenario/scenario.controlle
 import { TemplateExportController } from '#/agent/templateInstall/templateExport.controller';
 import type { AssistantIngredientTypes } from '#/mcp/interfaces/assistant-build.interface';
 import {
+  ALPHA,
   OF_ALPHA,
   OF_RANCH,
   SPARE,
@@ -277,6 +282,10 @@ const FILED: Record<string, Filed> = {
   },
   'DELETE /settings/:group/:name': {
     inMethod: 'the `rancher` group is the Owner’s: assertMayWrite',
+  },
+  'POST /settings/github/check': {
+    exempt:
+      'reads the stored integrations.github_pat to ask GitHub about it; stores nothing and answers no part of the token (CLEAN-275)',
   },
 };
 
@@ -892,55 +901,50 @@ describe('routes that name their resource elsewhere than in the path', () => {
   });
 });
 
-// ── A secret of the assistant's is not sent to anybody but the Owner ──
+// ── A stored secret is sent to nobody, the Owner included (CLEAN-275) ──
 
-describe('the secrets of the assistant’s ingredients are the Owner’s to read', () => {
+describe('a stored secret is write-only, for everybody', () => {
   const KEY = 'sk-of-llm-ranch';
   const SERVER_KEY = 'key-of-mcp-owner-tools';
-  const WITHHELD = '(withheld: only the Owner can read it)';
-  const decoded = (env: { name: string; value: string }[]) =>
+  const decoded = (env: { name: string; value: string | null }[]) =>
     JSON.stringify(env) +
     Buffer.from(
       env.find((e) => e.name === 'MCP_SERVERS_B64')?.value ?? '',
       'base64',
     ).toString('utf8');
 
-  it('GET /llms and /llms/:id: an Admin gets a fixed placeholder for the assistant’s key, and an ordinary key as before', async () => {
+  it('GET /llms and /llms/:id: nobody gets a key, the assistant’s or an ordinary one; each says whether one is set', async () => {
+    // The routes no longer take the viewer: there is nobody to send it to.
     const c = controllers();
-    const list = await c.llms.findAll(req(ADMIN));
-    const one = await c.llms.findById(OF_RANCH.llmCredential, req(ADMIN));
-    expect(JSON.stringify([list, one])).not.toContain(KEY);
-    expect(one).toMatchObject({ apiKey: WITHHELD, assistantDependency: true });
-    expect(
-      await c.llms.findById(OF_ALPHA.llmCredential, req(ADMIN)),
-    ).toMatchObject({ apiKey: 'sk-of-llm-alpha' });
-    // Nobody named is not the Owner.
-    expect(JSON.stringify(await c.llms.findAll())).not.toContain(KEY);
-    expect(
-      await c.llms.findById(OF_RANCH.llmCredential, req(OWNER)),
-    ).toMatchObject({ apiKey: KEY });
+    const list = await c.llms.findAll();
+    const one = await c.llms.findById(OF_RANCH.llmCredential);
+    const ordinary = await c.llms.findById(OF_ALPHA.llmCredential);
+    const said = JSON.stringify([list, one, ordinary]);
+    expect(said).not.toContain(KEY);
+    expect(said).not.toContain('sk-of-llm-alpha');
+    expect(said).not.toContain('"apiKey"');
+    expect(one).toMatchObject({ apiKeySet: true, assistantDependency: true });
+    expect(ordinary).toMatchObject({ apiKeySet: true });
   });
 
-  it('GET /mcp-servers and /mcp-servers/:id: the same for the credential of a server it is handed', async () => {
+  it('GET /mcp-servers and /mcp-servers/:id: the same for every server’s credential', async () => {
     const c = controllers();
-    const list = await c.servers.findAll(req(ADMIN));
-    const one = await c.servers.findById(OF_RANCH.mcpServer, req(ADMIN));
-    expect(JSON.stringify([list, one])).not.toContain(SERVER_KEY);
-    expect(one).toMatchObject({ authValue: WITHHELD });
-    // A server with no credential has nothing to withhold.
-    expect(
-      await c.servers.findById(CLEANSLICE_MCP_ID, req(ADMIN)),
-    ).toMatchObject({ authValue: null });
-    expect(
-      await c.servers.findById(OF_ALPHA.mcpServer, req(ADMIN)),
-    ).toMatchObject({ authValue: 'key-of-mcp-alpha-tools' });
-    expect(
-      await c.servers.findById(OF_RANCH.mcpServer, req(OWNER)),
-    ).toMatchObject({ authValue: SERVER_KEY });
+    const list = await c.servers.findAll();
+    const one = await c.servers.findById(OF_RANCH.mcpServer);
+    const ordinary = await c.servers.findById(OF_ALPHA.mcpServer);
+    const said = JSON.stringify([list, one, ordinary]);
+    expect(said).not.toContain(SERVER_KEY);
+    expect(said).not.toContain('key-of-mcp-alpha-tools');
+    expect(said).not.toContain('"authValue"');
+    expect(one).toMatchObject({ authValueSet: true });
+    expect(ordinary).toMatchObject({ authValueSet: true });
+    // A server with no credential says so.
+    expect(await c.servers.findById(CLEANSLICE_MCP_ID)).toMatchObject({
+      authValueSet: false,
+    });
   });
 
-  it('GET /agents/:id/env and /mcps of an ordinary agent that shares them: the assistant’s key and server credential are withheld', async () => {
-    // One key for the whole Ranch, and a server both templates attach.
+  it('the env preview as it leaves the API: no key, no server credential, whoever reads it; the pod still gets both', async () => {
     await world.agents.update('agent-alpha', {
       llmCredentialId: OF_RANCH.llmCredential,
     });
@@ -950,38 +954,23 @@ describe('the secrets of the assistant’s ingredients are the Owner’s to read
     ]);
     const alpha = (await world.agents.findById('agent-alpha'))!;
     const preview = await world.workflows.previewAgentEnv(alpha);
-    // The preview does carry both, which is what makes this a leak.
+    // What the pod is built from does carry both.
     expect(decoded(preview)).toContain(KEY);
     expect(decoded(preview)).toContain(SERVER_KEY);
 
-    const admins = await world.build.envFor(alpha, preview, bearer(ADMIN));
-    expect(decoded(admins)).not.toContain(KEY);
-    expect(decoded(admins)).not.toContain(SERVER_KEY);
-    expect(admins.find((e) => e.name === 'LLM_API_KEY')!.value).toBe(WITHHELD);
-    // Its own server's credential, and everything else, is as it was.
-    expect(decoded(admins)).toContain('key-of-mcp-alpha-tools');
-    expect(admins.map((e) => e.name)).toEqual(preview.map((e) => e.name));
-    expect(await world.build.envFor(alpha, preview, bearer(OWNER))).toEqual(
-      preview,
-    );
-
-    const servers = await world.mcpResolver.resolveForAgent(alpha);
-    const read = await world.build.serversFor(servers, bearer(ADMIN));
-    expect(JSON.stringify(read)).not.toContain(SERVER_KEY);
-    expect(JSON.stringify(read)).toContain('key-of-mcp-alpha-tools');
-    expect(await world.build.serversFor(servers, bearer(OWNER))).toEqual(
-      servers,
-    );
-  });
-
-  it('an agent that shares nothing with the assistant: its preview is untouched for an Admin', async () => {
-    const alpha = (await world.agents.findById('agent-alpha'))!;
-    const preview = await world.workflows.previewAgentEnv(alpha);
-    const admins = await world.build.envFor(alpha, preview, bearer(ADMIN));
-    expect(admins.find((e) => e.name === 'LLM_API_KEY')!.value).toBe(
-      'sk-of-llm-alpha',
-    );
-    expect(decoded(admins)).toContain('key-of-mcp-alpha-tools');
+    const read = agentEnvAsRead(preview);
+    expect(decoded(read)).not.toContain(KEY);
+    expect(decoded(read)).not.toContain(SERVER_KEY);
+    expect(decoded(read)).not.toContain('key-of-mcp-alpha-tools');
+    expect(read.find((e) => e.name === 'LLM_API_KEY')).toEqual({
+      name: 'LLM_API_KEY',
+      value: null,
+      withheld: true,
+    });
+    expect(read.map((e) => e.name)).toEqual(preview.map((e) => e.name));
+    // The servers are still listed, each saying whether it has a credential.
+    expect(decoded(read)).toContain(OF_RANCH.mcpServer);
+    expect(decoded(read)).toContain('"authValueSet":true');
   });
 
   it('the env preview never carries the agent’s service token, for anybody', async () => {
@@ -990,6 +979,129 @@ describe('the secrets of the assistant’s ingredients are the Owner’s to read
     expect(preview.map((e) => e.name)).not.toContain('RANCH_API_TOKEN');
     // The Ranch server's credential is the placeholder with nothing in it.
     expect(decoded(preview)).not.toContain('TOKEN"');
+  });
+});
+
+// ── An empty secret on the edit routes keeps the stored one (CLEAN-275) ──
+
+describe('PUT /llms/:id and PATCH /mcp-servers/:id with the secret left empty: the agent’s next pod is byte-identical', () => {
+  const ALPHA_KEY = 'sk-of-llm-alpha';
+  const ALPHA_SERVER_KEY = 'key-of-mcp-alpha-tools';
+  // The pipe as main.ts configures it: the body the controller is handed.
+  const pipe = new ValidationPipe({
+    transform: true,
+    whitelist: true,
+    forbidNonWhitelisted: false,
+  });
+  const body = <T>(metatype: new () => T, value: object) =>
+    pipe.transform(value, { type: 'body', metatype }) as Promise<T>;
+  const serversOf = (pod: string) =>
+    Buffer.from(
+      (
+        JSON.parse(pod) as {
+          submitted: { env: { name: string; value: string }[] }[];
+        }
+      ).submitted[0].env.find((e) => e.name === 'MCP_SERVERS_B64')!.value,
+      'base64',
+    ).toString('utf8');
+
+  it('PUT /llms/:id: an empty key, or none beside a new label, keeps the key; the answer says apiKeySet', async () => {
+    const c = controllers();
+    const pod = await world.assembled(ALPHA);
+    expect(pod).toContain(ALPHA_KEY);
+    for (const sent of [
+      { apiKey: '' },
+      { apiKey: '', label: 'Renamed' },
+      { label: 'Again' },
+    ]) {
+      const dto = await body(UpdateLlmCredentialDto, sent);
+      const answer = await request(
+        'PUT /llms/:id',
+        ADMIN,
+        { id: OF_ALPHA.llmCredential },
+        () => c.llms.update(OF_ALPHA.llmCredential, dto),
+      );
+      expect(JSON.stringify(answer)).not.toContain(ALPHA_KEY);
+      expect(answer).toMatchObject({ apiKeySet: true });
+      expect(answer).not.toHaveProperty('apiKey');
+      expect(await world.assembled(ALPHA)).toBe(pod);
+    }
+  });
+
+  it('PATCH /mcp-servers/:id: an empty credential keeps it; the server still sends it', async () => {
+    const c = controllers();
+    const pod = await world.assembled(ALPHA);
+    expect(serversOf(pod)).toContain(ALPHA_SERVER_KEY);
+    const dto = await body(UpdateMcpServerDto, { authValue: '' });
+    const answer = await request(
+      'PATCH /mcp-servers/:id',
+      ADMIN,
+      { id: OF_ALPHA.mcpServer },
+      () => c.servers.update(OF_ALPHA.mcpServer, dto),
+    );
+    expect(JSON.stringify(answer)).not.toContain(ALPHA_SERVER_KEY);
+    expect(answer).toMatchObject({ authValueSet: true });
+    expect(answer).not.toHaveProperty('authValue');
+    expect(await world.assembled(ALPHA)).toBe(pod);
+  });
+
+  it('a new value replaces the stored one: the pod changes and carries it', async () => {
+    const c = controllers();
+    const pod = await world.assembled(ALPHA);
+    await request(
+      'PUT /llms/:id',
+      ADMIN,
+      { id: OF_ALPHA.llmCredential },
+      async () =>
+        c.llms.update(
+          OF_ALPHA.llmCredential,
+          await body(UpdateLlmCredentialDto, { apiKey: 'sk-new-alpha-key' }),
+        ),
+    );
+    const withKey = await world.assembled(ALPHA);
+    expect(withKey).not.toBe(pod);
+    expect(withKey).toContain('sk-new-alpha-key');
+    expect(withKey).not.toContain(ALPHA_KEY);
+
+    await request(
+      'PATCH /mcp-servers/:id',
+      ADMIN,
+      { id: OF_ALPHA.mcpServer },
+      async () =>
+        c.servers.update(
+          OF_ALPHA.mcpServer,
+          await body(UpdateMcpServerDto, { authValue: 'key-new-alpha-tools' }),
+        ),
+    );
+    const withServerKey = await world.assembled(ALPHA);
+    expect(serversOf(withServerKey)).toContain('key-new-alpha-tools');
+    expect(serversOf(withServerKey)).not.toContain(ALPHA_SERVER_KEY);
+  });
+
+  it('the Owner’s edit of the assistant’s with the secrets left empty: its pod is byte-identical', async () => {
+    const c = controllers();
+    const pod = await world.assembled();
+    await request(
+      'PUT /llms/:id',
+      OWNER,
+      { id: OF_RANCH.llmCredential },
+      async () =>
+        c.llms.update(
+          OF_RANCH.llmCredential,
+          await body(UpdateLlmCredentialDto, { apiKey: '', label: 'Its own' }),
+        ),
+    );
+    await request(
+      'PATCH /mcp-servers/:id',
+      OWNER,
+      { id: OF_RANCH.mcpServer },
+      async () =>
+        c.servers.update(
+          OF_RANCH.mcpServer,
+          await body(UpdateMcpServerDto, { authValue: '' }),
+        ),
+    );
+    expect(await world.assembled()).toBe(pod);
   });
 });
 

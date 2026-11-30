@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { scrubSecrets } from '#/setup/writeOnly';
 import { ILlmCredentialData } from '../domain/llm.types';
 import { anthropicAuthHeaders } from '../domain/llm.utils';
 import {
@@ -41,7 +42,12 @@ export class LlmHealthGateway extends ILlmHealthGateway {
         model: credential.model,
       };
     } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
+      // A provider may echo the key, masked or not, in its error ("Incorrect
+      // API key provided: sk-…abcd"): no part of it leaves (CLEAN-275).
+      const message = scrubSecrets(
+        err instanceof Error ? err.message : String(err),
+        [credential.apiKey],
+      );
       this.logger.warn(
         `LLM health-check failed for ${credential.provider}/${credential.model}: ${message}`,
       );

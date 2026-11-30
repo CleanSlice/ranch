@@ -174,7 +174,9 @@ describe('TemplateInstallTool — preview_template_install_from_git', () => {
       ),
     );
     expect(text).not.toContain(SECRET);
-    expect(text).not.toContain('authValue');
+    // CLEAN-275: the literal goes; the entry only says one was written.
+    expect(text).not.toContain('"authValue"');
+    expect(text).toContain('"authValueSet": true');
     expect(text).toContain('"name": "MCP_RANCH_AUTH"');
   });
 

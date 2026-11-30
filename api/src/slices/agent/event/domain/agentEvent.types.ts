@@ -331,7 +331,6 @@ export type ISaveDestinationInput =
 export interface INotificationDestinationView {
   configured: boolean;
   kind: DestinationKindTypes | null;
-  hint: string | null;
   // The bot's channel; not a secret. null on the webhook kind.
   channelId: string | null;
   // The installation's label on every message — infrastructure.environment

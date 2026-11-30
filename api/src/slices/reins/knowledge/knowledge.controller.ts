@@ -69,7 +69,7 @@ export class KnowledgeController {
     });
     return {
       ...page,
-      items: await this.build.mark('knowledge', page.items, undefined),
+      items: await this.build.mark('knowledge', page.items),
     };
   }
 
@@ -179,7 +179,6 @@ export class KnowledgeController {
     return this.build.markOne(
       'knowledge',
       await this.service.getWithDerivedStatus(id),
-      undefined,
     );
   }
 
@@ -199,11 +198,7 @@ export class KnowledgeController {
   })
   async update(@Param('id') id: string, @Body() dto: UpdateKnowledgeDto) {
     await this.requireEnabled();
-    return this.build.markOne(
-      'knowledge',
-      await this.service.update(id, dto),
-      undefined,
-    );
+    return this.build.markOne('knowledge', await this.service.update(id, dto));
   }
 
   @Delete(':id')

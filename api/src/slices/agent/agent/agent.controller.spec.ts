@@ -99,7 +99,30 @@ const asAgent = (id: string) =>
   ({ user: { sub: `agent:${id}`, roles: ['agent'] } }) as unknown as Request;
 
 describe('AgentController.getMcps', () => {
-  it('hands the runtime what the resolver decided, in wire shape', async () => {
+  it('hands the runtime what the resolver decided, in wire shape, credential included', async () => {
+    const { controller } = build({
+      resolved: [
+        mcp(RANCH_MCP_ID, 'Ranch'),
+        mcp(DOCUMENTS_MCP_ID, 'Documents'),
+      ],
+    });
+
+    const out = await controller.getMcps('ag-1', asAgent('ag-1'));
+
+    expect(out.map((m) => m.name)).toEqual(['Ranch', 'Documents']);
+    expect(out[0]).toEqual({
+      id: RANCH_MCP_ID,
+      name: 'Ranch',
+      transport: 'streamableHttp',
+      url: 'http://ranch-api.platform.svc.cluster.local/mcp/mcp',
+      authType: 'bearer',
+      authValue: '${RANCH_API_TOKEN}',
+      authValueSet: true,
+      enabled: true,
+    });
+  });
+
+  it('a person, the Owner included, reads whether each credential is set, never the value (CLEAN-275)', async () => {
     const { controller } = build({
       resolved: [
         mcp(RANCH_MCP_ID, 'Ranch'),
@@ -116,9 +139,11 @@ describe('AgentController.getMcps', () => {
       transport: 'streamableHttp',
       url: 'http://ranch-api.platform.svc.cluster.local/mcp/mcp',
       authType: 'bearer',
-      authValue: '${RANCH_API_TOKEN}',
+      authValueSet: true,
       enabled: true,
     });
+    expect(JSON.stringify(out)).not.toContain('RANCH_API_TOKEN');
+    expect(JSON.stringify(out)).not.toContain('"authValue"');
   });
 
   it('asks the resolver about this agent, not some other', async () => {

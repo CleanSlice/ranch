@@ -88,14 +88,6 @@ export class NotificationDestinationDto {
   @ApiProperty({
     nullable: true,
     type: String,
-    description:
-      'The last four characters of the secret that is set (the webhook address or the bot token).',
-  })
-  hint: string | null;
-
-  @ApiProperty({
-    nullable: true,
-    type: String,
     description: 'The bot’s channel id; null on the webhook kind.',
   })
   channelId: string | null;

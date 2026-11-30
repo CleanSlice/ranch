@@ -105,7 +105,10 @@ describe('SettingTool — get_setting', () => {
       ),
     );
     expect(text).not.toContain('hunter2-bridle-secret');
-    expect(text).toContain('(secret — set)');
+    // CLEAN-275: the value is null, and the row says one is stored.
+    expect(text).toContain('"value": null');
+    expect(text).toContain('"secret": true');
+    expect(text).toContain('"set": true');
   });
 
   it('names the nearest catalogued key when the row does not exist', async () => {

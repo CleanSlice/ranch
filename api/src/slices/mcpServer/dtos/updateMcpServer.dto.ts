@@ -27,7 +27,13 @@ export class UpdateMcpServerDto {
   @IsIn(['none', 'bearer', 'header', 'oauth'])
   authType?: 'none' | 'bearer' | 'header' | 'oauth';
 
-  @ApiProperty({ required: false })
+  @ApiProperty({
+    required: false,
+    nullable: true,
+    type: String,
+    description:
+      'A new credential replaces the stored one; omitted or empty keeps it (the form is never filled with it); null clears it. Never returned (CLEAN-275).',
+  })
   @IsOptional()
   @IsString()
   authValue?: string | null;

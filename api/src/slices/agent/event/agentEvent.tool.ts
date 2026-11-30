@@ -90,7 +90,6 @@ function toToolDestination(v: INotificationDestinationView) {
   return {
     configured: v.configured,
     kind: v.kind,
-    hint: v.hint,
     channelId: v.channelId,
     environment: v.environment,
     apiReplicas: v.apiReplicas,
@@ -440,7 +439,7 @@ export class AgentEventTool implements IConditionallyListedTool {
     }
     const refusal = confirmed(
       args,
-      `stop sending agent failure notifications to Slack (…${view.hint}) — nobody outside the console will be told when an agent goes down`,
+      `stop sending agent failure notifications to Slack (${view.kind === 'bot' ? 'the bot' : 'the webhook'}) — nobody outside the console will be told when an agent goes down`,
     );
     if (refusal) return refusal;
     await this.destinations.remove();

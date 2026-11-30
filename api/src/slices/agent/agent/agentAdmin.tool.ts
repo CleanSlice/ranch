@@ -1,14 +1,9 @@
-import {
-  WITHHELD_SECRET,
-  withholdEnv,
-} from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { Injectable, Logger } from '@nestjs/common';
 import { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   agentNotFound,
-  assistantBuildFor,
   OWNER_MANAGED_NOTE,
   callerManagesAgents,
   callerParty,
@@ -35,25 +30,11 @@ import { AgentStatusService } from './domain/agentStatus.service';
 import { AgentToolStateService } from './domain/agentToolState.service';
 import { detectMcpConfigDrift } from './domain/mcpConfigDrift';
 import { WorkflowService } from '#/workflow/domain/workflow.service';
+import { agentEnvAsRead } from '#/workflow/domain/agentEnvAsRead';
 import { IPodGateway } from '#/agent/pod/domain';
 import { IFileGateway } from '#/agent/file/domain';
 import { AgentMcpResolver } from '#/mcpServer/domain/agentMcpResolver.service';
 import { IAuthTokenPayload } from '#/user/auth/domain';
-
-/**
- * Env var names whose value never leaves the API through a tool. The console
- * masks a fixed list (`BRIDLE_API_KEY`, `AWS_SECRET_ACCESS_KEY`, `LLM_API_KEY`,
- * `TELEGRAM_BOT_TOKEN` in the Environment tab); a person can click "reveal"
- * there, a model cannot, so the tool masks by name fragment instead — every
- * console entry matches, and so does any credential added later (FR-004).
- */
-const SECRET_NAME_FRAGMENTS = ['TOKEN', 'SECRET', 'KEY', 'PASSWORD'];
-const MASK = '••••';
-
-function isSecretEnvName(name: string): boolean {
-  const upper = name.toUpperCase();
-  return SECRET_NAME_FRAGMENTS.some((fragment) => upper.includes(fragment));
-}
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -449,10 +430,10 @@ export class AgentAdminTool implements IConditionallyListedTool {
     template: 'Show the environment the agent «name» runs with',
     description:
       'The env vars the agent pod receives on its next deploy, built from ' +
-      'the same code as the real pod manifest. Values of credentials (names ' +
-      'containing TOKEN, SECRET, KEY or PASSWORD) are masked as "••••" — the ' +
-      'console can reveal them, a tool cannot. Takes the agent id — resolve ' +
-      'a name with list_agents first.',
+      'the same code as the real pod manifest, as the console shows it: a ' +
+      'credential is never returned, to anybody (withheld: true, value ' +
+      'null), and MCP_SERVERS_B64 comes without the servers’ credentials. ' +
+      'Takes the agent id — resolve a name with list_agents first.',
     parameters: z.object({
       id: z.string().describe('Agent id — pick from list_agents'),
     }),
@@ -472,29 +453,10 @@ export class AgentAdminTool implements IConditionallyListedTool {
       'The environment an agent’s pod runs with',
     );
     if (refusal) return refusal;
-    // An agent may run on the credential, or be handed a server, the Ranch
-    // assistant is built from. A key is masked by its name below; the
-    // servers travel as base64 under a name that says nothing, so the
-    // credential of each one the assistant is handed is withheld here for
-    // anybody but the Owner (CLEAN-271).
-    const build = assistantBuildFor(httpRequest);
-    const preview = await this.workflows.previewAgentEnv(agent);
-    const env = !build
-      ? preview
-      : build.unknown
-        ? preview.map((v) =>
-            v.name === 'MCP_SERVERS_B64' && v.value
-              ? { ...v, value: WITHHELD_SECRET }
-              : v,
-          )
-        : withholdEnv(agent, preview, build);
-    return ok(
-      env.map((v) => ({
-        name: v.name,
-        value: v.value && isSecretEnvName(v.name) ? MASK : v.value,
-        masked: Boolean(v.value) && isSecretEnvName(v.name),
-      })),
-    );
+    // The same reading as the console's (CLEAN-275): default-deny, a
+    // value only for a name filed as shown, the servers without their
+    // credentials. The Owner is no exception.
+    return ok(agentEnvAsRead(await this.workflows.previewAgentEnv(agent)));
   }
 
   @ToolAudience('manage-agent')

@@ -456,13 +456,13 @@ describe('the notification destination', () => {
     expect(await controller.getDestination()).toMatchObject({
       configured: false,
       kind: null,
-      hint: null,
       lastDelivery: null,
     });
+    expect(await controller.getDestination()).not.toHaveProperty('hint');
   });
 
   it('never hands the address back — not on save, not on read', async () => {
-    const { controller } = harness();
+    const { controller, gateway } = harness();
 
     const saved = await controller.saveDestination(
       { kind: 'webhook', webhookUrl: ADDRESS },
@@ -475,13 +475,19 @@ describe('the notification destination', () => {
       expect(text).not.toContain('SECRETSECRET');
       expect(text).not.toContain('hooks.slack.com');
       expect(text).not.toContain('webhookUrl');
+      // CLEAN-275: not even the last four characters of the secret.
+      expect(text).not.toContain('CRET');
+      expect(answer).not.toHaveProperty('hint');
     }
     expect(saved).toMatchObject({
       configured: true,
       kind: 'webhook',
-      hint: 'CRET',
       updatedBy: 'user-1',
     });
+    // Nothing of the secret is kept beside it to be shown later.
+    expect(gateway.saveDestination).toHaveBeenCalledWith(
+      expect.objectContaining({ hint: '' }),
+    );
   });
 
   it.each([
@@ -762,7 +768,7 @@ describe('the bot destination', () => {
     user: { sub: 'user-1', roles: [UserRoleTypes.Owner] },
   } as never;
 
-  it('saves the token and the channel, hands back the kind, the channel and a hint — never the token', async () => {
+  it('saves the token and the channel, hands back the kind and the channel — never the token, not even a hint of it', async () => {
     const { controller, gateway } = harness();
 
     const saved = await controller.saveDestination(
@@ -776,16 +782,18 @@ describe('the bot destination', () => {
       expect(text).not.toContain('SECRETSECRET');
       expect(text).not.toContain('xoxb');
       expect(text).not.toContain('botToken');
+      // CLEAN-275: not even the last four characters of the token.
+      expect(text).not.toContain('CRET');
+      expect(answer).not.toHaveProperty('hint');
     }
     expect(saved).toMatchObject({
       configured: true,
       kind: 'bot',
-      hint: 'CRET',
       channelId: CHANNEL,
       updatedBy: 'user-1',
     });
     expect(gateway.saveDestination).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: 'bot', webhookUrl: null }),
+      expect.objectContaining({ kind: 'bot', webhookUrl: null, hint: '' }),
     );
   });
 

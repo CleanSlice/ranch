@@ -40,7 +40,7 @@ import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.ser
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
 import { ITemplateGateway } from '#/agent/template/domain';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
-import { ILlmGateway } from '#/llm/domain';
+import { ILlmGateway, llmAsRead } from '#/llm/domain';
 import { ISkillGateway, SKILL_GROUPS, type SkillGroup } from '#/skill/domain';
 import {
   ISettingGateway,
@@ -49,6 +49,8 @@ import {
   assistantSettingDrift,
   nearestSettingDefinition,
   ownerOnlySettingRefusal,
+  readingSettingsAsShown,
+  settingAsRead,
   writeSettingBy,
 } from '#/setting/domain';
 import { IUsageGateway } from '#/usage/domain';
@@ -798,7 +800,9 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    return ok(stripSecrets(await this.llms.findAll()));
+    return ok(
+      (await this.llms.findAll()).map((row) => stripSecrets(llmAsRead(row))),
+    );
   }
 
   // ─── Skills ──────────────────────────────────────────────────────────
@@ -1068,27 +1072,14 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const rows = group
-      ? await this.settings.findByGroup(group)
-      : await this.settings.findAll();
-    // Password-type settings (bot tokens, S3 secrets, the knowledge api key)
-    // are catalogued as secret; the list says whether they are set, never
-    // what they hold (FR-004).
-    return ok(
-      rows.map((row) =>
-        findSettingDefinition(row.group, row.name)?.secret
-          ? {
-              ...row,
-              value:
-                row.value === null ||
-                row.value === undefined ||
-                row.value === ''
-                  ? '(secret — empty)'
-                  : '(secret — set)',
-            }
-          : row,
-      ),
+    // Live, through the assistant or not: a person reading settings is not
+    // work for the assistant, and is shown what the installation runs on.
+    // A secret, or a key the catalogue does not know, says only whether it
+    // is set, to anybody (CLEAN-275).
+    const rows = await readingSettingsAsShown(() =>
+      group ? this.settings.findByGroup(group) : this.settings.findAll(),
     );
+    return ok(rows.map(settingAsRead));
   }
 
   @Tool({
@@ -1147,12 +1138,13 @@ export class RancherTool {
         owner: callerIsOwner(httpRequest),
       },
     ))!;
-    if (findSettingDefinition(group, name)) return ok(saved);
+    // The answer is the row as a read shows it: a secret is not echoed.
+    if (findSettingDefinition(group, name)) return ok(settingAsRead(saved));
     // Saved anyway (the console allows any key), but say what it probably
     // should have been, so a typo does not silently become a dead row.
     const near = nearestSettingDefinition(group, name);
     return ok({
-      ...saved,
+      ...settingAsRead(saved),
       ...(near && { nearestKey: `${near.group}.${near.name}` }),
       hint: near
         ? `«${group}.${name}» is not a key the platform reads — did you mean «${near.group}.${near.name}» (${near.description})?`

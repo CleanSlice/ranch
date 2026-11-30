@@ -22,7 +22,7 @@ import {
   TemplateInstallService,
   type InstallGuard,
 } from './domain/templateInstall.service';
-import { IInstallParamValues } from './domain';
+import { IInstallParamValues, manifestAsRead } from './domain';
 import { InstallPreviewDto, InstallResultDto, InstallFromGitDto } from './dtos';
 
 interface UploadedFileLike {
@@ -89,7 +89,8 @@ export class TemplateInstallController {
     const buf = this.requireZip(archive);
     const result = await this.service.preview(buf, this.parseParams(params));
     return {
-      manifest: result.manifest as unknown as Record<string, unknown>,
+      // A literal credential in a manifest is not echoed (CLEAN-275).
+      manifest: manifestAsRead(result.manifest),
       willCreate: result.willCreate,
       willUpgrade: result.willUpgrade,
       existingTemplateId: result.existingTemplateId,
@@ -156,7 +157,8 @@ export class TemplateInstallController {
       dto.params ?? {},
     );
     return {
-      manifest: result.manifest as unknown as Record<string, unknown>,
+      // A literal credential in a manifest is not echoed (CLEAN-275).
+      manifest: manifestAsRead(result.manifest),
       willCreate: result.willCreate,
       willUpgrade: result.willUpgrade,
       existingTemplateId: result.existingTemplateId,

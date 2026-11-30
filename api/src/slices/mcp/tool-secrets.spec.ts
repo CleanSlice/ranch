@@ -9,6 +9,14 @@
  * The gateways are proxies that answer any method with a row (or a list of
  * rows) full of secrets, so a tool that forgets to strip cannot pass by
  * happening to call a method the harness did not anticipate.
+ *
+ * CLEAN-275 made a stored secret write-only for everybody, the Owner
+ * included: the read tools (an agent's env, its channels, the settings, the
+ * servers, the credentials, the GitHub check) are called at the end with a
+ * sentinel in every stored secret, by an operator agent and by the Owner in
+ * person, and each must still answer (the flag that says a value is set)
+ * without it. A value that travels base64-encoded (MCP_SERVERS_B64) is
+ * decoded before it is searched.
  */
 import type { Request } from 'express';
 import { UserRoleTypes } from '#/user/user/domain';
@@ -20,10 +28,15 @@ import { IntegrationTool } from '#/integration/integration.tool';
 import { ApiKeyTool, KEY_SHOWN_ONCE } from '#/user/apiKey/apiKey.tool';
 import { RancherTool } from '#/rancher/rancher.tool';
 import { AgentEventTool } from '#/agent/event/agentEvent.tool';
-import { asTrustedAgent } from '#/mcp/testing';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { AgentAdminTool } from '#/agent/agent/agentAdmin.tool';
+import { AgentChannelTool } from '#/agent/agentChannel/agentChannel.tool';
+import { SettingTool } from '#/setting/setting.tool';
+import { GithubTokenTool } from '#/setting/githubToken.tool';
+import { GithubTokenCheckService } from '#/setting/domain/githubTokenCheck.service';
 
 const SENTINEL = 'SENTINEL-SECRET-7f3a';
 
@@ -125,6 +138,8 @@ const args = {
 type Result = { content: { text: string }[]; isError?: boolean };
 const textOf = (r: Result) => r.content.map((c) => c.text).join('\n');
 
+const BASE64 = /^[A-Za-z0-9+/]{16,}={0,2}$/;
+
 /** The JSON paths at which the sentinel sits — the failure message names them. */
 function leakPaths(text: string): string[] {
   let parsed: unknown;
@@ -142,6 +157,11 @@ function leakPaths(text: string): string[] {
         walk(x, path ? `${path}.${k}` : k);
     } else if (typeof v === 'string' && v.includes(SENTINEL))
       out.push(`${path}(substring)`);
+    else if (typeof v === 'string' && BASE64.test(v)) {
+      // A value sent encoded (MCP_SERVERS_B64) is searched decoded.
+      if (Buffer.from(v, 'base64').toString('utf8').includes(SENTINEL))
+        out.push(`${path}(base64)`);
+    }
   };
   walk(parsed, '');
   return out;
@@ -352,5 +372,383 @@ describe('tool results never carry a secret (FR-004)', () => {
     );
     expect(text).toContain('rk_ab_PLAINTEXT_ONCE');
     expect(text).toContain(KEY_SHOWN_ONCE);
+  });
+});
+
+// ── CLEAN-275: the read tools, by an operator and by the Owner ──────────
+
+const b64 = (value: unknown) =>
+  Buffer.from(JSON.stringify(value)).toString('base64');
+
+/** A setting row: the key it was asked for, holding the sentinel. */
+const settingRow = (
+  group: string,
+  name: string,
+  value: unknown = SENTINEL,
+) => ({
+  id: `${group}.${name}`,
+  group,
+  name,
+  value,
+  valueType: 'string',
+  createdAt: new Date('2026-09-22T00:00:00Z'),
+  updatedAt: new Date('2026-09-22T00:00:00Z'),
+});
+
+/** Every row this gateway answers holds the sentinel as its value. */
+function settingsGateway() {
+  const all = () => [
+    settingRow('integrations', 'bridle_api_key'),
+    settingRow('integrations', 'github_pat'),
+    settingRow('integrations', 'aws_access_key_id'),
+    // Not catalogued: production has rows nobody filed.
+    settingRow('integrations', 'anthropic_api_key'),
+    settingRow('integrations', 's3_bucket', 'ranch-data'),
+  ];
+  return leakyGateway({
+    findAll: jest.fn(async () => all()),
+    findByGroup: jest.fn(async () => all()),
+    findByKey: jest.fn(async (group: string, name: string) =>
+      settingRow(group, name),
+    ),
+    writeBy: jest.fn(async (group: string, name: string) =>
+      settingRow(group, name),
+    ),
+    upsert: jest.fn(async (group: string, name: string) =>
+      settingRow(group, name),
+    ),
+  });
+}
+
+/** What the pod of agent-1 would be started with: secrets everywhere. */
+const ENV = [
+  { name: 'AGENT_ID', value: 'agent-1' },
+  { name: 'LLM_API_KEY', value: SENTINEL },
+  { name: 'LLM_AUX_API_KEY', value: SENTINEL },
+  { name: 'BRIDLE_API_KEY', value: SENTINEL },
+  { name: 'AWS_ACCESS_KEY_ID', value: SENTINEL },
+  { name: 'AWS_SECRET_ACCESS_KEY', value: SENTINEL },
+  { name: 'TELEGRAM_BOT_TOKEN', value: SENTINEL },
+  { name: 'RANCH_API_TOKEN', value: SENTINEL },
+  // A name added tomorrow and filed nowhere: withheld by default.
+  { name: 'SOMETHING_NEW', value: SENTINEL },
+  {
+    name: 'MCP_SERVERS_B64',
+    value: b64([
+      {
+        id: 'mcp-1',
+        name: 'Tools',
+        transport: 'streamableHttp',
+        url: 'https://example.com/mcp',
+        authType: 'bearer',
+        authValue: SENTINEL,
+        headers: { Authorization: SENTINEL },
+      },
+    ]),
+  },
+];
+
+const telegram = () => ({
+  type: 'telegram' as const,
+  config: { botToken: SENTINEL, botName: 'support_bot', adminIds: '42' },
+  connected: true,
+  statusReason: null,
+  statusUpdatedAt: 1758000000000,
+});
+
+/** What GitHub answers, as fetch would hand it over. */
+const github = (status: number, body: object) =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: {
+      'content-type': 'application/json',
+      'x-oauth-scopes': 'repo, read:packages',
+      'x-ratelimit-limit': '5000',
+      'x-ratelimit-remaining': '4999',
+      'x-ratelimit-reset': '1758000000',
+    },
+  });
+
+interface ReadCase {
+  name: string;
+  /** Something only a real answer has: a refusal cannot pass for one. */
+  answers: string;
+  run: (httpRequest: Request) => Promise<Result>;
+}
+
+function readCases(): ReadCase[] {
+  const llm = new LlmTool(
+    leakyGateway() as never,
+    leakyGateway() as never,
+    { get: () => leakyGateway() } as never,
+  );
+  const mcp = new McpServerTool(leakyGateway() as never);
+  const settings = settingsGateway();
+  const rancher = new RancherTool(
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    settings as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    permissionOver(leakyGateway()),
+    openAccess(),
+    noPins(),
+  );
+  const setting = new SettingTool(settings as never, leakyGateway() as never);
+  const githubToken = new GithubTokenTool(
+    new GithubTokenCheckService(settings as never),
+  );
+  const agents = {
+    findById: jest.fn(async () => ({
+      ...row(),
+      id: 'agent-1',
+      name: 'Support Bot',
+      templateId: 'tpl-1',
+      isAdmin: false,
+    })),
+  };
+  const admin = new AgentAdminTool(
+    agents as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway({ previewAgentEnv: jest.fn(async () => ENV) }) as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    permissionOver(agents),
+    openAccess(),
+    noPins(),
+    { detail: () => null } as never,
+  );
+  const channels = new AgentChannelTool(
+    leakyGateway({
+      getForAgent: jest.fn(async () => [telegram()]),
+      setForAgent: jest.fn(async () => [telegram()]),
+    }) as never,
+    agents as never,
+    permissionOver(agents),
+  );
+
+  const callWith =
+    (fn: (...a: never[]) => Promise<unknown>, extra: object = {}) =>
+    (httpRequest: Request) =>
+      fn(
+        { ...args, ...extra } as never,
+        null as never,
+        httpRequest as never,
+      ) as Promise<Result>;
+
+  return [
+    {
+      name: 'get_agent_env',
+      answers: '"withheld": true',
+      run: callWith(admin.getAgentEnv.bind(admin)),
+    },
+    {
+      name: 'get_agent_channels',
+      answers: '"botTokenSet": true',
+      run: callWith(channels.getAgentChannels.bind(channels)),
+    },
+    {
+      name: 'set_agent_channels',
+      answers: '"botTokenSet": true',
+      run: callWith(channels.setAgentChannels.bind(channels), {
+        channels: [
+          { type: 'telegram', config: { botToken: SENTINEL, botName: 'b' } },
+        ],
+      }),
+    },
+    {
+      name: 'list_settings',
+      answers: 'anthropic_api_key',
+      run: callWith(rancher.listSettings.bind(rancher), { group: undefined }),
+    },
+    {
+      name: 'get_setting of a secret',
+      answers: '"set": true',
+      run: callWith(setting.getSetting.bind(setting), {
+        group: 'integrations',
+        name: 'bridle_api_key',
+      }),
+    },
+    {
+      name: 'get_setting of a key nobody catalogued',
+      answers: '"set": true',
+      run: callWith(setting.getSetting.bind(setting), {
+        group: 'integrations',
+        name: 'anthropic_api_key',
+      }),
+    },
+    {
+      name: 'upsert_setting of a secret',
+      answers: '"set": true',
+      run: callWith(rancher.upsertSetting.bind(rancher), {
+        group: 'integrations',
+        name: 'github_pat',
+        value: SENTINEL,
+      }),
+    },
+    {
+      name: 'upsert_setting of a key nobody catalogued',
+      answers: '"set": true',
+      run: callWith(rancher.upsertSetting.bind(rancher), {
+        group: 'integrations',
+        name: 'anthropic_api_key',
+        value: SENTINEL,
+      }),
+    },
+    {
+      name: 'list_mcp_servers',
+      answers: '"authValueSet": true',
+      run: callWith(mcp.listMcpServers.bind(mcp)),
+    },
+    {
+      name: 'get_mcp_server',
+      answers: '"authValueSet": true',
+      run: callWith(mcp.getMcpServer.bind(mcp)),
+    },
+    {
+      name: 'list_llms',
+      answers: '"apiKeySet": true',
+      run: callWith(rancher.listLlms.bind(rancher)),
+    },
+    {
+      name: 'get_llm',
+      answers: '"apiKeySet": true',
+      run: callWith(llm.getLlm.bind(llm)),
+    },
+    {
+      name: 'check_github_token',
+      answers: '"login": "octo"',
+      run: callWith(githubToken.checkGithubToken.bind(githubToken)),
+    },
+  ];
+}
+
+const ownerInPerson = () =>
+  asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Owner, 'owner');
+
+describe('the read tools never return a stored secret, to anybody (CLEAN-275)', () => {
+  let fetchSpy: jest.SpyInstance;
+  beforeEach(() => {
+    fetchSpy = jest
+      .spyOn(global, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(
+          github(200, { login: 'octo', name: 'Octo', type: 'User' }),
+        ),
+      );
+  });
+  afterEach(() => fetchSpy.mockRestore());
+
+  const callers: [string, () => Request][] = [
+    ['an operator agent', operator],
+    ['the Owner, in person through the assistant', ownerInPerson],
+  ];
+
+  for (const [who, caller] of callers) {
+    for (const c of readCases()) {
+      it(`${c.name}, called by ${who}: answers, without the sentinel`, async () => {
+        const text = textOf(await c.run(caller()));
+        expect(text).toContain(c.answers);
+        expect(leakPaths(text)).toEqual([]);
+        // Not encoded either, whatever the field.
+        expect(text).not.toContain(Buffer.from(SENTINEL).toString('base64'));
+      });
+    }
+  }
+
+  it('the Owner is answered exactly what an operator agent is', async () => {
+    for (const c of readCases()) {
+      expect([c.name, textOf(await c.run(ownerInPerson()))]).toEqual([
+        c.name,
+        textOf(await c.run(operator())),
+      ]);
+    }
+  });
+
+  it('get_agent_env withholds every credential, and a name filed nowhere, by name', async () => {
+    const env = JSON.parse(
+      textOf(
+        await readCases()
+          .find((c) => c.name === 'get_agent_env')!
+          .run(operator()),
+      ),
+    ) as { name: string; value: string | null; withheld: boolean }[];
+    for (const name of [
+      'LLM_API_KEY',
+      'LLM_AUX_API_KEY',
+      'BRIDLE_API_KEY',
+      'AWS_ACCESS_KEY_ID',
+      'AWS_SECRET_ACCESS_KEY',
+      'TELEGRAM_BOT_TOKEN',
+      'RANCH_API_TOKEN',
+      'SOMETHING_NEW',
+    ]) {
+      expect(env.find((e) => e.name === name)).toEqual({
+        name,
+        value: null,
+        withheld: true,
+      });
+    }
+    expect(env.find((e) => e.name === 'AGENT_ID')).toEqual({
+      name: 'AGENT_ID',
+      value: 'agent-1',
+      withheld: false,
+    });
+    const servers = JSON.parse(
+      Buffer.from(
+        env.find((e) => e.name === 'MCP_SERVERS_B64')!.value!,
+        'base64',
+      ).toString('utf8'),
+    ) as Record<string, unknown>[];
+    expect(servers).toEqual([
+      expect.objectContaining({ id: 'mcp-1', authValueSet: true }),
+    ]);
+    expect(servers[0]).not.toHaveProperty('authValue');
+    expect(servers[0]).not.toHaveProperty('headers');
+  });
+
+  it('check_github_token asks GitHub with the stored token and answers without it', async () => {
+    const text = textOf(
+      await readCases()
+        .find((c) => c.name === 'check_github_token')!
+        .run(operator()),
+    );
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://api.github.com/user',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: `Bearer ${SENTINEL}`,
+        }) as unknown,
+      }),
+    );
+    expect(text).toContain('"read:packages"');
+    expect(text).not.toContain(SENTINEL);
+  });
+
+  it('check_github_token: an error that echoes the token is answered without it', async () => {
+    const check = readCases().find((c) => c.name === 'check_github_token')!;
+    fetchSpy.mockImplementationOnce(() =>
+      Promise.resolve(
+        github(401, { message: `Bad credentials for ${SENTINEL}` }),
+      ),
+    );
+    const refused = textOf(await check.run(operator()));
+    expect(refused).toContain('"status": 401');
+    expect(refused).toContain('Bad credentials');
+    expect(leakPaths(refused)).toEqual([]);
+
+    fetchSpy.mockImplementationOnce(() =>
+      Promise.reject(new Error(`socket closed while sending ${SENTINEL}`)),
+    );
+    const failed = textOf(await check.run(operator()));
+    expect(failed).toContain('socket closed');
+    expect(leakPaths(failed)).toEqual([]);
   });
 });

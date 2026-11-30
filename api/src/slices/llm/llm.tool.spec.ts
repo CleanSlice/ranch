@@ -151,7 +151,9 @@ describe('LlmTool — the key never comes back (FR-004)', () => {
     expect(text).toContain('Main Claude');
     expect(text).toContain('claude-sonnet-4-6');
     expect(text).not.toContain(SENTINEL);
-    expect(text).not.toContain('apiKey');
+    // CLEAN-275: the field goes; the row only says a key is stored.
+    expect(text).not.toContain('"apiKey"');
+    expect(text).toContain('"apiKeySet": true');
   });
 
   it('create_llm stores the key and does not echo it', async () => {
@@ -177,7 +179,8 @@ describe('LlmTool — the key never comes back (FR-004)', () => {
     expect(text).toContain('llm-new');
     expect(text).toContain('health_check_llm');
     expect(text).not.toContain(SENTINEL);
-    expect(text).not.toContain('apiKey');
+    expect(text).not.toContain('"apiKey"');
+    expect(text).toContain('"apiKeySet": true');
   });
 
   it('create_llm normalises a pasted .env line, as the console does', async () => {

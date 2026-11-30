@@ -34,11 +34,7 @@ export class TemplateController {
   @ApiOperation({ summary: 'List all agent templates' })
   @ApiOkResponse({ type: [TemplateDto] })
   async findAll() {
-    return this.build.mark(
-      'template',
-      await this.templateGateway.findAll(),
-      undefined,
-    );
+    return this.build.mark('template', await this.templateGateway.findAll());
   }
 
   @Get(':id')
@@ -47,7 +43,7 @@ export class TemplateController {
   async findById(@Param('id') id: string) {
     const template = await this.templateGateway.findById(id);
     if (!template) throw new NotFoundException('Template not found');
-    return this.build.markOne('template', template, undefined);
+    return this.build.markOne('template', template);
   }
 
   @Post()
@@ -66,7 +62,6 @@ export class TemplateController {
     return this.build.markOne(
       'template',
       await this.templateGateway.update(id, dto),
-      undefined,
     );
   }
 
@@ -82,7 +77,6 @@ export class TemplateController {
     return this.build.markOne(
       'template',
       await this.templateGateway.setSkills(id, dto.skillIds),
-      undefined,
     );
   }
 
@@ -98,7 +92,6 @@ export class TemplateController {
     return this.build.markOne(
       'template',
       await this.templateGateway.setMcps(id, dto.mcpServerIds),
-      undefined,
     );
   }
 
@@ -114,7 +107,6 @@ export class TemplateController {
     return this.build.markOne(
       'template',
       await this.templateGateway.setToolAllowlist(id, dto.toolNames),
-      undefined,
     );
   }
 

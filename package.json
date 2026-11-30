@@ -1,6 +1,6 @@
 {
   "name": "ranch",
-  "version": "0.3.128",
+  "version": "0.3.129",
   "private": true,
   "packageManager": "bun@1.4.4",
   "workspaces": [

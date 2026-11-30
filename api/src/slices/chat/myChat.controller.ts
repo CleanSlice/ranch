@@ -17,6 +17,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -43,6 +44,7 @@ import {
 } from './domain';
 import {
   ChatFeedbackDto,
+  ChatSeenDto,
   ChatListResponseDto,
   ChatMessagesQueryDto,
   ChatMessagesResponseDto,
@@ -240,6 +242,23 @@ export class MyChatController {
       dto.agentId,
       await this.access.reachableIds(accessCallerOf(req)),
     );
+  }
+
+  @ApiOperation({
+    description:
+      'The caller has their current conversation with this agent on screen ' +
+      '(CLEAN-285). Moves the conversation's "last seen" mark to now, which ' +
+      'is what the agent list measures "a reply you have not seen" against. ' +
+      'Only the caller's own conversation is touched; with none yet, nothing ' +
+      'is written.',
+    operationId: 'markMyChatSeen',
+  })
+  @ApiNoContentResponse()
+  @HttpCode(204)
+  @Post('seen')
+  @AgentScoped('body.agentId')
+  async seen(@Body() dto: ChatSeenDto, @Req() req: AuthedRequest): Promise<void> {
+    await this.chats.markSeen(dto.agentId, this.ownExternalId(req), new Date());
   }
 
   @ApiOperation({

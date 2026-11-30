@@ -18,6 +18,11 @@ model ChatSession {
   preview          String?                           // last message text, truncated ~200 chars
   lastRole         String?                           // user | assistant
   lastMessageAt    DateTime
+  // When the person this conversation belongs to last had it on screen
+  // (CLEAN-285). What "a reply you have not seen" is measured against: a last
+  // message later than this is news. Null: never seen. Set by the console,
+  // which alone knows whether the chat is visible; only ever moves forward.
+  lastSeenAt       DateTime?
 
   // Counts are MONOTONIC lifetime totals owned by the realtime path — compaction
   // shrinks the JSONL, so re-counting the file would regress them. Reconcile only

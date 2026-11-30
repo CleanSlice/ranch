@@ -245,3 +245,31 @@ describe("two people, one browser", () => {
     expect(stored.size).toBe(0);
   });
 });
+
+describe("the mark beside an agent with unsent text", () => {
+  test("is there once the stored drafts have been read, and gone with the draft", () => {
+    const a = nextAgent();
+    const b = nextAgent();
+    const before = fresh();
+    before.setComposing(a, "left for later");
+    before.flushComposing(a);
+
+    // A new page: nothing is known until the list asks.
+    const store = fresh("u1", true);
+    expect(store.hasComposing(a)).toBe(false);
+
+    store.primeComposing([a, b]);
+    expect(store.hasComposing(a)).toBe(true);
+    expect(store.hasComposing(b)).toBe(false);
+
+    store.clearComposing(a);
+    expect(store.hasComposing(a)).toBe(false);
+  });
+
+  test("blanks alone are not a draft", () => {
+    const store = fresh();
+    const key = nextAgent();
+    store.setComposing(key, "   ");
+    expect(store.hasComposing(key)).toBe(false);
+  });
+});

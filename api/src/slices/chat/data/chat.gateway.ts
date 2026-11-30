@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Observable, Subject } from 'rxjs';
 import { Prisma, ChatFeedback } from '@prisma/client';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import {
@@ -21,6 +22,7 @@ import {
   hourOf,
 } from '../domain';
 import { ChatMapper } from './chat.mapper';
+import type { IChatChange, IUnseenChat } from '../domain/chat.gateway';
 
 const DEFAULT_PER_PAGE = 50;
 
@@ -50,6 +52,12 @@ const ACTIVITY_TX_TIMEOUT_MS = 15_000;
 
 @Injectable()
 export class ChatGateway extends IChatGateway {
+  /** A person's conversation with an agent changed in the index, or was seen. */
+  private readonly chatChanges = new Subject<IChatChange>();
+  get chatChanges$(): Observable<IChatChange> {
+    return this.chatChanges.asObservable();
+  }
+
   constructor(
     private prisma: PrismaService,
     private mapper: ChatMapper,
@@ -154,6 +162,7 @@ export class ChatGateway extends IChatGateway {
       if ((err as { code?: string }).code !== 'P2002') throw err;
       await this.recordActivityOnce(agentId, a);
     }
+    this.chatChanges.next({ agentId, externalUserId: a.externalUserId });
   }
 
   private async recordActivityOnce(
@@ -570,5 +579,62 @@ export class ChatGateway extends IChatGateway {
       }
     }
     return where;
+  }
+
+  // ── What a person has seen (CLEAN-285) ───────────────────────
+
+  async markSeen(
+    agentId: string,
+    externalUserId: string,
+    at: Date,
+  ): Promise<boolean> {
+    // The person's CURRENT conversation with the agent: closed ones are
+    // rows of their own (`archived`) and are history, not news.
+    const { count } = await this.prisma.chatSession.updateMany({
+      where: {
+        agentId,
+        channel: 'bridle',
+        externalUserId,
+        archived: false,
+        OR: [{ lastSeenAt: null }, { lastSeenAt: { lt: at } }],
+      },
+      data: { lastSeenAt: at },
+    });
+    if (count > 0) this.chatChanges.next({ agentId, externalUserId });
+    return count > 0;
+  }
+
+  async unseenFor(
+    externalUserId: string,
+    agentIds?: readonly string[],
+  ): Promise<IUnseenChat[]> {
+    // One row per agent at most (unique on agent + session key), so this is
+    // bounded by the number of agents a person talks to. The comparison of
+    // two columns is done here, not in SQL: Prisma has no field reference
+    // for a nullable date that reads better than this, and the set is small.
+    const rows = await this.prisma.chatSession.findMany({
+      where: {
+        channel: 'bridle',
+        externalUserId,
+        archived: false,
+        ...(agentIds ? { agentId: { in: [...agentIds] } } : {}),
+      },
+      select: {
+        agentId: true,
+        lastRole: true,
+        lastMessageAt: true,
+        lastSeenAt: true,
+      },
+    });
+    const unseen: IUnseenChat[] = [];
+    for (const row of rows) {
+      if (row.lastSeenAt && row.lastSeenAt >= row.lastMessageAt) continue;
+      unseen.push({
+        agentId: row.agentId,
+        lastRole: row.lastRole,
+        lastMessageAt: row.lastMessageAt,
+      });
+    }
+    return unseen;
   }
 }

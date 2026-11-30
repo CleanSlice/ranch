@@ -34,6 +34,8 @@ const SCRIPTS = [
   { name: "draft", story: "us3", title: "The message box keeps what was typed" },
   { name: "turn", story: "us1", title: "What the open agent is doing with a message" },
   { name: "alert", story: "us2", title: "A lost message or a request cannot be missed" },
+  { name: "fleet", story: "us4", title: "The list: who works, who has answered" },
+  { name: "fleet-many", story: "us4", title: "The list: several agents at work at once" },
   { name: "calm", story: "us7", title: "Quiet with the agent; motion can be paused" },
   { name: "tab", story: "us8", title: "The browser tab says the agent is done" },
 ];

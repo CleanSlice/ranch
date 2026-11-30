@@ -1,11 +1,14 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AgentLimitService } from '#/agent/limit/domain';
 import { limitFallbackLine } from '../domain/limitLine';
+import { hubTurnPhase, type HubTurnPhases } from '../domain/turnPhase';
 import { Observable, Subject } from 'rxjs';
 import {
   IBridleGateway,
   ISyncAgentResult,
   IBridleAgentEvent,
+  IHubTurn,
+  IHubTurnChange,
 } from '../domain/bridle.gateway';
 import type {
   IBridleHealthData,
@@ -74,6 +77,13 @@ interface IClientChannel {
   awaitingSince: number | null;
   /** Streams that started and have not ended, by message id. */
   openStreams: Set<string>;
+  /**
+   * The agent has a step list open for this conversation (CLEAN-285). Kept
+   * here and not read off `activeTurns`, which is forgotten the moment the
+   * last socket leaves: a person who opens another agent must still be told
+   * that this one is working, not merely that it has their message.
+   */
+  thinkingOpen: boolean;
   /** Hub clock of the last event the agent sent for this conversation. */
   lastAgentEventAt: number;
 }
@@ -190,6 +200,7 @@ export class BridleGateway extends IBridleGateway {
         seen: new Map(),
         awaitingSince: null,
         openStreams: new Set(),
+      thinkingOpen: false,
         lastAgentEventAt: 0,
       };
       this.channels.set(key, channel);
@@ -250,6 +261,123 @@ export class BridleGateway extends IBridleGateway {
    * would close the runtime's own block in every console.
    */
   private activeTurns = new Map<string, IActiveTurn & { agentId: string }>();
+
+  // ── What a turn is doing, for whoever is not on its socket (CLEAN-285) ──
+  // A conversation's own sockets get every frame. A person's LIST of agents
+  // needs far less and gets it from here: the coarse phase of each of their
+  // turns, said once when it changes and never per frame.
+
+  private readonly turnChanges = new Subject<IHubTurnChange>();
+  /** The phase last said for a conversation, and since when it has a turn. */
+  private saidTurns = new Map<
+    string,
+    { agentId: string; clientId: string; phase: HubTurnPhases; since: number }
+  >();
+
+  get turnChanges$(): Observable<IHubTurnChange> {
+    return this.turnChanges.asObservable();
+  }
+
+  /**
+   * Say the conversation's phase if it is not the one said last. Called
+   * wherever one of the three facts behind it changes. A conversation of one
+   * agent with another (`peer:`) belongs to nobody's list and is not said;
+   * the hand-over's own record tells that story.
+   */
+  private noteTurn(agentId: string, clientId: string): void {
+    if (clientId.startsWith('peer:')) return;
+    const key = this.clientKey(clientId, agentId);
+    const channel = this.channels.get(key);
+    const phase = channel
+      ? hubTurnPhase({
+          awaiting: channel.awaitingSince !== null,
+          thinking: channel.thinkingOpen,
+          openStreams: channel.openStreams.size,
+        })
+      : null;
+    const said = this.saidTurns.get(key);
+    if ((said?.phase ?? null) === phase) return;
+    if (phase === null) {
+      this.saidTurns.delete(key);
+      this.turnChanges.next({ agentId, clientId, phase: null, since: null });
+      return;
+    }
+    const since = said?.since ?? channel?.awaitingSince ?? Date.now();
+    this.saidTurns.set(key, { agentId, clientId, phase, since });
+    this.turnChanges.next({ agentId, clientId, phase, since });
+  }
+
+  turnOf(agentId: string, clientId: string): IHubTurn | null {
+    const said = this.saidTurns.get(this.clientKey(clientId, agentId));
+    if (!said || !this.isTurnOpen(agentId, clientId)) return null;
+    return { agentId, phase: said.phase, since: said.since };
+  }
+
+  openTurnsOf(clientId: string): IHubTurn[] {
+    const turns: IHubTurn[] = [];
+    for (const said of this.saidTurns.values()) {
+      if (said.clientId !== clientId) continue;
+      if (!this.isTurnOpen(said.agentId, clientId)) continue;
+      turns.push({
+        agentId: said.agentId,
+        phase: said.phase,
+        since: said.since,
+      });
+    }
+    return turns;
+  }
+
+  hasOpenTurns(): boolean {
+    return this.saidTurns.size > 0;
+  }
+
+  /**
+   * A turn that went silent ends without a frame (the runtime died, or the
+   * turn was cancelled: neither is ever announced). Whoever asks, on a timer
+   * of their own, gets those turns closed here and said as ended.
+   */
+  expireSilentTurns(): { agentId: string; clientId: string }[] {
+    const expired: { agentId: string; clientId: string }[] = [];
+    for (const [key, said] of this.saidTurns) {
+      if (this.isTurnOpen(said.agentId, said.clientId)) continue;
+      this.saidTurns.delete(key);
+      expired.push({ agentId: said.agentId, clientId: said.clientId });
+      this.turnChanges.next({
+        agentId: said.agentId,
+        clientId: said.clientId,
+        phase: null,
+        since: null,
+        silent: true,
+      });
+    }
+    return expired;
+  }
+
+  /**
+   * Forget a conversation nobody is connected to, once it has been idle long
+   * enough, but never in the middle of a turn (CLEAN-285). The person may
+   * have left a long task running and opened another agent: the frames of
+   * that turn are still what says "working" in their list, and the answer
+   * is still what a reconnect is replayed. A turn cannot hold the
+   * conversation for ever: one that goes silent stops being open after 75 s.
+   */
+  private forgetWhenIdle(
+    key: string,
+    channel: IClientChannel,
+    agentId: string,
+    clientId: string,
+  ): void {
+    channel.idleTimer = setTimeout(() => {
+      if (channel.sockets.size > 0) return;
+      if (this.isTurnOpen(agentId, clientId)) {
+        this.forgetWhenIdle(key, channel, agentId, clientId);
+        return;
+      }
+      this.channels.delete(key);
+      this.noteTurn(agentId, clientId);
+    }, CHANNEL_IDLE_MS);
+    channel.idleTimer.unref?.();
+  }
 
   /** Pending sync requests awaiting agent ack: requestId → pending */
   private pendingSyncs = new Map<string, IPendingSync>();
@@ -396,12 +524,10 @@ export class BridleGateway extends IBridleGateway {
     if (channel.sockets.size > 0) return;
 
     this.activeTurns.delete(key);
+    this.noteTurn(agentId, clientId);
     // Keep the numbering and the buffer for a while — the usual reason for an
     // empty conversation is a page that is about to reconnect.
-    channel.idleTimer = setTimeout(() => {
-      if (channel.sockets.size === 0) this.channels.delete(key);
-    }, CHANNEL_IDLE_MS);
-    channel.idleTimer.unref?.();
+    this.forgetWhenIdle(key, channel, agentId, clientId);
   }
 
   sendToAgent(
@@ -540,6 +666,7 @@ export class BridleGateway extends IBridleGateway {
     });
     // A turn is open from here until the agent says otherwise (isTurnOpen).
     channel.awaitingSince = now;
+    this.noteTurn(agentId, clientId);
 
     if (clientMessageId) {
       channel.seen.set(clientMessageId, now);
@@ -615,6 +742,7 @@ export class BridleGateway extends IBridleGateway {
     const channel = this.channels.get(this.clientKey(clientId, agentId));
     if (!channel) return;
     this.noteAgentEvent(channel, data);
+    this.noteTurn(agentId, clientId);
     this.route(channel, { ...data });
   }
 
@@ -624,6 +752,10 @@ export class BridleGateway extends IBridleGateway {
     data: IBridleOutgoingEvent,
   ): void {
     channel.lastAgentEventAt = Date.now();
+    if (data.type === 'thinking') {
+      channel.thinkingOpen =
+        data.done !== true && typeof data.turnId === 'string';
+    }
     if (data.type === 'stream') {
       if (typeof data.messageId === 'string') {
         channel.openStreams.add(data.messageId);
@@ -671,6 +803,8 @@ export class BridleGateway extends IBridleGateway {
     if (!channel) return;
     channel.awaitingSince = null;
     channel.openStreams.clear();
+    channel.thinkingOpen = false;
+    this.noteTurn(agentId, clientId);
     // Emptied BEFORE the frame is routed: a browser that reconnects with an
     // older `lastSeq` must be replayed the reset and nothing of the
     // conversation that was just closed.

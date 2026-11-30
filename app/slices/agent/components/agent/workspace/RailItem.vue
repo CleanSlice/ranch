@@ -136,6 +136,13 @@ const updatedRelative = computed(() => relativeTime(props.agent.updatedAt));
 // name the same thing. While there is one, its word stands where the
 // lifecycle word does; with none, the row is as it always was.
 const { indicator } = useAgentIndicator(() => props.agent.id);
+
+// A pencil beside an agent whose message box holds unsent text, so a thought
+// left half-written is not forgotten in another chat.
+const bridleStore = useBridleStore();
+const hasDraft = computed(
+  () => !props.active && bridleStore.hasComposing(props.agent.id),
+);
 const TONE_TEXT: Record<string, string> = {
   work: 'text-[#c9a1e4]',
   you: 'text-primary',
@@ -152,6 +159,19 @@ const TONE_TEXT: Record<string, string> = {
     :aria-current="active ? 'true' : undefined"
     :data-activity-kind="indicator?.kind"
   >
+    <!-- The lamp at the row's edge (CLEAN-285): nothing while the agent has
+         nothing to report, so anything lit in the list is worth a look. Its
+         form says the state, colour only confirms it; working breathes
+         slowly in place, everything else stands still. -->
+    <span
+      v-if="indicator && indicator.kind !== 'done'"
+      class="rail-lamp"
+      aria-hidden="true"
+      :data-form="indicator.form"
+      :data-tone="indicator.tone"
+      :data-moves="indicator.moves ? '' : undefined"
+      data-rail-lamp
+    />
     <span
       class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/5 bg-linear-to-br from-[#4a3356] to-[#251b2b] text-xs font-semibold text-foreground shadow-sm transition group-hover:border-primary/30"
       :class="active && 'border-primary/40'"
@@ -181,6 +201,18 @@ const TONE_TEXT: Record<string, string> = {
           data-pinned
         >
           <Icon name="pin" :size="12" />
+        </span>
+        <!-- Something was typed for this agent and not sent (CLEAN-285). Not
+             on the open agent: its message box shows the text itself. -->
+        <span
+          v-if="hasDraft"
+          class="shrink-0 text-muted-foreground"
+          role="img"
+          :title="$t('rail.draft')"
+          :aria-label="$t('rail.draft')"
+          data-draft-mark
+        >
+          <Icon name="pencil" :size="12" />
         </span>
         <span
           v-if="agent.isAdmin"
@@ -233,3 +265,80 @@ const TONE_TEXT: Record<string, string> = {
     </span>
   </button>
 </template>
+
+<style scoped>
+.rail-lamp {
+  --lamp: #c9a1e4;
+  position: absolute;
+  left: 0;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--lamp);
+}
+.rail-lamp[data-tone='you'] {
+  --lamp: var(--primary);
+}
+.rail-lamp[data-tone='bad'] {
+  --lamp: #e5645b;
+}
+.rail-lamp[data-tone='muted'] {
+  --lamp: #7e7488;
+}
+/* The form is the state: a dashed bar waits, a dotted one works through
+   steps, a solid one writes, a short dot is a reply nobody has seen, a
+   full-height bar is the person's move, a bar with a gap did not finish. */
+.rail-lamp[data-form='dashed'] {
+  background: repeating-linear-gradient(var(--lamp) 0 5px, transparent 5px 9px);
+}
+.rail-lamp[data-form='dotted'] {
+  background: repeating-linear-gradient(var(--lamp) 0 3px, transparent 3px 6px);
+}
+.rail-lamp[data-form='thin'],
+.rail-lamp[data-form='gap'] {
+  width: 1px;
+}
+.rail-lamp[data-form='dot'] {
+  top: calc(50% - 4px);
+  bottom: auto;
+  width: 8px;
+  height: 8px;
+  left: -2px;
+  border-radius: 50%;
+}
+.rail-lamp[data-form='mark'] {
+  top: 4px;
+  bottom: 4px;
+  width: 4px;
+}
+.rail-lamp[data-form='cross'] {
+  background: linear-gradient(var(--lamp) 0 40%, transparent 40% 60%, var(--lamp) 60% 100%);
+}
+.rail-lamp[data-moves] {
+  animation: rail-breathe 3.4s ease-in-out infinite;
+}
+@keyframes rail-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+html[data-motion='off'] .rail-lamp {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .rail-lamp {
+    animation: none;
+  }
+}
+@media (forced-colors: active) {
+  .rail-lamp {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}
+</style>

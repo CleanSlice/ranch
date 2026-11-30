@@ -64,6 +64,14 @@ const EXPECTED_USER_ROUTES = [
   'GET /me/chats/:id',
   'GET /me/chats/:id/messages',
   'POST /me/chats/sync',
+  // The mark of when they last had one of their own conversations on
+  // screen (CLEAN-285): only their own row, only forward, nothing read.
+  'POST /me/chats/seen',
+  // What each agent they reach is doing in THEIR OWN conversation with it
+  // (CLEAN-285): working, a reply not seen yet, a turn not finished. The
+  // person is the token's; no parameter widens it, and no text of a
+  // message or a step is in the answer.
+  'GET /me/activity',
   'POST /me/chats/:id/feedback',
   'DELETE /me/chats/:id/feedback/:messageId',
   'GET /me/chats/:id/feedback',

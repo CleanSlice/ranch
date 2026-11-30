@@ -53,6 +53,27 @@ const canShareOpen = computed(() =>
 // record leaves the list and the page leaves for the agents.
 useAgentGone(() => props.id);
 
+// What every agent is doing for this person (CLEAN-285): the feed is open
+// while the workspace is on screen. And the server is told when the open
+// agent's chat is in front of the person, which is what makes a reply
+// 'seen': on opening it, on coming back to the tab, and when an answer
+// lands while they are looking.
+const activityStore = useActivityStore();
+function seeOpenChat() {
+  if (!import.meta.client || document.hidden || !props.id) return;
+  void activityStore.markSeen(props.id);
+}
+onMounted(() => {
+  activityStore.join();
+  seeOpenChat();
+  document.addEventListener('visibilitychange', seeOpenChat);
+});
+onBeforeUnmount(() => {
+  activityStore.leave();
+  document.removeEventListener('visibilitychange', seeOpenChat);
+});
+watch(() => props.id, seeOpenChat);
+
 // The moments of the open agent's turn, for whoever is not looking
 // (CLEAN-285): a sentence for the status region below, and a mark in the
 // tab's title while the tab is in the background.
@@ -60,6 +81,9 @@ const { said: turnSaid } = useTurnEvents(
   () => props.id,
   () => agent.value?.name,
 );
+watch(turnSaid, (said) => {
+  if (said?.key === 'turn.say_replied') seeOpenChat();
+});
 
 /* ── Chat or history ───────────────────────────────────────────────────── */
 

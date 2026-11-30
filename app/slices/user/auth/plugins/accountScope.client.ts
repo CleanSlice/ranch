@@ -47,6 +47,7 @@ export default defineNuxtPlugin({
       void nuxtApp.runWithContext(() => {
         useBridleStore().resetForAccount();
         useAgentStore().resetForAccount();
+        useActivityStore().resetForAccount();
         useChatStore().resetForAccount();
         useShareStore().resetForAccount();
         useAssistantAccessStore().resetForAccount();

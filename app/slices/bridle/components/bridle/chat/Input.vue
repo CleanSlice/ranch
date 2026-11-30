@@ -41,7 +41,13 @@ const props = defineProps<{
 const bridleStore = useBridleStore();
 const format = useFormat();
 
-const draft = ref('');
+// What was typed here and not sent is the conversation's, not this
+// component's (CLEAN-285): the composer is taken off the screen when another
+// agent is opened or a file is dragged over it, and the text must still be
+// there when it comes back. The store keeps it, and the browser under it.
+const draft = ref(bridleStore.loadComposing(props.conversation.key));
+watch(draft, (text) => bridleStore.setComposing(props.conversation.key, text));
+onBeforeUnmount(() => bridleStore.flushComposing(props.conversation.key));
 const textareaRef = ref<HTMLTextAreaElement | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
 
@@ -179,6 +185,9 @@ function onSubmit() {
   const result = props.submit(draft.value.trim());
   refusedAsFull.value = result === 'full';
   if (result !== 'sent' && result !== 'queued') return;
+  // At once, not when the typing pause runs out: a tab closed right after
+  // Send must not bring the sent text back as a draft.
+  bridleStore.clearComposing(props.conversation.key);
   draft.value = '';
   nextTick(() => autoResize());
 }
@@ -245,6 +254,17 @@ function onPaste(event: ClipboardEvent) {
 }
 
 watch(draft, () => nextTick(autoResize));
+
+// A draft that came back with the composer: the box takes its height, and
+// the caret waits at the end of it. Focus is left where the person put it.
+onMounted(() => {
+  if (!draft.value) return;
+  void nextTick(() => {
+    autoResize();
+    const el = textareaRef.value;
+    if (el) el.setSelectionRange(el.value.length, el.value.length);
+  });
+});
 </script>
 
 <template>

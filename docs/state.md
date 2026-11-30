@@ -169,7 +169,14 @@ second from being shown anything of the first (CLEAN-231).
    `agent:pendingRestart:<userId>`, `agent:restartInFlight:<userId>` and
    `agentFile:pendingRestart:<userId>` in `admin`; in both,
    `bridle:queue:<userId>:<key>`, the messages a conversation still has to
-   send (CLEAN-245: at most three, each with the time it was written). With no
+   send (CLEAN-245: at most three, each with the time it was written), and
+   `bridle:draft:<userId>:<key>`, what a person typed into a conversation's
+   message box and has not sent (CLEAN-285: plain text, written 300 ms after
+   the last keystroke, removed when it is sent or the conversation starts
+   over; in `admin` the key is `<agentId>:<channel>`, as for its outbox). The
+   text itself is the conversation's, held in the bridle store (`composing`),
+   not in the composer: the composer is unmounted whenever another agent is
+   opened or a file is dragged over it. With no
    signed-in id there is no key: nothing is read and nothing is written. A
    share-link conversation has no account and keeps its `share:…` key. View
    preferences that name no agent (`agent:view`, the theme) stay as they

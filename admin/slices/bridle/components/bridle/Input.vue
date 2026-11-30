@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { Textarea } from '#theme/components/ui/textarea'
 import { Button } from '#theme/components/ui/button'
@@ -54,7 +54,27 @@ const attachmentError = computed(
   () => store.conversations[conversationKey.value]?.attachmentError ?? null,
 )
 
-const input = ref('')
+// What was typed here and not sent is the conversation's, not this
+// component's (CLEAN-285): the composer is mounted again for every agent, and
+// a file dragged over it takes it off the screen. The store keeps the text,
+// and the browser under it, so it is there when the composer comes back.
+const input = ref(store.loadComposing(conversationKey.value))
+watch(input, text => store.setComposing(conversationKey.value, text))
+// One composer may be handed another conversation without being mounted
+// again: the text stays with the conversation it was typed for.
+watch(conversationKey, (key, before) => {
+  store.flushComposing(before)
+  input.value = store.loadComposing(key)
+})
+// A new chat does not mount the composer again here; the store says when the
+// conversation started over, and the box empties with it.
+watch(
+  () => store.composingResets[conversationKey.value],
+  () => {
+    input.value = ''
+  },
+)
+onBeforeUnmount(() => store.flushComposing(conversationKey.value))
 const textareaRef = ref<InstanceType<typeof Textarea> | null>(null)
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
@@ -94,7 +114,12 @@ const handleSend = async () => {
   const result = await props.submit(text)
   refusedAsFull.value = result === 'full'
   // Only what was submitted is cleared: typing went on while it was sent.
-  if ((result === 'sent' || result === 'queued') && input.value === text) input.value = ''
+  if ((result === 'sent' || result === 'queued') && input.value === text) {
+    // At once, not when the typing pause runs out: a tab closed right after
+    // Send must not bring the sent text back as a draft.
+    store.clearComposing(conversationKey.value)
+    input.value = ''
+  }
   textareaRef.value?.$el?.focus()
 }
 

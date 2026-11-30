@@ -152,13 +152,32 @@ class ScriptedRuntime {
     ready();
   }
 
+  /**
+   * What a real runtime tells the conversation index after each message:
+   * who spoke last, and when. The agent list reads 'a reply you have not
+   * seen' and 'a turn that was not finished' off it.
+   */
+  report(clientId, role, text) {
+    this.socket.emit("session_activity", {
+      sessionKey: "bridle:" + clientId,
+      channel: "bridle",
+      externalUserId: clientId,
+      eventId: randomUUID(),
+      role,
+      ts: Date.now(),
+      preview: String(text ?? "").slice(0, 200),
+    });
+  }
+
   async onMessage(msg) {
     this.received.push({ clientId: msg.clientId, text: msg.text, at: Date.now() });
+    this.report(msg.clientId, "user", msg.text);
     const script = scriptOf(msg.text);
     if (!script) {
       this.socket.emit("typing", { clientId: msg.clientId });
       await sleep(300);
       this.socket.emit("message", { clientId: msg.clientId, text: `echo: ${msg.text}` });
+      this.report(msg.clientId, "assistant", `echo: ${msg.text}`);
       return;
     }
     this.turn = {
@@ -192,6 +211,7 @@ class ScriptedRuntime {
       this.socket.emit("stream", { ...base, messageId: turn.messageId, text: frame.text });
     } else if (frame.kind === "stream_end") {
       this.socket.emit("stream_end", { ...base, messageId: turn.messageId, text: frame.text });
+      this.report(turn.clientId, "assistant", frame.text);
     } else if (frame.kind === "tool") {
       this.lastTool = await this.tool(frame.name, frame.args(), turn.msg).catch(
         (err) => ({ error: err.message }),

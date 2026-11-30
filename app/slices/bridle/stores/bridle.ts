@@ -645,6 +645,26 @@ export const useBridleStore = defineStore('bridle', () => {
     draftWriter.set(draftStorageKey(key), next);
   }
 
+  /**
+   * Whether a conversation has unsent text, for a mark beside its agent in
+   * the list. Read-only, so it is safe in a computed: it sees what has been
+   * loaded, and `primeComposing` is what loads it.
+   */
+  const hasComposing = (key: string) =>
+    (composing.value[key] ?? '').trim().length > 0;
+
+  /**
+   * Read the stored drafts of these conversations, once each. The list calls
+   * it with the agents it shows, so a draft left yesterday is marked before
+   * its chat has been opened today.
+   */
+  function primeComposing(keys: readonly string[]) {
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (key !== undefined) loadComposing(key);
+    }
+  }
+
   /** The composer is leaving the screen: write now what was still waiting. */
   function flushComposing(key: string) {
     draftWriter.flush(draftStorageKey(key));
@@ -2997,6 +3017,8 @@ export const useBridleStore = defineStore('bridle', () => {
     setComposing,
     flushComposing,
     clearComposing,
+    hasComposing,
+    primeComposing,
     turnFactsFor,
     seedTurnStart,
     isOpenHere,

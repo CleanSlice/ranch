@@ -1,3 +1,4 @@
+import type { Observable } from 'rxjs';
 import {
   IAgentFeedbackCounts,
   IChatActivity,
@@ -181,4 +182,45 @@ export abstract class IChatGateway {
    * how far back a period can reach and still count ratings whole.
    */
   abstract firstFeedbackAt(): Promise<Date | null>;
+
+  // ── What a person has seen (CLEAN-285) ───────────────────────
+
+  /**
+   * The person had their current conversation with this agent on screen at
+   * `at`. Only ever moves the mark forward, only on that person's own row,
+   * and writes nothing when there is no row yet. Returns whether a row moved.
+   */
+  abstract markSeen(
+    agentId: string,
+    externalUserId: string,
+    at: Date,
+  ): Promise<boolean>;
+
+  /**
+   * The person's current conversations whose last message they have not seen
+   * (later than `lastSeenAt`, or never seen), one per agent: what the list
+   * of agents marks as a new reply or as a turn that was not finished.
+   */
+  /**
+   * A person's conversation with an agent changed in the index (a message
+   * was recorded) or was seen. What the activity feed recomputes on.
+   */
+  abstract get chatChanges$(): Observable<IChatChange>;
+
+  abstract unseenFor(
+    externalUserId: string,
+    agentIds?: readonly string[],
+  ): Promise<IUnseenChat[]>;
+}
+
+export interface IChatChange {
+  agentId: string;
+  externalUserId: string;
+}
+
+/** One conversation with news its person has not looked at. */
+export interface IUnseenChat {
+  agentId: string;
+  lastRole: string | null;
+  lastMessageAt: Date;
 }

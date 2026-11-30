@@ -1136,6 +1136,29 @@ export type ArchiveTranscriptResponseDto = {
   archivedPath?: string;
 };
 
+export type AgentActivityDto = {
+  agentId: string;
+  /**
+   * waiting | analysing | writing | new_reply | unfinished. A console shows a kind it does not know as general work.
+   */
+  kind: string;
+  /**
+   * When this state began, ISO 8601.
+   */
+  since: string;
+};
+
+export type ActivitySnapshotDto = {
+  /**
+   * Only agents the caller reaches, and only those with something to report. An idle fleet answers with an empty list.
+   */
+  agents: Array<AgentActivityDto>;
+  /**
+   * The server clock of this answer, ISO 8601.
+   */
+  at: string;
+};
+
 export type ShareLinkDto = {
   /**
    * True while the link accepts visitors. False when the agent was never shared or the link has been revoked.
@@ -2090,6 +2113,13 @@ export type ChatFeedbackDto = {
     [key: string]: unknown;
   } | null;
   createdAt: string;
+};
+
+export type ChatSeenDto = {
+  /**
+   * The agent whose current conversation with the caller is on screen.
+   */
+  agentId: string;
 };
 
 export type TelegramChannelConfigDto = {
@@ -5951,6 +5981,20 @@ export type ArchiveBridleTranscriptResponses = {
 export type ArchiveBridleTranscriptResponse =
   ArchiveBridleTranscriptResponses[keyof ArchiveBridleTranscriptResponses];
 
+export type GetMyActivityData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/me/activity";
+};
+
+export type GetMyActivityResponses = {
+  200: ActivitySnapshotDto;
+};
+
+export type GetMyActivityResponse =
+  GetMyActivityResponses[keyof GetMyActivityResponses];
+
 export type RevokeAgentShareLinkData = {
   body?: never;
   path: {
@@ -7185,6 +7229,20 @@ export type SyncMyChatsResponses = {
 
 export type SyncMyChatsResponse =
   SyncMyChatsResponses[keyof SyncMyChatsResponses];
+
+export type MarkMyChatSeenData = {
+  body: ChatSeenDto;
+  path?: never;
+  query?: never;
+  url: "/me/chats/seen";
+};
+
+export type MarkMyChatSeenResponses = {
+  204: void;
+};
+
+export type MarkMyChatSeenResponse =
+  MarkMyChatSeenResponses[keyof MarkMyChatSeenResponses];
 
 export type ListMyChatFeedbackData = {
   body?: never;

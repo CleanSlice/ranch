@@ -39,6 +39,9 @@ export function useAgentIndicator(
   const bridleStore = useBridleStore();
   const agentStore = useAgentStore();
   const authStore = useAuthStore();
+  // The server's word on every agent, open or not. A caller may hand in
+  // its own; otherwise it is read from the one store that holds it.
+  const activityStore = useActivityStore();
 
   const id = computed(() => toValue(agentId));
   const openHere = computed(() =>
@@ -117,7 +120,7 @@ export function useAgentIndicator(
       local: openHere.value
         ? { phase: shown.value.phase, since: shown.value.startedAt }
         : null,
-      feed: toValue(options.feed) ?? null,
+      feed: toValue(options.feed) ?? (id.value ? activityStore.forAgent(id.value) : null),
       answering: null,
     });
   });

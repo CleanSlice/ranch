@@ -23,6 +23,15 @@ const props = defineProps<{
   ownerFilter: OwnerFilterTypes;
 }>();
 
+// The drafts kept in the browser for these agents (CLEAN-285), read once,
+// so a row can carry its pencil before its chat has been opened.
+const bridleDrafts = useBridleStore();
+watch(
+  () => (props.agents ?? []).map((agent) => agent.id).join(','),
+  () => bridleDrafts.primeComposing((props.agents ?? []).map((agent) => agent.id)),
+  { immediate: true },
+);
+
 defineEmits<{ select: [id: string]; 'update:ownerFilter': [value: OwnerFilterTypes] }>();
 
 // Transient by design: a filter that survived a reload would leave someone

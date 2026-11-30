@@ -2506,6 +2506,44 @@ export const ArchiveTranscriptResponseDtoSchema = {
   },
 } as const;
 
+export const AgentActivityDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+    },
+    kind: {
+      type: "string",
+      description:
+        "waiting | analysing | writing | new_reply | unfinished. A console shows a kind it does not know as general work.",
+    },
+    since: {
+      type: "string",
+      description: "When this state began, ISO 8601.",
+    },
+  },
+  required: ["agentId", "kind", "since"],
+} as const;
+
+export const ActivitySnapshotDtoSchema = {
+  type: "object",
+  properties: {
+    agents: {
+      description:
+        "Only agents the caller reaches, and only those with something to report. An idle fleet answers with an empty list.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentActivityDto",
+      },
+    },
+    at: {
+      type: "string",
+      description: "The server clock of this answer, ISO 8601.",
+    },
+  },
+  required: ["agents", "at"],
+} as const;
+
 export const ShareLinkDtoSchema = {
   type: "object",
   properties: {
@@ -4604,6 +4642,18 @@ export const ChatFeedbackDtoSchema = {
     },
   },
   required: ["id", "messageId", "rating", "source", "createdAt"],
+} as const;
+
+export const ChatSeenDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      description:
+        "The agent whose current conversation with the caller is on screen.",
+    },
+  },
+  required: ["agentId"],
 } as const;
 
 export const TelegramChannelConfigDtoSchema = {

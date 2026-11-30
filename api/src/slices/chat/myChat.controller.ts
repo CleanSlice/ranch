@@ -247,10 +247,10 @@ export class MyChatController {
   @ApiOperation({
     description:
       'The caller has their current conversation with this agent on screen ' +
-      '(CLEAN-285). Moves the conversation's "last seen" mark to now, which ' +
-      'is what the agent list measures "a reply you have not seen" against. ' +
-      'Only the caller's own conversation is touched; with none yet, nothing ' +
-      'is written.',
+      '(CLEAN-285). Moves the "last seen" mark of that conversation to now, ' +
+      'which is what the agent list measures "a reply you have not seen" ' +
+      'against. Only the conversation of the caller is touched; with none ' +
+      'yet, nothing is written.',
     operationId: 'markMyChatSeen',
   })
   @ApiNoContentResponse()

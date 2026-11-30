@@ -133,6 +133,16 @@ describe('BridleGateway: the phase of a turn', () => {
       expect(phases()[phases().length - 1]).toBeNull();
     });
 
+    it('a step list stays open in the eyes of the list when the person leaves', () => {
+      const { gateway, phases, send, event, clientId } = hub();
+      send();
+      event({ type: 'thinking', turnId: 't1', step: { id: 's1', label: 'A', state: 'active' } });
+      gateway.unregisterClient(clientId, AGENT, 'tab-a');
+
+      expect(gateway.turnOf(AGENT, clientId)?.phase).toBe('analysing');
+      expect(phases()).toEqual(['waiting', 'analysing']);
+    });
+
     it('a turn that goes silent is closed by whoever asks, and said as silent', () => {
       const { gateway, said, send, clientId } = hub();
       send();

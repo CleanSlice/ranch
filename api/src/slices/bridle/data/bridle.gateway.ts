@@ -77,6 +77,13 @@ interface IClientChannel {
   awaitingSince: number | null;
   /** Streams that started and have not ended, by message id. */
   openStreams: Set<string>;
+  /**
+   * The agent has a step list open for this conversation (CLEAN-285). Kept
+   * here and not read off `activeTurns`, which is forgotten the moment the
+   * last socket leaves: a person who opens another agent must still be told
+   * that this one is working, not merely that it has their message.
+   */
+  thinkingOpen: boolean;
   /** Hub clock of the last event the agent sent for this conversation. */
   lastAgentEventAt: number;
 }
@@ -193,6 +200,7 @@ export class BridleGateway extends IBridleGateway {
         seen: new Map(),
         awaitingSince: null,
         openStreams: new Set(),
+      thinkingOpen: false,
         lastAgentEventAt: 0,
       };
       this.channels.set(key, channel);
@@ -283,7 +291,7 @@ export class BridleGateway extends IBridleGateway {
     const phase = channel
       ? hubTurnPhase({
           awaiting: channel.awaitingSince !== null,
-          thinking: this.activeTurns.has(key),
+          thinking: channel.thinkingOpen,
           openStreams: channel.openStreams.size,
         })
       : null;
@@ -744,6 +752,10 @@ export class BridleGateway extends IBridleGateway {
     data: IBridleOutgoingEvent,
   ): void {
     channel.lastAgentEventAt = Date.now();
+    if (data.type === 'thinking') {
+      channel.thinkingOpen =
+        data.done !== true && typeof data.turnId === 'string';
+    }
     if (data.type === 'stream') {
       if (typeof data.messageId === 'string') {
         channel.openStreams.add(data.messageId);
@@ -791,6 +803,7 @@ export class BridleGateway extends IBridleGateway {
     if (!channel) return;
     channel.awaitingSince = null;
     channel.openStreams.clear();
+    channel.thinkingOpen = false;
     this.noteTurn(agentId, clientId);
     // Emptied BEFORE the frame is routed: a browser that reconnects with an
     // older `lastSeq` must be replayed the reset and nothing of the

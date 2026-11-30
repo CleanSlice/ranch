@@ -101,10 +101,10 @@ call the product makes, whoever the vendor is.
 hand-written. If `api/swagger-spec.json` or the console SDKs are missing,
 regenerate before asking where the schema is.
 
-**The tracker is Jira `CLEAN`.** Not Linear. Every branch, commit, and PR
-carries a `CLEAN-<n>` id. The project card at `.cursor/rules/project.mdc` holds
-the identity, transitions, and PR conventions; this file does not duplicate
-them.
+**The tracker is Plane `RANCH`.** Not Jira, not Linear. Every branch, commit,
+and PR carries a `RANCH-<n>` id; `CLEAN-<n>` in older work is the Jira project
+it replaced. The project card at `.cursor/rules/project.mdc` holds the identity,
+states, time tracking, and PR conventions; this file does not duplicate them.
 
 **Surface marking is honest.** A ticket is `[ADMIN]`, `[APP]`, `[ADMIN][APP]`,
 or `[API]` according to what it actually changes. Repo tooling that changes no
@@ -127,7 +127,7 @@ A plan is not approved, and work is not done, until:
 This constitution supersedes habit and precedent. Code already in `main` that
 contradicts it is debt, not licence: cite it as debt, do not copy it.
 
-Amendments land in their own PR with a `CLEAN-` id, state what changed and why,
+Amendments land in their own PR with a `RANCH-` id, state what changed and why,
 and bump the version below: MAJOR for removing or reversing a principle, MINOR
 for adding one or materially widening its scope, PATCH for wording that does not
 change what is required. When an amendment makes `CLAUDE.md` or a file under
@@ -136,4 +136,4 @@ change what is required. When an amendment makes `CLAUDE.md` or a file under
 A principle that is waived in three consecutive plans is not being followed, and
 should be amended or removed rather than quietly ignored.
 
-**Version**: 1.1.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-20
+**Version**: 1.1.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-30

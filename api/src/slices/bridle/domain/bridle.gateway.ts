@@ -1,4 +1,22 @@
 import type { Observable } from 'rxjs';
+import type { HubTurnPhases } from './turnPhase';
+
+/** One conversation's turn, as the activity feed needs it (CLEAN-285). */
+export interface IHubTurn {
+  agentId: string;
+  phase: HubTurnPhases;
+  /** Hub clock (ms) of the moment the turn began. */
+  since: number;
+}
+
+export interface IHubTurnChange {
+  agentId: string;
+  clientId: string;
+  phase: HubTurnPhases | null;
+  since: number | null;
+  /** The turn ended by silence, not by the agent. */
+  silent?: boolean;
+}
 import type {
   IBridleHealthData,
   IBridleAgentHealthData,
@@ -238,6 +256,24 @@ export abstract class IBridleGateway {
    * closed cannot land in the new one (CLEAN-136).
    */
   abstract isTurnOpen(agentId: string, clientId: string): boolean;
+  /**
+   * The coarse phase of every conversation's turn, said once when it changes
+   * and never per frame (CLEAN-285): what a person's list of agents is fed
+   * from. `phase: null` ends a turn; `silent` marks one that ended because
+   * nothing was heard for 75 s, not because the agent finished it.
+   */
+  abstract get turnChanges$(): Observable<IHubTurnChange>;
+  /** The open turn of one conversation, or null. */
+  abstract turnOf(agentId: string, clientId: string): IHubTurn | null;
+  /** Every open turn of one chat identity, across agents. */
+  abstract openTurnsOf(clientId: string): IHubTurn[];
+  /** Whether any turn is being followed: what a silence check runs for. */
+  abstract hasOpenTurns(): boolean;
+  /**
+   * Close the turns that went silent and say so on `turnChanges$`. The hub
+   * has no timer of its own for this; whoever needs it calls on theirs.
+   */
+  abstract expireSilentTurns(): { agentId: string; clientId: string }[];
   /**
    * "This conversation was reset." Called after its transcript was archived
    * or deleted: the running agent is told to drop its own copy

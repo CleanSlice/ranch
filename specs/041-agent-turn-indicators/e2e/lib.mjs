@@ -231,3 +231,90 @@ export async function shot(page, story, state, note = "") {
 export function checkClean(name, page) {
   return check(`${name}: no page errors`, page.problems, []);
 }
+
+// ── The fleet's view ──────────────────────────────────────────────────
+
+/** Show the fleet as a list or as the orbit map, the way the switch does. */
+export async function setView(page, view) {
+  await page.evaluate((v) => window.localStorage.setItem("agent:view", v), view);
+  await page.reload();
+  await composer(page).waitFor({ timeout: 30_000 });
+  await sleep(1200);
+}
+
+// ── The scripted runtimes (scriptedRuntime.mjs) ───────────────────────
+
+/** Send the next frame of the agent's turn and give the page a moment. */
+export async function nextFrame(agent = "A", settleMs = 700) {
+  const out = await control("/next", { agent });
+  await sleep(settleMs);
+  return out;
+}
+
+/** Wait until the runtime has a scripted turn for the agent. */
+export async function turnReady(agent = "A", timeoutMs = 15_000) {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const turn = await control(`/turn?agent=${agent}`);
+    if (turn.script) return turn;
+    await sleep(150);
+  }
+  throw new Error(`the runtime never got a scripted turn for agent ${agent}`);
+}
+
+/** Send a message from the composer. */
+export async function send(page, text) {
+  await composer(page).fill(text);
+  await composer(page).press("Enter");
+}
+
+// ── What the indicators say ───────────────────────────────────────────
+
+/** The agent header's status line and ring, as a plain object. */
+export function headerTurn(page) {
+  return page.evaluate(() => {
+    const line = document.querySelector("[data-turn-phase]");
+    const ring = document.querySelector(".agent-sheet [data-turn-ring]");
+    const text = (sel) => line?.querySelector(sel)?.textContent?.trim() ?? null;
+    return {
+      phase: line?.getAttribute("data-turn-phase") ?? null,
+      kind: line?.getAttribute("data-turn-kind") ?? null,
+      word: text("[data-turn-word]"),
+      step: text("[data-turn-step]"),
+      steps: text("[data-turn-steps]"),
+      clock: text("[data-turn-clock]"),
+      ring: ring?.getAttribute("data-form") ?? null,
+      marks: ring ? ring.querySelectorAll("[data-turn-mark]").length : 0,
+      count: ring?.querySelector("[data-turn-count]")?.textContent?.trim() ?? null,
+    };
+  });
+}
+
+/** The agent's row in the list: its kind and the word it shows. */
+export function rowTurn(page, agentId) {
+  return page.evaluate((id) => {
+    const row = document.querySelector(`[data-agent-id="${id}"] [data-activity-kind]`);
+    return {
+      kind: row?.getAttribute("data-activity-kind") ?? null,
+      word: row?.querySelector("[data-activity-word]")?.textContent?.trim() ?? null,
+    };
+  }, agentId);
+}
+
+/** `m:ss` -> seconds; null when it is not a clock. */
+export function clockSeconds(clock) {
+  if (!clock) return null;
+  const parts = clock.split(":").map(Number);
+  if (parts.some((n) => Number.isNaN(n))) return null;
+  return parts.reduce((total, n) => total * 60 + n, 0);
+}
+
+/** Numbered frames of something that moves, `everyMs` apart for `forMs`. */
+export async function filmstrip(page, story, state, { everyMs = 600, forMs = 6000 } = {}) {
+  const frames = Math.max(1, Math.round(forMs / everyMs));
+  for (let i = 0; i < frames; i++) {
+    const n = String(i + 1).padStart(2, "0");
+    await shot(page, story, `${state}-film-${n}`, `frame ${i + 1} of ${frames}`);
+    await sleep(Math.max(0, everyMs - 350));
+  }
+}

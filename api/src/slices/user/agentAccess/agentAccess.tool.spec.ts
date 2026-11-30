@@ -625,7 +625,7 @@ describe('get_user_agent_access: the part the caller can see, and that there is 
   it('the description says what the flag means, and what `scope` means', () => {
     const { description } = Reflect.getMetadata(
       MCP_TOOL_METADATA_KEY,
-      AgentAccessTool.prototype.getUserAgentAccess,
+      AgentAccessTool.prototype['getUserAgentAccess'],
     ) as { description: string };
     expect(description).toContain(
       'When `hasEntriesOutsideView` is true the account also has access ' +

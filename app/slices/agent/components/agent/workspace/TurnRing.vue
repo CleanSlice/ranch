@@ -124,6 +124,23 @@ const marks = computed(() => {
   opacity: 0.7;
 }
 
+/* A reply nobody has seen: a thin ring with one filled dot on its corner,
+   so it is told from the solid ring of writing by form and not by motion
+   alone. */
+.turn-ring[data-form='dot'] {
+  border-width: 1px;
+}
+.turn-ring[data-form='dot']::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--turn-color);
+}
+
 /* Work with no step to mark (writing): the ring itself breathes. */
 .turn-ring[data-moves] {
   animation: turn-breathe 3.4s ease-in-out infinite;

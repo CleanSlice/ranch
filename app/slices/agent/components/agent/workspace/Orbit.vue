@@ -2,6 +2,7 @@
 import type { IAgentData } from '#agent/domain';
 import { orbitLayout, orbitLinks } from '#agent/utils/orbitLayout';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
+import { kindMeta } from '#agent/utils/activityKinds';
 import { ownerMark, type OwnerMarkTypes } from '#agent/utils/agentOwnership';
 
 /**
@@ -32,6 +33,34 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [id: string] }>();
+
+// What the feed says about each agent (CLEAN-285), read here only for the
+// two things the map decides as a whole: which nodes may breathe, and
+// which must not be dimmed. Each node draws its own ring (OrbitRing).
+const activityStore = useActivityStore();
+/**
+ * How many nodes may move at once. A person can follow about eight slow
+ * objects (Alvarez and Franconeri, in the research note behind this); past
+ * that the map would shimmer instead of saying anything. The rest show
+ * their state steadily. The open agent's node is always allowed.
+ */
+const MOTION_BUDGET = 8;
+const movingIds = computed(() => {
+  const working: { id: string; since: number }[] = [];
+  for (const [id, activity] of Object.entries(activityStore.byAgent)) {
+    if (kindMeta(activity.kind).moves) working.push({ id, since: activity.since ?? 0 });
+  }
+  // Most recently started first: what just began is what the eye looks for.
+  working.sort((a, b) => b.since - a.since);
+  return new Set(working.slice(0, MOTION_BUDGET).map((entry) => entry.id));
+});
+const needsPerson = computed(() => {
+  const ids = new Set<string>();
+  for (const [id, activity] of Object.entries(activityStore.byAgent)) {
+    if (kindMeta(activity.kind).needsPerson) ids.add(id);
+  }
+  return ids;
+});
 
 const authStore = useAuthStore();
 
@@ -339,7 +368,9 @@ function onKeydown(event: KeyboardEvent) {
           node.active ? 'z-20 h-12 w-12 text-xs' : 'z-10 h-10 w-10',
           node.active && 'agent-orbit__node--active',
           node.meta.alarm && 'agent-orbit__node--alarm',
-          !node.match && 'opacity-25',
+          // Dimmed by a search or a filter, except an agent that needs the
+          // person: that must stay visible whatever is being looked for.
+          !node.match && !needsPerson.has(node.agent.id) && 'opacity-25',
           term && node.match && !node.active && 'agent-orbit__node--match',
         ]"
         :style="{
@@ -380,6 +411,13 @@ function onKeydown(event: KeyboardEvent) {
           class="absolute -bottom-1 -right-1 h-2.5 w-2.5 animate-ping rounded-full opacity-70"
           :style="{ background: node.meta.color }"
           aria-hidden="true"
+        />
+        <!-- What the agent is doing for this person (CLEAN-285): a ring
+             whose form says it. Nothing for an agent with nothing to
+             report, so an idle map is as still as it always was. -->
+        <AgentWorkspaceOrbitRing
+          :agent-id="node.agent.id"
+          :may-move="node.active || movingIds.has(node.agent.id)"
         />
       </button>
 

@@ -2647,6 +2647,82 @@ export const ArchiveTranscriptResponseDtoSchema = {
   },
 } as const;
 
+export const AgentActivityDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+    },
+    kind: {
+      type: "string",
+      description:
+        "waiting | analysing | writing | asking | new_reply | unfinished. A console shows a kind it does not know as general work.",
+    },
+    since: {
+      type: "string",
+      description: "When this state began, ISO 8601.",
+    },
+  },
+  required: ["agentId", "kind", "since"],
+} as const;
+
+export const AgentExchangeDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    from: {
+      type: "string",
+      description: "The asking agent.",
+    },
+    to: {
+      type: "string",
+      nullable: true,
+      description:
+        "The asked agent; null where it is outside this installation or the caller does not reach it.",
+    },
+    status: {
+      type: "string",
+      description:
+        "open | answered | refused | failed | closed. A snapshot lists open ones only.",
+    },
+    own: {
+      type: "boolean",
+      description:
+        "True when it was asked in the caller own conversation. False for an Owner or Admin who manages both agents: the fact, and nothing of whose conversation it is.",
+    },
+  },
+  required: ["id", "from", "to", "status", "own"],
+} as const;
+
+export const ActivitySnapshotDtoSchema = {
+  type: "object",
+  properties: {
+    agents: {
+      description:
+        "Only agents the caller reaches, and only those with something to report. An idle fleet answers with an empty list.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentActivityDto",
+      },
+    },
+    exchanges: {
+      description:
+        "Open questions between agents the caller may see. Never the task, the reason or the answer.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentExchangeDto",
+      },
+    },
+    at: {
+      type: "string",
+      description: "The server clock of this answer, ISO 8601.",
+    },
+  },
+  required: ["agents", "exchanges", "at"],
+} as const;
+
 export const ShareLinkDtoSchema = {
   type: "object",
   properties: {
@@ -4750,6 +4826,18 @@ export const ChatFeedbackDtoSchema = {
     },
   },
   required: ["id", "messageId", "rating", "source", "createdAt"],
+} as const;
+
+export const ChatSeenDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      description:
+        "The agent whose current conversation with the caller is on screen.",
+    },
+  },
+  required: ["agentId"],
 } as const;
 
 export const TelegramChannelConfigViewDtoSchema = {

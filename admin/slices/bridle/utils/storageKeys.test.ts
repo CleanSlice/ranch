@@ -5,6 +5,7 @@ import {
   agentPendingRestartKey,
   agentRestartInFlightKey,
   debugKey,
+  draftKey,
   filePendingRestartKey,
   outboxKey,
   queueKey,
@@ -156,5 +157,20 @@ describe('the restart marks kept before they carried an account', () => {
     const storage = storageOf({ 'agent:pendingRestart:u1': '{"agent-a":true}', ...OLD_RESTART });
     expect(sweepUnscopedKeys(storage).sort()).toEqual(Object.keys(OLD_RESTART).sort());
     expect(storage.getItem('agent:pendingRestart:u1')).toBe('{"agent-a":true}');
+  });
+});
+
+describe('the draft of a conversation (CLEAN-285)', () => {
+  test('belongs to the account that typed it', () => {
+    expect(draftKey('u1', 'agent-a:admin')).toBe('bridle:draft:u1:agent-a:admin');
+    expect(draftKey('u1', 'agent-a:admin') === draftKey('u2', 'agent-a:admin')).toBe(false);
+    expect(draftKey('u1', 'agent-a:admin') === draftKey('u1', 'agent-b:admin')).toBe(false);
+    expect(draftKey(null, 'agent-a:admin')).toBe(null);
+  });
+
+  test('is not something the old-key sweep removes', () => {
+    const storage = storageOf({ 'bridle:draft:u1:agent-a:admin': 'half a thought' });
+    expect(sweepUnscopedKeys(storage)).toEqual([]);
+    expect(storage.getItem('bridle:draft:u1:agent-a:admin')).toBe('half a thought');
   });
 });

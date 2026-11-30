@@ -8,20 +8,24 @@ Applies to Claude Code, SpecKit, Brainstorm, and any other plugin. Plugins do no
 
 At the start of every task, read `.cursor/rules/project.mdc` (project card), run `bun run env:pull`, and read `.env.project` (API keys). Never print key values.
 
-- Tracker: Jira project `CLEAN`, board [498](https://dreamvention.atlassian.net/jira/software/c/projects/CLEAN/boards/498)
-- Issue: `https://dreamvention.atlassian.net/browse/CLEAN-123`
-- Team: `CLEAN` — branch `{type}/CLEAN-<n>-short-slug` (`feat`, `fix`, `chore`, …), PR into `main`
+- Tracker: Plane at `https://tasks.dreamvention.com`, workspace `dreamvention`, project `RANCH` ([work items](https://tasks.dreamvention.com/dreamvention/projects/1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8/issues/))
+- Task: `https://tasks.dreamvention.com/dreamvention/browse/RANCH-123/`
+- Time: solidtime at `https://time.dreamvention.com`, organization `Dreamvention`
+- Team: `RANCH` — branch `{type}/RANCH-<n>-short-slug` (`feat`, `fix`, `chore`, …), PR into `main`
+- `CLEAN-<n>` in older commits, specs and comments is the Jira project this one replaced. Those ids stay as history; nothing new is filed there.
 - Git author: keep this clone's existing `user.name` / `user.email`. Do not overwrite them.
-- Keys: `JIRA_API_TOKEN`, `JIRA_DOMAIN`, `JIRA_EMAIL`, `GITHUB_TOKEN`, and any other tokens in `.env.project` only
+- Keys: `TASKS_API_KEY` (Plane), `TIME_API_KEY` (solidtime), `GITHUB_TOKEN`, and any other tokens in `.env.project` only
 - Source of the keys: Infisical. `.env.project` is a copy that `bun run env:pull` rewrites, using the read-only login in `.env.infisical` (gitignored, one per repo). Do not edit `.env.project` by hand: a key that is missing or answers 401 is fixed in Infisical and pulled again. If the pull fails, say so and work from the file as it is.
 
-**No `CLEAN-<n>` in the request:** the user's description *is* the ticket. Create the Jira issue first (keys in `.env.project`), mark `[ADMIN]` / `[APP]` in the title and labels, **assign it to the Jira user for `JIRA_EMAIL`** (lookup `accountId` via user search, then set assignee). If lookup fails, say so — do not leave the issue unassigned silently. Send back the key/URL, move to In Progress — then branch/code. Do not start SpecKit or implementation without that id.
+**No `RANCH-<n>` in the request:** the user's description *is* the ticket. Create the Plane work item first (keys in `.env.project`), mark `[ADMIN]` / `[APP]` in the title and labels, **assign it to the owner of `TASKS_API_KEY`** (`GET /api/v1/users/me/` gives the id, which goes into `assignees`). If that fails, say so — do not leave the task unassigned silently. Send back the id/URL, move to In Progress, start the time entry — then branch/code. Do not start SpecKit or implementation without that id.
+
+**Time:** a solidtime entry runs while you work on a task and at no other time. Start it when the task goes to In Progress, with `RANCH-<n> · <title>` as the description; stop it when the work stops — the PR is open and you are only waiting, you are blocked on an answer, or the session ends — and start a new one when you come back. One running entry per person: stop the one that is running before starting another. Until solidtime has a ranch project the entry carries no project, and it never goes under another one (Mazda USA, Mobiflor); once that project exists, you find or create the solidtime task `RANCH-<n> · <title>` in it yourself and put the entry on it. The calls for both services are in the project card.
 
 **OpenAPI:** if SDK/types or `api/swagger-spec.json` are missing, regenerate first (`cd api && bun run generate:swagger` or `bun run build`, then `cd admin && bun run build:api` / `cd app && bun run build:api`). Ask where the schema is only after that fails.
 
-Flow: Jira issue → In Progress → branch from `origin/main` → work + comments on the issue (small: start+end; large: checkpoints) → commit with `CLEAN-<n>` → GitHub PR into `main` → link PR on the issue.
+Flow: Plane task → In Progress + time entry → branch from `origin/main` → work + comments on the task (small: start+end; large: checkpoints) → commit with `RANCH-<n>` → GitHub PR into `main` → link PR on the task → stop the time entry → Done once it has shipped.
 
-Do not commit, push, or open a PR without a `CLEAN-` id. Do not use Linear in this repo.
+Do not commit, push, or open a PR without a `RANCH-` id. Do not use Jira or Linear in this repo.
 
 **Merge and rollout:** the one who opened the PR merges it — Claude included —
 once CI is green: `gh pr merge <n> --merge` with the `GITHUB_TOKEN` of that

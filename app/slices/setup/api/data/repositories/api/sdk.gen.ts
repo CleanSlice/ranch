@@ -148,6 +148,8 @@ import type {
   GetBridleTranscriptResponse,
   ArchiveBridleTranscriptData,
   ArchiveBridleTranscriptResponse,
+  GetMyActivityData,
+  GetMyActivityResponse,
   RevokeAgentShareLinkData,
   RevokeAgentShareLinkResponse,
   GetAgentShareLinkData,
@@ -265,6 +267,8 @@ import type {
   GetMyChatMessagesResponse,
   SyncMyChatsData,
   SyncMyChatsResponse,
+  MarkMyChatSeenData,
+  MarkMyChatSeenResponse,
   ListMyChatFeedbackData,
   ListMyChatFeedbackResponse,
   CreateMyChatFeedbackData,
@@ -2214,6 +2218,24 @@ export class BridleService {
   }
 }
 
+export class ActivityService {
+  /**
+   * What each agent is doing in the caller own conversation with it (CLEAN-285): working (waiting, analysing, writing), a reply the caller has not seen, or a turn that was not finished. Nothing of another person conversation is in the answer, whatever the role, and no text of a message or a step. With it, the open questions between agents the caller may see (RANCH-3): those asked in their own conversation and, for an Owner or Admin who manages both agents, the fact that the two are talking, with nothing of whose conversation it is. The console reads this when it connects to the feed and after every reconnect.
+   */
+  public static getMyActivity<ThrowOnError extends boolean = false>(
+    options?: Options<GetMyActivityData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetMyActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/activity",
+      ...options,
+    });
+  }
+}
+
 export class ShareLinksService {
   /**
    * Stop sharing the agent. Returns the link with active: false and token: null; visitors are cut off on their very next request, with no cached decision anywhere. Idempotent — revoking twice, or an agent that was never shared, is still 200. 404 when the agent does not exist.
@@ -3468,6 +3490,26 @@ export class ChatsService {
       ThrowOnError
     >({
       url: "/me/chats/sync",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * The caller has their current conversation with this agent on screen (CLEAN-285). Moves the "last seen" mark of that conversation to now, which is what the agent list measures "a reply you have not seen" against. Only the conversation of the caller is touched; with none yet, nothing is written.
+   */
+  public static markMyChatSeen<ThrowOnError extends boolean = false>(
+    options: Options<MarkMyChatSeenData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      MarkMyChatSeenResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/chats/seen",
       ...options,
       headers: {
         "Content-Type": "application/json",

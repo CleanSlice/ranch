@@ -112,6 +112,7 @@ const SCOPED: Record<string, string> = {
   // The agent in the body.
   'POST /chats/sync': 'body.agentId',
   'POST /me/chats/sync': 'body.agentId',
+  'POST /me/chats/seen': 'body.agentId',
   'POST /paddock-evaluations': 'body.agentId',
   'POST /paddock-scenarios': 'body.agentId',
   'POST /paddock-scenarios/generate': 'body.agentId',

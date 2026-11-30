@@ -24,6 +24,9 @@ import { KnowledgeModule } from '#/reins/knowledge/knowledge.module';
 import { SourceModule } from '#/reins/source/source.module';
 import { SourceAccessService } from './domain/sourceAccess.service';
 import { ConsoleReachService } from './domain/consoleReach.service';
+import { ActivityService } from './activity/activity.service';
+import { ActivityWsHandler } from './activity/activityWs.handler';
+import { ActivityController } from './activity/activity.controller';
 
 /**
  * Bridle Module — authenticated hub between browsers and agents.
@@ -99,6 +102,10 @@ import { ConsoleReachService } from './domain/consoleReach.service';
     SourceAccessService,
     // The access lists on the chat surface (CLEAN-231).
     ConsoleReachService,
+    // What each agent is doing for one person (CLEAN-285): a snapshot and a
+    // personal feed, composed from the hub and the conversation index.
+    ActivityService,
+    ActivityWsHandler,
     // MCP tool: query_attachment. Discovered by the #mcp registry like every
     // @Tool provider; served on the same endpoint as the Ranch/Knowledge
     // built-ins and auto-attached through the Documents entry (seeder).
@@ -108,7 +115,7 @@ import { ConsoleReachService } from './domain/consoleReach.service';
     BridleApiKeyGuard,
     BridleChatAuthGuard,
   ],
-  controllers: [BridleController],
+  controllers: [BridleController, ActivityController],
   exports: [
     IBridleGateway,
     IBridleAttachmentGateway,

@@ -94,6 +94,14 @@ watch(
 // the chat's own wording, which is not built here and names nothing.
 const { toolView } = useAgentToolState(agent, canManage);
 
+// A change the agent holds for confirmation is about an agent, and not always
+// this one: the assistant proposes changes to others. Whoever manages THAT
+// agent may answer it (CLEAN-285); the API checks the same thing.
+function canDecideFor(agentId: string): boolean {
+  const about = agentStore.byId(agentId);
+  return about ? canManageAgent(authStore.role, about) : false;
+}
+
 const restarting = ref(false);
 const restartError = ref<string | null>(null);
 const restartFailed = ref(false);
@@ -337,6 +345,7 @@ const initials = computed(() => {
         :show-header="false"
         :tool-view="toolView"
         :agent-state="queueAgentState"
+        :can-decide-for="canDecideFor"
       >
       <!-- Launch overlay — covers the transcript while the pod is bouncing,
            never the composer: what is written meanwhile waits in the queue

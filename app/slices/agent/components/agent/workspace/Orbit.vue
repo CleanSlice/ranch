@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
-import { orbitLayout, orbitLinks } from '#agent/utils/orbitLayout';
+import { orbitLayout, orbitLinks, taperedCurve } from '#agent/utils/orbitLayout';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
+import { kindMeta } from '#agent/utils/activityKinds';
 import { ownerMark, type OwnerMarkTypes } from '#agent/utils/agentOwnership';
 
 /**
@@ -32,6 +33,34 @@ const props = defineProps<{
 }>();
 
 const emit = defineEmits<{ select: [id: string] }>();
+
+// What the feed says about each agent (CLEAN-285), read here only for the
+// two things the map decides as a whole: which nodes may breathe, and
+// which must not be dimmed. Each node draws its own ring (OrbitRing).
+const activityStore = useActivityStore();
+/**
+ * How many nodes may move at once. A person can follow about eight slow
+ * objects (Alvarez and Franconeri, in the research note behind this); past
+ * that the map would shimmer instead of saying anything. The rest show
+ * their state steadily. The open agent's node is always allowed.
+ */
+const MOTION_BUDGET = 8;
+const movingIds = computed(() => {
+  const working: { id: string; since: number }[] = [];
+  for (const [id, activity] of Object.entries(activityStore.byAgent)) {
+    if (kindMeta(activity.kind).moves) working.push({ id, since: activity.since ?? 0 });
+  }
+  // Most recently started first: what just began is what the eye looks for.
+  working.sort((a, b) => b.since - a.since);
+  return new Set(working.slice(0, MOTION_BUDGET).map((entry) => entry.id));
+});
+const needsPerson = computed(() => {
+  const ids = new Set<string>();
+  for (const [id, activity] of Object.entries(activityStore.byAgent)) {
+    if (kindMeta(activity.kind).needsPerson) ids.add(id);
+  }
+  return ids;
+});
 
 const authStore = useAuthStore();
 
@@ -199,6 +228,49 @@ const linkPaths = computed(() => {
   return out;
 });
 
+// Questions between agents that are open right now (RANCH-3), over the
+// lines. Each is a shape that widens from the asking agent to the asked one,
+// so the direction reads from its form and does not wait for anything to
+// move; a spark travels the same way where motion is allowed. Two agents
+// with no line between them get the shape all the same: the question is
+// real whether or not the map knew they could talk. One that was refused or
+// failed is steady and red for a moment. A question whose other end the
+// viewer may not know has no `to`, and nothing is drawn for it.
+const EXCHANGE_THIN = 1.2;
+const EXCHANGE_WIDE = 7;
+const { paused: motionPaused } = useMotionPref();
+const exchangePaths = computed(() => {
+  const { cx, cy } = geometry.value;
+  const byId = new Map<string, PlacedNode>();
+  for (const node of nodes.value) byId.set(node.id, node);
+  const out: Array<{
+    id: string;
+    from: string;
+    to: string;
+    look: 'open' | 'failed';
+    shape: string;
+    path: string;
+  }> = [];
+  for (const exchange of activityStore.drawnExchanges) {
+    if (!exchange.to) continue;
+    const a = byId.get(exchange.from);
+    const b = byId.get(exchange.to);
+    if (!a || !b) continue;
+    const mx = (a.x + b.x) / 2;
+    const my = (a.y + b.y) / 2;
+    const q = { x: mx + (cx - mx) * LINK_BEND, y: my + (cy - my) * LINK_BEND };
+    out.push({
+      id: exchange.id,
+      from: exchange.from,
+      to: exchange.to,
+      look: exchange.look,
+      shape: taperedCurve(a, q, b, EXCHANGE_THIN, EXCHANGE_WIDE),
+      path: `M ${a.x.toFixed(1)} ${a.y.toFixed(1)} Q ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`,
+    });
+  }
+  return out;
+});
+
 const hasSearchMiss = computed(
   () => !!term.value && nodes.value.length > 0 && !nodes.value.some((n) => n.match),
 );
@@ -291,6 +363,31 @@ function onKeydown(event: KeyboardEvent) {
           </circle>
         </template>
       </g>
+      <!-- Open questions between agents, above the lines they travel. -->
+      <g v-if="exchangePaths.length" data-orbit-exchanges>
+        <template v-for="exchange in exchangePaths" :key="exchange.id">
+          <path
+            :d="exchange.shape"
+            :fill="exchange.look === 'failed' ? '#e5645b' : '#d9b8f0'"
+            fill-opacity="0.92"
+            :stroke="exchange.look === 'failed' ? '#e5645b' : '#d9b8f0'"
+            stroke-width="0.6"
+            stroke-linejoin="round"
+            data-orbit-exchange
+            :data-look="exchange.look"
+            :data-from="exchange.from"
+            :data-to="exchange.to"
+          />
+          <circle
+            v-if="exchange.look === 'open' && !motionPaused"
+            r="3"
+            fill="#ffffff"
+            data-orbit-exchange-spark
+          >
+            <animateMotion :path="exchange.path" dur="1.6s" repeatCount="indefinite" />
+          </circle>
+        </template>
+      </g>
       <circle
         :cx="geometry.cx"
         :cy="geometry.cy"
@@ -339,7 +436,9 @@ function onKeydown(event: KeyboardEvent) {
           node.active ? 'z-20 h-12 w-12 text-xs' : 'z-10 h-10 w-10',
           node.active && 'agent-orbit__node--active',
           node.meta.alarm && 'agent-orbit__node--alarm',
-          !node.match && 'opacity-25',
+          // Dimmed by a search or a filter, except an agent that needs the
+          // person: that must stay visible whatever is being looked for.
+          !node.match && !needsPerson.has(node.agent.id) && 'opacity-25',
           term && node.match && !node.active && 'agent-orbit__node--match',
         ]"
         :style="{
@@ -380,6 +479,13 @@ function onKeydown(event: KeyboardEvent) {
           class="absolute -bottom-1 -right-1 h-2.5 w-2.5 animate-ping rounded-full opacity-70"
           :style="{ background: node.meta.color }"
           aria-hidden="true"
+        />
+        <!-- What the agent is doing for this person (CLEAN-285): a ring
+             whose form says it. Nothing for an agent with nothing to
+             report, so an idle map is as still as it always was. -->
+        <AgentWorkspaceOrbitRing
+          :agent-id="node.agent.id"
+          :may-move="node.active || movingIds.has(node.agent.id)"
         />
       </button>
 

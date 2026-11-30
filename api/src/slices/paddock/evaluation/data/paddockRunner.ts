@@ -17,6 +17,11 @@ import {
   IPaddockScenarioData,
   PaddockEvalDimension,
 } from '../../scenario/domain';
+import {
+  buildPaddockEnv,
+  sanitizeScenarioSetup,
+  writePaddockToolPolicy,
+} from './paddockSandbox';
 
 type PaddockJsonReport = {
   passRate?: number;
@@ -146,18 +151,45 @@ export class BunCliPaddockRunner extends IPaddockRunner {
     let stdoutAcc = '';
 
     try {
+      // This run's own buffer: everything below appends to this array.
+      const log = this.openLog(input.evaluationId);
+
+      // The runtime's tools that reach past the conversation are blocked
+      // before anything is spawned, and a run whose block list did not land
+      // is not started (CLEAN-281, see paddockSandbox.ts).
+      let blockedTools: string[];
+      try {
+        blockedTools = await writePaddockToolPolicy(runtimeRoot);
+      } catch (err) {
+        throw new InternalServerErrorException(
+          `Evaluation not started: ${(err as Error).message}`,
+        );
+      }
+      this.appendLog(
+        log,
+        `[ranch] runtime tools blocked in this evaluation: ${blockedTools.join(', ')}`,
+      );
+
       // Prefix YAML filenames with a zero-padded index so paddock's
       // readdirSync (which has no guaranteed sort) iterates them in the
       // same order the API queued them. This keeps the eval execution
       // order aligned with the order the UI renders, so "scenarios
-      // before current = done" is a valid derivation.
+      // before current = done" is a valid derivation. A scenario's setup
+      // goes without what a scenario may not set (CLEAN-281).
       const pad = String(input.scenarios.length).length;
       for (let i = 0; i < input.scenarios.length; i++) {
         const s = input.scenarios[i];
         const idx = String(i + 1).padStart(pad, '0');
+        const { setup, dropped } = sanitizeScenarioSetup(s.setup);
+        if (dropped.length > 0) {
+          this.appendLog(
+            log,
+            `[ranch] scenario ${s.id}: setup left out, a scenario may not set ${dropped.join(', ')}`,
+          );
+        }
         await writeFile(
           join(scenariosDir, `${idx}-${s.id}.yaml`),
-          scenarioToYaml(s),
+          scenarioToYaml({ ...s, setup }),
           'utf-8',
         );
       }
@@ -190,9 +222,6 @@ export class BunCliPaddockRunner extends IPaddockRunner {
       const progressRegex = /\[paddock\] running scenario (\d+)\/(\d+): (\S+)/;
       const completionRegex = /\[paddock\] scenario (\S+):/;
       const tag = `[paddock cli] ${input.agentId}`;
-
-      // This run's own buffer: everything below appends to this array.
-      const log = this.openLog(input.evaluationId);
 
       // Watchdog: paddock CLI prints `[paddock] running scenario N/M: id` when
       // a scenario starts and `[paddock] scenario id: OK|N errors` when it
@@ -372,82 +401,14 @@ export class BunCliPaddockRunner extends IPaddockRunner {
     }
   }
 
+  /**
+   * The environment of the paddock CLI, and so of the agent it boots: built
+   * from an allowlist, never copied from the API's (CLEAN-281). See
+   * `buildPaddockEnv`: model credentials, the platform variables, the API's
+   * address and a sandbox token; no admin ids, no `RANCH_ADMIN`.
+   */
   private buildEnv(input: IPaddockRunnerInput): Record<string, string> {
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) {
-      if (typeof v === 'string') env[k] = v;
-    }
-
-    // Judge credentials → EVAL_*_JUDGE_MODEL + provider keys
-    for (const j of input.judges) {
-      const provider = j.provider.toLowerCase();
-      if (provider === 'claude' || provider === 'anthropic') {
-        if (!env.CLAUDE_CODE_OAUTH_TOKEN)
-          env.CLAUDE_CODE_OAUTH_TOKEN = j.apiKey;
-        if (!env.ANTHROPIC_API_KEY) env.ANTHROPIC_API_KEY = j.apiKey;
-        if (!env.EVAL_CLAUDE_JUDGE_MODEL && j.model)
-          env.EVAL_CLAUDE_JUDGE_MODEL = j.model;
-      } else if (provider === 'openai') {
-        if (!env.OPENAI_API_KEY) env.OPENAI_API_KEY = j.apiKey;
-        if (!env.EVAL_OPENAI_JUDGE_MODEL && j.model)
-          env.EVAL_OPENAI_JUDGE_MODEL = j.model;
-      } else if (provider === 'gemini' || provider === 'google') {
-        if (!env.GEMINI_API_KEY) env.GEMINI_API_KEY = j.apiKey;
-        if (!env.EVAL_GEMINI_JUDGE_MODEL && j.model)
-          env.EVAL_GEMINI_JUDGE_MODEL = j.model;
-      }
-    }
-
-    // Agent's own LLM credential → EVAL_LLM_MODEL (overrides paddock's
-    // hardcoded "claude-sonnet-4-6" default in agent-runner.ts).
-    // OVERWRITES any judge-set Claude key so the agent uses its own credential
-    // instead of accidentally sharing rate-limit budget with the judges.
-    if (input.agentLlm) {
-      const agentProvider = input.agentLlm.provider.toLowerCase();
-      if (input.agentLlm.model) env.EVAL_LLM_MODEL = input.agentLlm.model;
-      if (agentProvider === 'claude' || agentProvider === 'anthropic') {
-        env.CLAUDE_CODE_OAUTH_TOKEN = input.agentLlm.apiKey;
-        env.ANTHROPIC_API_KEY = input.agentLlm.apiKey;
-      } else if (agentProvider === 'openai') {
-        env.OPENAI_API_KEY = input.agentLlm.apiKey;
-      } else if (agentProvider === 'gemini' || agentProvider === 'google') {
-        env.GEMINI_API_KEY = input.agentLlm.apiKey;
-      }
-    }
-
-    // Eval messages always come from "eval-user" (paddock's MockChannel default).
-    // Runtime gates `adminOnly` tools (memory_save/memory_search, secret_*,
-    // skill mgmt, etc.) on AccessService.isAdmin(userId) — without this, the
-    // eval user is non-admin and the agent literally cannot see those tools.
-    // Merge with whatever was already set so a real Telegram admin list is
-    // preserved if the operator configured one.
-    const existingAdmins = (env.TELEGRAM_BOT_ADMIN_IDS ?? '')
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
-    if (!existingAdmins.includes('eval-user')) {
-      env.TELEGRAM_BOT_ADMIN_IDS = [...existingAdmins, 'eval-user'].join(',');
-    }
-
-    // What a deployed Ranch admin agent always has, defaulted for the
-    // sandbox. The Rancher template works through tools only (CLEAN-232):
-    // its instructions name neither variable, and the scenarios score tool
-    // calls, never raw HTTP. They stay because the runtime itself reads
-    // them. RANCH_API_URL is the base of its own REST clients (usage,
-    // browser login, the session host), which sign with the bridle key;
-    // without it they have no address. RANCH_API_TOKEN is substituted into
-    // the Ranch MCP server's bearer; the sandbox value is not a token and
-    // authenticates nowhere, so nothing an evaluated agent does with it
-    // reaches a real route or tool.
-    if (!env.RANCH_API_URL) {
-      env.RANCH_API_URL = `http://localhost:${process.env.PORT ?? '3333'}`;
-    }
-    if (!env.RANCH_API_TOKEN) {
-      env.RANCH_API_TOKEN = 'eval-sandbox-token';
-    }
-    env.RANCH_ADMIN = 'true';
-
-    return env;
+    return buildPaddockEnv(input);
   }
 
   /**

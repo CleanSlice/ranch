@@ -16,6 +16,9 @@ const SEQ_PREFIX = 'bridle:seq:';
 // The messages waiting for the agent (CLEAN-245). Scoped from its first day,
 // so the sweep below has nothing of it to remove and leaves it alone.
 const QUEUE_PREFIX = 'bridle:queue:';
+// What a person typed and has not sent (CLEAN-285). Scoped from its first
+// day too: the sweep has nothing of it to remove.
+const DRAFT_PREFIX = 'bridle:draft:';
 const LAST_AGENT_KEY = 'agent:lastOpened';
 
 /** What a share-link conversation's key starts with (`share:<agent>:<visitor>`). */
@@ -56,6 +59,16 @@ export function seqKey(userId: string | null, key: string): string | null {
  */
 export function queueKey(userId: string | null, key: string): string | null {
   return scoped(QUEUE_PREFIX, userId, key);
+}
+
+/**
+ * Storage key of the unsent text of a conversation's message box. A draft is
+ * its writer's alone: another account in the same browser gets another key,
+ * and with nobody signed in there is none. A share-link conversation's key
+ * already names its visitor.
+ */
+export function draftKey(userId: string | null, key: string): string | null {
+  return scoped(DRAFT_PREFIX, userId, key);
 }
 
 /** Storage key of the agent this account opened last. */

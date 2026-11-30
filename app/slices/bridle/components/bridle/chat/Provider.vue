@@ -7,6 +7,7 @@ import { useLimitCountdown } from '#bridle/composables/useLimitCountdown';
 import { buildChatFlow } from '#bridle/utils/chatFlow';
 import { noticeParams } from '#bridle/utils/noticeParams';
 import { toolNotice } from '#bridle/utils/toolNotice';
+import { TURN_UNFINISHED_KEY } from '#bridle/utils/turnPhase';
 import { canTake, held } from '#bridle/utils/queue';
 import type { QueueAgentStates } from '#bridle/stores/bridle';
 import { useFormat } from '#common/composables/useFormat';
@@ -45,10 +46,31 @@ const props = withDefaults(
      * and on a page that knows nothing of it (a share link, the landing).
      */
     agentState?: QueueAgentStates;
+    /**
+     * The viewer may answer a change the agent holds for confirmation
+     * (CLEAN-285): they manage the agent. False on a page that knows nothing
+     * of that (a share link, the landing); the API decides in the end.
+     */
+    canDecideFor?: (agentId: string) => boolean;
   }>(),
-  { showHeader: true, toolView: null, agentState: null },
+  {
+    showHeader: true,
+    toolView: null,
+    agentState: null,
+    canDecideFor: () => false,
+  },
 );
 const bridleStore = useBridleStore();
+/**
+ * The agent holds a change and this viewer may answer it (CLEAN-285): the
+ * message box is outlined to show where the move is.
+ */
+const yourMove = computed(() => {
+  if (!props.agentId) return false;
+  const key = props.conversation?.key ?? props.agentId;
+  const about = bridleStore.turnFactsFor(key).requestAgentId;
+  return about !== null && props.canDecideFor(about);
+});
 // The locale itself, handed to the pure `buildChatFlow` for the date on a day
 // separator; every string still goes through `$t`.
 const { locale } = useI18n();
@@ -596,8 +618,11 @@ onBeforeUnmount(() => {
             {{ $t('chat.reconnecting') }}
           </p>
 
+          <!-- A turn that was not finished is said above the message box,
+               with Retry in it (CLEAN-285); saying it here too would be the
+               same sentence twice. -->
           <div
-            v-if="error"
+            v-if="error && error.key !== TURN_UNFINISHED_KEY"
             class="flex items-start gap-2 rounded-md border border-destructive/30 bg-destructive/10 p-3 text-xs text-destructive"
           >
             <Icon name="alert-triangle" :size="14" class="mt-px shrink-0" />
@@ -655,6 +680,18 @@ onBeforeUnmount(() => {
           <span v-else-if="ownToolNotice">{{ $t(ownToolNotice.key) }}</span>
         </p>
       </div>
+      <!-- What waits for the PERSON (CLEAN-285): a change the agent holds,
+           a message that never arrived, a turn that was not finished.
+           Outside the scrolling feed, so it cannot be scrolled past; above
+           the queue, so neither hides the other; and it never disables the
+           message box. -->
+      <div class="shrink-0 px-4 py-2 empty:hidden" data-chat-alert-slot>
+        <BridleChatAlert
+          :conversation="activeConversation"
+          :can-decide-for="canDecideFor"
+          :send-paused-by="sendPausedBy"
+        />
+      </div>
       <!-- What waits for the agent, directly above the composer and as wide. -->
       <div v-if="queue.length" class="shrink-0 px-4 pt-2">
         <BridleChatQueue
@@ -676,6 +713,7 @@ onBeforeUnmount(() => {
         ref="inputRef"
         :limit-notice-id="limitNoticeId"
         :submit="onSubmit"
+        :your-move="yourMove"
       />
     </template>
   </div>

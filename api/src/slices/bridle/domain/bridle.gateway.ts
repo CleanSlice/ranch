@@ -1,4 +1,47 @@
 import type { Observable } from 'rxjs';
+import type { HubTurnPhases } from './turnPhase';
+
+/** One conversation's turn, as the activity feed needs it (CLEAN-285). */
+export interface IHubTurn {
+  agentId: string;
+  phase: HubTurnPhases;
+  /** Hub clock (ms) of the moment the turn began. */
+  since: number;
+}
+
+export interface IHubTurnChange {
+  agentId: string;
+  clientId: string;
+  phase: HubTurnPhases | null;
+  since: number | null;
+  /** The turn ended by silence, not by the agent. */
+  silent?: boolean;
+}
+
+/** How a question from one agent to another stands (RANCH-3). */
+export type HubExchangeStatuses = 'open' | 'answered' | 'refused' | 'failed';
+
+/**
+ * One question from an agent to another, as the activity feed needs it
+ * (RANCH-3): who asked whom, in whose conversation, and how it stands.
+ * Nothing of the task, the reason or the answer is here, so nothing of them
+ * can reach a list of agents.
+ */
+export interface IHubExchange {
+  /** The delegation's id. */
+  id: string;
+  /** The asking agent. */
+  from: string;
+  /** The asked agent; null when it is not an agent of this installation. */
+  to: string | null;
+  /** The conversation it was asked in; null when the hub could not tell. */
+  clientId: string | null;
+  /** The person the turn is for is served by the asked agent without reaching it. */
+  masked: boolean;
+  status: HubExchangeStatuses;
+  /** With `open`: the longest the question can stay open (ms). */
+  lastsMs?: number;
+}
 import type {
   IBridleHealthData,
   IBridleAgentHealthData,
@@ -238,6 +281,32 @@ export abstract class IBridleGateway {
    * closed cannot land in the new one (CLEAN-136).
    */
   abstract isTurnOpen(agentId: string, clientId: string): boolean;
+  /**
+   * The coarse phase of every conversation's turn, said once when it changes
+   * and never per frame (CLEAN-285): what a person's list of agents is fed
+   * from. `phase: null` ends a turn; `silent` marks one that ended because
+   * nothing was heard for 75 s, not because the agent finished it.
+   */
+  abstract get turnChanges$(): Observable<IHubTurnChange>;
+  /** The open turn of one conversation, or null. */
+  abstract turnOf(agentId: string, clientId: string): IHubTurn | null;
+  /** Every open turn of one chat identity, across agents. */
+  abstract openTurnsOf(clientId: string): IHubTurn[];
+  /** Whether any turn is being followed: what a silence check runs for. */
+  abstract hasOpenTurns(): boolean;
+  /**
+   * Close the turns that went silent and say so on `turnChanges$`. The hub
+   * has no timer of its own for this; whoever needs it calls on theirs.
+   */
+  abstract expireSilentTurns(): { agentId: string; clientId: string }[];
+  /**
+   * "An agent asked another", and later how it ended (RANCH-3). The hub only
+   * passes it on: the delegation's own record stays the truth, and whoever
+   * shows it keeps what is open.
+   */
+  abstract noteExchange(exchange: IHubExchange): void;
+  /** Every question between agents, once when asked and once when it ends. */
+  abstract get exchangeChanges$(): Observable<IHubExchange>;
   /**
    * "This conversation was reset." Called after its transcript was archived
    * or deleted: the running agent is told to drop its own copy

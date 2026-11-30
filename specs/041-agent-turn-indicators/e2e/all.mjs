@@ -38,6 +38,7 @@ const SCRIPTS = [
   { name: "fleet-many", story: "us4", title: "The list: several agents at work at once" },
   { name: "orbit", story: "us5", title: "The orbit map: the fleet at work" },
   { name: "a2a", story: "us6", title: "One agent asks another" },
+  { name: "fit", story: "fit", title: "The header status line fits its room" },
   { name: "calm", story: "us7", title: "Quiet with the agent; motion can be paused" },
   { name: "tab", story: "us8", title: "The browser tab says the agent is done" },
 ];

@@ -212,27 +212,30 @@ section('API, as an Admin: the lists say which resources the assistant is built 
   check(one?.assistantDependency === false, 'GET /templates/<an ordinary one>: not marked');
 }
 
-section('API: the secrets of the assistant’s ingredients are the Owner’s to read');
+section('API: a stored secret is read by nobody, the Owner included (CLEAN-275)');
 {
-  const WITHHELD = '(withheld: only the Owner can read it)';
-  // The fixture values are markers written by seed.mjs, not keys.
-  const RANCH_KEY = 'access-e2e-ranch-not-a-real-key';
-  const SERVER_TOKEN = 'access-e2e-not-a-real-token';
-  const llms = await api('/llms', { as: ADMIN_USER });
-  const llm = await api(`/llms/${R.llm.id}`, { as: ADMIN_USER });
-  check(
-    !JSON.stringify([llms.body, llm.body]).includes(RANCH_KEY) && llm.body?.apiKey === WITHHELD,
-    'GET /llms and /llms/<its credential> as the Admin: a fixed placeholder, the key nowhere in the body',
-  );
-  check((llms.body ?? []).find((x) => x.id === LLM.id)?.apiKey === 'access-e2e-not-a-real-key', 'an ordinary credential is sent to the Admin as before');
-  const servers = await api('/mcp-servers', { as: ADMIN_USER });
-  const mine = (servers.body ?? []).find((x) => x.id === R.server.id);
-  const one = await api(`/mcp-servers/${R.server.id}`, { as: ADMIN_USER });
-  check(mine?.authValue === WITHHELD && one.body?.authValue === WITHHELD, 'GET /mcp-servers and /mcp-servers/<its server> as the Admin: the placeholder');
-  check((servers.body ?? []).find((x) => x.id === O.server.id)?.authValue === SERVER_TOKEN, 'an ordinary server’s credential is sent to the Admin as before');
-  const owners = await api(`/llms/${R.llm.id}`, { as: OWNER });
-  const ownersServer = await api(`/mcp-servers/${R.server.id}`, { as: OWNER });
-  check(owners.body?.apiKey === RANCH_KEY && ownersServer.body?.authValue === SERVER_TOKEN, 'the Owner reads both');
+  // The fixture values are markers written by seed.mjs, not keys. Since
+  // CLEAN-275 no answer carries one, for the Admin or for the Owner: a flag
+  // says it is set. (CLEAN-271's placeholder for the Admin is retired.)
+  const SECRETS = ['access-e2e-ranch-not-a-real-key', 'access-e2e-not-a-real-key', 'access-e2e-not-a-real-token'];
+  const holds = (body) => SECRETS.some((s) => JSON.stringify(body ?? '').includes(s));
+  for (const who of [ADMIN_USER, OWNER]) {
+    const llms = await api('/llms', { as: who });
+    const llm = await api(`/llms/${R.llm.id}`, { as: who });
+    const ordinary = (llms.body ?? []).find((x) => x.id === LLM.id);
+    check(
+      !holds([llms.body, llm.body]) && llm.body?.apiKeySet === true && ordinary?.apiKeySet === true && !('apiKey' in (llm.body ?? {})) && !('apiKey' in (ordinary ?? {})),
+      `GET /llms and /llms/<its credential> as the ${who.role}: apiKeySet: true, no key, for its credential and an ordinary one`,
+    );
+    const servers = await api('/mcp-servers', { as: who });
+    const one = await api(`/mcp-servers/${R.server.id}`, { as: who });
+    const mine = (servers.body ?? []).find((x) => x.id === R.server.id);
+    const theirs = (servers.body ?? []).find((x) => x.id === O.server.id);
+    check(
+      !holds([servers.body, one.body]) && mine?.authValueSet === true && one.body?.authValueSet === true && theirs?.authValueSet === true && !('authValue' in (one.body ?? {})),
+      `GET /mcp-servers and /mcp-servers/<its server> as the ${who.role}: authValueSet: true, no credential, for its server and an ordinary one`,
+    );
+  }
   for (const path of [`/agents/${RANCH.id}/env`, `/agents/${RANCH.id}/mcps`]) {
     const res = await api(path, { as: ADMIN_USER });
     check(res.status === 404, `GET ${path.replace(RANCH.id, '<assistant>')} as the Admin: 404 (${res.status})`);

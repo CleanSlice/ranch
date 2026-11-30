@@ -44,6 +44,8 @@ Labels: `admin` (`5a7513a0-d82e-486a-9d91-f64a4ca69e26`), `app` (`bca8bd04-c7ad-
 - Organization: `Dreamvention` (id `56b70c8c-e381-43da-a80a-6f8e045271dd`).
 - An entry runs while you work on a task and at no other time. Start it when the task goes to In Progress; stop it when the work stops (PR open and only waiting, blocked on an answer, end of the session); start a new one when you come back.
 - Description: `RANCH-<n> · <task title>`. The task id is what ties the hours to the task.
+- For now solidtime has no project for ranch, so an entry carries no project: `project_id` and `task_id` are `null`. Never file ranch time under another project (Mazda USA, Mobiflor) to give it a home.
+- Once a ranch project exists there (`GET $O/projects`), the entry goes under it, on a solidtime task named like the description. Nothing creates that task for you: look for it in the project, create it if it is missing, and set both `project_id` and `task_id` on the entry.
 - One running entry per person. Check for a running one first and stop it before starting another.
 
 ## Secrets
@@ -93,9 +95,12 @@ Base `https://time.dreamvention.com/api/v1`, headers `Authorization: Bearer $TIM
 | Is one running | `GET /users/me/time-entries/active` → the entry, or `404` when there is none |
 | Start | `POST $O/time-entries` with `{"member_id": "<member id>", "start": "<now>", "end": null, "billable": false, "description": "RANCH-<n> · <title>", "project_id": null, "task_id": null, "tags": []}` → `data.id` |
 | Stop | `PUT $O/time-entries/<entry id>` with `{"end": "<now>"}` |
-| Projects, tasks | `GET $O/projects`, `GET $O/tasks` |
+| Projects | `GET $O/projects` → `data[].id`, `name` |
+| Tasks of a project | `GET $O/tasks?project_id=<project id>&done=all` → `data[].id`, `name`, `is_done` |
+| Create a task | `POST $O/tasks` with `{"name": "RANCH-<n> · <title>", "project_id": "<project id>"}` → `data.id` |
+| Put an entry on a task | `PUT $O/time-entries/<entry id>` with `{"project_id": "<project id>", "task_id": "<task id>"}` |
 
-`project_id` and `task_id` are set when the organization has a project or task for the work, and stay `null` when it has none.
+A solidtime task cannot exist without a project: `name` and `project_id` are both required, and a name is unique within its project (up to 255 characters). That is why there is no task while there is no ranch project. The create call is written from solidtime's request rules and its answer to an empty body; it has not been run to the end here. Its code refuses an employee with a `403` unless the organization lets employees manage tasks (`employees_can_manage_tasks`, off when this was written) and the project is visible to them. On that `403`, set `project_id` alone, leave `task_id` `null`, and say so in the reply.
 
 ## OpenAPI
 

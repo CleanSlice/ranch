@@ -685,7 +685,7 @@ onBeforeUnmount(() => {
            Outside the scrolling feed, so it cannot be scrolled past; above
            the queue, so neither hides the other; and it never disables the
            message box. -->
-      <div class="shrink-0 px-4 pt-2 empty:hidden" data-chat-alert-slot>
+      <div class="shrink-0 px-4 py-2 empty:hidden" data-chat-alert-slot>
         <BridleChatAlert
           :conversation="activeConversation"
           :can-decide-for="canDecideFor"

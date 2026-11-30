@@ -1,8 +1,27 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { Observable, Subject, Subscription } from 'rxjs';
 import { IChatGateway } from '#/chat/domain';
-import { IBridleGateway } from '../domain/bridle.gateway';
+import { IBridleGateway, type IHubExchange } from '../domain/bridle.gateway';
 import { activityOf, type IAgentActivity } from './activityKind';
+import {
+  exchangeViewOf,
+  type ExchangeViewStatuses,
+  type IExchangeView,
+  type IExchangeViewer,
+} from './exchangeView';
+
+/** A question between agents as it stands now, or as it just ended. */
+export type IExchangeChange = Omit<IHubExchange, 'status'> & {
+  status: ExchangeViewStatuses;
+};
+
+/**
+ * How long a question is believed open when whoever asked did not say how
+ * long it can last. Longer than any answer timeout the product offers, so a
+ * real question is never dropped early; short enough that one nobody ever
+ * closed does not light a line for the rest of the day.
+ */
+const EXCHANGE_LASTS_MS = 5 * 60_000;
 
 /** One change of one agent state for one chat identity. `activity: null` clears it. */
 export interface IActivityChange {
@@ -43,6 +62,14 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
   private silenceTimer: NodeJS.Timeout | null = null;
   /** Changes waiting out the coalescing window, by client and agent. */
   private waiting = new Map<string, NodeJS.Timeout>();
+  private readonly exchanges = new Subject<IExchangeChange>();
+  /**
+   * Questions between agents that are open right now, by id (RANCH-3). In
+   * memory on purpose: a restart forgets them, and a line that goes dark a
+   * little early is the cheaper mistake than one lit for ever by a row
+   * nobody finished.
+   */
+  private open = new Map<string, { exchange: IHubExchange; until: number }>();
 
   constructor(
     private readonly hub: IBridleGateway,
@@ -53,12 +80,24 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
     return this.changes.asObservable();
   }
 
+  /** Every question between agents: once when asked, once when it ends. */
+  get exchanges$(): Observable<IExchangeChange> {
+    return this.exchanges.asObservable();
+  }
+
   onModuleInit(): void {
     this.subscriptions.push(
       this.hub.turnChanges$.subscribe((change) => {
         this.watchSilence();
+        // A question never outlives the turn it was asked in.
+        if (change.phase === null) {
+          this.closeExchangesOf(change.clientId, change.agentId);
+        }
         this.schedule(change.clientId, change.agentId);
       }),
+      this.hub.exchangeChanges$.subscribe((exchange) =>
+        this.noteExchange(exchange),
+      ),
       this.chats.chatChanges$.subscribe((change) =>
         this.schedule(change.externalUserId, change.agentId),
       ),
@@ -88,6 +127,11 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
     const unseen = new Map(
       (await this.chats.unseenFor(clientId)).map((row) => [row.agentId, row]),
     );
+    const asking = new Set(
+      this.openExchanges()
+        .filter((exchange) => exchange.clientId === clientId)
+        .map((exchange) => exchange.from),
+    );
     const out: IAgentActivity[] = [];
     for (const agentId of new Set([...turns.keys(), ...unseen.keys()])) {
       if (!reaches(agentId)) continue;
@@ -96,6 +140,7 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
       const activity = activityOf({
         agentId,
         turn: turn ? { phase: turn.phase, since: turn.since } : null,
+        asking: asking.has(agentId),
         unseen: row
           ? {
               lastRole: row.lastRole,
@@ -116,11 +161,63 @@ export class ActivityService implements OnModuleInit, OnModuleDestroy {
     return activityOf({
       agentId,
       turn: turn ? { phase: turn.phase, since: turn.since } : null,
+      asking: this.openExchanges().some(
+        (exchange) =>
+          exchange.clientId === clientId && exchange.from === agentId,
+      ),
       unseen: row
         ? { lastRole: row.lastRole, lastMessageAt: row.lastMessageAt.getTime() }
         : null,
       now: Date.now(),
     });
+  }
+
+  /** The questions open now. One past its longest life is dropped here. */
+  openExchanges(): IHubExchange[] {
+    const now = Date.now();
+    const out: IHubExchange[] = [];
+    for (const [id, held] of this.open) {
+      if (held.until <= now) this.open.delete(id);
+      else out.push(held.exchange);
+    }
+    return out;
+  }
+
+  /** The open questions one viewer may see, each as far as they may see it. */
+  async exchangesFor(viewer: IExchangeViewer): Promise<IExchangeView[]> {
+    const out: IExchangeView[] = [];
+    for (const exchange of this.openExchanges()) {
+      const view = await exchangeViewOf(exchange, viewer);
+      if (view) out.push(view);
+    }
+    return out;
+  }
+
+  private noteExchange(exchange: IHubExchange): void {
+    if (exchange.status === 'open') {
+      this.open.set(exchange.id, {
+        exchange,
+        until: Date.now() + (exchange.lastsMs ?? EXCHANGE_LASTS_MS),
+      });
+    } else if (!this.open.delete(exchange.id)) {
+      // Already closed with its turn: said once, not twice.
+      return;
+    }
+    this.exchanges.next(exchange);
+    // The asking agent reads `asking` while it is open, and stops when not.
+    if (exchange.clientId !== null) {
+      this.schedule(exchange.clientId, exchange.from);
+    }
+  }
+
+  /** The turn is over: whatever it had asked is no longer shown as open. */
+  private closeExchangesOf(clientId: string, agentId: string): void {
+    for (const [id, held] of this.open) {
+      const { exchange } = held;
+      if (exchange.clientId !== clientId || exchange.from !== agentId) continue;
+      this.open.delete(id);
+      this.exchanges.next({ ...exchange, status: 'closed' });
+    }
   }
 
   /** Say the state of this agent for this identity once the window closes. */

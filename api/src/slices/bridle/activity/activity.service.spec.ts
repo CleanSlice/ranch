@@ -14,7 +14,9 @@ describe('ActivityService', () => {
     const chatChanges = new Subject<{ agentId: string; externalUserId: string }>();
     const turns: Record<string, { agentId: string; phase: string; since: number }[]> = {};
     const unseen: Record<string, { agentId: string; lastRole: string | null; lastMessageAt: Date }[]> = {};
+    const exchangeChanges = new Subject<Record<string, unknown>>();
     const hub = {
+      exchangeChanges$: exchangeChanges.asObservable(),
       turnChanges$: turnChanges.asObservable(),
       openTurnsOf: jest.fn((clientId: string) => turns[clientId] ?? []),
       turnOf: jest.fn(
@@ -34,7 +36,20 @@ describe('ActivityService', () => {
     const said: IActivityChange[] = [];
     service.changes$.subscribe((change) => said.push(change));
     service.onModuleInit();
-    return { service, hub, chats, turns, unseen, turnChanges, chatChanges, said };
+    const exchanged: Record<string, unknown>[] = [];
+    service.exchanges$.subscribe((exchange) => exchanged.push(exchange));
+    return {
+      service,
+      hub,
+      chats,
+      turns,
+      unseen,
+      turnChanges,
+      chatChanges,
+      exchangeChanges,
+      exchanged,
+      said,
+    };
   }
 
   const everything = () => true;
@@ -141,6 +156,101 @@ describe('ActivityService', () => {
       jest.advanceTimersByTime(60_000);
       expect(hub.expireSilentTurns.mock.calls.length).toBe(calls);
       service.onModuleDestroy();
+    });
+  });
+
+  describe('questions between agents', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const flush = async () => {
+      jest.advanceTimersByTime(COALESCE_MS + 10);
+      await Promise.resolve();
+      await Promise.resolve();
+    };
+    const open = {
+      id: 'd1',
+      from: 'a1',
+      to: 'a2',
+      clientId: 'user-1',
+      masked: false,
+      status: 'open',
+      lastsMs: 180_000,
+    };
+    const owner = {
+      clientId: 'user-1',
+      seesLinks: false,
+      reaches: () => true,
+      manages: () => false,
+    };
+
+    it('the asking agent reads asking while its question is open, and its phase after', async () => {
+      const { turns, exchangeChanges, said } = build();
+      turns['user-1'] = [{ agentId: 'a1', phase: 'analysing', since: 100 }];
+
+      exchangeChanges.next(open);
+      await flush();
+      expect(said[0].activity?.kind).toBe('asking');
+
+      exchangeChanges.next({ ...open, status: 'answered' });
+      await flush();
+      expect(said[1].activity?.kind).toBe('analysing');
+    });
+
+    it('is in the snapshot of the conversation own person, and of nobody else', async () => {
+      const { service, turns, exchangeChanges } = build();
+      turns['user-1'] = [{ agentId: 'a1', phase: 'analysing', since: 100 }];
+      turns['user-2'] = [{ agentId: 'a1', phase: 'analysing', since: 100 }];
+      exchangeChanges.next(open);
+
+      expect(await service.exchangesFor(owner)).toEqual([
+        { id: 'd1', from: 'a1', to: 'a2', status: 'open', own: true },
+      ]);
+      expect(await service.exchangesFor({ ...owner, clientId: 'user-2' })).toEqual([]);
+      // The other person, in their own conversation with the same agent, is
+      // not told it is asking anybody.
+      const theirs = await service.snapshot('user-2', () => true);
+      expect(theirs.map((a) => a.kind)).toEqual(['analysing']);
+      const mine = await service.snapshot('user-1', () => true);
+      expect(mine.map((a) => a.kind)).toEqual(['asking']);
+    });
+
+    it('a closed question is no longer in the snapshot', async () => {
+      const { service, exchangeChanges, exchanged } = build();
+      exchangeChanges.next(open);
+      exchangeChanges.next({ ...open, status: 'failed' });
+      expect(await service.exchangesFor(owner)).toEqual([]);
+      expect(exchanged.map((e) => e.status)).toEqual(['open', 'failed']);
+    });
+
+    it('never outlives the turn it was asked in, and is closed once', async () => {
+      const { service, turns, turnChanges, exchangeChanges, exchanged } = build();
+      turns['user-1'] = [{ agentId: 'a1', phase: 'analysing', since: 100 }];
+      exchangeChanges.next(open);
+
+      turns['user-1'] = [];
+      turnChanges.next({ agentId: 'a1', clientId: 'user-1', phase: null, since: null });
+      expect(exchanged.map((e) => e.status)).toEqual(['open', 'closed']);
+      expect(await service.exchangesFor(owner)).toEqual([]);
+
+      // The delegation finishing afterwards is not said a second time.
+      exchangeChanges.next({ ...open, status: 'answered' });
+      expect(exchanged).toHaveLength(2);
+    });
+
+    it('the end of another conversation turn with the same agent leaves it open', async () => {
+      const { service, turnChanges, exchangeChanges } = build();
+      exchangeChanges.next(open);
+      turnChanges.next({ agentId: 'a1', clientId: 'user-2', phase: null, since: null });
+      expect(await service.exchangesFor(owner)).toHaveLength(1);
+    });
+
+    it('one nobody closed stops being open when its longest life is over', async () => {
+      const { service, exchangeChanges } = build();
+      exchangeChanges.next(open);
+      jest.advanceTimersByTime(179_000);
+      expect(service.openExchanges()).toHaveLength(1);
+      jest.advanceTimersByTime(2_000);
+      expect(service.openExchanges()).toEqual([]);
     });
   });
 });

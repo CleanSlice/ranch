@@ -101,6 +101,8 @@
     "new_reply": "Новый ответ",
     "asking": "Спрашивает {name}",
     "asking_unnamed": "Спрашивает другого агента",
+    "ask_failed": "{name} не ответил",
+    "ask_failed_unnamed": "Другой агент не ответил",
     "writing": "Пишет",
     "working": "Работает",
     "quiet": "Тишина",

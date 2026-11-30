@@ -101,6 +101,8 @@
     "new_reply": "New reply",
     "asking": "Asking {name}",
     "asking_unnamed": "Asking another agent",
+    "ask_failed": "{name} did not answer",
+    "ask_failed_unnamed": "The other agent did not answer",
     "writing": "Writing",
     "working": "Working",
     "quiet": "Quiet",

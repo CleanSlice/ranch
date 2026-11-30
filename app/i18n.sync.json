@@ -144,6 +144,8 @@
       "turn.agent_offline": "d0c554095c38",
       "turn.answering": "4c118a351073",
       "turn.answering_unnamed": "70ad764f0d35",
+      "turn.ask_failed": "6d2da099b93a",
+      "turn.ask_failed_unnamed": "43ee957a1549",
       "turn.asking": "05ba37db4643",
       "turn.asking_unnamed": "fde5ee73965f",
       "turn.done": "11a6767d5674",

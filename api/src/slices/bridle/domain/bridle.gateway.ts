@@ -17,6 +17,31 @@ export interface IHubTurnChange {
   /** The turn ended by silence, not by the agent. */
   silent?: boolean;
 }
+
+/** How a question from one agent to another stands (RANCH-3). */
+export type HubExchangeStatuses = 'open' | 'answered' | 'refused' | 'failed';
+
+/**
+ * One question from an agent to another, as the activity feed needs it
+ * (RANCH-3): who asked whom, in whose conversation, and how it stands.
+ * Nothing of the task, the reason or the answer is here, so nothing of them
+ * can reach a list of agents.
+ */
+export interface IHubExchange {
+  /** The delegation's id. */
+  id: string;
+  /** The asking agent. */
+  from: string;
+  /** The asked agent; null when it is not an agent of this installation. */
+  to: string | null;
+  /** The conversation it was asked in; null when the hub could not tell. */
+  clientId: string | null;
+  /** The person the turn is for is served by the asked agent without reaching it. */
+  masked: boolean;
+  status: HubExchangeStatuses;
+  /** With `open`: the longest the question can stay open (ms). */
+  lastsMs?: number;
+}
 import type {
   IBridleHealthData,
   IBridleAgentHealthData,
@@ -274,6 +299,14 @@ export abstract class IBridleGateway {
    * has no timer of its own for this; whoever needs it calls on theirs.
    */
   abstract expireSilentTurns(): { agentId: string; clientId: string }[];
+  /**
+   * "An agent asked another", and later how it ended (RANCH-3). The hub only
+   * passes it on: the delegation's own record stays the truth, and whoever
+   * shows it keeps what is open.
+   */
+  abstract noteExchange(exchange: IHubExchange): void;
+  /** Every question between agents, once when asked and once when it ends. */
+  abstract get exchangeChanges$(): Observable<IHubExchange>;
   /**
    * "This conversation was reset." Called after its transcript was archived
    * or deleted: the running agent is told to drop its own copy

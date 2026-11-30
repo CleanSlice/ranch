@@ -17,6 +17,10 @@
 //   #never     typing, one step that never finishes
 //   #proposal  (the assistant) a step, a change to Front Desk's files held
 //              for confirmation through the real tool, an answer, the end
+//   #ask       a step in which Back Office is asked through the real
+//              `ask_agent` tool (the frame does not wait for the answer;
+//              Back Office gets a `#plain` turn of its own to play), then
+//              the step ends, an answer, the end
 //   anything else   answered at once with `echo: <text>`, as before
 //
 // Control port (E2E_CONTROL, loopback only):
@@ -29,6 +33,8 @@
 //   GET  /last-tool?agent=R     what the last tool call answered
 //   GET  /received?agent=A      what the hub delivered, in order
 //   POST /forget  { agent }     forget what was received
+//   POST /offline { agent }     leave the hub
+//   POST /online  { agent }     come back
 //
 // Starts with the environment of the API under test (README of the 035
 // evidence). Nothing secret is printed.
@@ -73,6 +79,25 @@ const answer = (text) => {
   ];
 };
 
+/** A turn in which Back Office is asked `task` through the real tool. */
+const asking = (task, peer = AGENTS.B.name) => [
+  { kind: "typing" },
+  { kind: "step", id: "k1", label: "Checking the workshop schedule", state: "active" },
+  {
+    kind: "tool",
+    name: "ask_agent",
+    wait: false,
+    args: () => ({
+      peer,
+      task,
+      reason: "Back Office keeps the workshop schedule",
+    }),
+  },
+  { kind: "step", id: "k1", label: "Checking the workshop schedule", state: "done" },
+  ...answer(ANSWER),
+  { kind: "done" },
+];
+
 const SCRIPTS = {
   steps: () => [
     { kind: "typing" },
@@ -106,6 +131,17 @@ const SCRIPTS = {
     ...answer("I have prepared the change. It waits for a confirmation."),
     { kind: "done" },
   ],
+  // Front Desk hands a question to Back Office through the real tool. The
+  // frame starts the call and does not wait for it: the question stays open
+  // until Back Office's own `#plain` turn is played to its end, so a check
+  // can look at the list and the map while it is.
+  ask: () => asking("Is the mechanic free tomorrow at 10:30? #plain"),
+  // The same, with a question Back Office answers at once: an exchange that
+  // is over in a third of a second.
+  askquick: () => asking("Is the mechanic free tomorrow at 10:30?"),
+  // For a person who does not reach Back Office: the model of such a turn
+  // only ever knows the peer as "Colleague 1".
+  askmasked: () => asking("Is the mechanic free tomorrow at 10:30? #plain", "Colleague 1"),
   never: () => [
     { kind: "typing" },
     { kind: "step", id: "n1", label: "Running a long report", state: "active" },
@@ -213,9 +249,14 @@ class ScriptedRuntime {
       this.socket.emit("stream_end", { ...base, messageId: turn.messageId, text: frame.text });
       this.report(turn.clientId, "assistant", frame.text);
     } else if (frame.kind === "tool") {
-      this.lastTool = await this.tool(frame.name, frame.args(), turn.msg).catch(
-        (err) => ({ error: err.message }),
-      );
+      this.lastTool = null;
+      const call = this.tool(frame.name, frame.args(), turn.msg)
+        .catch((err) => ({ error: err.message }))
+        .then((result) => {
+          this.lastTool = result;
+        });
+      // A call that is itself a wait (asking another agent) is left running.
+      if (frame.wait !== false) await call;
     } else if (frame.kind === "done") {
       this.socket.emit("thinking", { ...base, turnId: turn.turnId, done: true, ts: Date.now() });
     }
@@ -317,6 +358,14 @@ http
         out = { received: rt.received };
       } else if (url.pathname === "/forget") {
         rt.received = [];
+      } else if (url.pathname === "/offline") {
+        // The runtime leaves the hub: a question to it fails at once.
+        rt.socket.disconnect();
+      } else if (url.pathname === "/online") {
+        if (!rt.socket.connected) {
+          rt.socket.connect();
+          await new Promise((resolve) => rt.socket.once("connect", resolve));
+        }
       } else {
         throw new Error("no such route");
       }

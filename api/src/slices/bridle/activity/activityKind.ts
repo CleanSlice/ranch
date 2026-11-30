@@ -16,6 +16,7 @@ export type ActivityKinds =
   | 'waiting'
   | 'analysing'
   | 'writing'
+  | 'asking'
   | 'new_reply'
   | 'unfinished';
 
@@ -38,6 +39,8 @@ export interface IActivityFacts {
   agentId: string;
   /** The open turn, as the hub tells it; null when none is open. */
   turn: { phase: HubTurnPhases; since: number } | null;
+  /** The agent has a question to another agent open in this conversation. */
+  asking?: boolean;
   /** The conversation's last message, if the person has not seen it. */
   unseen: { lastRole: string | null; lastMessageAt: number } | null;
   now: number;
@@ -47,7 +50,15 @@ export interface IActivityFacts {
 export function activityOf(facts: IActivityFacts): IAgentActivity | null {
   const { agentId, turn, unseen, now } = facts;
   // An open turn is what is happening now; old news waits behind it.
-  if (turn) return { agentId, kind: turn.phase, since: turn.since };
+  // A turn with a question to another agent open is waiting on that agent,
+  // whatever it was doing when it asked (RANCH-3).
+  if (turn) {
+    return {
+      agentId,
+      kind: facts.asking ? 'asking' : turn.phase,
+      since: turn.since,
+    };
+  }
   if (!unseen) return null;
   if (unseen.lastRole === 'assistant') {
     return { agentId, kind: 'new_reply', since: unseen.lastMessageAt };

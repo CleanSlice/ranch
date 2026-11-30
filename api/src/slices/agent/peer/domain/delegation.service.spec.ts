@@ -191,8 +191,13 @@ function makeHarness(
       ? { clientId: 'admin', turnId: 'turn-1', ts: 1 }
       : options.activeTurn,
   );
+  const exchanges: Array<Record<string, unknown>> = [];
   const hub = {
     findActiveTurn,
+    noteExchange: jest.fn((exchange: Record<string, unknown>) => {
+      order.push(`exchange:${String(exchange.status)}`);
+      exchanges.push(exchange);
+    }),
     sendToClient: jest.fn(
       (clientId: string, agentId: string, data: unknown) => {
         order.push('push');
@@ -240,6 +245,7 @@ function makeHarness(
     sendMessage,
     hub,
     findActiveTurn,
+    exchanges,
     sent,
     order,
     rows,
@@ -491,7 +497,15 @@ describe('DelegationService.run — the visible step', () => {
 
     await run();
 
-    expect(order).toEqual(['create', 'push', 'send', 'finish', 'push']);
+    expect(order).toEqual([
+      'create',
+      'push',
+      'exchange:open',
+      'send',
+      'exchange:answered',
+      'finish',
+      'push',
+    ]);
     expect(sent).toHaveLength(2);
     expect(sent[0].data.step.state).toBe('active');
     expect(sent[1].data.step.state).toBe('done');
@@ -1295,5 +1309,74 @@ describe('DelegationService.run — whose chat the step appears in', () => {
       clientId: null,
       turnId: null,
     });
+  });
+});
+
+/**
+ * The fact of a question, for the list of agents and the map (RANCH-3): the
+ * hub is told who asked whom and in whose conversation, once when the
+ * question is asked and once when it ends.
+ */
+describe('DelegationService: what the activity feed is told', () => {
+  it('says the question is open before asking, and how it ended after', async () => {
+    const { run, exchanges, rows } = makeHarness();
+
+    await run();
+
+    const row = Object.values(rows)[0] as { id: string; peerAgentId: string };
+    expect(exchanges.map((e) => e.status)).toEqual(['open', 'answered']);
+    expect(exchanges[0]).toMatchObject({
+      id: row.id,
+      from: 'a',
+      to: row.peerAgentId,
+      clientId: 'admin',
+      masked: false,
+    });
+    // Longer than the answer timeout, so a real question is never dropped.
+    expect(exchanges[0].lastsMs as number).toBeGreaterThan(120_000);
+  });
+
+  it('opens it before the peer is called and closes it before the row is finished', async () => {
+    const { run, order } = makeHarness();
+    await run();
+    const at = (step: string) => order.indexOf(step);
+    expect(at('exchange:open')).toBeLessThan(at('send'));
+    expect(at('send')).toBeLessThan(at('exchange:answered'));
+    expect(at('exchange:answered')).toBeLessThan(at('finish'));
+  });
+
+  it('carries nothing of the task, the reason or the answer', async () => {
+    const { run, exchanges } = makeHarness();
+    await run();
+    for (const exchange of exchanges) {
+      expect(Object.keys(exchange).sort()).toEqual(
+        exchange.status === 'open'
+          ? ['clientId', 'from', 'id', 'lastsMs', 'masked', 'status', 'to']
+          : ['clientId', 'from', 'id', 'masked', 'status', 'to'],
+      );
+      expect(JSON.stringify(exchange)).not.toMatch(/return window|returns policy|30 days/);
+    }
+  });
+
+  it('a refusal is refused, a failure is failed', async () => {
+    const refused = makeHarness({ task: rejectedTask('loop', 'No.') });
+    await refused.run();
+    expect(refused.exchanges.map((e) => e.status)).toEqual(['open', 'refused']);
+
+    const failed = makeHarness({ sendThrows: new Error('boom') });
+    await failed.run();
+    expect(failed.exchanges.map((e) => e.status)).toEqual(['open', 'failed']);
+  });
+
+  it('has no conversation when the hub cannot tell whose turn it is', async () => {
+    const { run, exchanges } = makeHarness({ activeTurn: null });
+    await run();
+    expect(exchanges[0]).toMatchObject({ status: 'open', clientId: null });
+  });
+
+  it('says nothing when no peer matched', async () => {
+    const { run, exchanges } = makeHarness();
+    await run({ peer: 'nobody-by-this-name' });
+    expect(exchanges).toEqual([]);
   });
 });

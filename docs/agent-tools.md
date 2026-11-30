@@ -618,8 +618,8 @@ until each is filed as one or the other.
 
 **Its template's scenarios too.** A paddock scenario is text that is sent to
 an agent when an evaluation runs: its messages are the turns, its `setup`
-writes files and environment variables into the sandbox the agent is started
-in. The scenarios scoped to a template the assistant is built from run
+writes files and environment variables into the directory and the process the
+agent is started in (what it may write: CLEAN-281, below). The scenarios scoped to a template the assistant is built from run
 whenever the Owner evaluates the assistant, so they are the Owner's: for
 anybody else `create_paddock_scenario`, `update_paddock_scenario`,
 `delete_paddock_scenario` and `generate_paddock_scenarios` answer
@@ -642,6 +642,46 @@ only the Owner can start one. The log of a run is kept per run, under the
 evaluation's id, never per agent. The download of such a template has no
 scenarios for anybody but the Owner. A template archive never makes a tool
 server `builtIn`.
+
+**Paddock runs on the API host (CLEAN-281).** An evaluation boots the agent
+under test inside the paddock CLI, a child of the API, on the API's own
+host: its files, its network, its user. Until CLEAN-281 that child was
+handed the API's whole environment (database URL, JWT secret, hub key,
+storage keys, every vendor key), its sender `eval-user` was a runtime admin
+(added to `TELEGRAM_BOT_ADMIN_IDS`, with `RANCH_ADMIN=true`), and the turn
+could call `process_exec` (paddock's default block list names `process`,
+not it), `file`, and `http`, whose Bun `fetch` reads `file://`. A scenario
+an Admin wrote could ask for the API's secrets and read them back in the
+report; with the JWT secret they could sign the Owner's token. Three walls
+now, in `paddock/evaluation/data/paddockSandbox.ts`, each enough alone for
+what it covers:
+
+- **The environment is built from a list** (`PADDOCK_ENV_KEYS`): the
+  platform variables a process needs, the judges' credentials and the
+  agent's own (`Agent.llmCredentialId`, as a deploy resolves it), the API's
+  address, and `RANCH_API_TOKEN=eval-sandbox-token`, always, whatever the
+  API's own environment holds. Never copied from `process.env` and pruned.
+- **The sender is an ordinary sender.** No admin ids, no `RANCH_ADMIN`, for
+  anybody, the Owner included: the runtime's admin tools are a shell and
+  the filesystem of the API host, which no evaluation should hold. A
+  scenario's `setup.env` cannot set a variable that decides standing,
+  carries a credential or routes a call (`scenarioMaySetEnv`), and
+  `setup.files` writes only relative paths inside the agent's directory
+  (`scenarioMayWriteFile`); what was left out is said in the run's log.
+  Scenarios that exercise an admin-only tool (`memory_save`, `secret_*`)
+  no longer see it and score accordingly.
+- **The runtime's tools are blocked but for a short list**
+  (`PADDOCK_ALLOWED_TOOLS`: `message`, `web_search`, `skill_load`,
+  `tool_describe`, `render_form`, `agent_status`, `session_list`). paddock
+  takes only a block list, read from `<runtime>/.paddock/config.json`, so
+  the runner reads the runtime's tool names from its source, blocks every
+  one not allowed (a tool added to the runtime tomorrow included), writes
+  the list there before every run, reads it back, and does not start a run
+  whose list did not land or whose tools it could not read.
+
+This is containment, not a sandbox. A run that needs the admin tools, a
+browser or the network needs its own pod, started through the workflow
+provider as a deployed agent is.
 
 Managing the assistant is the Owner's. Its pod, though, is put together at
 every restart from things that are not the agent, and an Admin could write

@@ -7,6 +7,7 @@ import { counterLabel, type PanelView } from '#agent/utils/panelView';
 import { canPinAgent } from '#agent/utils/agentAccess';
 import { agentCreator, ownerMark, ownershipNote } from '#agent/utils/agentOwnership';
 import { agentAbilitiesThroughAssistant } from '#assistantAccess/utils/assistantAccess';
+import { turnClock } from '#bridle/utils/turnPhase';
 
 /**
  * The character sheet: who the open agent is and what can be done to it,
@@ -115,6 +116,62 @@ const classKey = computed(() => {
   return props.agent?.createdByMe ? 'sheet.class_mine' : 'sheet.class_agent';
 });
 
+// What the agent is doing with the person's message (CLEAN-285). While there
+// is a turn to speak of, the class line gives its place to a status line:
+// the phase in words, the step the agent is on, and the time since the
+// message was sent. The ring around the tile says the same by its form and
+// carries one mark per finished step. Both read one indicator, the one the
+// agent's row reads too.
+const {
+  indicator,
+  turn,
+  seconds: turnSecondsNow,
+  quietSeconds,
+} = useAgentIndicator(() => props.agent?.id);
+const { paused: motionPaused } = useMotionPref();
+
+/** The words of the status line; null for the one case they are the agent's own. */
+const turnWord = computed<{ key: string; params: Record<string, string> } | null>(() => {
+  const shown = indicator.value;
+  if (!shown) return null;
+  // A step's text is the agent's and is shown as received, not as a key.
+  if (turn.value.phase === 'step' && turn.value.stepLabel) return null;
+  if (turn.value.phase === 'sending_slow') {
+    return { key: 'sheet.phase_sending_slow', params: {} };
+  }
+  return { key: shown.labelKey, params: shown.labelParams };
+});
+
+/** The clock beside the words: the turn's time, or the length of a silence. */
+const turnTime = computed(() => {
+  const shown = indicator.value;
+  if (!shown || shown.source !== 'local') return null;
+  // With motion paused nothing on the page changes by itself, a counting
+  // clock included: while the turn runs, the line says when it began.
+  if (motionPaused.value && turn.value.phase !== 'done') return null;
+  switch (turn.value.phase) {
+    case 'waiting':
+    case 'step':
+    case 'writing':
+    case 'sending_slow':
+    case 'done':
+      return turnClock(turnSecondsNow.value);
+    case 'quiet':
+      return turnClock(quietSeconds.value);
+    default:
+      return null;
+  }
+});
+
+/** With motion paused: when the running turn began, as a time of day. */
+const turnSince = computed(() => {
+  const shown = indicator.value;
+  if (!shown || shown.source !== 'local' || !motionPaused.value) return null;
+  if (turn.value.phase === 'done' || turn.value.startedAt === null) return null;
+  if (!['waiting', 'step', 'writing', 'sending_slow', 'quiet'].includes(turn.value.phase)) return null;
+  return format.clock(new Date(turn.value.startedAt));
+});
+
 // What the assistant may do to an agent somebody else runs, for this
 // person: their own record in the assistantAccess store, read once per
 // account. Asked for only where the note could name it.
@@ -180,6 +237,14 @@ const failedKey = computed(() => {
          sheet is narrow. -->
     <div class="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
       <div class="agent-sheet__identity flex min-w-0 flex-[1_1_0%] items-center gap-3">
+      <AgentWorkspaceTurnRing
+        class="shrink-0"
+        :form="indicator?.form ?? null"
+        :tone="indicator?.tone"
+        :moves="indicator?.moves"
+        :steps-done="indicator?.source === 'local' ? turn.stepsDone : 0"
+        :step-active="indicator?.source === 'local' && turn.stepActive"
+      >
       <div
         class="relative flex shrink-0 items-center justify-center rounded-[14px] border bg-linear-to-br from-[#4a3356] to-[#251b2b] font-semibold text-foreground transition-[width,height] duration-300"
         :class="open ? 'h-12 w-12 text-base' : 'h-9 w-9 text-xs'"
@@ -188,6 +253,7 @@ const failedKey = computed(() => {
         {{ agent ? initials : '·' }}
         <AgentOwnerMark :mark="mark" :large="open" />
       </div>
+      </AgentWorkspaceTurnRing>
 
       <div class="min-w-0 flex-1">
         <!-- The name gets the room first (CLEAN-259): when it and the marks
@@ -242,8 +308,48 @@ const failedKey = computed(() => {
             {{ $t(toolMark === 'limited' ? 'tool_state.label_limited' : 'tool_state.label_connecting') }}
           </span>
         </div>
+        <!-- A turn to speak of: the class line gives its place to the status
+             line (CLEAN-285). One line, the step's text cut with an ellipsis,
+             the digits of the clock all one width so the line does not
+             shiver each second. Keyed by the phase, so a change of phase
+             plays one short flip and then stands still. -->
         <p
-          v-if="agent"
+          v-if="agent && indicator"
+          class="agent-sheet__class agent-sheet__turn mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[12px] tracking-[0.08em]"
+          :data-turn-phase="turn.phase"
+          :data-turn-kind="indicator.kind"
+          :data-tone="indicator.tone"
+          :aria-label="$t('sheet.turn_line')"
+        >
+          <span :key="turn.phase" class="agent-sheet__turn-flip flex min-w-0 items-baseline gap-1.5">
+            <span v-if="turnWord" class="shrink-0 uppercase" data-turn-word>
+              {{ $t(turnWord.key, turnWord.params) }}
+            </span>
+            <!-- The agent's own words: shown as received, never translated,
+                 never re-cased. -->
+            <span v-else class="min-w-0 truncate" :title="turn.stepLabel ?? undefined" data-turn-step>
+              {{ turn.stepLabel }}
+            </span>
+            <template v-if="turn.phase === 'done' && turn.stepsDone > 0">
+              <span aria-hidden="true">·</span>
+              <span class="shrink-0 uppercase" data-turn-steps>
+                {{ $t('sheet.phase_steps', turn.stepsDone) }}
+              </span>
+            </template>
+          </span>
+          <template v-if="turnTime">
+            <span aria-hidden="true">·</span>
+            <span class="shrink-0 tabular-nums" data-turn-clock>{{ turnTime }}</span>
+          </template>
+          <template v-else-if="turnSince">
+            <span aria-hidden="true">·</span>
+            <span class="shrink-0 tabular-nums" data-turn-since>
+              {{ $t('sheet.turn_since', { time: turnSince }) }}
+            </span>
+          </template>
+        </p>
+        <p
+          v-else-if="agent"
           class="agent-sheet__class mt-0.5 truncate text-[12px] uppercase tracking-[0.08em] text-primary"
           :class="classKey === 'sheet.class_mine' && 'agent-sheet__class--mine'"
           :data-agent-class="agent.isAdmin ? 'admin' : agent.createdByMe ? 'mine' : 'agent'"
@@ -543,6 +649,44 @@ const failedKey = computed(() => {
 .agent-sheet__class {
   font-family: DotGothic16, 'Geist Mono', monospace;
 }
+/* The status line of a turn (CLEAN-285): the same face as the class line it
+   stands in for, coloured by what the turn needs. */
+.agent-sheet__turn {
+  color: #c9a1e4;
+}
+.agent-sheet__turn[data-tone='you'] {
+  color: var(--primary);
+}
+.agent-sheet__turn[data-tone='bad'] {
+  color: #e5645b;
+}
+.agent-sheet__turn[data-tone='muted'] {
+  color: var(--muted-foreground);
+}
+/* One flip when the phase changes, then the text is still: motion is spent
+   on the change, not on the waiting. */
+.agent-sheet__turn-flip {
+  transform-origin: 50% 50%;
+  animation: agent-sheet-flip 0.32s steps(4) 1;
+}
+@keyframes agent-sheet-flip {
+  0% {
+    transform: rotateX(88deg);
+    opacity: 0.3;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
+html[data-motion='off'] .agent-sheet__turn-flip {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-sheet__turn-flip {
+    animation: none;
+  }
+}
 .agent-sheet__rows > div {
   display: flex;
   justify-content: space-between;
@@ -704,6 +848,11 @@ const failedKey = computed(() => {
      it says why the controls are here (CLEAN-259). */
   .agent-sheet__class.agent-sheet__class--mine {
     display: block;
+  }
+  /* The status line of a turn stays too: in a narrow column it is the one
+     place that says what the agent is doing (CLEAN-285). */
+  .agent-sheet__class.agent-sheet__turn {
+    display: flex;
   }
   /* In a narrow column the name is what has to be read (CLEAN-259): the
      actions take what their buttons need and the identity all the rest,

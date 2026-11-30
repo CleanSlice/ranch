@@ -45,7 +45,11 @@ const statusMeta = computed(() => {
         labelKey: 'status.running',
         label: props.agent.status,
         dot: 'bg-emerald-500',
-        pulse: true,
+        // A running agent with nothing to report does not pulse (CLEAN-285):
+        // the dot used to ping for ever, so "is working on an answer" could
+        // not be told from "is deployed". Motion is kept for a change of
+        // state and for work in progress.
+        pulse: false,
         text: 'text-emerald-700 dark:text-emerald-400',
       };
     case 'deploying':
@@ -126,6 +130,18 @@ const mark = computed(() =>
 );
 
 const updatedRelative = computed(() => relativeTime(props.agent.updatedAt));
+
+// What the agent is doing in the viewer's conversation with it (CLEAN-285):
+// the same indicator the agent's header reads, so the row and the header
+// name the same thing. While there is one, its word stands where the
+// lifecycle word does; with none, the row is as it always was.
+const { indicator } = useAgentIndicator(() => props.agent.id);
+const TONE_TEXT: Record<string, string> = {
+  work: 'text-[#c9a1e4]',
+  you: 'text-primary',
+  bad: 'text-rose-600 dark:text-rose-400',
+  muted: 'text-muted-foreground',
+};
 </script>
 
 <template>
@@ -134,6 +150,7 @@ const updatedRelative = computed(() => relativeTime(props.agent.updatedAt));
     class="group relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted/60"
     :class="active && 'bg-muted shadow-[inset_2px_0_0_0_var(--primary)] [--owner-mark-ring:var(--muted)]'"
     :aria-current="active ? 'true' : undefined"
+    :data-activity-kind="indicator?.kind"
   >
     <span
       class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/5 bg-linear-to-br from-[#4a3356] to-[#251b2b] text-xs font-semibold text-foreground shadow-sm transition group-hover:border-primary/30"
@@ -187,7 +204,15 @@ const updatedRelative = computed(() => relativeTime(props.agent.updatedAt));
             :class="statusMeta.dot"
           />
         </span>
-        <span :class="statusMeta.text">
+        <span
+          v-if="indicator"
+          class="truncate"
+          :class="TONE_TEXT[indicator.tone]"
+          data-activity-word
+        >
+          {{ $t(indicator.labelKey, indicator.labelParams) }}
+        </span>
+        <span v-else :class="statusMeta.text">
           {{ statusMeta.labelKey ? $t(statusMeta.labelKey) : statusMeta.label }}
         </span>
         <span

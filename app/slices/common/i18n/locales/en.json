@@ -1,5 +1,9 @@
 {
   "app_name": "Ranch",
+  "motion": {
+    "pause": "Pause motion",
+    "paused_hint": "Motion is paused. Press to let indicators move again."
+  },
   "nav": {
     "agents": "Agents",
     "templates": "Templates"

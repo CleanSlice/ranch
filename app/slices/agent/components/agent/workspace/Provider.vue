@@ -53,6 +53,14 @@ const canShareOpen = computed(() =>
 // record leaves the list and the page leaves for the agents.
 useAgentGone(() => props.id);
 
+// The moments of the open agent's turn, for whoever is not looking
+// (CLEAN-285): a sentence for the status region below, and a mark in the
+// tab's title while the tab is in the background.
+const { said: turnSaid } = useTurnEvents(
+  () => props.id,
+  () => agent.value?.name,
+);
+
 /* ── Chat or history ───────────────────────────────────────────────────── */
 
 // What stands under the sheet: the chat, this agent's conversations, or one
@@ -196,6 +204,14 @@ function onSelect(id: string) {
        this route as flush (no container, no footer), so the workspace owns
        the remaining height. -->
   <div class="agent-workspace flex h-[calc(100vh-3.5rem-1px)] min-h-0">
+    <!-- One polite status region for the open agent's turn (CLEAN-285), in
+         the page from the first render so a screen reader has registered it
+         before anything is said. It speaks four times a turn at most: the
+         agent started, it replied, it waits for the person, it did not
+         finish. Steps and arriving text are left to the feed. -->
+    <p class="sr-only" role="status" aria-live="polite" data-turn-status>
+      {{ turnSaid ? $t(turnSaid.key, turnSaid.params) : '' }}
+    </p>
     <!-- Desktop, orbit: the map owns the width; the cockpit is a
          column on the right. -->
     <section

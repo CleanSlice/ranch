@@ -82,6 +82,7 @@ import {
   readDraft,
   type IDraftStorage,
 } from '#bridle/utils/composerDraft';
+import type { ITurnFacts, ITurnStepFact } from '#bridle/utils/turnPhase';
 import {
   canTake,
   held as queueHeld,
@@ -438,6 +439,37 @@ export const useBridleStore = defineStore('bridle', () => {
   /** Conversations whose stored draft has been read (or replaced) already. */
   const composingLoaded = new Set<string>();
   /**
+   * When the turn a conversation is in began (CLEAN-285): the moment the
+   * person's message was sent, or the first frame of a turn this view did not
+   * start. What the agent header's clock counts from; kept until the next
+   * turn begins, so the receipt of a finished turn still has its time.
+   */
+  const turnStartedAt = ref<Record<string, number>>({});
+  /**
+   * Whether the agent has reported anything for that turn. `pending` alone
+   * cannot say: it is true from the send, before the agent has the message.
+   */
+  const tookTurn = ref<Record<string, boolean>>({});
+  /**
+   * When the last frame of the turn arrived. Not reactive on purpose: it
+   * changes on every frame of a stream, and what reads it (the quiet state,
+   * the clock's end) is looked at once a second anyway.
+   */
+  const lastFrameAt = new Map<string, number>();
+  /** The thinking segments that were there before the turn began. */
+  const blocksBeforeTurn = new Map<string, WeakSet<object>>();
+  /**
+   * Conversations this browser holds a channel for right now. `connection`
+   * cannot say: it reads "offline" both for a chat that is not open and for
+   * an open one whose network dropped, and only the second has a turn to
+   * report on.
+   */
+  const openHere = ref<Record<string, boolean>>({});
+  /** Held changes being answered right now, by proposal id. */
+  const answeringProposals = ref<Record<string, boolean>>({});
+  /** Why the last answer was refused, by conversation: the server's words. */
+  const proposalRefusals = ref<Record<string, string>>({});
+  /**
    * The messages waiting for the agent, by conversation (CLEAN-245), in the
    * order they will be sent; at most three (`#bridle/utils/queue`). Mirrored
    * in storage under `queueKey`, so a reload or a second tab shows them.
@@ -623,6 +655,118 @@ export const useBridleStore = defineStore('bridle', () => {
     composingLoaded.add(key);
     delete composing.value[key];
     draftWriter.drop(draftStorageKey(key));
+  }
+
+  // ── The turn a conversation is in (CLEAN-285) ───────────────
+  // Three plain facts the phase of a turn needs and nothing else recorded:
+  // when it began, whether the agent took it, when it was last heard from.
+  // `utils/turnPhase.ts` folds them, with what the store already knows, into
+  // the one phase the header, the list and the map show.
+
+  /** A turn begins: the person sent a message, or the agent started one. */
+  function beginTurn(key: string, at = Date.now()) {
+    turnStartedAt.value[key] = at;
+    tookTurn.value[key] = false;
+    lastFrameAt.set(key, at);
+    const before = new WeakSet<object>();
+    for (const block of thinkingFor(key)) before.add(block);
+    blocksBeforeTurn.set(key, before);
+  }
+
+  /**
+   * A frame of a turn arrived. `opens` is true for the frames a turn can
+   * start with (typing, a step, arriving text): with no turn open they begin
+   * one, so a turn this view did not send still has a clock. A closing frame
+   * never begins a turn: replayed after a reload it would leave a receipt
+   * for a turn nobody watched.
+   */
+  function noteFrame(key: string, opens: boolean) {
+    const known = turnStartedAt.value[key] !== undefined;
+    if (opens && (!known || (tookTurn.value[key] && !isAnswering(key)))) {
+      beginTurn(key);
+    }
+    if (turnStartedAt.value[key] === undefined) return;
+    lastFrameAt.set(key, Date.now());
+    if (!tookTurn.value[key]) tookTurn.value[key] = true;
+  }
+
+  /** Whether this browser has the conversation open (a channel is held). */
+  const isOpenHere = (key: string) => openHere.value[key] === true;
+
+  function forgetTurn(key: string) {
+    delete turnStartedAt.value[key];
+    delete tookTurn.value[key];
+    lastFrameAt.delete(key);
+    blocksBeforeTurn.delete(key);
+  }
+
+  /**
+   * The turn's start as another source knows it: the server, for a turn that
+   * was already running when this view opened the conversation. Only ever
+   * moves the start back, so the clock does not restart on a return.
+   */
+  function seedTurnStart(key: string, at: number) {
+    const known = turnStartedAt.value[key];
+    if (known !== undefined && known <= at) return;
+    turnStartedAt.value[key] = at;
+    if (!lastFrameAt.has(key)) lastFrameAt.set(key, Date.now());
+  }
+
+  /**
+   * What is known about the conversation's turn, as plain data for
+   * `turnPhase`. `canDecide` and the open requests are the caller's to add:
+   * who may answer a request is not this store's knowledge.
+   */
+  function turnFactsFor(key: string): ITurnFacts {
+    const messages = messagesFor(key);
+    let delivery: string | null = null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (!m || m.role !== BridleRoleTypes.User) continue;
+      if (m.delivery && m.delivery !== BridleDeliveryStates.Delivered) {
+        delivery = m.delivery;
+      }
+      break;
+    }
+    let pendingRequests = 0;
+    let requestAgentId: string | null = null;
+    for (let i = 0; i < messages.length; i++) {
+      const held = messages[i]?.proposal;
+      if (held?.status !== 'pending') continue;
+      pendingRequests += 1;
+      // The oldest one: what the block above the message box shows first.
+      if (requestAgentId === null) requestAgentId = held.agentId;
+    }
+    const before = blocksBeforeTurn.get(key);
+    const steps: ITurnStepFact[] = [];
+    if (turnStartedAt.value[key] !== undefined) {
+      for (const block of thinkingFor(key)) {
+        if (before?.has(block)) continue;
+        for (const step of block.steps) {
+          steps.push({
+            label: step.label,
+            done:
+              step.state === BridleThinkingStepStates.Done ||
+              block.state === BridleThinkingBlockStates.Done,
+          });
+        }
+      }
+    }
+    return {
+      connection: connectionFor(key),
+      agentOnline: agentOnlineFor(key),
+      delivery,
+      answering: isAnswering(key),
+      tookTurn: tookTurn.value[key] === true,
+      steps,
+      streaming: messages.some((m) => m.streaming === true),
+      errorKey: errorFor(key)?.key ?? null,
+      pendingRequests,
+      requestAgentId,
+      canDecide: false,
+      startedAt: turnStartedAt.value[key] ?? null,
+      lastFrameAt: lastFrameAt.get(key) ?? null,
+    };
   }
 
   // ── Request limit (CLEAN-224) ───────────────────────────────
@@ -1063,9 +1207,15 @@ export const useBridleStore = defineStore('bridle', () => {
    */
   async function onTurnStale(conv: IBridleConversation) {
     const key = conv.key;
-    const open = isPending(key) || hasOpenThinking(key);
+    // Text that stopped arriving is an open turn too (CLEAN-285): a stream
+    // cut off halfway used to keep its message "streaming" for ever, because
+    // nothing but `stream_end` ever cleared it.
+    const streaming = messagesFor(key).filter((m) => m.streaming === true);
+    const open =
+      isPending(key) || hasOpenThinking(key) || streaming.length > 0;
     pending.value[key] = false;
     closeAllTurns(key);
+    for (const message of streaming) message.streaming = false;
     if (!open) return;
     if (!(await recoverFromTranscript(conv))) {
       errors.value[key] = { key: 'chat.error_turn_unfinished' };
@@ -1359,6 +1509,7 @@ export const useBridleStore = defineStore('bridle', () => {
   function onThinking(conv: IBridleConversation, e: IBridleThinkingEvent) {
     const key = conv.key;
     if (!acceptSeq(key, e.seq)) return;
+    noteFrame(key, !(e.done || !e.step));
     if (!thinking.value[key]) thinking.value[key] = [];
     const blocks = thinking.value[key];
     const closed = closedTurns.get(key) ?? new Set<string>();
@@ -1438,9 +1589,12 @@ export const useBridleStore = defineStore('bridle', () => {
   ) {
     const key = conv.key;
     if (!acceptSeq(key, reply.seq, done)) return;
-    // Streaming is activity too — keep the stale watchdog fed so an open
-    // block only freezes when the turn truly went silent.
-    if (!done && hasOpenThinking(key)) armWatchdog(conv);
+    noteFrame(key, !done);
+    // Streaming is activity too — keep the stale watchdog fed, so an open
+    // block only freezes when the turn truly went silent, and so text that
+    // stops arriving is noticed at all (CLEAN-285): with no step list open
+    // nothing used to watch a stream.
+    if (!done) armWatchdog(conv);
     const list = conversations.value[key] ?? (conversations.value[key] = []);
     const index = reply.messageId
       ? list.findIndex((m) => m.id === reply.messageId)
@@ -1498,6 +1652,7 @@ export const useBridleStore = defineStore('bridle', () => {
   function onMessage(conv: IBridleConversation, reply: IBridleReply) {
     const key = conv.key;
     if (!acceptSeq(key, reply.seq)) return;
+    noteFrame(key, false);
     pending.value[key] = false;
     if (!reply.text.trim()) return;
     // A message already on screen — replayed after a reload that lost the
@@ -1713,6 +1868,7 @@ export const useBridleStore = defineStore('bridle', () => {
       },
       onTyping(seq) {
         if (!acceptSeq(key, seq)) return;
+        noteFrame(key, true);
         pending.value[key] = true;
         armWatchdog(conv);
       },
@@ -1862,6 +2018,7 @@ export const useBridleStore = defineStore('bridle', () => {
     // of its own.
     const hold: IChannelHold = { channel: null, holders: 1 };
     channels.set(key, hold);
+    openHere.value[key] = true;
     connection.value[key] = BridleChannelStates.Connecting;
     // Until the hub has said which conversation this is and its newest page
     // is merged, an empty screen is "not known yet", not "empty". Not for an
@@ -1929,6 +2086,9 @@ export const useBridleStore = defineStore('bridle', () => {
       delete agentTools.value[key];
       pending.value[key] = false;
       closeAllTurns(key);
+      // The person left this agent: the receipt of its last turn goes too.
+      forgetTurn(key);
+      delete openHere.value[key];
     }, RELEASE_GRACE_MS);
   }
 
@@ -2034,6 +2194,9 @@ export const useBridleStore = defineStore('bridle', () => {
       awaited: isPending(key) || hasOpenThinking(key),
       order: ++sendOrder,
     });
+    // The clock of the turn starts here, unless a turn is already running
+    // and this message joins it.
+    if (!isAnswering(key)) beginTurn(key);
     pending.value[key] = true;
     armWatchdog(conv);
     slowTimers.set(
@@ -2214,6 +2377,102 @@ export const useBridleStore = defineStore('bridle', () => {
     errors.value[conv.key] = null;
   }
 
+  // ── What waits for the person (CLEAN-285) ──────────────────
+  // The two things the block above the message box offers: an answer to a
+  // change the agent holds, and another go at a turn that never finished.
+  // The card in the feed shows the same proposal record, so an answer given
+  // in either place is the answer in both.
+
+  const isAnsweringProposal = (proposalId: string) =>
+    answeringProposals.value[proposalId] === true;
+  const proposalRefusalFor = (key: string) =>
+    proposalRefusals.value[key] ?? null;
+
+  /**
+   * Apply or skip a held change. The card flips at once and goes back if the
+   * server refuses; the refusal is kept in the server's own words, to be
+   * shown as received. Resolves with whether the answer was taken.
+   */
+  async function answerProposal(
+    conv: IBridleConversation,
+    proposalId: string,
+    answer: 'apply' | 'skip',
+  ): Promise<boolean> {
+    const key = conv.key;
+    const id = proposalMessageId(proposalId);
+    const existing = findMessage(key, id);
+    const before = existing?.proposal;
+    if (!existing || !before || before.status !== 'pending') return false;
+    if (answeringProposals.value[proposalId]) return false;
+
+    answeringProposals.value[proposalId] = true;
+    delete proposalRefusals.value[key];
+    const generation = accountGeneration;
+    const stamp = new Date().toISOString();
+    const optimistic = answer === 'apply' ? 'applied' : 'skipped';
+    replaceMessage(conv, {
+      ...existing,
+      proposal: { ...before, status: optimistic, actedAt: stamp },
+    });
+    try {
+      await getService().answerProposal(before.agentId, proposalId, answer);
+      return true;
+    } catch (err) {
+      // Another account signed in meanwhile: there is nothing here to undo.
+      if (generation !== accountGeneration) return false;
+      // Put the card back only if it still shows what was guessed: the hub's
+      // own word on the proposal may have landed in between, and it wins.
+      const now = findMessage(key, id);
+      if (
+        now?.proposal &&
+        now.proposal.status === optimistic &&
+        now.proposal.actedAt === stamp
+      ) {
+        replaceMessage(conv, { ...now, proposal: before });
+      }
+      proposalRefusals.value[key] =
+        err instanceof Error && err.message ? err.message : String(err);
+      return false;
+    } finally {
+      delete answeringProposals.value[proposalId];
+    }
+  }
+
+  function dismissProposalRefusal(conv: IBridleConversation) {
+    delete proposalRefusals.value[conv.key];
+  }
+
+  /**
+   * The turn was not finished: send the person's last message once more,
+   * with the files it carried, as a new message. Nothing is retyped. False
+   * when there is nothing to send again, or it cannot go now.
+   */
+  function retryTurn(conv: IBridleConversation): boolean {
+    const key = conv.key;
+    if (isLimited(conv) || isAnswering(key)) return false;
+    const messages = messagesFor(key);
+    let last: IBridleMessage | null = null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m && m.role === BridleRoleTypes.User) {
+        last = m;
+        break;
+      }
+    }
+    if (!last) return false;
+    const again: IBridleMessage = {
+      id: newMessageId(),
+      role: BridleRoleTypes.User,
+      text: last.text,
+      ts: Date.now(),
+      ...(last.attachments?.length ? { attachments: last.attachments } : {}),
+    };
+    errors.value[key] = null;
+    appendMessage(conv, withDelivery(again, { type: 'sent' }));
+    void transmit(conv, again.id);
+    return true;
+  }
+
   function reset(conv: IBridleConversation) {
     clearStaged(conv);
     for (const m of messagesFor(conv.key)) {
@@ -2228,6 +2487,7 @@ export const useBridleStore = defineStore('bridle', () => {
     delete drafts.value[conv.key];
     delete thinking.value[conv.key];
     closedTurns.delete(conv.key);
+    forgetTurn(conv.key);
     // `lastHubSeqs` stays: the hub keeps counting, and frames of the
     // conversation just cleared must not be replayed into the new one.
     nextSeqs.delete(conv.key);
@@ -2261,6 +2521,7 @@ export const useBridleStore = defineStore('bridle', () => {
       held.channel?.close();
       channels.delete(key);
     }
+    delete openHere.value[key];
     // Messages, pending, notice, draft, thinking, staged files, timers and
     // the stored copy.
     reset(conv);
@@ -2331,6 +2592,13 @@ export const useBridleStore = defineStore('bridle', () => {
     draftWriter.flush();
     composing.value = {};
     composingLoaded.clear();
+    turnStartedAt.value = {};
+    tookTurn.value = {};
+    lastFrameAt.clear();
+    blocksBeforeTurn.clear();
+    openHere.value = {};
+    answeringProposals.value = {};
+    proposalRefusals.value = {};
     // In memory only: the stored queues stay under their owner's id.
     queues.value = {};
     queueFolded.value = {};
@@ -2729,6 +2997,14 @@ export const useBridleStore = defineStore('bridle', () => {
     setComposing,
     flushComposing,
     clearComposing,
+    turnFactsFor,
+    seedTurnStart,
+    isOpenHere,
+    answerProposal,
+    isAnsweringProposal,
+    proposalRefusalFor,
+    dismissProposalRefusal,
+    retryTurn,
     hydrate,
     sendMessage,
     resend,

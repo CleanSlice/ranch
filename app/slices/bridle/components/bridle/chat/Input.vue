@@ -36,6 +36,11 @@ const props = defineProps<{
    * somewhere.
    */
   submit: (text: string) => QueueSubmitResults;
+  /**
+   * The agent waits for this person's decision (CLEAN-285): the box is
+   * outlined and a line above it says whose move it is. Nothing is disabled.
+   */
+  yourMove?: boolean;
 }>();
 
 const bridleStore = useBridleStore();
@@ -306,9 +311,20 @@ onMounted(() => {
           {{ $t('chat.queue_replace_cancel') }}
         </button>
       </div>
+      <p
+        v-if="yourMove"
+        class="mb-1.5 px-1 font-mono text-[11.5px] text-primary"
+        data-your-move
+      >
+        {{ $t('chat.your_move') }}
+      </p>
       <div
         class="group flex flex-col gap-2 rounded-2xl border bg-card px-2 py-1.5 shadow-sm transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20"
-        :class="[disabled && 'opacity-60', limit && limitNoticeId && 'rounded-t-none']"
+        :class="[
+          disabled && 'opacity-60',
+          limit && limitNoticeId && 'rounded-t-none',
+          yourMove && 'border-primary',
+        ]"
       >
         <!-- Staged files sit inside the compose box so it reads as one block -->
         <div

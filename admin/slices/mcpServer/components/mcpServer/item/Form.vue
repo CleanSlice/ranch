@@ -82,7 +82,7 @@ function onSubmit() {
         <CardTitle>Connection</CardTitle>
         <CardDescription>
           Where the runtime connects and how it authenticates. Use
-          <code>${'$'}{RANCH_API_TOKEN}</code> as the auth value to substitute the agent's
+          <code>${RANCH_API_TOKEN}</code> as the auth value to substitute the agent's
           service token at runtime.
         </CardDescription>
       </CardHeader>
@@ -228,7 +228,7 @@ function onSubmit() {
             </template>
           </div>
           <p class="text-xs text-muted-foreground">
-            Use <code>${'$'}{RANCH_API_TOKEN}</code> to inject the agent's service token at runtime.
+            Use <code>${RANCH_API_TOKEN}</code> to inject the agent's service token at runtime.
           </p>
         </div>
       </CardContent>

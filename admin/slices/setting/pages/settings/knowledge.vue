@@ -281,13 +281,13 @@ async function onSave(): Promise<void> {
           chunks. Filtered by capability flags.
         </CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4">
+      <CardContent class="grid max-w-xl grid-cols-1 gap-4">
         <div class="grid gap-2">
           <Label for="chat-credential">Chat LLM credential</Label>
           <select
             id="chat-credential"
             v-model="chatCredentialId"
-            class="h-9 rounded-md border bg-background px-3 text-sm"
+            class="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm"
           >
             <option value="">(unset)</option>
             <option
@@ -312,7 +312,7 @@ async function onSave(): Promise<void> {
           <select
             id="embedding-credential"
             v-model="embeddingCredentialId"
-            class="h-9 rounded-md border bg-background px-3 text-sm"
+            class="h-9 w-full min-w-0 rounded-md border bg-background px-3 text-sm"
           >
             <option value="">(unset)</option>
             <option

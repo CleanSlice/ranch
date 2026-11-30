@@ -20,7 +20,6 @@ import { renderTest } from './notificationText';
 
 const SLACK_HOST = 'hooks.slack.com';
 const SLACK_PATH_PREFIX = '/services/';
-const HINT_LENGTH = 4;
 
 export interface ITestDeliveryResult {
   delivered: boolean;
@@ -82,7 +81,8 @@ export class NotificationDestinationService {
       webhookUrl,
       botToken: null,
       channelId: null,
-      hint: webhookUrl.slice(-HINT_LENGTH),
+      // No part of a secret is kept beside it to be shown (CLEAN-275).
+      hint: '',
       updatedBy: userId,
     });
   }
@@ -95,7 +95,7 @@ export class NotificationDestinationService {
       webhookUrl: null,
       botToken,
       channelId,
-      hint: botToken.slice(-HINT_LENGTH),
+      hint: '',
       updatedBy: userId,
     });
   }
@@ -204,7 +204,6 @@ export class NotificationDestinationService {
       return {
         configured: false,
         kind: null,
-        hint: null,
         channelId: null,
         environment,
         apiReplicas,
@@ -217,7 +216,6 @@ export class NotificationDestinationService {
     return {
       configured: true,
       kind: destination.kind,
-      hint: destination.hint,
       channelId: destination.kind === 'bot' ? destination.channelId : null,
       environment,
       apiReplicas,

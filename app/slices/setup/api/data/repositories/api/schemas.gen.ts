@@ -96,6 +96,132 @@ export const EmbedTokenDtoSchema = {
   required: ["sub"],
 } as const;
 
+export const SettingDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    group: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    valueType: {
+      type: "string",
+      enum: ["string", "json"],
+    },
+    value: {
+      type: "object",
+      nullable: true,
+      description:
+        "The value; null when it is withheld (secret is true). A string for valueType=string, any JSON otherwise.",
+    },
+    secret: {
+      type: "boolean",
+      description:
+        "True when the value is withheld: a secret, or a key the settings catalogue does not know. It is written, never read back.",
+    },
+    set: {
+      type: "boolean",
+      description: "Whether a value is stored.",
+    },
+    updatedAt: {
+      format: "date-time",
+      type: "string",
+    },
+  },
+  required: [
+    "id",
+    "group",
+    "name",
+    "valueType",
+    "value",
+    "secret",
+    "set",
+    "updatedAt",
+  ],
+} as const;
+
+export const GithubRateLimitDtoSchema = {
+  type: "object",
+  properties: {
+    remaining: {
+      type: "number",
+    },
+    limit: {
+      type: "number",
+    },
+    resetAt: {
+      type: "string",
+      description: "ISO time the window resets.",
+    },
+  },
+  required: ["remaining", "limit", "resetAt"],
+} as const;
+
+export const GithubTokenCheckDtoSchema = {
+  type: "object",
+  properties: {
+    ok: {
+      type: "boolean",
+    },
+    status: {
+      type: "number",
+      description: "GitHub’s HTTP status; 0 when no request was made.",
+    },
+    login: {
+      type: "string",
+      nullable: true,
+    },
+    name: {
+      type: "string",
+      nullable: true,
+    },
+    type: {
+      type: "string",
+      nullable: true,
+    },
+    scopes: {
+      description: "Classic tokens list their scopes; fine-grained ones none.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    rateLimit: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GithubRateLimitDto",
+        },
+      ],
+    },
+    usernameMatches: {
+      type: "boolean",
+      nullable: true,
+      description:
+        "Whether integrations.github_username names the token’s account; null when either is unknown.",
+    },
+    error: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: [
+    "ok",
+    "status",
+    "login",
+    "name",
+    "type",
+    "scopes",
+    "rateLimit",
+    "usernameMatches",
+    "error",
+  ],
+} as const;
+
 export const UpsertSettingDtoSchema = {
   type: "object",
   properties: {
@@ -160,8 +286,10 @@ export const LlmCredentialDtoSchema = {
     label: {
       type: "object",
     },
-    apiKey: {
-      type: "string",
+    apiKeySet: {
+      type: "boolean",
+      description:
+        "Whether a key is stored. The key itself is write-only: no answer returns it or any part of it (CLEAN-275).",
     },
     status: {
       type: "string",
@@ -194,7 +322,7 @@ export const LlmCredentialDtoSchema = {
     "id",
     "provider",
     "model",
-    "apiKey",
+    "apiKeySet",
     "status",
     "supportsChat",
     "supportsEmbedding",
@@ -252,9 +380,6 @@ export const UpdateLlmCredentialDtoSchema = {
       type: "string",
       example: "claude-sonnet-4-6",
     },
-    apiKey: {
-      type: "string",
-    },
     fallbackModel: {
       type: "string",
       example: "claude-haiku-4-5",
@@ -273,6 +398,11 @@ export const UpdateLlmCredentialDtoSchema = {
     supportsEmbedding: {
       type: "boolean",
       default: false,
+    },
+    apiKey: {
+      type: "string",
+      description:
+        "A new key replaces the stored one. Omitted or empty keeps it: the edit form is never filled with the stored key (CLEAN-275). A credential cannot be left without a key; delete it instead.",
     },
   },
 } as const;
@@ -988,10 +1118,17 @@ export const AgentEnvVarDtoSchema = {
     },
     value: {
       type: "string",
+      nullable: true,
       example: "debug",
+      description: "The value; null when it is withheld.",
+    },
+    withheld: {
+      type: "boolean",
+      description:
+        "True when the value is a secret (or a name not filed as shown) and is not returned. The pod still receives it.",
     },
   },
-  required: ["name", "value"],
+  required: ["name", "value", "withheld"],
 } as const;
 
 export const AgentMcpDtoSchema = {
@@ -1025,7 +1162,11 @@ export const AgentMcpDtoSchema = {
       type: "string",
       nullable: true,
       description:
-        "Auth credential. For `bearer`: raw token (runtime adds the `Bearer ` prefix). For `header`: literal `Header-Name: value` line. `null` when authType is `none`.",
+        "Auth credential, for the agent’s own runtime only (its service token reading its own list). For `bearer`: raw token (runtime adds the `Bearer ` prefix). For `header`: literal `Header-Name: value` line. `null` when authType is `none`. A person never receives it: a stored secret is write-only (CLEAN-275).",
+    },
+    authValueSet: {
+      type: "boolean",
+      description: "Whether a credential is stored for this server.",
     },
     enabled: {
       type: "boolean",
@@ -1039,7 +1180,7 @@ export const AgentMcpDtoSchema = {
     "transport",
     "url",
     "authType",
-    "authValue",
+    "authValueSet",
     "enabled",
   ],
 } as const;
@@ -3042,13 +3183,15 @@ export const McpServerDtoSchema = {
       type: "string",
       enum: ["none", "bearer", "header", "oauth"],
     },
-    authValue: {
-      type: "string",
-      nullable: true,
+    authValueSet: {
+      type: "boolean",
+      description:
+        "Whether a credential is stored. The credential itself is write-only: no answer returns it or any part of it, to anybody (CLEAN-275).",
     },
-    oauthClientId: {
-      type: "string",
-      nullable: true,
+    oauthClientIdSet: {
+      type: "boolean",
+      description:
+        "Whether the API registered an OAuth client for itself with this server. The id stays server-side.",
     },
     enabled: {
       type: "boolean",
@@ -3083,8 +3226,8 @@ export const McpServerDtoSchema = {
     "url",
     "transport",
     "authType",
-    "authValue",
-    "oauthClientId",
+    "authValueSet",
+    "oauthClientIdSet",
     "enabled",
     "builtIn",
     "templateIds",
@@ -3170,7 +3313,10 @@ export const UpdateMcpServerDtoSchema = {
       enum: ["none", "bearer", "header", "oauth"],
     },
     authValue: {
-      type: "object",
+      type: "string",
+      nullable: true,
+      description:
+        "A new credential replaces the stored one; omitted or empty keeps it (the form is never filled with it); null clears it. Never returned (CLEAN-275).",
     },
     enabled: {
       type: "boolean",
@@ -4694,12 +4840,13 @@ export const ChatSeenDtoSchema = {
   required: ["agentId"],
 } as const;
 
-export const TelegramChannelConfigDtoSchema = {
+export const TelegramChannelConfigViewDtoSchema = {
   type: "object",
   properties: {
-    botToken: {
-      type: "string",
-      description: "Telegram bot HTTP API token (issued by @BotFather).",
+    botTokenSet: {
+      type: "boolean",
+      description:
+        "Whether a bot token is stored. The token itself is write-only, for everybody (CLEAN-275).",
     },
     botName: {
       type: "string",
@@ -4711,7 +4858,53 @@ export const TelegramChannelConfigDtoSchema = {
         "Comma-separated Telegram chat IDs treated as bot admins by the runtime.",
     },
   },
-  required: ["botToken"],
+  required: ["botTokenSet"],
+} as const;
+
+export const AgentChannelViewDtoSchema = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+      enum: ["telegram"],
+    },
+    config: {
+      $ref: "#/components/schemas/TelegramChannelConfigViewDto",
+    },
+    connected: {
+      type: "boolean",
+      nullable: true,
+    },
+    statusReason: {
+      type: "string",
+      nullable: true,
+    },
+    statusUpdatedAt: {
+      type: "number",
+      nullable: true,
+    },
+  },
+  required: ["type", "config"],
+} as const;
+
+export const TelegramChannelConfigDtoSchema = {
+  type: "object",
+  properties: {
+    botToken: {
+      type: "string",
+      description:
+        "Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one.",
+    },
+    botName: {
+      type: "string",
+      description: "Public bot username without @ — shown on landing pages.",
+    },
+    adminIds: {
+      type: "string",
+      description:
+        "Comma-separated Telegram chat IDs treated as bot admins by the runtime.",
+    },
+  },
 } as const;
 
 export const AgentChannelDtoSchema = {
@@ -6884,12 +7077,6 @@ export const NotificationDestinationDtoSchema = {
       nullable: true,
       enum: ["webhook", "bot"],
     },
-    hint: {
-      type: "string",
-      nullable: true,
-      description:
-        "The last four characters of the secret that is set (the webhook address or the bot token).",
-    },
     channelId: {
       type: "string",
       nullable: true,
@@ -6933,7 +7120,6 @@ export const NotificationDestinationDtoSchema = {
   required: [
     "configured",
     "kind",
-    "hint",
     "channelId",
     "environment",
     "apiReplicas",
@@ -7109,9 +7295,10 @@ export const SecretEntryDtoSchema = {
       type: "string",
       example: "user-abc/openai_api_key",
     },
-    value: {
-      type: "string",
-      example: "sk-...",
+    set: {
+      type: "boolean",
+      description:
+        "Whether the secret holds a value. The value is write-only: no answer returns it or any part of it, to anybody (CLEAN-275).",
     },
     updatedAt: {
       type: "string",
@@ -7119,7 +7306,7 @@ export const SecretEntryDtoSchema = {
       nullable: true,
     },
   },
-  required: ["name", "value", "updatedAt"],
+  required: ["name", "set", "updatedAt"],
 } as const;
 
 export const SecretListDtoSchema = {

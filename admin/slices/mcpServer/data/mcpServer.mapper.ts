@@ -46,7 +46,9 @@ export class McpServerMapper {
       url: str(o.url),
       transport: this.toTransport(o.transport),
       authType: this.toAuthType(o.authType),
-      authValue: nullableStr(o.authValue),
+      // The credential is write-only (CLEAN-275): only whether one is stored.
+      authValueSet: o.authValueSet === true,
+      oauthClientIdSet: o.oauthClientIdSet === true,
       enabled: o.enabled === true,
       builtIn: o.builtIn === true,
       templateIds: strList(o.templateIds),
@@ -83,7 +85,8 @@ export class McpServerMapper {
       url: input.url,
       transport: input.transport,
       authType: input.authType,
-      authValue: optStr<UpdateMcpServerDto['authValue']>(input.authValue),
+      // Omitted (or empty) keeps the stored credential, null clears it: keep the difference.
+      authValue: input.authValue === '' ? undefined : input.authValue,
       enabled: input.enabled,
     };
   }

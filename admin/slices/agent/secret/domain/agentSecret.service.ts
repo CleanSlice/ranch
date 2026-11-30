@@ -19,11 +19,4 @@ export class AgentSecretService {
   remove(agentId: string, key: string): Promise<ISecretListData> {
     return this.gateway.remove(agentId, key);
   }
-
-  replaceAll(
-    agentId: string,
-    store: Record<string, string>,
-  ): Promise<ISecretListData> {
-    return this.gateway.replaceAll(agentId, store);
-  }
 }

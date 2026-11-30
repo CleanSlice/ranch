@@ -12,6 +12,7 @@ import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { ManagesAgent } from '#/agent/agent/guards';
 import { ISecretGateway } from './domain';
+import { isSecretSet } from '#/setup/writeOnly';
 import {
   SecretListDto,
   SetSecretDto,
@@ -34,7 +35,7 @@ export class SecretController {
   @Get()
   @ApiOperation({
     summary:
-      'List secrets stored for an agent. AWS source pulls from AWS Secrets Manager (aws_secret_prefix/<agentId>); file source lists S3 under agents/<agentId>/data/secrets/.',
+      'List the secrets stored for an agent: names, whether each holds a value, and when it changed. Values are write-only, for everybody (CLEAN-275). AWS source pulls from AWS Secrets Manager (aws_secret_prefix/<agentId>); file source lists S3 under agents/<agentId>/data/secrets/.',
   })
   @ApiOkResponse({ type: SecretListDto })
   async list(@Param('agentId') agentId: string): Promise<SecretListDto> {
@@ -44,7 +45,7 @@ export class SecretController {
   @Put()
   @ApiOperation({
     summary:
-      'Create or update a secret for an agent (upsert). Returns the full secret list.',
+      'Create or update a secret for an agent (upsert). Returns the full secret list, without values.',
   })
   @ApiOkResponse({ type: SecretListDto })
   async set(
@@ -96,9 +97,11 @@ export class SecretController {
     const data = await this.secretGateway.list(agentId);
     return {
       provider: data.provider,
+      // Names and whether each is set: a value goes in and never comes
+      // out (CLEAN-275).
       secrets: data.secrets.map((s) => ({
         name: s.name,
-        value: s.value,
+        set: isSecretSet(s.value),
         updatedAt: s.updatedAt ? s.updatedAt.toISOString() : null,
       })),
     };

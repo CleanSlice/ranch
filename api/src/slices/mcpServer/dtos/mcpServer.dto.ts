@@ -9,8 +9,16 @@ export class McpServerDto {
   @ApiProperty({ enum: ['streamableHttp', 'sse'] }) transport: string;
   @ApiProperty({ enum: ['none', 'bearer', 'header', 'oauth'] })
   authType: string;
-  @ApiProperty({ type: String, nullable: true }) authValue: string | null;
-  @ApiProperty({ type: String, nullable: true }) oauthClientId: string | null;
+  @ApiProperty({
+    description:
+      'Whether a credential is stored. The credential itself is write-only: no answer returns it or any part of it, to anybody (CLEAN-275).',
+  })
+  authValueSet: boolean;
+  @ApiProperty({
+    description:
+      'Whether the API registered an OAuth client for itself with this server. The id stays server-side.',
+  })
+  oauthClientIdSet: boolean;
   @ApiProperty() enabled: boolean;
   @ApiProperty() builtIn: boolean;
   @ApiProperty({ type: [String] }) templateIds: string[];

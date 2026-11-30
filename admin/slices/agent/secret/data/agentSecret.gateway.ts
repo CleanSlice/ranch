@@ -40,19 +40,6 @@ export class AgentSecretGateway
     });
   }
 
-  replaceAll(
-    agentId: string,
-    store: Record<string, string>,
-  ): Promise<ISecretListData> {
-    return this.execute(async () => {
-      const res = await SecretsService.secretControllerReplace({
-        path: { agentId },
-        body: { store },
-      });
-      return this.applyOrThrow(res);
-    });
-  }
-
   // Mutations return the refreshed list; hey-api doesn't throw, so surface the
   // API's error message when the payload is missing.
   private applyOrThrow(res: { data?: unknown; error?: unknown }): ISecretListData {

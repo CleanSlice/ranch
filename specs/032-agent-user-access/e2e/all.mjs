@@ -6,7 +6,7 @@
 //
 //   seed → fake runtime → routes → acting → http → owner-only → live-status → switch →
 //   owner-editor → ceiling → deletion → enforce → pins → assistant → ownership →
-//   assistant-pages → badge → assistant-built-from → table
+//   assistant-pages → badge → secrets → leak-sweep → assistant-built-from → table
 //
 // What it does NOT start: Postgres, the API on :3333 (built, `node
 // dist/main`), the app console on :3000 and the admin console on :3001
@@ -24,9 +24,13 @@ import { resolve } from 'node:path';
 import { ADMIN, API, APP, HERE, OUT, arg, fake, until } from './lib.mjs';
 
 // assistant-built-from goes last: it runs seed.mjs again when it is done.
+// `secrets` and `leak-sweep` hold the write-only rule of CLEAN-275: the
+// secret forms of the admin console, and every route, tool and page for
+// every role. The sweep plants and removes its own fixtures (some on the
+// Ranch assistant), so it runs after the scripts that read the seed as it is.
 // `badge` is the script of specs/034 (the assistant setting, CLEAN-240): it
 // runs on the same fixtures and belongs to the same set.
-const SCRIPTS = ['routes', 'acting', 'http', 'owner-only', 'live-status', 'switch', 'owner-editor', 'ceiling', 'deletion', 'enforce', 'pins', 'assistant', 'ownership', 'assistant-pages', 'badge', 'assistant-built-from'];
+const SCRIPTS = ['routes', 'acting', 'http', 'owner-only', 'live-status', 'switch', 'owner-editor', 'ceiling', 'deletion', 'enforce', 'pins', 'assistant', 'ownership', 'assistant-pages', 'badge', 'secrets', 'leak-sweep', 'assistant-built-from'];
 /** Where a script lives when it is not next to this one. */
 const ELSEWHERE = { badge: '../../034-rancher-access/e2e/badge.mjs' };
 const only = typeof arg('only') === 'string' ? arg('only').split(',') : null;

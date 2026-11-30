@@ -16,7 +16,8 @@ import {
 } from '#/mcp/tooling';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import { IAuthTokenPayload } from '#/user/auth/domain';
-import { IMcpServerGateway } from './domain';
+import { IMcpServerGateway, mcpServerAsRead } from './domain';
+import { keepUnlessGiven } from '#/setup/writeOnly';
 import type {
   ICreateMcpServerData,
   IMcpServerData,
@@ -28,21 +29,6 @@ type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
 const TRANSPORTS = ['streamableHttp', 'sse'] as const;
 const AUTH_TYPES = ['none', 'bearer', 'header', 'oauth'] as const;
-
-/**
- * What a row must never carry into a tool result: the bearer/header value and
- * the OAuth client id the api registered for itself. `stripSecrets` knows
- * `authValue`; `oauthClientId` is this slice's own, so it is named here.
- */
-const HIDDEN_FIELDS = [
-  'authValue',
-  'oauthClientId',
-  'apiKey',
-  'password',
-  'passwordHash',
-  'secret',
-  'token',
-] as const;
 
 const NOT_FOUND = (id: string) =>
   `MCP server ${id} not found — call list_mcp_servers to find the id`;
@@ -79,8 +65,10 @@ export class McpServerTool implements IConditionallyListedTool {
     return Promise.resolve(callerIsOperator(httpRequest));
   }
 
+  /** The row as the console's routes answer it (CLEAN-275). */
   private present(server: IMcpServerData) {
-    return stripSecrets(server, HIDDEN_FIELDS);
+    // And any other secret-shaped field a row might grow (FR-004).
+    return stripSecrets(mcpServerAsRead(server));
   }
 
   // ─── Reading ─────────────────────────────────────────────────────────
@@ -237,7 +225,9 @@ export class McpServerTool implements IConditionallyListedTool {
       authValue: z
         .string()
         .optional()
-        .describe('Replaces the stored credential. Never returned.'),
+        .describe(
+          'Replaces the stored credential; empty keeps it. Never returned.',
+        ),
       enabled: z.boolean().optional(),
     }),
   })
@@ -263,9 +253,14 @@ export class McpServerTool implements IConditionallyListedTool {
 
     // Only the fields the caller actually sent, so an omitted `enabled`
     // never becomes `enabled: undefined` in the gateway's update.
-    const requested = Object.fromEntries(
-      Object.entries(dto).filter(([, value]) => value !== undefined),
-    ) as IUpdateMcpServerData;
+    // An empty credential keeps the stored one, as the console's form does
+    // (CLEAN-275).
+    const requested = keepUnlessGiven(
+      Object.fromEntries(
+        Object.entries(dto).filter(([, value]) => value !== undefined),
+      ) as IUpdateMcpServerData,
+      ['authValue'],
+    );
 
     let data: IUpdateMcpServerData = requested;
     let ignored: string[] = [];

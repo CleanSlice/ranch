@@ -36,6 +36,8 @@ const fields = [
     group: 'integrations',
     name: 'aws_access_key_id',
     label: 'AWS access key ID',
+    // A secret since CLEAN-275: written, never read back.
+    type: 'password' as const,
     placeholder: 'minioadmin',
     default: 'minioadmin',
   },

@@ -53,7 +53,7 @@ export class SkillController {
   })
   @ApiOkResponse({ type: [SkillDto] })
   async findAll() {
-    return this.build.mark('skill', await this.gateway.findAll(), undefined);
+    return this.build.mark('skill', await this.gateway.findAll());
   }
 
   // The three static routes below sit above `:id` on purpose: NestJS matches
@@ -205,7 +205,7 @@ export class SkillController {
   async findById(@Param('id') id: string) {
     const record = await this.gateway.findById(id);
     if (!record) throw new NotFoundException('Skill not found');
-    return this.build.markOne('skill', record, undefined);
+    return this.build.markOne('skill', record);
   }
 
   @Get(':id/agents')

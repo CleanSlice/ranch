@@ -80,6 +80,8 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'reins/knowledge/knowledgeDocuments.tool.ts': 'agent',
   'reins/source/source.tool.ts': 'admin',
   'setting/setting.tool.ts': 'admin',
+  // POST /settings/github/check: no role stated, so Admin (CLEAN-275).
+  'setting/githubToken.tool.ts': 'admin',
   'skill/skill.tool.ts': 'admin',
   // `GET me/stats` is `@Roles(User)`: a person's own statistics (CLEAN-258).
   // The installation's are `admin`, on the method (METHOD_AUDIENCE).
@@ -226,7 +228,7 @@ function discover(): Discovered[] {
     const file = relative(SLICES, path).replace(/\\/g, '/');
     let mod: Record<string, unknown>;
     try {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
       mod = require(path) as Record<string, unknown>;
     } catch (e) {
       loadErrors.push(`${file}: ${(e as Error).stack ?? String(e)}`);

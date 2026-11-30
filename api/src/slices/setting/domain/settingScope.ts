@@ -205,3 +205,21 @@ export function assistantSettingDrift(): Promise<ISettingDrift[]> {
 export function assistantSettingSource(): IAssistantSettingSource | null {
   return source;
 }
+
+/**
+ * Run `fn` as a person READING settings: the Settings pages, `GET
+ * /settings`, `list_settings` and `get_setting`. Always live (CLEAN-275).
+ *
+ * The approved values are what the Ranch assistant is deployed and served
+ * from: its deploy, its env preview, the API's own work for it (its
+ * knowledge queries, its workspace). A person reading the settings is none
+ * of that, even when they ask the assistant to read them: a request that
+ * carries the assistant's token is entered approved by the interceptor, and
+ * `list_settings` called through the assistant answered with the value kept
+ * back for it, not the one the installation runs on. What is kept back is
+ * the Owner's to see, as a list of keys (`GET /rancher/settings`); a read of
+ * the settings shows the settings.
+ */
+export function readingSettingsAsShown<T>(fn: () => T): T {
+  return withLiveSettings(fn);
+}

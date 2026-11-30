@@ -14,3 +14,8 @@ export {
 } from './infraConfig.gateway';
 export { IApiInstanceGateway } from './apiInstance.gateway';
 export { ApiInstanceService } from './apiInstance.service';
+export * from './settingAsRead';
+export {
+  GithubTokenCheckService,
+  type IGithubTokenCheck,
+} from './githubTokenCheck.service';

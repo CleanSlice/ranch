@@ -1,3 +1,5 @@
+import { stripSecretsDeep, writeOnly, type WriteOnly } from '#/setup/writeOnly';
+
 /**
  * Strip noise from a pasted credential. Users often paste a whole `.env` line
  * (e.g. `LLM_API_KEY=sk-ant-...`) or wrap the value in quotes. Anthropic/OpenAI
@@ -59,4 +61,16 @@ export function anthropicAuthHeaders(apiKey: string): Record<string, string> {
     };
   }
   return { 'x-api-key': apiKey };
+}
+
+/**
+ * A credential as it may leave the API: the key is write-only, for
+ * everybody (CLEAN-275). Every route answer and tool result that carries a
+ * credential goes through this.
+ */
+export function llmAsRead<T extends { apiKey: string }>(
+  credential: T,
+): WriteOnly<T, 'apiKey'> {
+  // Any other secret-named field a row grows is left out too.
+  return stripSecretsDeep(writeOnly(credential, ['apiKey']));
 }

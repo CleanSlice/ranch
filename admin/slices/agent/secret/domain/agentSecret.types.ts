@@ -4,7 +4,11 @@ export type SecretProviderTypes = 'aws' | 'file';
 
 export interface ISecretEntry {
   name: string;
-  value: string;
+  /**
+   * Whether the secret holds a value. The value is write-only for everybody,
+   * the Owner included (CLEAN-275): no answer carries it or any part of it.
+   */
+  set: boolean;
   updatedAt: string | null;
 }
 

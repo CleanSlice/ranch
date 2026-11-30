@@ -10,6 +10,8 @@ import { InfraConfigGateway } from './data/infraConfig.gateway';
 import { ApiInstanceGateway } from './data/apiInstance.gateway';
 import { SettingMapper } from './data/setting.mapper';
 import { SettingTool } from './setting.tool';
+import { GithubTokenTool } from './githubToken.tool';
+import { GithubTokenCheckService } from './domain/githubTokenCheck.service';
 
 @Module({
   imports: [ConfigModule],
@@ -17,6 +19,8 @@ import { SettingTool } from './setting.tool';
   providers: [
     SettingMapper,
     SettingTool,
+    GithubTokenCheckService,
+    GithubTokenTool,
     {
       provide: ISettingGateway,
       useClass: SettingGateway,

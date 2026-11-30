@@ -33,7 +33,7 @@ export const useAgentSecretStore = defineStore('agentSecret', () => {
     }
   }
 
-  // set/delete/replace return the full refreshed list — apply it so the UI
+  // set/delete return the full refreshed list — apply it so the UI
   // updates in one round-trip. The service throws the API's message on failure
   // so the caller can surface it (e.g. "AWS credentials are not configured").
   async function setSecret(
@@ -55,16 +55,6 @@ export const useAgentSecretStore = defineStore('agentSecret', () => {
     return updated;
   }
 
-  // Atomic full-store replace — used by the JSON-view editor. Pass {} to clear.
-  async function replaceAllSecrets(
-    agentId: string,
-    store: Record<string, string>,
-  ): Promise<ISecretListData> {
-    const updated = await getService().replaceAll(agentId, store);
-    data.value = updated;
-    return updated;
-  }
-
   function clear() {
     data.value = null;
     error.value = null;
@@ -77,7 +67,6 @@ export const useAgentSecretStore = defineStore('agentSecret', () => {
     fetchForAgent,
     setSecret,
     deleteSecret,
-    replaceAllSecrets,
     clear,
   };
 });

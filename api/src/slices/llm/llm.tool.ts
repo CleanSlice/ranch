@@ -31,6 +31,7 @@ import {
 import {
   ILlmGateway,
   ILlmHealthGateway,
+  llmAsRead,
   normalizeCredential,
   type ILlmCredentialData,
   type IUpdateLlmCredentialData,
@@ -44,6 +45,14 @@ const USAGE_DAYS = 30;
 
 const NOT_FOUND = 'LLM credential not found — call list_llms to find the id.';
 
+/**
+ * A credential as a tool shows it: the routes' presenter (`apiKeySet`,
+ * never the key, CLEAN-275), and every other secret-shaped field a row
+ * might grow dropped as well (FR-004), as before the presenter existed.
+ */
+const present = (credential: ILlmCredentialData) =>
+  stripSecrets(llmAsRead(credential));
+
 const STATUS = z.enum(['active', 'disabled']);
 
 /**
@@ -53,7 +62,9 @@ const STATUS = z.enum(['active', 'disabled']);
  * credential normalisation or health-checking is re-implemented here.
  *
  * The one rule this file owns is FR-004: a key goes in and never comes out.
- * Every row passes through `stripSecrets` before it becomes tool text, and
+ * Every row passes through `llmAsRead` (the routes' presenter, CLEAN-275)
+ * before it becomes tool text: `apiKeySet`, never the key. An empty key on
+ * update keeps the stored one, and
  * "set" operations acknowledge without echoing what was set.
  *
  * Operator agents only: a plain agent has no business reading which models
@@ -118,7 +129,7 @@ export class LlmTool implements IConditionallyListedTool {
     requireOperator(httpRequest);
     const record = await this.llms.findById(id);
     if (!record) return ok({ error: NOT_FOUND });
-    return ok(stripSecrets(record));
+    return ok(present(record));
   }
 
   @Tool({
@@ -273,7 +284,7 @@ export class LlmTool implements IConditionallyListedTool {
       `LLM credential created through MCP: ${created.id} ${created.provider}/${created.model}`,
     );
     return ok({
-      created: stripSecrets(created),
+      created: present(created),
       note:
         'The key is stored and will not be shown again. Call ' +
         `health_check_llm with id=${created.id} to verify it works.`,
@@ -346,9 +357,12 @@ export class LlmTool implements IConditionallyListedTool {
     const data = Object.fromEntries(
       Object.entries(changes).filter(([, v]) => v !== undefined),
     ) as IUpdateLlmCredentialData;
+    // An empty key keeps the stored one, as the console's form does
+    // (CLEAN-275): nothing ever reads the old key back to resend it.
     if (data.apiKey !== undefined) {
       data.apiKey = normalizeCredential(data.apiKey);
     }
+    if (data.apiKey === '') delete data.apiKey;
     if (Object.keys(data).length === 0) {
       return err('Nothing to change — pass at least one field besides id.');
     }
@@ -357,7 +371,7 @@ export class LlmTool implements IConditionallyListedTool {
       `LLM credential updated through MCP: ${id} fields=${Object.keys(data).join(',')}`,
     );
     return ok({
-      updated: stripSecrets(updated),
+      updated: present(updated),
       changed: Object.keys(data),
       ...(data.apiKey !== undefined
         ? { note: 'The key was replaced and will not be shown.' }

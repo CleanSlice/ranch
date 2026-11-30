@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { scrubSecrets } from '#/setup/writeOnly';
 import {
   assertPublicPeerAddress,
   assertResolvesPublic,
@@ -110,7 +111,8 @@ export class McpProbeService {
       transport,
       // The handshake went through with what we sent: either nothing (open
       // server) or the stored credential (then its type is confirmed).
-      authType: input.authType && input.authType !== 'none' ? input.authType : 'none',
+      authType:
+        input.authType && input.authType !== 'none' ? input.authType : 'none',
       server: attempt.handshake.server,
       tools: attempt.handshake.tools,
     };
@@ -124,7 +126,12 @@ export class McpProbeService {
     const authRequired =
       attempt.status !== undefined && AUTH_STATUSES.has(attempt.status);
     if (!authRequired) {
-      return { ...base, error: attempt.error };
+      // A server may echo what it was sent; no part of the credential
+      // leaves (CLEAN-275).
+      return {
+        ...base,
+        error: attempt.error && scrubSecrets(attempt.error, [input.authValue]),
+      };
     }
     // A refusal is informative: the transport answered, so we know which
     // one it is, and the metadata says which kind of credential it wants.
@@ -236,7 +243,9 @@ export function credentialHeaders(
       const parsed = JSON.parse(trimmed) as unknown;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
         const out: McpProbeHeaders = {};
-        for (const [k, v] of Object.entries(parsed as Record<string, unknown>)) {
+        for (const [k, v] of Object.entries(
+          parsed as Record<string, unknown>,
+        )) {
           if (typeof v === 'string') out[k] = v;
         }
         return out;

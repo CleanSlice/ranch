@@ -23,8 +23,13 @@ export interface ISettingDefinition {
    * keeps the old one until it restarts.
    */
   restartRequired: boolean;
-  /** Password-type field in the console — a tool must never echo its value. */
-  secret?: true;
+  /**
+   * Whether the value is a secret. Required on every entry: a value leaves
+   * the API only for a key filed here as `secret: false`; a secret, and a
+   * key the catalogue does not know, answer `set` and never the value, to
+   * anybody (CLEAN-275, `settingAsRead`).
+   */
+  secret: boolean;
 }
 
 /**
@@ -40,6 +45,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     valueType: 'string',
     description: 'Organization name shown across the admin UI.',
     restartRequired: false,
+    secret: false,
   },
 
   // ─── Agent defaults ──────────────────────────────────────────────────
@@ -51,6 +57,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Default CPU request for agent pods (e.g. 500m), applied when a ' +
       'template does not specify its own.',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'agent_defaults',
@@ -60,6 +67,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Default memory request for agent pods (e.g. 512Mi), applied when a ' +
       'template does not specify its own.',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'agent_defaults',
@@ -69,6 +77,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Container image override for the built-in Rancher template, read when ' +
       'that template is first created.',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'a2a',
@@ -79,6 +88,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       "own peers (never another agent's). Off, only operators and operator " +
       'agents connect peers. Unset reads as on.',
     restartRequired: false,
+    secret: false,
   },
 
   // ─── Authentication ──────────────────────────────────────────────────
@@ -90,6 +100,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       "'true' or 'false' — whether anyone can create a User account on the " +
       '/register page of the public app. Unset reads as off.',
     restartRequired: false,
+    secret: false,
   },
 
   // ─── GitHub ──────────────────────────────────────────────────────────
@@ -99,6 +110,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     valueType: 'string',
     description: 'GitHub username the personal access token belongs to.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -120,6 +132,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Bridle chat hub URL agents connect to on startup, including the ' +
       '/ws/agent namespace (default http://host.k3d.internal:3333/ws/agent).',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -142,6 +155,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       '/knowledges API answers disabled and the admin hides knowledge pickers. ' +
       'Unset reads as on.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'knowledge',
@@ -151,6 +165,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Knowledge service (LightRAG) URL, e.g. ' +
       'http://lightrag.platform.svc.cluster.local:9621.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'knowledge',
@@ -166,6 +181,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     valueType: 'string',
     description: 'S3 bucket that keeps knowledge source files.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'knowledge',
@@ -175,6 +191,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Id of the LLM credential LightRAG uses for chat (LLM_BINDING / ' +
       'LLM_MODEL). Takes effect after the LightRAG container restarts.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'knowledge',
@@ -185,6 +202,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       '(EMBEDDING_BINDING / EMBEDDING_MODEL). Takes effect after the ' +
       'LightRAG container restarts.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'knowledge',
@@ -195,6 +213,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'source is added. Off, a scanned PDF is recorded as failed. Unset reads ' +
       'as on.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'knowledge',
@@ -204,6 +223,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Number — page limit per PDF for OCR (default 500); a longer scan is ' +
       'skipped with a reason.',
     restartRequired: false,
+    secret: false,
   },
 
   // ─── Rancher ─────────────────────────────────────────────────────────
@@ -216,6 +236,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'RANCH_API_URL (local k3d http://host.k3d.internal:3333, in-cluster ' +
       'http://ranch-api.platform.svc.cluster.local).',
     restartRequired: true,
+    secret: false,
   },
 
   // ─── Storage ─────────────────────────────────────────────────────────
@@ -227,6 +248,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'S3 bucket for agent persistence; when set, an agent syncs .agent/ to ' +
       'S3 on shutdown and restores on boot (prefix agents/{agent-id}).',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -236,6 +258,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'S3 endpoint as the API reaches it (e.g. http://localhost:9000 for ' +
       'MinIO); blank for AWS.',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -245,6 +268,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'S3 endpoint as agent pods reach it (e.g. ' +
       'http://cleanslice-ranch-minio-1:9000); blank reuses s3_endpoint.',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -252,6 +276,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     valueType: 'string',
     description: 'AWS region for S3 and Textract (default us-east-1).',
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -261,6 +286,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'AWS access key id for S3 / Textract / Secrets Manager; blank on EKS ' +
       'to use the pod identity. Must be set together with the secret key.',
     restartRequired: true,
+    secret: true,
   },
   {
     group: 'integrations',
@@ -280,6 +306,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       "Where agents keep user-scoped secrets: 'file' (JSON in the pod, dev " +
       "only) or 'aws' (AWS Secrets Manager under aws_secret_prefix).",
     restartRequired: true,
+    secret: false,
   },
   {
     group: 'integrations',
@@ -289,6 +316,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'AWS Secrets Manager name prefix for user secrets, no trailing slash ' +
       '(e.g. cleanslice/users → cleanslice/users/<userId>).',
     restartRequired: true,
+    secret: false,
   },
 
   // ─── Infrastructure (seeded from env at boot, no console page) ───────
@@ -300,6 +328,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Argo Workflows server URL the API submits agent workflows to ' +
       '(env ARGO_WORKFLOWS_URL).',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -308,6 +337,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     description:
       "'argo' or 'mock' — how agent pods are launched (env WORKFLOW_PROVIDER).",
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -317,6 +347,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Kubernetes namespace agent pods run in (env AGENTS_NAMESPACE, ' +
       'default agents).',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -326,6 +357,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       "'true' to skip TLS verification against the cluster API " +
       '(env KUBE_INSECURE).',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -335,6 +367,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'LightRAG URL fallback used by infrastructure config (env LIGHTRAG_URL); ' +
       'the Knowledge page sets knowledge.url instead.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -354,6 +387,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'S3 bucket for knowledge source files at the infrastructure level ' +
       '(env REINS_S3_BUCKET).',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -363,6 +397,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'Public origin of this API for A2A agent cards and OAuth callbacks ' +
       '(env PUBLIC_API_URL); unset falls back to integrations.ranch_api_url.',
     restartRequired: false,
+    secret: false,
   },
   {
     group: 'infrastructure',
@@ -373,6 +408,7 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       '[label] at the start of every agent failure notification so a reader ' +
       'knows where the agent fell (env RANCH_ENVIRONMENT); empty means no label.',
     restartRequired: false,
+    secret: false,
   },
 ];
 

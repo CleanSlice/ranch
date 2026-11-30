@@ -13,11 +13,13 @@ import {
 } from 'class-validator';
 
 export class TelegramChannelConfigDto {
-  @ApiProperty({
-    description: 'Telegram bot HTTP API token (issued by @BotFather).',
+  @ApiPropertyOptional({
+    description:
+      'Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one.',
   })
+  @IsOptional()
   @IsString()
-  botToken: string;
+  botToken?: string;
 
   @ApiPropertyOptional({
     description: 'Public bot username without @ — shown on landing pages.',
@@ -81,6 +83,44 @@ export class AgentChannelDto {
   })
   @IsOptional()
   @IsNumber()
+  statusUpdatedAt?: number | null;
+}
+
+/** The Telegram config as an answer carries it: never the token. */
+export class TelegramChannelConfigViewDto {
+  @ApiProperty({
+    description:
+      'Whether a bot token is stored. The token itself is write-only, for everybody (CLEAN-275).',
+  })
+  botTokenSet: boolean;
+
+  @ApiPropertyOptional({
+    description: 'Public bot username without @ — shown on landing pages.',
+  })
+  botName?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Comma-separated Telegram chat IDs treated as bot admins by the runtime.',
+  })
+  adminIds?: string;
+}
+
+/** A channel as `GET`/`PUT /agents/:id/channels` answer it. */
+export class AgentChannelViewDto {
+  @ApiProperty({ enum: ['telegram'] })
+  type: 'telegram';
+
+  @ApiProperty({ type: TelegramChannelConfigViewDto })
+  config: TelegramChannelConfigViewDto;
+
+  @ApiPropertyOptional({ type: Boolean, nullable: true })
+  connected?: boolean | null;
+
+  @ApiPropertyOptional({ type: String, nullable: true })
+  statusReason?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true })
   statusUpdatedAt?: number | null;
 }
 

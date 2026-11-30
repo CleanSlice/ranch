@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   McpServerAuthTypes,
   McpServerTransportTypes,
@@ -38,13 +38,18 @@ export class AgentMcpDto {
   })
   authType!: McpServerAuthTypes;
 
-  @ApiProperty({
+  @ApiPropertyOptional({
     nullable: true,
     type: String,
     description:
-      'Auth credential. For `bearer`: raw token (runtime adds the `Bearer ` prefix). For `header`: literal `Header-Name: value` line. `null` when authType is `none`.',
+      'Auth credential, for the agent’s own runtime only (its service token reading its own list). For `bearer`: raw token (runtime adds the `Bearer ` prefix). For `header`: literal `Header-Name: value` line. `null` when authType is `none`. A person never receives it: a stored secret is write-only (CLEAN-275).',
   })
-  authValue!: string | null;
+  authValue?: string | null;
+
+  @ApiProperty({
+    description: 'Whether a credential is stored for this server.',
+  })
+  authValueSet!: boolean;
 
   @ApiProperty({
     description:

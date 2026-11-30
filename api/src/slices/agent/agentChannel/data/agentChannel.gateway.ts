@@ -1,4 +1,9 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { isSecretSet } from '#/setup/writeOnly';
 import { IAgentChannelGateway } from '../domain/agentChannel.gateway';
 import {
   IAgentChannel,
@@ -51,6 +56,18 @@ export class AgentChannelGateway extends IAgentChannelGateway {
         (await this.readJson<ITelegramFileEntry>(agentId, TELEGRAM_PATH)) ?? {};
       const next: ITelegramFileEntry = { ...current, ...desired.telegram };
       delete next.removed;
+      // The token is write-only (CLEAN-275): nobody can read it back to
+      // resend it, so an empty one keeps what is stored.
+      if (!isSecretSet(desired.telegram.botToken)) {
+        const effective = (await this.readAggregate(agentId)).telegram;
+        const stored = effective?.removed ? undefined : effective?.botToken;
+        if (!stored) {
+          throw new BadRequestException(
+            'A Telegram channel needs a bot token: none is stored for this agent yet.',
+          );
+        }
+        next.botToken = stored;
+      }
       await this.files.save(agentId, TELEGRAM_PATH, toJson(next));
     } else {
       // Channel omitted from the exhaustive PUT list — tombstone it (a
@@ -58,7 +75,11 @@ export class AgentChannelGateway extends IAgentChannelGateway {
       // restart), but only when something is actually configured.
       const aggregate = await this.readAggregate(agentId);
       if (aggregate.telegram?.botToken && !aggregate.telegram.removed) {
-        await this.files.save(agentId, TELEGRAM_PATH, toJson({ removed: true }));
+        await this.files.save(
+          agentId,
+          TELEGRAM_PATH,
+          toJson({ removed: true }),
+        );
       }
     }
 

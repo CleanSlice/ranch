@@ -21,9 +21,10 @@ import {
   findSettingDefinition,
   nearestSettingDefinition,
   ownerOnlySettingRefusal,
+  readingSettingsAsShown,
+  settingAsRead,
   settingKey,
   writeSettingBy,
-  type ISettingData,
 } from './domain';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
@@ -65,8 +66,9 @@ export class SettingTool implements IConditionallyListedTool {
     description:
       'Read a single platform setting by group and name: its value, value ' +
       'type and when it was last changed, plus what the key means when it is ' +
-      'a known one. A secret (API key, token, password) is reported as set or ' +
-      'empty, never shown. An unknown key names the closest catalogued key so ' +
+      'a known one. A secret (API key, token, password), and any key the ' +
+      'catalogue does not know, is reported as set or not (secret: true, ' +
+      'value null), never shown, to anybody. An unknown key names the closest catalogued key so ' +
       'you can retry — list_settings shows every row that exists.',
     parameters: z.object({
       group: z.string().describe('Setting group, e.g. integrations, auth'),
@@ -81,11 +83,15 @@ export class SettingTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const setting = await this.settings.findByKey(group, name);
+    // Live: a person reading a setting, through the assistant or not, is
+    // shown what the installation runs on (CLEAN-275).
+    const setting = await readingSettingsAsShown(() =>
+      this.settings.findByKey(group, name),
+    );
     if (!setting) return ok(notFound(group, name));
     const definition = findSettingDefinition(group, name);
     return ok({
-      ...presentable(setting, Boolean(definition?.secret)),
+      ...settingAsRead(setting),
       ...(definition && {
         meaning: definition.description,
         restartRequired: definition.restartRequired,
@@ -159,17 +165,6 @@ export class SettingTool implements IConditionallyListedTool {
           : ''),
     });
   }
-}
-
-/** The row as a tool may show it: a secret value is reported, not echoed. */
-function presentable(
-  setting: ISettingData,
-  secret: boolean,
-): Record<string, unknown> {
-  const { value, ...rest } = setting;
-  if (!secret) return { ...rest, value };
-  const isSet = typeof value === 'string' ? value.length > 0 : value != null;
-  return { ...rest, value: isSet ? '(secret — set)' : '(secret — empty)' };
 }
 
 function notFound(group: string, name: string): { error: string } {

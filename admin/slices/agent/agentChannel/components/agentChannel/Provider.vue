@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue';
-import type { IAgentChannel } from '#agentChannel/stores/agentChannel';
+import type {
+  IAgentChannel,
+  IAgentChannelInput,
+} from '#agentChannel/stores/agentChannel';
 import {
   Card,
   CardContent,
@@ -21,8 +24,6 @@ import {
 import { Skeleton } from '#theme/components/ui/skeleton';
 import {
   IconBrandTelegram,
-  IconEye,
-  IconEyeOff,
   IconPencil,
   IconPlus,
   IconTrash,
@@ -74,7 +75,23 @@ const formBotName = ref('');
 const formAdminIds = ref('');
 const submitting = ref(false);
 const saveError = ref<string | null>(null);
-const revealedTokens = ref<Set<number>>(new Set());
+
+// The bot token is write-only for everybody (CLEAN-275): a channel comes
+// back with `botTokenSet`, never the token. The edit form starts empty; left
+// empty it keeps the stored token, typed into it replaces it.
+const editingTokenSet = computed(() =>
+  editingIndex.value !== null
+    ? (channels.value[editingIndex.value]?.config.botTokenSet ?? false)
+    : false,
+);
+
+/** A channel written back as it is: its token is kept by leaving it out. */
+function asWritten(c: IAgentChannel): IAgentChannelInput {
+  return {
+    type: c.type,
+    config: { botName: c.config.botName, adminIds: c.config.adminIds },
+  };
+}
 
 const existingTypes = computed(
   () => new Set(channels.value.map((c) => c.type)),
@@ -101,7 +118,7 @@ function openEditForm(index: number) {
   if (!ch) return;
   editingIndex.value = index;
   formType.value = ch.type;
-  formBotToken.value = ch.config.botToken;
+  formBotToken.value = '';
   formBotName.value = ch.config.botName ?? '';
   formAdminIds.value = ch.config.adminIds ?? '';
   saveError.value = null;
@@ -111,16 +128,19 @@ function openEditForm(index: number) {
 function closeForm() {
   formOpen.value = false;
   editingIndex.value = null;
+  formBotToken.value = '';
   saveError.value = null;
 }
 
-function buildChannel(): IAgentChannel | null {
+function buildChannel(): IAgentChannelInput | null {
   if (formType.value === 'telegram') {
-    if (!formBotToken.value.trim()) return null;
+    const token = formBotToken.value.trim();
+    // Empty keeps the stored token; a channel without one needs one.
+    if (!token && !editingTokenSet.value) return null;
     return {
       type: 'telegram',
       config: {
-        botToken: formBotToken.value.trim(),
+        botToken: token || undefined,
         botName: formBotName.value.trim() || undefined,
         adminIds: formAdminIds.value.trim() || undefined,
       },
@@ -129,7 +149,7 @@ function buildChannel(): IAgentChannel | null {
   return null;
 }
 
-async function persist(next: IAgentChannel[]): Promise<void> {
+async function persist(next: IAgentChannelInput[]): Promise<void> {
   submitting.value = true;
   saveError.value = null;
   try {
@@ -149,7 +169,7 @@ async function onSave() {
     saveError.value = 'Bot token is required.';
     return;
   }
-  const next = [...channels.value];
+  const next = channels.value.map(asWritten);
   if (editingIndex.value !== null) {
     next[editingIndex.value] = ch;
   } else {
@@ -162,31 +182,13 @@ async function onRemove(index: number) {
   const ch = channels.value[index];
   if (!ch) return;
   if (!window.confirm(`Remove ${ch.type} channel from this agent?`)) return;
-  const next = channels.value.filter((_, i) => i !== index);
+  const next = channels.value.filter((_, i) => i !== index).map(asWritten);
   await persist(next);
-}
-
-function toggleReveal(index: number) {
-  const set = new Set(revealedTokens.value);
-  if (set.has(index)) set.delete(index);
-  else set.add(index);
-  revealedTokens.value = set;
-}
-
-function mask(v: string) {
-  if (!v) return '';
-  if (v.length <= 8) return '•'.repeat(v.length);
-  return `${v.slice(0, 4)}${'•'.repeat(Math.max(8, v.length - 8))}${v.slice(-4)}`;
 }
 
 const typeLabel = (t: ChannelType) =>
   CHANNEL_OPTIONS.find((o) => o.value === t)?.label ?? t;
 
-watch(channels, () => {
-  // Drop stale reveal flags after the channel set shifts (delete shrinks
-  // the array → previously-revealed indexes now point at different rows).
-  revealedTokens.value = new Set();
-});
 </script>
 
 <template>
@@ -298,24 +300,8 @@ watch(channels, () => {
 
           <dl class="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-xs">
             <dt class="text-muted-foreground">Bot token</dt>
-            <dd class="font-mono break-all">
-              {{
-                revealedTokens.has(index)
-                  ? channel.config.botToken
-                  : mask(channel.config.botToken)
-              }}
-            </dd>
-            <button
-              type="button"
-              class="text-muted-foreground hover:text-foreground"
-              @click="toggleReveal(index)"
-            >
-              <IconEyeOff
-                v-if="revealedTokens.has(index)"
-                class="size-3.5"
-              />
-              <IconEye v-else class="size-3.5" />
-            </button>
+            <dd><SecretState :set="channel.config.botTokenSet" /></dd>
+            <dd />
             <template v-if="channel.config.adminIds">
               <dt class="text-muted-foreground">Admin IDs</dt>
               <dd class="font-mono break-all">{{ channel.config.adminIds }}</dd>
@@ -368,15 +354,26 @@ watch(channels, () => {
 
           <template v-if="formType === 'telegram'">
             <div class="flex flex-col gap-1.5">
-              <Label for="telegram-token" class="text-xs">
-                Bot token
-                <span class="text-muted-foreground">(from @BotFather)</span>
-              </Label>
+              <div class="flex items-center justify-between gap-2">
+                <Label for="telegram-token" class="text-xs">
+                  Bot token
+                  <span class="text-muted-foreground">(from @BotFather)</span>
+                </Label>
+                <SecretState v-if="editingIndex !== null" :set="editingTokenSet" />
+              </div>
               <Input
                 id="telegram-token"
                 v-model="formBotToken"
                 type="password"
-                placeholder="123456:ABC-DEF..."
+                autocomplete="new-password"
+                data-secret-field="botToken"
+                :placeholder="
+                  editingIndex === null
+                    ? '123456:ABC-DEF...'
+                    : editingTokenSet
+                      ? 'Set · replace'
+                      : 'Not set'
+                "
                 :disabled="submitting"
                 class="font-mono text-xs"
               />

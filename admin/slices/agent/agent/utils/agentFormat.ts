@@ -80,13 +80,6 @@ export function usagePctClass(p: number): string {
   return 'bg-primary';
 }
 
-export const maskSecret = (v: string) =>
-  v
-    ? v.length <= 6
-      ? '•'.repeat(v.length)
-      : `${v.slice(0, 3)}${'•'.repeat(Math.max(6, v.length - 6))}${v.slice(-3)}`
-    : '';
-
 export function podPhaseLabel(pod: IAgentPodStatus | null): string | null {
   if (!pod) return null;
   if (pod.containerWaitingReason) return pod.containerWaitingReason;

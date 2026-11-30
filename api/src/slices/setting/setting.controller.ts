@@ -6,6 +6,7 @@ import {
   Get,
   NotFoundException,
   Param,
+  Post,
   Put,
   Req,
 } from '@nestjs/common';
@@ -13,17 +14,20 @@ import type { Request } from 'express';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { heldRoles, rolesAdmit } from '#/user/auth/guards/roles.guard';
 import { UserRoleTypes } from '#/user/user/domain';
-import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Public } from '#/user/auth/guards';
 import {
   IInfraConfigGateway,
   ISettingGateway,
   OWNER_ONLY_SETTING_CODE,
   ownerOnlySettingRefusal,
+  readingSettingsAsShown,
+  settingAsRead,
   writeSettingBy,
   type ISettingWriter,
 } from './domain';
-import { UpsertSettingDto } from './dtos';
+import { GithubTokenCheckDto, SettingDto, UpsertSettingDto } from './dtos';
+import { GithubTokenCheckService } from './domain/githubTokenCheck.service';
 
 /**
  * The settings a page may read before anyone is signed in. The consoles ask
@@ -53,12 +57,20 @@ export class SettingController {
   constructor(
     private gateway: ISettingGateway,
     private infraConfig: IInfraConfigGateway,
+    private githubCheck?: GithubTokenCheckService,
   ) {}
+
+  // Every answer below goes through `settingAsRead`: a stored secret is
+  // write-only, for everybody (CLEAN-275). And every read is live: a
+  // person reading settings is not work for the Ranch assistant, whatever
+  // token the request carries (`readingSettingsAsShown`).
 
   @Get()
   @ApiOperation({ summary: 'List all settings' })
-  findAll() {
-    return this.gateway.findAll();
+  @ApiOkResponse({ type: [SettingDto] })
+  async findAll() {
+    const rows = await readingSettingsAsShown(() => this.gateway.findAll());
+    return rows.map(settingAsRead);
   }
 
   // Declared before `:group` so the router prefers it for `auth`.
@@ -68,27 +80,57 @@ export class SettingController {
     summary:
       'The auth settings a page may read before login (registration_enabled only). Public; the rest of the group, like every other group, needs a token.',
   })
+  @ApiOkResponse({ type: [SettingDto] })
   async findPublicAuthGroup() {
-    const rows = await this.gateway.findByGroup('auth');
-    return rows.filter((row) => PUBLIC_AUTH_SETTINGS.has(row.name));
+    const rows = await readingSettingsAsShown(() =>
+      this.gateway.findByGroup('auth'),
+    );
+    return rows
+      .filter((row) => PUBLIC_AUTH_SETTINGS.has(row.name))
+      .map(settingAsRead);
+  }
+
+  @Post('github/check')
+  @ApiOperation({
+    operationId: 'checkGithubToken',
+    summary:
+      'Ask GitHub whether the stored integrations.github_pat works: the account, its scopes, the rate limit. The token is never returned (CLEAN-275); the console checked it in the browser while it could read it.',
+  })
+  @ApiOkResponse({ type: GithubTokenCheckDto })
+  checkGithubToken(): Promise<GithubTokenCheckDto> {
+    if (!this.githubCheck) {
+      return new GithubTokenCheckService(this.gateway).check();
+    }
+    return this.githubCheck.check();
   }
 
   @Get(':group')
   @ApiOperation({ summary: 'List settings in a group' })
-  findByGroup(@Param('group') group: string) {
-    return this.gateway.findByGroup(group);
+  @ApiOkResponse({ type: [SettingDto] })
+  async findByGroup(@Param('group') group: string) {
+    const rows = await readingSettingsAsShown(() =>
+      this.gateway.findByGroup(group),
+    );
+    return rows.map(settingAsRead);
   }
 
   @Get(':group/:name')
   @ApiOperation({ summary: 'Get a single setting by group/name' })
+  @ApiOkResponse({ type: SettingDto })
   async findByKey(@Param('group') group: string, @Param('name') name: string) {
-    const setting = await this.gateway.findByKey(group, name);
+    const setting = await readingSettingsAsShown(() =>
+      this.gateway.findByKey(group, name),
+    );
     if (!setting) throw new NotFoundException('Setting not found');
-    return setting;
+    return settingAsRead(setting);
   }
 
   @Put(':group/:name')
-  @ApiOperation({ summary: 'Create or replace a setting' })
+  @ApiOperation({
+    summary:
+      'Create or replace a setting. A secret is written and never read back: the answer says set, not the value (CLEAN-275). To keep a stored secret, do not send it; to clear it, DELETE the setting.',
+  })
+  @ApiOkResponse({ type: SettingDto })
   async upsert(
     @Param('group') group: string,
     @Param('name') name: string,
@@ -106,7 +148,7 @@ export class SettingController {
       writerOf(req),
     );
     if (group === 'infrastructure') this.infraConfig.invalidate();
-    return result;
+    return result && settingAsRead(result);
   }
 
   @Delete(':group/:name')

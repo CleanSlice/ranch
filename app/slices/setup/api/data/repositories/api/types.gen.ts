@@ -43,6 +43,58 @@ export type EmbedTokenDto = {
   expiresIn?: string;
 };
 
+export type SettingDto = {
+  id: string;
+  group: string;
+  name: string;
+  valueType: "string" | "json";
+  /**
+   * The value; null when it is withheld (secret is true). A string for valueType=string, any JSON otherwise.
+   */
+  value: {
+    [key: string]: unknown;
+  } | null;
+  /**
+   * True when the value is withheld: a secret, or a key the settings catalogue does not know. It is written, never read back.
+   */
+  secret: boolean;
+  /**
+   * Whether a value is stored.
+   */
+  set: boolean;
+  updatedAt: string;
+};
+
+export type GithubRateLimitDto = {
+  remaining: number;
+  limit: number;
+  /**
+   * ISO time the window resets.
+   */
+  resetAt: string;
+};
+
+export type GithubTokenCheckDto = {
+  ok: boolean;
+  /**
+   * GitHub’s HTTP status; 0 when no request was made.
+   */
+  status: number;
+  login: string | null;
+  name: string | null;
+  type: string | null;
+  /**
+   * Classic tokens list their scopes; fine-grained ones none.
+   */
+  scopes: Array<string>;
+  rateLimit: GithubRateLimitDto | null;
+  /**
+   * Whether integrations.github_username names the token’s account; null when either is unknown.
+   */
+  usernameMatches: boolean | null;
+  error: string | null;
+};
+
 export type UpsertSettingDto = {
   valueType: "string" | "json";
   /**
@@ -79,7 +131,10 @@ export type LlmCredentialDto = {
   label?: {
     [key: string]: unknown;
   };
-  apiKey: string;
+  /**
+   * Whether a key is stored. The key itself is write-only: no answer returns it or any part of it (CLEAN-275).
+   */
+  apiKeySet: boolean;
   status: "active" | "disabled";
   supportsChat: boolean;
   supportsEmbedding: boolean;
@@ -105,12 +160,15 @@ export type CreateLlmCredentialDto = {
 export type UpdateLlmCredentialDto = {
   provider?: string;
   model?: string;
-  apiKey?: string;
   fallbackModel?: string;
   label?: string;
   status?: "active" | "disabled";
   supportsChat?: boolean;
   supportsEmbedding?: boolean;
+  /**
+   * A new key replaces the stored one. Omitted or empty keeps it: the edit form is never filled with the stored key (CLEAN-275). A credential cannot be left without a key; delete it instead.
+   */
+  apiKey?: string;
 };
 
 export type LlmHealthCheckResultDto = {
@@ -443,7 +501,14 @@ export type AgentToolStateDto = {
 
 export type AgentEnvVarDto = {
   name: string;
-  value: string;
+  /**
+   * The value; null when it is withheld.
+   */
+  value: string | null;
+  /**
+   * True when the value is a secret (or a name not filed as shown) and is not returned. The pod still receives it.
+   */
+  withheld: boolean;
 };
 
 export type AgentMcpDto = {
@@ -468,9 +533,13 @@ export type AgentMcpDto = {
    */
   authType: "none" | "bearer" | "header" | "oauth";
   /**
-   * Auth credential. For `bearer`: raw token (runtime adds the `Bearer ` prefix). For `header`: literal `Header-Name: value` line. `null` when authType is `none`.
+   * Auth credential, for the agent’s own runtime only (its service token reading its own list). For `bearer`: raw token (runtime adds the `Bearer ` prefix). For `header`: literal `Header-Name: value` line. `null` when authType is `none`. A person never receives it: a stored secret is write-only (CLEAN-275).
    */
-  authValue: string | null;
+  authValue?: string | null;
+  /**
+   * Whether a credential is stored for this server.
+   */
+  authValueSet: boolean;
   /**
    * Always `true` in this list — disabled servers are filtered server-side. Kept for forward compatibility.
    */
@@ -1404,8 +1473,14 @@ export type McpServerDto = {
   url: string;
   transport: "streamableHttp" | "sse";
   authType: "none" | "bearer" | "header" | "oauth";
-  authValue: string | null;
-  oauthClientId: string | null;
+  /**
+   * Whether a credential is stored. The credential itself is write-only: no answer returns it or any part of it, to anybody (CLEAN-275).
+   */
+  authValueSet: boolean;
+  /**
+   * Whether the API registered an OAuth client for itself with this server. The id stays server-side.
+   */
+  oauthClientIdSet: boolean;
   enabled: boolean;
   builtIn: boolean;
   templateIds: Array<string>;
@@ -1446,9 +1521,10 @@ export type UpdateMcpServerDto = {
   url?: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
-  authValue?: {
-    [key: string]: unknown;
-  };
+  /**
+   * A new credential replaces the stored one; omitted or empty keeps it (the form is never filled with it); null clears it. Never returned (CLEAN-275).
+   */
+  authValue?: string | null;
   enabled?: boolean;
 };
 
@@ -2146,11 +2222,34 @@ export type ChatSeenDto = {
   agentId: string;
 };
 
+export type TelegramChannelConfigViewDto = {
+  /**
+   * Whether a bot token is stored. The token itself is write-only, for everybody (CLEAN-275).
+   */
+  botTokenSet: boolean;
+  /**
+   * Public bot username without @ — shown on landing pages.
+   */
+  botName?: string;
+  /**
+   * Comma-separated Telegram chat IDs treated as bot admins by the runtime.
+   */
+  adminIds?: string;
+};
+
+export type AgentChannelViewDto = {
+  type: "telegram";
+  config: TelegramChannelConfigViewDto;
+  connected?: boolean | null;
+  statusReason?: string | null;
+  statusUpdatedAt?: number | null;
+};
+
 export type TelegramChannelConfigDto = {
   /**
-   * Telegram bot HTTP API token (issued by @BotFather).
+   * Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one.
    */
-  botToken: string;
+  botToken?: string;
   /**
    * Public bot username without @ — shown on landing pages.
    */
@@ -3134,10 +3233,6 @@ export type NotificationDestinationDto = {
   configured: boolean;
   kind: "webhook" | "bot";
   /**
-   * The last four characters of the secret that is set (the webhook address or the bot token).
-   */
-  hint: string | null;
-  /**
    * The bot’s channel id; null on the webhook kind.
    */
   channelId: string | null;
@@ -3246,7 +3341,10 @@ export type AgentToolCatalogDto = {
 
 export type SecretEntryDto = {
   name: string;
-  value: string;
+  /**
+   * Whether the secret holds a value. The value is write-only: no answer returns it or any part of it, to anybody (CLEAN-275).
+   */
+  set: boolean;
   updatedAt: string | null;
 };
 
@@ -4512,8 +4610,11 @@ export type SettingControllerFindAllData = {
 };
 
 export type SettingControllerFindAllResponses = {
-  200: unknown;
+  200: Array<SettingDto>;
 };
+
+export type SettingControllerFindAllResponse =
+  SettingControllerFindAllResponses[keyof SettingControllerFindAllResponses];
 
 export type SettingControllerFindPublicAuthGroupData = {
   body?: never;
@@ -4523,8 +4624,25 @@ export type SettingControllerFindPublicAuthGroupData = {
 };
 
 export type SettingControllerFindPublicAuthGroupResponses = {
-  200: unknown;
+  200: Array<SettingDto>;
 };
+
+export type SettingControllerFindPublicAuthGroupResponse =
+  SettingControllerFindPublicAuthGroupResponses[keyof SettingControllerFindPublicAuthGroupResponses];
+
+export type CheckGithubTokenData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/settings/github/check";
+};
+
+export type CheckGithubTokenResponses = {
+  200: GithubTokenCheckDto;
+};
+
+export type CheckGithubTokenResponse =
+  CheckGithubTokenResponses[keyof CheckGithubTokenResponses];
 
 export type SettingControllerFindByGroupData = {
   body?: never;
@@ -4536,8 +4654,11 @@ export type SettingControllerFindByGroupData = {
 };
 
 export type SettingControllerFindByGroupResponses = {
-  200: unknown;
+  200: Array<SettingDto>;
 };
+
+export type SettingControllerFindByGroupResponse =
+  SettingControllerFindByGroupResponses[keyof SettingControllerFindByGroupResponses];
 
 export type SettingControllerRemoveData = {
   body?: never;
@@ -4564,8 +4685,11 @@ export type SettingControllerFindByKeyData = {
 };
 
 export type SettingControllerFindByKeyResponses = {
-  200: unknown;
+  200: SettingDto;
 };
+
+export type SettingControllerFindByKeyResponse =
+  SettingControllerFindByKeyResponses[keyof SettingControllerFindByKeyResponses];
 
 export type SettingControllerUpsertData = {
   body: UpsertSettingDto;
@@ -4578,8 +4702,11 @@ export type SettingControllerUpsertData = {
 };
 
 export type SettingControllerUpsertResponses = {
-  200: unknown;
+  200: SettingDto;
 };
+
+export type SettingControllerUpsertResponse =
+  SettingControllerUpsertResponses[keyof SettingControllerUpsertResponses];
 
 export type ApiKeyControllerFindAllData = {
   body?: never;
@@ -4641,8 +4768,11 @@ export type LlmControllerCreateData = {
 };
 
 export type LlmControllerCreateResponses = {
-  201: unknown;
+  200: LlmCredentialDto;
 };
+
+export type LlmControllerCreateResponse =
+  LlmControllerCreateResponses[keyof LlmControllerCreateResponses];
 
 export type LlmControllerRemoveData = {
   body?: never;
@@ -4683,8 +4813,11 @@ export type LlmControllerUpdateData = {
 };
 
 export type LlmControllerUpdateResponses = {
-  200: unknown;
+  200: LlmCredentialDto;
 };
+
+export type LlmControllerUpdateResponse =
+  LlmControllerUpdateResponses[keyof LlmControllerUpdateResponses];
 
 export type HealthCheckLlmCredentialData = {
   body?: never;
@@ -6319,8 +6452,11 @@ export type McpServerControllerCreateData = {
 };
 
 export type McpServerControllerCreateResponses = {
-  201: unknown;
+  200: McpServerDto;
 };
+
+export type McpServerControllerCreateResponse =
+  McpServerControllerCreateResponses[keyof McpServerControllerCreateResponses];
 
 export type McpServerControllerListToolsData = {
   body?: never;
@@ -6375,8 +6511,11 @@ export type McpServerControllerUpdateData = {
 };
 
 export type McpServerControllerUpdateResponses = {
-  200: unknown;
+  200: McpServerDto;
 };
+
+export type McpServerControllerUpdateResponse =
+  McpServerControllerUpdateResponses[keyof McpServerControllerUpdateResponses];
 
 export type GetKnowledgesData = {
   body?: never;
@@ -7345,7 +7484,7 @@ export type GetAgentChannelsData = {
 };
 
 export type GetAgentChannelsResponses = {
-  200: Array<AgentChannelDto>;
+  200: Array<AgentChannelViewDto>;
 };
 
 export type GetAgentChannelsResponse =
@@ -7361,7 +7500,7 @@ export type SetAgentChannelsData = {
 };
 
 export type SetAgentChannelsResponses = {
-  200: Array<AgentChannelDto>;
+  200: Array<AgentChannelViewDto>;
 };
 
 export type SetAgentChannelsResponse =

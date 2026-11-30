@@ -767,24 +767,18 @@ one that names it elsewhere calls `AssistantBuildService.assertMayChange`.
 read-only with one line ("Part of what Rancher, the Ranch assistant, is
 built from: only the Owner can change it.", `useBuiltFrom`).
 
-**Its secrets are the Owner's to read.** Not being able to change a key is
-little use while one can read it, and the routes sent both in full: the key
-of the credential the assistant runs on (`GET /llms`, `/llms/:id`) and the
-credential of a server it is handed (`GET /mcp-servers`, `/mcp-servers/:id`).
-For anybody but the Owner those two fields of an ingredient hold
-`WITHHELD_SECRET`, a fixed string, never a part or the length of the value
-(`AssistantBuildService.mark`, which takes the viewer and will not compile
-without one). The same cut is made where an ordinary agent carries them:
-`GET /agents/:id/env` and `get_agent_env` of an agent that runs on the
-assistant's credential or is handed one of its servers (`LLM_API_KEY`, and
-inside `MCP_SERVERS_B64`, which no name-based mask sees), and
-`GET /agents/:id/mcps` read by a person. The runtime reading its own list
-gets it whole. An ordinary credential or server is sent to an Admin as
-before: the console's edit forms are filled from it. The tools never showed
-either field (`stripSecrets`). The assistant's service token is minted at
-deploy and written into the pod's env only: no route or tool returns it,
-the env preview is built with an empty token, and the Ranch server's row
-holds the placeholder `${RANCH_API_TOKEN}`, not a token.
+**Its secrets are nobody's to read, the Owner's included.** CLEAN-271
+withheld the key of the credential the assistant runs on and the credential
+of a server it is handed from everybody but the Owner, and sent every other
+credential to any Admin, because the edit forms were filled from them. Since
+CLEAN-275 a stored secret is write-only for everybody (see "Secrets" below):
+`AssistantBuildService.mark` only says `assistantDependency`, and the rows
+reach it already without their secret. The runtime reading its own
+`GET /agents/:id/mcps` with its own token still gets the credentials it
+connects with. The assistant's service token is minted at deploy and written
+into the pod's env only: no route or tool returns it, the env preview is
+built with an empty token, and the Ranch server's row holds the placeholder
+`${RANCH_API_TOKEN}`, not a token.
 
 **The platform upgrade is not an ingredient.** `POST /upgrade` and
 `run_upgrade` (Owner, Admin) pull `origin/main` into a local checkout and
@@ -830,6 +824,14 @@ from the values **the Owner approved**, not from the live ones
   kept values in one REPEATABLE READ transaction, which is one snapshot of
   the database, and a write moves both in one transaction, so a read sees
   both or neither. Nothing is remembered from one read to the next.
+- A person READING settings reads live, always: the Settings routes,
+  `list_settings` and `get_setting` run in `readingSettingsAsShown`
+  (CLEAN-275). A request that carries the assistant's token is entered
+  approved by the interceptor, so a person asking the assistant to list the
+  settings was shown the value kept back for it, not the one the
+  installation runs on. The approved scope is for work done FOR the
+  assistant (its deploy, its env preview, its own knowledge queries), not
+  for showing settings to somebody through it.
 - The Owner sees what is kept back: `GET /rancher/settings`,
   `get_assistant_settings`, `settingsDrift` on the Owner's
   `GET /rancher/status` and `get_rancher_status`, and a notice on the
@@ -849,7 +851,7 @@ What stays live, and what that means:
 | The hub's check of a runtime's key reads the API's own `BRIDLE_API_KEY` env, not the setting | None from the setting. `integrations.bridle_api_key` is only what a pod is GIVEN; a changed value keeps other agents from connecting until they restart |
 | `aws/s3/S3Repository` builds its client once per process from the settings it read first | Chat attachments and knowledge files use that client for every agent. It is not the assistant's workspace, template or secrets, which connect per call and are served approved. A changed bucket reaches it only after an API restart, and then in the state of whoever reads first |
 | Work that declares nothing, while a setting is kept back | Reads the approved value: the hub's handlers and scheduled jobs follow an Admin's change to these groups only after the Owner applied it. Availability for other agents, never a redirect of the assistant |
-| An Admin reads every setting's value (`GET /settings`) | Includes `integrations.bridle_api_key`. Where that equals the API's `BRIDLE_API_KEY`, whoever holds it can connect to the hub as any agent's runtime, the assistant's included, and receive what is sent to it. Not closed here: the Settings forms are filled from those values |
+| An Admin wrote every setting and, until CLEAN-275, read every value (`GET /settings`) | Closed by CLEAN-275: a secret setting, and a key the catalogue does not know, answer `set` and never the value, to anybody. `integrations.bridle_api_key` equals the API's `BRIDLE_API_KEY` (the hub checks a runtime against the env, a pod is given the setting); whoever read it before the release can connect to the hub as any runtime until it is rotated (`docs/operations/secret-rotation.md`) |
 | The platform's own writes (`upsert` on the gateway: seeded defaults, a migration flag) | Not a person's, so nothing is kept back for them |
 
 Template-scoped paddock scenarios are tests, not ingredients.
@@ -907,6 +909,7 @@ written once and no tool or route changes it.
 | `reins/knowledge/knowledgeAdmin.tool.ts`, `reins/source/source.tool.ts` | `admin` | `knowledges`, `knowledges/:id/sources`: no role stated |
 | `reins/knowledge/knowledgeDocuments.tool.ts` | `agent` | none: the documents of the calling agent's bases |
 | `setting/setting.tool.ts` | `admin` | `settings`: no role stated |
+| `setting/githubToken.tool.ts` | `admin` | `settings/github/check`: no role stated |
 | `skill/skill.tool.ts` | `admin` | `skills`: no role stated |
 | `stats/stats.tool.ts` | `person`; `admin` for `get_installation_stats` | `me/stats`: User. The person's own statistics; there is no argument that names a person. `stats/installation`: Owner, Admin. The class has no `isListedForRequest`: each tool is listed by its own audience, and a class-wide check for an operator would take `get_my_stats` away from every User |
 | `upgrade/upgrade.tool.ts` | `admin` | `upgrade`: Owner, Admin |
@@ -1179,13 +1182,45 @@ in would have made renaming an agent a destructive call.
 
 ## Secrets
 
-Parameters may carry secrets. Results never do. Strip `apiKey`, `authValue`,
-`password`, `secret`, `token` before `ok(...)` (`stripSecrets` does the
-common cases) and acknowledge "set" operations without echoing the value. The
-one exception is `create_api_key`, which returns the key once, exactly as the
-console does. `api/src/slices/mcp/tool-secrets.spec.ts` feeds every
-secret-taking tool a sentinel and asserts it never comes back — add your tool
-there when it takes a secret.
+**A stored secret is write-only, for everybody, the Owner included**
+(CLEAN-275). No route, tool, preview, export, log or error message returns a
+stored secret's value or any part of it: no prefix or suffix, no length, no
+hash. An answer says whether one is set (`apiKeySet`, `authValueSet`,
+`botTokenSet`, a setting's `set`, an env entry's `withheld`) and, where the
+row has it, when it last changed. What needs the value server-side still gets
+it: a pod's env and `MCP_SERVERS_B64`, the API's own clients, and the runtime
+reading its own `GET /agents/:id/mcps` with its own token.
+
+One place: `#/setup/writeOnly` (`writeOnly`, `envAsRead`,
+`runtimeServersAsRead`, `scrubSecrets`, `secretWrite`). Each slice names its
+fields once and answers through its presenter: `llmAsRead`,
+`mcpServerAsRead`, `agentChannelAsRead`, `settingAsRead`,
+`agentEnvAsRead`, `manifestAsRead`. Reading is default-deny: a setting's
+value is shown only for a key the catalogue files `secret: false`, an env
+value only for a name in `AGENT_ENV_SHOWN`; an unknown key or name is
+withheld, not passed through.
+
+Writes, on every form, route and tool: an omitted or empty secret field
+keeps the stored value (a form is never filled with it, so an untouched
+field arrives empty); a new value replaces it; `null` clears one that may be
+empty (a tool server's credential). A required secret (a model key, a bot
+token) is not cleared; the row is deleted. A secret setting is cleared with
+`DELETE /settings/:group/:name` (`delete_setting`).
+
+Parameters may carry secrets. Results never do: answer through the slice's
+presenter and acknowledge "set" operations without echoing the value. A
+provider's error is passed through `scrubSecrets`, which removes the value
+and anything shaped like a key ("Incorrect API key provided: sk-…abcd").
+The exceptions are credentials minted for the caller and handed over once:
+`create_api_key` (exactly as the console does), the extension token, an
+embed token. `api/src/slices/mcp/tool-secrets.spec.ts` feeds every tool that
+takes or lists a credential a sentinel and asserts it never comes back, the
+Owner's call included — add your tool there.
+`api/src/slices/setup/writeOnly/writeOnly.census.spec.ts` reads the slices
+and fails on a credential-shaped DTO field nobody filed, a response DTO that
+declares a stored secret, a catalogued setting or a pod env name that looks
+like a credential and is shown, and a route or a tool that answers a
+secret-bearing gateway's row without a presenter.
 
 ## Tests
 
@@ -1300,5 +1335,9 @@ puts the block back (it is idempotent and `make init` runs it).
   hidden connection as one that does not exist, and a masked one without its
   name, id or address.
 - Does anything destructive lack `confirm`?
-- Does any result echo a secret?
+- Does any result, route answer, preview or error carry a stored secret, or
+  a part of one, to anybody, the Owner included? A tool never returns a
+  stored secret. A new secret field is named in `SECRET_FIELDS`, answered
+  as `<field>Set` through the slice's presenter, kept when a write leaves
+  it empty, and filed in `writeOnly.census.spec.ts`.
 - Does the tool call the controller's service, or its own copy of the logic?

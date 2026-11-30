@@ -59,6 +59,8 @@ import {
   UpdateAgentDto,
 } from './dtos';
 import { WorkflowService } from '#/workflow/domain/workflow.service';
+import { agentEnvAsRead } from '#/workflow/domain/agentEnvAsRead';
+import { isSecretSet, writeOnly } from '#/setup/writeOnly';
 import { IWorkflowStatus } from '#/workflow/domain/workflow.types';
 import { IPodGateway } from '#/agent/pod/domain';
 import { IFileGateway } from '#/agent/file/domain';
@@ -490,23 +492,15 @@ export class AgentController {
   @ApiOperation({
     operationId: 'getAgentEnv',
     summary:
-      'Env vars the agent pod receives on its next deploy. Built from the same code as the real pod manifest — the source of truth, never a hand-maintained copy. The UI masks secret values for display.',
+      'Env vars the agent pod receives on its next deploy. Built from the same code as the real pod manifest — the source of truth, never a hand-maintained copy. A secret’s value is withheld for everybody, the Owner included (CLEAN-275): withheld true, value null; MCP_SERVERS_B64 comes without the servers’ credentials.',
   })
   @ApiOkResponse({ type: AgentEnvVarDto, isArray: true })
-  async getAgentEnv(
-    @Param('id') id: string,
-    @Req() req?: Request & { user?: IAuthTokenPayload },
-  ): Promise<AgentEnvVarDto[]> {
+  async getAgentEnv(@Param('id') id: string): Promise<AgentEnvVarDto[]> {
     const agent = await this.agentGateway.findById(id);
     if (!agent) throw new NotFoundException('Agent not found');
-    // An agent may run on the credential, or be handed a server, the Ranch
-    // assistant is built from: those secrets are the Owner's to read
-    // (CLEAN-271), whoever manages this agent.
-    return this.build.envFor(
-      agent,
-      await this.workflowService.previewAgentEnv(agent),
-      req?.user,
-    );
+    // Default-deny: a value is shown only for a name filed as shown, and
+    // the tool servers come without their credentials (CLEAN-275).
+    return agentEnvAsRead(await this.workflowService.previewAgentEnv(agent));
   }
 
   @Get(':id/mcps')
@@ -548,14 +542,7 @@ export class AgentController {
     if (!agent) throw new NotFoundException('Agent not found');
 
     const resolved = await this.mcpResolver.resolveForAgent(agent);
-    // The runtime reads its own list whole. A person reads it without the
-    // credential of a server the Ranch assistant is handed, unless they are
-    // the Owner (CLEAN-271).
-    const enabledServers = sub.startsWith('agent:')
-      ? resolved
-      : await this.build.serversFor(resolved, req.user);
-
-    return enabledServers.map((s) => ({
+    const servers = resolved.map((s) => ({
       id: s.id,
       name: s.name,
       transport: s.transport,
@@ -564,6 +551,16 @@ export class AgentController {
       authValue: s.authValue,
       enabled: true,
     }));
+    // The runtime reads its own list whole: it connects with these. A
+    // person reads whether each credential is set, never the value, the
+    // Owner included (CLEAN-275).
+    if (sub.startsWith('agent:')) {
+      return servers.map((s) => ({
+        ...s,
+        authValueSet: isSecretSet(s.authValue),
+      }));
+    }
+    return servers.map((s) => writeOnly(s, ['authValue']));
   }
 
   @Get(':id/mcp-status')

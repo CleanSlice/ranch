@@ -10,6 +10,8 @@ const channel = defineModel<string>('channel', { required: true });
 defineProps<{
   /** The channel the saved destination already has, to prefill on replace. */
   currentChannel?: string | null;
+  /** A bot token is stored (replacing): the field still starts empty (CLEAN-275). */
+  tokenSet?: boolean;
 }>();
 </script>
 
@@ -21,8 +23,9 @@ defineProps<{
         id="notification-destination-token"
         v-model="token"
         type="password"
-        autocomplete="off"
-        placeholder="xoxb-…"
+        autocomplete="new-password"
+        data-secret-field="botToken"
+        :placeholder="tokenSet ? 'Set · replace' : 'xoxb-…'"
       />
       <p class="text-xs text-muted-foreground">
         OAuth &amp; Permissions → Bot User OAuth Token. Stored and never shown again.

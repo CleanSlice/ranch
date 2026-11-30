@@ -145,7 +145,7 @@ const restartUnderway = computed(
               (<code>aws_secret_prefix/&lt;agentId&gt;</code>);
               <code>file</code> lists S3 under
               <code>agents/{{ agent.id }}/data/secrets/</code>. Values are
-              masked — click the eye icon to reveal.
+              write-only: the agent reads them, nobody reads them back here.
             </CardDescription>
           </CardHeader>
           <CardContent>

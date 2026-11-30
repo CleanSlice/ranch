@@ -1,5 +1,9 @@
 import type { ISettingGateway } from './setting.gateway';
-import type { ISettingData, SettingValueTypes } from './setting.types';
+import type {
+  IGithubTokenCheck,
+  ISettingData,
+  SettingValueTypes,
+} from './setting.types';
 
 /**
  * Domain service for platform settings. The store layers the reactive list +
@@ -23,5 +27,9 @@ export class SettingService {
 
   remove(group: string, name: string): Promise<void> {
     return this.gateway.remove(group, name);
+  }
+
+  checkGithubToken(): Promise<IGithubTokenCheck> {
+    return this.gateway.checkGithubToken();
   }
 }

@@ -363,7 +363,11 @@ describe('AgentAdminTool — pin_agent', () => {
         name: 'Rancher',
         isAdmin: true,
       });
-      const result = await tool.pinAgent({ id: 'agent-a', pinned }, null, who());
+      const result = await tool.pinAgent(
+        { id: 'agent-a', pinned },
+        null,
+        who(),
+      );
       const text = textOf(result);
       expect(text).toContain(
         'Rancher is the Ranch assistant: it is always first in every agent list, so it is not pinned. Nothing was changed.',
@@ -592,7 +596,7 @@ describe('AgentAdminTool — get_agent_status', () => {
 });
 
 describe('AgentAdminTool — get_agent_env', () => {
-  it('masks credential values by name and keeps the rest', async () => {
+  it('withholds every credential (value null, withheld true) and shows the names filed as shown', async () => {
     const { tool, workflows } = harness();
     const text = textOf(
       await tool.getAgentEnv({ id: 'agent-a' }, null, operator()),
@@ -600,25 +604,50 @@ describe('AgentAdminTool — get_agent_env', () => {
     expect(workflows.previewAgentEnv).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'agent-a' }),
     );
-    expect(text).toContain('"name": "LOG_LEVEL"');
-    expect(text).toContain('"value": "debug"');
-    expect(text).toContain('"name": "LLM_API_KEY"');
-    expect(text).toContain('••••');
+    const result = JSON.parse(text) as {
+      name: string;
+      value: string | null;
+      withheld: boolean;
+    }[];
+    expect(result).toEqual([
+      { name: 'LOG_LEVEL', value: 'debug', withheld: false },
+      { name: 'LLM_API_KEY', value: null, withheld: true },
+      { name: 'TELEGRAM_BOT_TOKEN', value: null, withheld: true },
+      { name: 'OPTIONAL_SECRET', value: null, withheld: true },
+    ]);
     expect(text).not.toContain('sk-live-do-not-leak');
     expect(text).not.toContain('tg-bot-token-value');
+    // No mask either: a mask says how long nothing is (CLEAN-275).
+    expect(text).not.toContain('••••');
+    expect(text).not.toContain('masked');
   });
 
-  it('leaves an unset secret empty rather than pretending it has a value', async () => {
+  it('withholds a name nobody filed as shown, even an empty one: default-deny', async () => {
     const { tool } = harness();
     const result = JSON.parse(
       textOf(await tool.getAgentEnv({ id: 'agent-a' }, null, operator())),
-    ) as { name: string; value: string; masked: boolean }[];
-    const unset = result.find((v) => v.name === 'OPTIONAL_SECRET');
-    expect(unset).toEqual({
+    ) as { name: string; value: string | null; withheld: boolean }[];
+    expect(result.find((v) => v.name === 'OPTIONAL_SECRET')).toEqual({
       name: 'OPTIONAL_SECRET',
-      value: '',
-      masked: false,
+      value: null,
+      withheld: true,
     });
+  });
+
+  it('the Owner, in person through the assistant, is answered the same: no key', async () => {
+    const { tool } = harness();
+    const owners = textOf(
+      await tool.getAgentEnv(
+        { id: 'agent-a' },
+        null,
+        asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Owner),
+      ),
+    );
+    expect(owners).not.toContain('sk-live-do-not-leak');
+    expect(owners).not.toContain('tg-bot-token-value');
+    expect(owners).toBe(
+      textOf(await tool.getAgentEnv({ id: 'agent-a' }, null, operator())),
+    );
   });
 
   it('names the next move when the agent does not exist', async () => {

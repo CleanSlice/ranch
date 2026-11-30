@@ -152,7 +152,9 @@ describe('AgentChannelTool — reading', () => {
     expect(text).toContain('"connected": true');
     expect(text).toContain('Support Bot');
     expect(text).not.toContain(BOT_TOKEN);
-    expect(text).not.toContain('botToken');
+    // CLEAN-275: the field goes; the config only says a token is stored.
+    expect(text).not.toContain('"botToken"');
+    expect(text).toContain('"botTokenSet": true');
   });
 
   it('answers an empty list for an agent with nothing configured', async () => {
@@ -190,7 +192,8 @@ describe('AgentChannelTool — replacing the set', () => {
     expect(text).toContain('Channels of «Support Bot» replaced');
     expect(text).toContain('restart_agent with id=agent-a');
     expect(text).not.toContain(BOT_TOKEN);
-    expect(text).not.toContain('botToken');
+    expect(text).not.toContain('"botToken"');
+    expect(text).toContain('"botTokenSet": true');
   });
 
   it('passes an empty list through so every channel is disconnected', async () => {

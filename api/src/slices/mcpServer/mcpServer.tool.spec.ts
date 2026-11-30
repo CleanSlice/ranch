@@ -105,8 +105,11 @@ describe('McpServerTool — reading', () => {
     expect(text).toContain('"builtIn": true');
     expect(text).toContain('"tpl-1"');
     expect(text).not.toContain(SENTINEL);
-    expect(text).not.toContain('authValue');
-    expect(text).not.toContain('oauthClientId');
+    // CLEAN-275: the fields go; each server only says whether one is stored.
+    expect(text).not.toContain('"authValue"');
+    expect(text).not.toContain('"oauthClientId"');
+    expect(text).toContain('"authValueSet": true');
+    expect(text).toContain('"oauthClientIdSet": true');
   });
 
   it('shows one server by id, stripped the same way', async () => {

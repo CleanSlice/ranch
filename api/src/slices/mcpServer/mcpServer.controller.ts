@@ -8,11 +8,8 @@ import {
   Param,
   Patch,
   Post,
-  Req,
   UseGuards,
 } from '@nestjs/common';
-import type { Request } from 'express';
-import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import {
   ApiBearerAuth,
   ApiOkResponse,
@@ -21,7 +18,8 @@ import {
 } from '@nestjs/swagger';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
-import { IMcpServerGateway } from './domain';
+import { IMcpServerGateway, mcpServerAsRead } from './domain';
+import { keepUnlessGiven } from '#/setup/writeOnly';
 import { CreateMcpServerDto, McpServerDto, UpdateMcpServerDto } from './dtos';
 import { McpToolSummaryDto } from './dtos/mcpToolSummary.dto';
 import { McpRegistryService } from '#/mcp/services/mcp-registry.service';
@@ -43,13 +41,11 @@ export class McpServerController {
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({ summary: 'List all MCP servers registered in this Ranch.' })
   @ApiOkResponse({ type: [McpServerDto] })
-  async findAll(@Req() req?: Request & { user?: IAuthTokenPayload }) {
-    // The credential of a server the Ranch assistant is handed is withheld
-    // from anybody but the Owner (CLEAN-271).
+  async findAll() {
+    // A credential is write-only, for everybody (CLEAN-275).
     return this.build.mark(
       'mcpServer',
-      await this.gateway.findAll(),
-      req?.user,
+      (await this.gateway.findAll()).map(mcpServerAsRead),
     );
   }
 
@@ -81,20 +77,21 @@ export class McpServerController {
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({ summary: 'Get an MCP server by id.' })
   @ApiOkResponse({ type: McpServerDto })
-  async findById(
-    @Param('id') id: string,
-    @Req() req?: Request & { user?: IAuthTokenPayload },
-  ) {
+  async findById(@Param('id') id: string) {
     const server = await this.gateway.findById(id);
     if (!server) throw new NotFoundException('MCP server not found');
-    return this.build.markOne('mcpServer', server, req?.user);
+    return this.build.markOne('mcpServer', mcpServerAsRead(server));
   }
 
   @Post()
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({ summary: 'Register a new MCP server.' })
-  create(@Body() dto: CreateMcpServerDto) {
-    return this.gateway.create(dto);
+  @ApiOkResponse({ type: McpServerDto })
+  async create(@Body() dto: CreateMcpServerDto) {
+    const created = await this.gateway.create(
+      keepUnlessGiven(dto, ['authValue']),
+    );
+    return this.build.markOne('mcpServer', mcpServerAsRead(created));
   }
 
   @Patch(':id')
@@ -102,8 +99,9 @@ export class McpServerController {
   @ChangesAssistantIngredient('mcpServer', 'id')
   @ApiOperation({
     summary:
-      'Update an MCP server. A server the Ranch assistant is handed (attached to its template, or one of the built-ins every agent gets) receives its calls, and the Ranch server its token: 403 ASSISTANT_BUILT_FROM for anybody but the Owner, here and on DELETE (CLEAN-271).',
+      'Update an MCP server. authValue: omitted or empty keeps the stored credential, null clears it, a value replaces it; the answer says only authValueSet (CLEAN-275). A server the Ranch assistant is handed (attached to its template, or one of the built-ins every agent gets) receives its calls, and the Ranch server its token: 403 ASSISTANT_BUILT_FROM for anybody but the Owner, here and on DELETE (CLEAN-271).',
   })
+  @ApiOkResponse({ type: McpServerDto })
   async update(@Param('id') id: string, @Body() dto: UpdateMcpServerDto) {
     const existing = await this.gateway.findById(id);
     if (!existing) throw new NotFoundException('MCP server not found');
@@ -114,9 +112,17 @@ export class McpServerController {
         enabled: dto.enabled,
         description: dto.description,
       };
-      return this.gateway.update(id, allowed);
+      return this.build.markOne(
+        'mcpServer',
+        mcpServerAsRead(await this.gateway.update(id, allowed)),
+      );
     }
-    return this.gateway.update(id, dto);
+    return this.build.markOne(
+      'mcpServer',
+      mcpServerAsRead(
+        await this.gateway.update(id, keepUnlessGiven(dto, ['authValue'])),
+      ),
+    );
   }
 
   @Delete(':id')

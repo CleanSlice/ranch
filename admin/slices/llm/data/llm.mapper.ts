@@ -30,7 +30,8 @@ export class LlmMapper {
       model: str(o.model),
       fallbackModel: typeof o.fallbackModel === 'string' ? o.fallbackModel : null,
       label: typeof o.label === 'string' ? o.label : null,
-      apiKey: str(o.apiKey),
+      // The key is write-only (CLEAN-275): only whether one is stored.
+      apiKeySet: o.apiKeySet === true,
       status: str(o.status),
       supportsChat: o.supportsChat === true,
       supportsEmbedding: o.supportsEmbedding === true,
@@ -75,10 +76,12 @@ export class LlmMapper {
   }
 
   toUpdateDto(input: Partial<ILlmCredentialInput>): UpdateLlmCredentialDto {
+    // An empty key keeps the stored one: send none rather than an empty string.
+    const apiKey = input.apiKey?.trim() ? input.apiKey.trim() : undefined;
     return {
       provider: input.provider,
       model: input.model,
-      apiKey: input.apiKey,
+      apiKey,
       fallbackModel: input.fallbackModel,
       label: input.label,
       status: toStatusDto(input.status),

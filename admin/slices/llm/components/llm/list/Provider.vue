@@ -14,12 +14,6 @@ const { data: items, pending, refresh } = await useAsyncData(
   () => llmStore.fetchAll(),
 );
 
-function mask(key: string) {
-  if (!key) return '';
-  if (key.length <= 8) return '•'.repeat(key.length);
-  return `${key.slice(0, 4)}…${key.slice(-4)}`;
-}
-
 const pendingRemoval = ref<ILlmCredentialData | null>(null);
 const confirmRemoveOpen = computed({
   get: () => pendingRemoval.value !== null,
@@ -80,7 +74,7 @@ const {
             </TableCell>
             <TableCell class="text-muted-foreground">{{ item.label ?? '—' }}</TableCell>
             <TableCell>
-              <code class="text-xs text-muted-foreground">{{ lockedFor(item) ? 'withheld' : mask(item.apiKey) }}</code>
+              <SecretState :set="item.apiKeySet" />
             </TableCell>
             <TableCell>
               <Badge :variant="item.status === 'active' ? 'default' : 'outline'">

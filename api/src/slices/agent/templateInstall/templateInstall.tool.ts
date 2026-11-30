@@ -15,7 +15,11 @@ import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-list
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { ITemplateGateway } from '#/agent/template/domain';
 import { TemplateInstallService } from './domain/templateInstall.service';
-import { IInstallParamValues, IInstallSecretValues } from './domain';
+import {
+  IInstallParamValues,
+  IInstallSecretValues,
+  manifestAsRead,
+} from './domain';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -112,7 +116,7 @@ export class TemplateInstallTool implements IConditionallyListedTool {
     // the declared secret names survive, the values do not (FR-004).
     return ok(
       stripSecrets({
-        manifest: result.manifest as unknown as Record<string, unknown>,
+        manifest: manifestAsRead(result.manifest),
         willCreate: result.willCreate,
         willUpgrade: result.willUpgrade,
         existingTemplateId: result.existingTemplateId,

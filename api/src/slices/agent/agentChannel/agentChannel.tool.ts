@@ -9,7 +9,6 @@ import {
   manageCaller,
   ok,
   operatorOnly,
-  stripSecrets,
   type ToolResult,
 } from '#/mcp/tooling';
 import { IAgentGateway } from '#/agent/agent/domain';
@@ -17,25 +16,12 @@ import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.ser
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { IAgentChannelGateway } from './domain/agentChannel.gateway';
 import type { IAgentChannel } from './domain/agentChannel.types';
+import { agentChannelAsRead } from './domain/agentChannelAsRead';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
 /** Same cap as `SetAgentChannelsDto` (`@ArrayMaxSize(8)`). */
 const MAX_CHANNELS = 8;
-
-/**
- * A bot token is the channel's credential. `stripSecrets` knows Ranch's usual
- * credential field names but not this one, so the list is spelled out here.
- */
-const CHANNEL_SECRET_KEYS = [
-  'botToken',
-  'apiKey',
-  'authValue',
-  'password',
-  'passwordHash',
-  'secret',
-  'token',
-] as const;
 
 const telegramChannel = z.object({
   type: z
@@ -44,8 +30,10 @@ const telegramChannel = z.object({
   config: z.object({
     botToken: z
       .string()
-      .min(1)
-      .describe('Telegram bot HTTP API token, issued by @BotFather'),
+      .optional()
+      .describe(
+        'Telegram bot HTTP API token, issued by @BotFather. Omit it to keep the stored token: it is never read back.',
+      ),
     botName: z
       .string()
       .optional()
@@ -126,7 +114,7 @@ export class AgentChannelTool implements IConditionallyListedTool {
     return ok({
       agentId: agent.id,
       agentName: agent.name,
-      channels: stripSecrets(channels, CHANNEL_SECRET_KEYS),
+      channels: channels.map(agentChannelAsRead),
     });
   }
 
@@ -189,7 +177,7 @@ export class AgentChannelTool implements IConditionallyListedTool {
         channels.length === 0
           ? `Every channel of «${agent.name}» is now disconnected.`
           : `Channels of «${agent.name}» replaced.`,
-      channels: stripSecrets(saved, CHANNEL_SECRET_KEYS),
+      channels: saved.map(agentChannelAsRead),
       note:
         'A running agent keeps its old channel settings until it restarts — ' +
         `restart_agent with id=${agentId} when the person is ready.`,

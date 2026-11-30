@@ -4,7 +4,11 @@
 export type IAgentChannel = {
   type: 'telegram';
   config: {
-    botToken: string;
+    /**
+     * Whether a bot token is stored. The token itself is write-only for
+     * everybody (CLEAN-275): no answer carries it or any part of it.
+     */
+    botTokenSet: boolean;
     botName?: string;
     adminIds?: string;
   };
@@ -14,4 +18,18 @@ export type IAgentChannel = {
   connected?: boolean | null;
   statusReason?: string | null;
   statusUpdatedAt?: number | null;
+};
+
+/**
+ * A channel as it is written. `botToken` omitted or empty keeps the stored
+ * token (the form is never filled with it); a new one replaces it. A channel
+ * with none stored needs one. The token cannot be cleared: remove the channel.
+ */
+export type IAgentChannelInput = {
+  type: 'telegram';
+  config: {
+    botToken?: string;
+    botName?: string;
+    adminIds?: string;
+  };
 };

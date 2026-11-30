@@ -30,7 +30,13 @@ export interface IMcpServerData {
   url: string;
   transport: McpServerTransportTypes;
   authType: McpServerAuthTypes;
-  authValue: string | null;
+  /**
+   * Whether a credential is stored. The credential itself is write-only, for
+   * everybody (CLEAN-275): no answer carries it or any part of it.
+   */
+  authValueSet: boolean;
+  /** Whether the API registered an OAuth client with this server; the id stays server-side. */
+  oauthClientIdSet: boolean;
   enabled: boolean;
   builtIn: boolean;
   templateIds: string[];
@@ -46,6 +52,7 @@ export interface ICreateMcpServerData {
   url: string;
   transport?: McpServerTransportTypes;
   authType?: McpServerAuthTypes;
+  /** Omitted or empty keeps the stored credential, `null` clears it, a string replaces it. */
   authValue?: string | null;
   enabled?: boolean;
 }

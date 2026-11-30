@@ -13,7 +13,15 @@ const props = defineProps<{
   submitting?: boolean;
   /** Shown to look at, not to change: no Save (CLEAN-271). The caller disables the fields. */
   readOnly?: boolean;
+  /**
+   * Editing a stored credential: whether it holds a key. The key is
+   * write-only (CLEAN-275), so the field starts empty either way; left empty
+   * it keeps the stored key, typed into it replaces it. Undefined: creating.
+   */
+  apiKeySet?: boolean;
 }>();
+
+const editing = computed(() => props.apiKeySet !== undefined);
 
 const emit = defineEmits<{
   submit: [values: ILlmCredentialInput];
@@ -29,7 +37,8 @@ const form = reactive({
   model: initialModel,
   fallbackModel: initialFallback,
   label: props.initialValues?.label ?? '',
-  apiKey: props.initialValues?.apiKey ?? '',
+  // Never prefilled: the API does not return a stored key (CLEAN-275).
+  apiKey: '',
   status: props.initialValues?.status ?? 'active',
   supportsChat: props.initialValues?.supportsChat ?? true,
   supportsEmbedding: props.initialValues?.supportsEmbedding ?? false,
@@ -66,7 +75,11 @@ function onModelChange(): void {
 function validate(): boolean {
   errors.provider = form.provider.trim() ? undefined : 'Provider is required';
   errors.model = form.model.trim() ? undefined : 'Model is required';
-  errors.apiKey = form.apiKey.trim() ? undefined : 'API key is required';
+  // A stored key is kept when the field is left empty.
+  errors.apiKey =
+    form.apiKey.trim() || props.apiKeySet === true
+      ? undefined
+      : 'API key is required';
   errors.capabilities =
     !form.supportsChat && !form.supportsEmbedding
       ? 'Pick at least one capability'
@@ -97,7 +110,8 @@ function onSubmit(): void {
       <CardHeader>
         <CardTitle>Credential</CardTitle>
         <CardDescription>
-          API key is stored plaintext. When assigned to an agent, these values
+          The API key is write-only: once saved it is never shown again,
+          to anybody. When assigned to an agent, these values
           are injected as <code>LLM_PROVIDER</code>, <code>LLM_MODEL</code>,
           <code>LLM_FALLBACK_MODEL</code>, <code>LLM_API_KEY</code> on the pod.
           Mark which task this credential is for: chat (LLM completions) or
@@ -222,16 +236,29 @@ function onSubmit(): void {
         </div>
 
         <div class="grid gap-2">
-          <Label for="apiKey">API key</Label>
+          <div class="flex items-center justify-between gap-2">
+            <Label for="apiKey">API key</Label>
+            <SecretState v-if="editing" :set="apiKeySet === true" />
+          </div>
           <Input
             id="apiKey"
             v-model="form.apiKey"
             type="password"
             name="credential-api-key"
             autocomplete="new-password"
-            placeholder="sk-ant-… / sk-…"
+            data-secret-field="apiKey"
+            :placeholder="
+              !editing
+                ? 'sk-ant-… / sk-…'
+                : apiKeySet
+                  ? 'Set · replace'
+                  : 'Not set'
+            "
             :aria-invalid="!!errors.apiKey"
           />
+          <p v-if="editing && apiKeySet" class="text-xs text-muted-foreground">
+            Leave empty to keep the stored key; a new one replaces it.
+          </p>
           <p v-if="errors.apiKey" class="text-xs text-destructive">
             {{ errors.apiKey }}
           </p>

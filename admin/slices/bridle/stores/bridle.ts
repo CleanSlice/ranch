@@ -18,7 +18,8 @@ import {
   type IUploadedAttachment,
 } from '../utils/attachment'
 import { nextSeq, numberLegacy } from '../utils/chatFlow'
-import { debugKey, outboxKey, queueKey } from '../utils/storageKeys'
+import { debugKey, draftKey, outboxKey, queueKey } from '../utils/storageKeys'
+import { clampDraft, createDraftWriter, readDraft, type IDraftStorage } from '../utils/composerDraft'
 import {
   block,
   canTake,
@@ -350,6 +351,28 @@ const MARKDOWN_STORAGE_KEY = 'bridle:markdownEnabled'
 /** Whose debug snapshots and outbox the browser keeps. */
 function accountId(): string | null {
   return useAuthStore().user?.id ?? null
+}
+
+// ─── The composer's draft (CLEAN-285) ────────────────────────────────────
+// What an operator typed and did not send is the conversation's, not the
+// composer's: the composer is mounted again for every agent, and a file
+// dragged over it takes it off the screen. The text is kept in the store's
+// `composing` and, under `draftKey`, in the browser, so a reload keeps it too.
+
+/** The browser's storage, or null where there is none or it is refused. */
+function draftStorage(): IDraftStorage | null {
+  try {
+    return typeof window === 'undefined' ? null : window.localStorage
+  } catch {
+    return null
+  }
+}
+const draftWriter = createDraftWriter(draftStorage)
+/** Conversations whose stored draft has been read (or replaced) already. */
+const composingLoaded = new Set<string>()
+// A reload or a closed tab unmounts nothing: write what is still waiting.
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('pagehide', () => draftWriter.flush())
 }
 
 /**
@@ -984,6 +1007,13 @@ export const useBridleStore = defineStore('bridle', {
   state: () => ({
     /** Every conversation this tab has touched, keyed by `bridleKey`. */
     conversations: {} as Record<string, IBridleConversation>,
+    /** Unsent text of each conversation's message box, by `bridleKey` (CLEAN-285). */
+    composing: {} as Record<string, string>,
+    /**
+     * Bumped when a conversation starts over. The admin composer is not
+     * mounted again by a new chat, so it watches this to empty its box.
+     */
+    composingResets: {} as Record<string, number>,
     isOpen: false,
     /**
      * Render assistant messages as markdown when true; otherwise show raw
@@ -1267,6 +1297,7 @@ export const useBridleStore = defineStore('bridle', {
       socket.on('conversation_reset', (data: { seq?: number }) => {
         if (!acceptHubSeq(c, data?.seq)) return
         this.clearMessages(c.key)
+        this.resetComposing(c.key)
         clearDebugFromStorage(agentId)
         saveOutbox(c.key, [])
       })
@@ -2207,6 +2238,50 @@ export const useBridleStore = defineStore('bridle', {
       if (c) c.attachmentError = null
     },
 
+    /**
+     * The unsent text of a conversation's message box, read from storage the
+     * first time it is asked for. Called by the composer when it mounts, not
+     * from a getter: the first call writes into `composing`.
+     */
+    loadComposing(key: string): string {
+      if (!composingLoaded.has(key)) {
+        composingLoaded.add(key)
+        const stored = readDraft(draftStorage(), draftKey(accountId(), key))
+        if (stored) this.composing[key] = stored
+      }
+      return this.composing[key] ?? ''
+    },
+
+    /** The box changed. Kept at once here, and in storage when typing pauses. */
+    setComposing(key: string, text: string) {
+      composingLoaded.add(key)
+      const next = clampDraft(text)
+      if ((this.composing[key] ?? '') === next) return
+      this.composing[key] = next
+      draftWriter.set(draftKey(accountId(), key), next)
+    },
+
+    /** The composer is leaving the screen: write now what was still waiting. */
+    flushComposing(key: string) {
+      draftWriter.flush(draftKey(accountId(), key))
+    },
+
+    /** The draft went somewhere: sent, or queued. */
+    clearComposing(key: string) {
+      composingLoaded.add(key)
+      delete this.composing[key]
+      draftWriter.drop(draftKey(accountId(), key))
+    },
+
+    /**
+     * The conversation started over: its unsent text does not follow it, and
+     * a composer that is on screen empties its box.
+     */
+    resetComposing(key: string) {
+      this.clearComposing(key)
+      this.composingResets[key] = (this.composingResets[key] ?? 0) + 1
+    },
+
     /** Empty this conversation's view. The outbox in storage is untouched. */
     clearMessages(key: string) {
       const c = this._conv(key)
@@ -2423,6 +2498,7 @@ export const useBridleStore = defineStore('bridle', {
     async startNewChat(apiUrl: string, agentId: string, channel = defaultChannel()) {
       const url = `${apiUrl.replace(/\/$/, '')}/api/agent/${encodeURIComponent(agentId)}/transcript/archive?channel=${encodeURIComponent(channel)}`
       const c = this.conversation(agentId, channel)
+      const draftBefore = this.composing[c.key] ?? ''
       try {
         const res = await authedFetch(url, { method: 'POST' })
         if (!res.ok) {
@@ -2433,6 +2509,10 @@ export const useBridleStore = defineStore('bridle', {
         // The hub's `conversation_reset` frame usually lands first and has
         // done this already; emptying an empty conversation is harmless.
         this.clearMessages(c.key)
+        // Once per reset: the hub's frame may have emptied the box already,
+        // and what the operator has typed for the new chat since must stay.
+        // Only the text that was there when New chat was pressed goes.
+        if (draftBefore && this.composing[c.key] === draftBefore) this.resetComposing(c.key)
         clearDebugFromStorage(agentId)
         // A new chat starts clean: undelivered leftovers of the old one go too.
         saveOutbox(c.key, [])
@@ -2760,6 +2840,13 @@ export const useBridleStore = defineStore('bridle', {
      */
     resetForAccount() {
       accountGeneration += 1
+      // What was still waiting to be written goes under the account that
+      // typed it (the writer holds the storage key from then); what is in
+      // storage stays with its owner and is not shown to the next account.
+      draftWriter.flush()
+      this.composing = {}
+      this.composingResets = {}
+      composingLoaded.clear()
       for (const key of Object.keys(this.conversations)) {
         const c = this._conv(key)
         if (!c) continue

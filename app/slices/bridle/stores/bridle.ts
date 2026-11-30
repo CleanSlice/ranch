@@ -70,7 +70,18 @@ import {
   type NewChatBlocks,
 } from '#bridle/utils/newChat';
 import { proposalMessageId, proposalTs } from '#bridle/utils/proposalMerge';
-import { conversationKey, queueKey, seqKey } from '#bridle/utils/storageKeys';
+import {
+  conversationKey,
+  draftKey,
+  queueKey,
+  seqKey,
+} from '#bridle/utils/storageKeys';
+import {
+  clampDraft,
+  createDraftWriter,
+  readDraft,
+  type IDraftStorage,
+} from '#bridle/utils/composerDraft';
 import {
   canTake,
   held as queueHeld,
@@ -417,6 +428,16 @@ export const useBridleStore = defineStore('bridle', () => {
    */
   const drafts = ref<Record<string, string>>({});
   /**
+   * What the person has typed into a conversation's message box and not sent
+   * (CLEAN-285). It lives here and not in the composer, which is taken off
+   * the screen whenever another agent is opened or a file is dragged over
+   * it; and in storage under `draftKey`, so a reload keeps it. Different from
+   * `drafts` above: that hands one returned message back, once.
+   */
+  const composing = ref<Record<string, string>>({});
+  /** Conversations whose stored draft has been read (or replaced) already. */
+  const composingLoaded = new Set<string>();
+  /**
    * The messages waiting for the agent, by conversation (CLEAN-245), in the
    * order they will be sent; at most three (`#bridle/utils/queue`). Mirrored
    * in storage under `queueKey`, so a reload or a second tab shows them.
@@ -508,6 +529,24 @@ export const useBridleStore = defineStore('bridle', () => {
     conversationKey(accountId(), key);
   const seqStorageKey = (key: string) => seqKey(accountId(), key);
   const queueStorageKey = (key: string) => queueKey(accountId(), key);
+  const draftStorageKey = (key: string) => draftKey(accountId(), key);
+
+  /** The browser's storage, or null where there is none or it is refused. */
+  function draftStorage(): IDraftStorage | null {
+    try {
+      return typeof window === 'undefined' ? null : window.localStorage;
+    } catch {
+      return null;
+    }
+  }
+  const draftWriter = createDraftWriter(draftStorage);
+  // A reload or a closed tab unmounts nothing: write what is still waiting.
+  if (
+    typeof window !== 'undefined' &&
+    typeof window.addEventListener === 'function'
+  ) {
+    window.addEventListener('pagehide', () => draftWriter.flush());
+  }
 
   // Read side takes the bare `key` — a template already holds the descriptor
   // and passing the whole object just to look up an array buys nothing.
@@ -549,6 +588,41 @@ export const useBridleStore = defineStore('bridle', () => {
 
   function clearDraft(key: string) {
     delete drafts.value[key];
+  }
+
+  /**
+   * The unsent text of a conversation's message box, read from storage the
+   * first time it is asked for. Called by the composer when it mounts, not
+   * from a computed: the first call writes into `composing`.
+   */
+  function loadComposing(key: string): string {
+    if (!composingLoaded.has(key)) {
+      composingLoaded.add(key);
+      const stored = readDraft(draftStorage(), draftStorageKey(key));
+      if (stored) composing.value[key] = stored;
+    }
+    return composing.value[key] ?? '';
+  }
+
+  /** The box changed. Kept at once here, and in storage when typing pauses. */
+  function setComposing(key: string, text: string) {
+    composingLoaded.add(key);
+    const next = clampDraft(text);
+    if ((composing.value[key] ?? '') === next) return;
+    composing.value[key] = next;
+    draftWriter.set(draftStorageKey(key), next);
+  }
+
+  /** The composer is leaving the screen: write now what was still waiting. */
+  function flushComposing(key: string) {
+    draftWriter.flush(draftStorageKey(key));
+  }
+
+  /** The draft went somewhere (sent, queued) or its conversation started over. */
+  function clearComposing(key: string) {
+    composingLoaded.add(key);
+    delete composing.value[key];
+    draftWriter.drop(draftStorageKey(key));
   }
 
   // ── Request limit (CLEAN-224) ───────────────────────────────
@@ -2251,6 +2325,12 @@ export const useBridleStore = defineStore('bridle', () => {
     pending.value = {};
     errors.value = {};
     drafts.value = {};
+    // What was still waiting to be written goes under the account that typed
+    // it (the writer holds the storage key from then); what is in storage
+    // stays there, and nothing of it is shown to the next account.
+    draftWriter.flush();
+    composing.value = {};
+    composingLoaded.clear();
     // In memory only: the stored queues stay under their owner's id.
     queues.value = {};
     queueFolded.value = {};
@@ -2299,6 +2379,9 @@ export const useBridleStore = defineStore('bridle', () => {
       tailTs: 0,
     };
     setOpening(key, false);
+    // Before the composer is mounted again: a new conversation starts with an
+    // empty box, and the old one's unsent text does not follow it.
+    clearComposing(key);
     epochs.value[key] = epochFor(key) + 1;
   }
 
@@ -2642,6 +2725,10 @@ export const useBridleStore = defineStore('bridle', () => {
     dismissError,
     draftFor,
     clearDraft,
+    loadComposing,
+    setComposing,
+    flushComposing,
+    clearComposing,
     hydrate,
     sendMessage,
     resend,

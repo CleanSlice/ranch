@@ -18,6 +18,9 @@ const OUTBOX_PREFIX = 'bridle:outbox:';
 // The messages waiting for the agent (CLEAN-245). Scoped from its first day,
 // so the sweep below has nothing of it to remove and leaves it alone.
 const QUEUE_PREFIX = 'bridle:queue:';
+// What an operator typed and has not sent (CLEAN-285). Scoped from its first
+// day too: the sweep has nothing of it to remove.
+const DRAFT_PREFIX = 'bridle:draft:';
 
 // The restart marks (an agent whose settings or files changed and wants a
 // restart, a restart that is under way). Maps keyed by agent id, so they
@@ -72,6 +75,15 @@ export function outboxKey(userId: string | null, conversationKey: string): strin
 /** Storage key of the messages a conversation still has to send; keyed like the outbox. */
 export function queueKey(userId: string | null, conversationKey: string): string | null {
   return userId ? `${QUEUE_PREFIX}${userId}:${conversationKey}` : null;
+}
+
+/**
+ * Storage key of the unsent text of a conversation's message box; keyed like
+ * the outbox. A draft is its writer's alone: another account in the same
+ * browser gets another key, and with nobody signed in there is none.
+ */
+export function draftKey(userId: string | null, conversationKey: string): string | null {
+  return userId ? `${DRAFT_PREFIX}${userId}:${conversationKey}` : null;
 }
 
 /** Agents of this account whose settings changed and want a restart. */

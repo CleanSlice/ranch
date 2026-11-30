@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   SWEEP_FLAG_KEY,
   conversationKey,
+  draftKey,
   lastAgentKey,
   queueKey,
   seqKey,
@@ -113,5 +114,22 @@ describe('the one-time removal of old keys', () => {
     const storage = storageOf({});
     expect(sweepUnscopedKeys(storage)).toEqual([]);
     expect(storage.keys()).toEqual([SWEEP_FLAG_KEY]);
+  });
+});
+
+describe('the draft of a conversation (CLEAN-285)', () => {
+  test('belongs to the account that typed it, or to the visitor of a share link', () => {
+    expect(draftKey('u1', 'agent-a')).toBe('bridle:draft:u1:agent-a');
+    expect(draftKey('u1', 'agent-a') === draftKey('u2', 'agent-a')).toBe(false);
+    expect(draftKey('u1', 'agent-a') === draftKey('u1', 'agent-b')).toBe(false);
+    expect(draftKey(null, 'agent-a')).toBe(null);
+    expect(draftKey(null, 'share:agent-a:v1')).toBe('bridle:draft:share:agent-a:v1');
+    expect(draftKey('u1', 'share:agent-a:v1')).toBe('bridle:draft:share:agent-a:v1');
+  });
+
+  test('is not something the old-key sweep removes', () => {
+    const storage = storageOf({ 'bridle:draft:u1:agent-a': 'half a thought' });
+    expect(sweepUnscopedKeys(storage)).toEqual([]);
+    expect(storage.getItem('bridle:draft:u1:agent-a')).toBe('half a thought');
   });
 });

@@ -1,5 +1,5 @@
 import { io } from 'socket.io-client';
-import { BridleService as BridleApi } from '#api';
+import { BridleService as BridleApi, FilesService as FilesApi } from '#api';
 import { client as apiClient } from '#api/data/repositories/api/client.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
@@ -393,6 +393,29 @@ export class BridleGateway extends BaseGateway implements IBridleGateway {
         ...(headers ? { headers } : {}),
         throwOnError: true,
       });
+    });
+  }
+
+  /**
+   * `throwOnError` for the same reason as above: a 403 or a 409 handed back
+   * as an ordinary result would read as an answer that was given.
+   */
+  answerProposal(
+    agentId: string,
+    proposalId: string,
+    answer: 'apply' | 'skip',
+  ): Promise<void> {
+    return this.execute(async () => {
+      const path = { agentId, proposalId };
+      if (answer === 'apply') {
+        await FilesApi.applyAgentFileProposal({
+          path,
+          body: { via: 'card' },
+          throwOnError: true,
+        });
+      } else {
+        await FilesApi.skipAgentFileProposal({ path, throwOnError: true });
+      }
     });
   }
 }

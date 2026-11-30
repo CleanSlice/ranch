@@ -178,3 +178,13 @@
     scrollbar-color: var(--scrollbar-thumb, rgba(127, 127, 127, 0.4)) var(--scrollbar-track, transparent);
   }
 }
+
+/* Pause motion (CLEAN-285): the console's own switch sets `data-motion` on
+   <html>. With it off, what pulses or shimmers beside text stands still; the
+   words and shapes that carry the state stay as they are. A loader that
+   spins is left alone: stopped, it would read as broken. The system's
+   "reduce motion" setting turns the switch on by itself (useMotionPref). */
+html[data-motion='off'] .animate-ping,
+html[data-motion='off'] .shimmer {
+  animation: none;
+}

@@ -465,6 +465,10 @@ export const useBridleStore = defineStore('bridle', () => {
    * report on.
    */
   const openHere = ref<Record<string, boolean>>({});
+  /** Held changes being answered right now, by proposal id. */
+  const answeringProposals = ref<Record<string, boolean>>({});
+  /** Why the last answer was refused, by conversation: the server's words. */
+  const proposalRefusals = ref<Record<string, string>>({});
   /**
    * The messages waiting for the agent, by conversation (CLEAN-245), in the
    * order they will be sent; at most three (`#bridle/utils/queue`). Mirrored
@@ -725,8 +729,13 @@ export const useBridleStore = defineStore('bridle', () => {
       break;
     }
     let pendingRequests = 0;
+    let requestAgentId: string | null = null;
     for (let i = 0; i < messages.length; i++) {
-      if (messages[i]?.proposal?.status === 'pending') pendingRequests += 1;
+      const held = messages[i]?.proposal;
+      if (held?.status !== 'pending') continue;
+      pendingRequests += 1;
+      // The oldest one: what the block above the message box shows first.
+      if (requestAgentId === null) requestAgentId = held.agentId;
     }
     const before = blocksBeforeTurn.get(key);
     const steps: ITurnStepFact[] = [];
@@ -753,6 +762,7 @@ export const useBridleStore = defineStore('bridle', () => {
       streaming: messages.some((m) => m.streaming === true),
       errorKey: errorFor(key)?.key ?? null,
       pendingRequests,
+      requestAgentId,
       canDecide: false,
       startedAt: turnStartedAt.value[key] ?? null,
       lastFrameAt: lastFrameAt.get(key) ?? null,
@@ -2367,6 +2377,102 @@ export const useBridleStore = defineStore('bridle', () => {
     errors.value[conv.key] = null;
   }
 
+  // ── What waits for the person (CLEAN-285) ──────────────────
+  // The two things the block above the message box offers: an answer to a
+  // change the agent holds, and another go at a turn that never finished.
+  // The card in the feed shows the same proposal record, so an answer given
+  // in either place is the answer in both.
+
+  const isAnsweringProposal = (proposalId: string) =>
+    answeringProposals.value[proposalId] === true;
+  const proposalRefusalFor = (key: string) =>
+    proposalRefusals.value[key] ?? null;
+
+  /**
+   * Apply or skip a held change. The card flips at once and goes back if the
+   * server refuses; the refusal is kept in the server's own words, to be
+   * shown as received. Resolves with whether the answer was taken.
+   */
+  async function answerProposal(
+    conv: IBridleConversation,
+    proposalId: string,
+    answer: 'apply' | 'skip',
+  ): Promise<boolean> {
+    const key = conv.key;
+    const id = proposalMessageId(proposalId);
+    const existing = findMessage(key, id);
+    const before = existing?.proposal;
+    if (!existing || !before || before.status !== 'pending') return false;
+    if (answeringProposals.value[proposalId]) return false;
+
+    answeringProposals.value[proposalId] = true;
+    delete proposalRefusals.value[key];
+    const generation = accountGeneration;
+    const stamp = new Date().toISOString();
+    const optimistic = answer === 'apply' ? 'applied' : 'skipped';
+    replaceMessage(conv, {
+      ...existing,
+      proposal: { ...before, status: optimistic, actedAt: stamp },
+    });
+    try {
+      await getService().answerProposal(before.agentId, proposalId, answer);
+      return true;
+    } catch (err) {
+      // Another account signed in meanwhile: there is nothing here to undo.
+      if (generation !== accountGeneration) return false;
+      // Put the card back only if it still shows what was guessed: the hub's
+      // own word on the proposal may have landed in between, and it wins.
+      const now = findMessage(key, id);
+      if (
+        now?.proposal &&
+        now.proposal.status === optimistic &&
+        now.proposal.actedAt === stamp
+      ) {
+        replaceMessage(conv, { ...now, proposal: before });
+      }
+      proposalRefusals.value[key] =
+        err instanceof Error && err.message ? err.message : String(err);
+      return false;
+    } finally {
+      delete answeringProposals.value[proposalId];
+    }
+  }
+
+  function dismissProposalRefusal(conv: IBridleConversation) {
+    delete proposalRefusals.value[conv.key];
+  }
+
+  /**
+   * The turn was not finished: send the person's last message once more,
+   * with the files it carried, as a new message. Nothing is retyped. False
+   * when there is nothing to send again, or it cannot go now.
+   */
+  function retryTurn(conv: IBridleConversation): boolean {
+    const key = conv.key;
+    if (isLimited(conv) || isAnswering(key)) return false;
+    const messages = messagesFor(key);
+    let last: IBridleMessage | null = null;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const m = messages[i];
+      if (m && m.role === BridleRoleTypes.User) {
+        last = m;
+        break;
+      }
+    }
+    if (!last) return false;
+    const again: IBridleMessage = {
+      id: newMessageId(),
+      role: BridleRoleTypes.User,
+      text: last.text,
+      ts: Date.now(),
+      ...(last.attachments?.length ? { attachments: last.attachments } : {}),
+    };
+    errors.value[key] = null;
+    appendMessage(conv, withDelivery(again, { type: 'sent' }));
+    void transmit(conv, again.id);
+    return true;
+  }
+
   function reset(conv: IBridleConversation) {
     clearStaged(conv);
     for (const m of messagesFor(conv.key)) {
@@ -2491,6 +2597,8 @@ export const useBridleStore = defineStore('bridle', () => {
     lastFrameAt.clear();
     blocksBeforeTurn.clear();
     openHere.value = {};
+    answeringProposals.value = {};
+    proposalRefusals.value = {};
     // In memory only: the stored queues stay under their owner's id.
     queues.value = {};
     queueFolded.value = {};
@@ -2892,6 +3000,11 @@ export const useBridleStore = defineStore('bridle', () => {
     turnFactsFor,
     seedTurnStart,
     isOpenHere,
+    answerProposal,
+    isAnsweringProposal,
+    proposalRefusalFor,
+    dismissProposalRefusal,
+    retryTurn,
     hydrate,
     sendMessage,
     resend,

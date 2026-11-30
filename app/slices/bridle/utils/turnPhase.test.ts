@@ -22,6 +22,7 @@ function facts(over: Partial<ITurnFacts> = {}): ITurnFacts {
     streaming: false,
     errorKey: null,
     pendingRequests: 0,
+    requestAgentId: null,
     canDecide: false,
     startedAt: null,
     lastFrameAt: null,

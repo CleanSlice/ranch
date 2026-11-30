@@ -107,7 +107,14 @@
     "sending": "Sending",
     "answering": "Answering {name}",
     "answering_unnamed": "Answering another agent",
-    "done": "Done"
+    "done": "Done",
+    "say_started": "{name} started working",
+    "say_replied": "{name} replied",
+    "say_needs_you": "{name} is waiting for your decision",
+    "say_failed": "{name} did not finish the turn",
+    "title_replied": "● {name} replied",
+    "title_needs_you": "◆ {name} is waiting for you",
+    "title_failed": "✕ {name} did not finish"
   },
   "sheet": {
     "label": "Agent sheet",
@@ -116,6 +123,7 @@
     "phase_sending_slow": "Still sending",
     "phase_steps": "no steps | {count} step | {count} steps",
     "turn_line": "What the agent is doing",
+    "turn_since": "since {time}",
     "class_admin": "ADMIN · AGENT",
     "class_agent": "AGENT",
     "class_mine": "YOUR AGENT",

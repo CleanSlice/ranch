@@ -15,6 +15,8 @@
 //   #many      typing, thirteen steps, a short answer, the end
 //   #plain     typing, the answer in three pieces, the end (no steps)
 //   #never     typing, one step that never finishes
+//   #proposal  (the assistant) a step, a change to Front Desk's files held
+//              for confirmation through the real tool, an answer, the end
 //   anything else   answered at once with `echo: <text>`, as before
 //
 // Control port (E2E_CONTROL, loopback only):
@@ -24,6 +26,7 @@
 //   POST /run     { agent, delayMs }   send the rest, `delayMs` apart
 //   POST /finish  { agent }     send the rest at once
 //   POST /drop    { agent }     forget the turn without ending it
+//   GET  /last-tool?agent=R     what the last tool call answered
 //   GET  /received?agent=A      what the hub delivered, in order
 //   POST /forget  { agent }     forget what was received
 //
@@ -31,13 +34,23 @@
 // evidence). Nothing secret is printed.
 import http from "node:http";
 import { randomUUID } from "node:crypto";
+import { createRequire } from "node:module";
+import path from "node:path";
 import {
   API,
   BRIDLE_API_KEY,
   CONTROL,
+  REPO,
   io,
 } from "../../035-tool-reconnect-chat-queue/evidence/lib.mjs";
 import { AGENTS } from "../../035-tool-reconnect-chat-queue/evidence/seed.mjs";
+
+const require = createRequire(path.join(REPO, "api/package.json"));
+const jwt = require("jsonwebtoken");
+const { Client } = require("@modelcontextprotocol/sdk/client/index.js");
+const {
+  StreamableHTTPClientTransport,
+} = require("@modelcontextprotocol/sdk/client/streamableHttp.js");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -75,6 +88,24 @@ const SCRIPTS = {
     { kind: "done" },
   ],
   plain: () => [{ kind: "typing" }, ...answer(ANSWER)],
+  // The assistant holds a change to another agent's file for confirmation:
+  // a new file in Front Desk's workspace, proposed through the real tool.
+  proposal: () => [
+    { kind: "typing" },
+    { kind: "step", id: "p1", label: "Preparing the change", state: "active" },
+    {
+      kind: "tool",
+      name: "create_agent_file",
+      args: () => ({
+        agentId: AGENTS.A.id,
+        path: `notes/e2e-${Date.now()}.md`,
+        content: "Opening hours: 9 to 18.\n",
+      }),
+    },
+    { kind: "step", id: "p1", label: "Preparing the change", state: "done" },
+    ...answer("I have prepared the change. It waits for a confirmation."),
+    { kind: "done" },
+  ],
   never: () => [
     { kind: "typing" },
     { kind: "step", id: "n1", label: "Running a long report", state: "active" },
@@ -135,13 +166,14 @@ class ScriptedRuntime {
       clientId: msg.clientId,
       turnId: randomUUID(),
       messageId: randomUUID(),
+      msg,
       frames: SCRIPTS[script](),
       sent: 0,
     };
   }
 
   /** Send the next frame of the turn; null when there is none left. */
-  next() {
+  async next() {
     const turn = this.turn;
     if (!turn || turn.sent >= turn.frames.length) return null;
     const frame = turn.frames[turn.sent];
@@ -160,10 +192,51 @@ class ScriptedRuntime {
       this.socket.emit("stream", { ...base, messageId: turn.messageId, text: frame.text });
     } else if (frame.kind === "stream_end") {
       this.socket.emit("stream_end", { ...base, messageId: turn.messageId, text: frame.text });
+    } else if (frame.kind === "tool") {
+      this.lastTool = await this.tool(frame.name, frame.args(), turn.msg).catch(
+        (err) => ({ error: err.message }),
+      );
     } else if (frame.kind === "done") {
       this.socket.emit("thinking", { ...base, turnId: turn.turnId, done: true, ts: Date.now() });
     }
     return frame;
+  }
+
+  /** Call a Ranch tool as this agent, for the person whose turn `msg` is. */
+  async tool(name, args, msg) {
+    const token = jwt.sign(
+      {
+        sub: `agent:${this.agent.id}`,
+        email: `agent-${this.agent.id}@ranch.local`,
+        roles: [this.agent.isAdmin ? "Owner" : "Agent"],
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: "5m" },
+    );
+    const client = new Client({ name: "e2e-scripted-runtime", version: "0.40.0" });
+    await client.connect(
+      new StreamableHTTPClientTransport(new URL(`${API}/mcp/mcp`), {
+        requestInit: { headers: { Authorization: `Bearer ${token}` } },
+      }),
+    );
+    try {
+      const actor = msg?.acting?.token
+        ? { kind: "person", token: msg.acting.token }
+        : { kind: "guest" };
+      const result = await client.callTool({
+        name,
+        arguments: args,
+        _meta: { "ranch/actor": actor, "ranch/turn": { client: msg.clientId } },
+      });
+      const text = (result.content ?? []).map((c) => c.text ?? "").join("\n");
+      try {
+        return JSON.parse(text);
+      } catch {
+        return { text: text.slice(0, 300) };
+      }
+    } finally {
+      await client.close().catch(() => {});
+    }
   }
 
   left() {
@@ -172,7 +245,7 @@ class ScriptedRuntime {
 
   async run(delayMs) {
     while (this.left() > 0) {
-      this.next();
+      await this.next();
       if (delayMs > 0 && this.left() > 0) await sleep(delayMs);
     }
   }
@@ -209,8 +282,8 @@ http
             }
           : { script: null, sent: 0, left: 0, frames: [] };
       } else if (url.pathname === "/next") {
-        const frame = rt.next();
-        out = { frame, left: rt.left() };
+        const frame = await rt.next();
+        out = { frame: frame ? { ...frame, args: undefined } : null, left: rt.left() };
       } else if (url.pathname === "/run") {
         // Not awaited: the caller watches the page while the turn plays.
         void rt.run(Number(input.delayMs ?? 0));
@@ -218,6 +291,8 @@ http
         await rt.run(0);
       } else if (url.pathname === "/drop") {
         rt.turn = null;
+      } else if (url.pathname === "/last-tool") {
+        out = { result: rt.lastTool ?? null };
       } else if (url.pathname === "/received") {
         out = { received: rt.received };
       } else if (url.pathname === "/forget") {

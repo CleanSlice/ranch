@@ -127,9 +127,8 @@ const {
   turn,
   seconds: turnSecondsNow,
   quietSeconds,
-} = useAgentIndicator(() => props.agent?.id, {
-  canDecide: () => props.canManage,
-});
+} = useAgentIndicator(() => props.agent?.id);
+const { paused: motionPaused } = useMotionPref();
 
 /** The words of the status line; null for the one case they are the agent's own. */
 const turnWord = computed<{ key: string; params: Record<string, string> } | null>(() => {
@@ -147,6 +146,9 @@ const turnWord = computed<{ key: string; params: Record<string, string> } | null
 const turnTime = computed(() => {
   const shown = indicator.value;
   if (!shown || shown.source !== 'local') return null;
+  // With motion paused nothing on the page changes by itself, a counting
+  // clock included: while the turn runs, the line says when it began.
+  if (motionPaused.value && turn.value.phase !== 'done') return null;
   switch (turn.value.phase) {
     case 'waiting':
     case 'step':
@@ -159,6 +161,15 @@ const turnTime = computed(() => {
     default:
       return null;
   }
+});
+
+/** With motion paused: when the running turn began, as a time of day. */
+const turnSince = computed(() => {
+  const shown = indicator.value;
+  if (!shown || shown.source !== 'local' || !motionPaused.value) return null;
+  if (turn.value.phase === 'done' || turn.value.startedAt === null) return null;
+  if (!['waiting', 'step', 'writing', 'sending_slow', 'quiet'].includes(turn.value.phase)) return null;
+  return format.clock(new Date(turn.value.startedAt));
 });
 
 // What the assistant may do to an agent somebody else runs, for this
@@ -329,6 +340,12 @@ const failedKey = computed(() => {
           <template v-if="turnTime">
             <span aria-hidden="true">·</span>
             <span class="shrink-0 tabular-nums" data-turn-clock>{{ turnTime }}</span>
+          </template>
+          <template v-else-if="turnSince">
+            <span aria-hidden="true">·</span>
+            <span class="shrink-0 tabular-nums" data-turn-since>
+              {{ $t('sheet.turn_since', { time: turnSince }) }}
+            </span>
           </template>
         </p>
         <p

@@ -1,3 +1,4 @@
+import { canManageAgent } from '#agent/utils/agentAccess';
 import { indicatorFor, type IFeedActivity } from '#agent/utils/indicator';
 import {
   IDLE_TURN,
@@ -31,14 +32,13 @@ const URGENT = new Set(['needs_you', 'unfinished', 'not_delivered', 'no_connecti
 export function useAgentIndicator(
   agentId: MaybeRefOrGetter<string | undefined>,
   options: {
-    /** The viewer may answer a request of this agent (they manage it). */
-    canDecide?: MaybeRefOrGetter<boolean>;
     /** What the server's feed says about this agent, when there is a feed. */
     feed?: MaybeRefOrGetter<IFeedActivity | null>;
   } = {},
 ) {
   const bridleStore = useBridleStore();
   const agentStore = useAgentStore();
+  const authStore = useAuthStore();
 
   const id = computed(() => toValue(agentId));
   const openHere = computed(() =>
@@ -46,9 +46,18 @@ export function useAgentIndicator(
   );
   const facts = computed(() => {
     if (!id.value || !openHere.value) return null;
+    const known = bridleStore.turnFactsFor(id.value);
+    // A request is about an agent, and not always the one being talked to:
+    // the assistant proposes changes to other agents. Whether the viewer may
+    // answer is whether they manage THAT agent. Decided here, for every
+    // surface at once, so the header and the row cannot differ on whose
+    // move it is. The API has the last word either way.
+    const about = known.requestAgentId
+      ? agentStore.byId(known.requestAgentId)
+      : undefined;
     return {
-      ...bridleStore.turnFactsFor(id.value),
-      canDecide: toValue(options.canDecide) ?? false,
+      ...known,
+      canDecide: about ? canManageAgent(authStore.role, about) : false,
     };
   });
 

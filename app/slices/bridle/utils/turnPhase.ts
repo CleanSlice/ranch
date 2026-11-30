@@ -70,6 +70,8 @@ export interface ITurnFacts {
   errorKey: string | null;
   /** Requests for a decision still open in this conversation. */
   pendingRequests: number;
+  /** The agent the oldest open request is about; null when there is none. */
+  requestAgentId: string | null;
   /** The viewer may answer such a request. */
   canDecide: boolean;
   /** When the person's message was sent (ms); null when no turn is known. */

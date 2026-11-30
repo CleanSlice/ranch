@@ -31,6 +31,22 @@
              so the choice survives a reload. -->
         <!-- appearance-none drops the browser arrow; the chevron is ours, so it
              sits at the same size and weight as the rest of the header. -->
+        <!-- Pause motion (CLEAN-285): one switch for everything in the console
+             that breathes or flips. Whatever is beside text a person reads
+             has to be stoppable; the system's own setting is followed too.
+             Pressed means paused. -->
+        <button
+          type="button"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-card/60 text-muted-foreground transition-colors hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/30 aria-pressed:border-primary/50 aria-pressed:text-primary"
+          :aria-pressed="motionPaused ? 'true' : 'false'"
+          :aria-label="$t('motion.pause')"
+          :title="$t(motionPaused ? 'motion.paused_hint' : 'motion.pause')"
+          data-motion-switch
+          @click="toggleMotion"
+        >
+          <Icon :name="motionPaused ? 'play' : 'pause'" :size="13" aria-hidden="true" />
+        </button>
+
         <span class="relative inline-flex items-center">
           <select
             :value="locale"
@@ -150,9 +166,15 @@ import { agentInitials } from '#agent/utils/agentStatus';
 // values through their own tokens.
 useHead({ htmlAttrs: { class: 'dark' } });
 
+const { paused: motionPaused, toggle: toggleMotion } = useMotionPref();
+
 const route = useRoute();
 const authStore = useAuthStore();
-const { locale, locales, setLocale } = useI18n();
+const { locale, locales, setLocale, t } = useI18n();
+// The tab's plain title (CLEAN-285). The console had none, so a tab showed
+// its address; the mark a background tab gets when an agent replies is put
+// in front of this and taken off again.
+useHead({ title: () => t('app_name') });
 const year = new Date().getFullYear();
 
 // A role the console knows is shown through its key: `role.owner`, `role.admin`…

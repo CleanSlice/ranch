@@ -26,6 +26,10 @@ interface IWire {
 }
 
 const wires: Record<string, IWire[]> = {};
+/** What the store asked the server to do with a held change, in order. */
+const answers: string[] = [];
+/** The next answer is refused, as for a viewer who does not manage the agent. */
+let refuseNext = false;
 
 const service = {
   openChannel(agentId: string, _auth: unknown, events: IBridleChannelEvents) {
@@ -40,6 +44,13 @@ const service = {
       reconnect() {},
       close() {},
     };
+  },
+  async answerProposal(_agentId: string, _proposalId: string, answer: string) {
+    answers.push(answer);
+    if (refuseNext) {
+      refuseNext = false;
+      throw new Error("You do not manage this agent");
+    }
   },
   async transcriptPage() {
     return { messages: [], nextCursor: null, hasMore: false };
@@ -347,5 +358,117 @@ describe("leaving and starting over", () => {
     store.resetForAccount();
 
     expect(store.turnFactsFor(key).startedAt).toBe(null);
+  });
+});
+
+describe("answering a held change", () => {
+  const held = (id: string) =>
+    ({
+      id,
+      agentId: "agent-target",
+      agentName: "Front Desk",
+      kind: "single",
+      status: "pending",
+      path: "notes.md",
+      createdAt: new Date().toISOString(),
+    }) as never;
+  const statusOf = (store: ReturnType<typeof useBridleStore>, key: string) =>
+    store.messagesFor(key).find((m) => m.proposal)?.proposal?.status;
+
+  test("the facts name the agent the request is about", async () => {
+    const { store, wire, key } = await open();
+    wire.events.onProposal(held("p1"), ++seq);
+    expect(store.turnFactsFor(key).requestAgentId).toBe("agent-target");
+  });
+
+  test("confirming flips the card at once and tells the server", async () => {
+    const { store, conv, wire, key } = await open();
+    answers.length = 0;
+    wire.events.onProposal(held("p1"), ++seq);
+
+    const asked = store.answerProposal(conv, "p1", "apply");
+    expect(statusOf(store, key)).toBe("applied");
+    expect(store.isAnsweringProposal("p1")).toBe(true);
+
+    expect(await asked).toBe(true);
+    expect(answers).toEqual(["apply"]);
+    expect(store.isAnsweringProposal("p1")).toBe(false);
+    expect(store.turnFactsFor(key).pendingRequests).toBe(0);
+  });
+
+  test("declining skips it", async () => {
+    const { store, conv, wire, key } = await open();
+    answers.length = 0;
+    wire.events.onProposal(held("p1"), ++seq);
+
+    expect(await store.answerProposal(conv, "p1", "skip")).toBe(true);
+    expect(answers).toEqual(["skip"]);
+    expect(statusOf(store, key)).toBe("skipped");
+  });
+
+  test("a refusal puts the card back and keeps the server's words", async () => {
+    const { store, conv, wire, key } = await open();
+    wire.events.onProposal(held("p1"), ++seq);
+    refuseNext = true;
+
+    expect(await store.answerProposal(conv, "p1", "apply")).toBe(false);
+
+    expect(statusOf(store, key)).toBe("pending");
+    expect(store.proposalRefusalFor(key)).toBe("You do not manage this agent");
+    expect(store.turnFactsFor(key).pendingRequests).toBe(1);
+
+    store.dismissProposalRefusal(conv);
+    expect(store.proposalRefusalFor(key)).toBe(null);
+  });
+
+  test("the hub's own word wins over a guess that was refused", async () => {
+    const { store, conv, wire, key } = await open();
+    wire.events.onProposal(held("p1"), ++seq);
+    refuseNext = true;
+
+    const asked = store.answerProposal(conv, "p1", "apply");
+    // Somebody else skipped it in the meantime; the hub says so.
+    wire.events.onProposalUpdate(
+      { proposalId: "p1", status: "skipped", actedAt: Date.now(), reason: null } as never,
+      ++seq,
+    );
+    await asked;
+
+    expect(statusOf(store, key)).toBe("skipped");
+  });
+
+  test("a change that is no longer pending is not answered twice", async () => {
+    const { store, conv, wire } = await open();
+    answers.length = 0;
+    wire.events.onProposal(held("p1"), ++seq);
+    await store.answerProposal(conv, "p1", "apply");
+
+    expect(await store.answerProposal(conv, "p1", "skip")).toBe(false);
+    expect(answers).toEqual(["apply"]);
+  });
+});
+
+describe("another go at a turn that was not finished", () => {
+  test("sends the person's last message again, as a new message", async () => {
+    const { store, conv, wire, key } = await open();
+    store.submit(conv, "run the report", null);
+    wire.sent[0].answer({ status: "accepted", messageId: "x", ts: Date.now() } as never);
+    await settle();
+    const f = frames(wire);
+    f.typing();
+    f.streamEnd("partial");
+    f.done();
+
+    expect(store.retryTurn(conv)).toBe(true);
+
+    expect(wire.sent.map((s) => s.text)).toEqual(["run the report", "run the report"]);
+    expect(phaseOf(store, key)).toBe("sending");
+  });
+
+  test("does nothing while a turn is still open, or with nothing to send", async () => {
+    const { store, conv } = await open();
+    expect(store.retryTurn(conv)).toBe(false);
+    store.submit(conv, "hello", null);
+    expect(store.retryTurn(conv)).toBe(false);
   });
 });

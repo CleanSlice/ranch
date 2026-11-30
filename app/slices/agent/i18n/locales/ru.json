@@ -107,7 +107,14 @@
     "sending": "Отправляет",
     "answering": "Отвечает {name}",
     "answering_unnamed": "Отвечает другому агенту",
-    "done": "Готово"
+    "done": "Готово",
+    "say_started": "{name} начал работу",
+    "say_replied": "{name} ответил",
+    "say_needs_you": "{name} ждёт вашего решения",
+    "say_failed": "{name} не завершил ход",
+    "title_replied": "● {name} ответил",
+    "title_needs_you": "◆ {name} ждёт вас",
+    "title_failed": "✕ {name} не завершил"
   },
   "sheet": {
     "label": "Лист агента",
@@ -116,6 +123,7 @@
     "phase_sending_slow": "Всё ещё отправляет",
     "phase_steps": "нет шагов | {count} шаг | {count} шага | {count} шагов",
     "turn_line": "Чем занят агент",
+    "turn_since": "с {time}",
     "class_admin": "АДМИН · АГЕНТ",
     "class_agent": "АГЕНТ",
     "class_mine": "ВАШ АГЕНТ",

@@ -111,4 +111,17 @@ export abstract class IBridleGateway {
     channel: string,
     share?: IBridleShareContext,
   ): Promise<void>;
+
+  /**
+   * Answer a change the agent holds for confirmation (CLEAN-285): apply it or
+   * skip it. `agentId` is the agent the change is for, as the proposal names
+   * it. The API decides who may: it refuses anybody who does not manage that
+   * agent, and a proposal that is no longer pending. Rejects on a refusal;
+   * nothing was changed in that case.
+   */
+  abstract answerProposal(
+    agentId: string,
+    proposalId: string,
+    answer: 'apply' | 'skip',
+  ): Promise<void>;
 }

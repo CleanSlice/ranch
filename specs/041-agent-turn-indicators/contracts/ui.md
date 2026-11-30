@@ -71,7 +71,7 @@ The composer shows the conversation's draft on mount and writes it back as the p
 
 ## Motion switch
 
-One toggle in the workspace toolbar, beside the list and orbit switch: "Pause motion". It sets `html[data-motion]`. Off by default, on by default when the system asks for reduced motion, and it follows a change of the system setting until the person chooses.
+One toggle in the console header, beside the language switch: "Pause motion". (The header and not the workspace toolbar: the toolbar is hidden on a phone, and motion is paused for the whole console.) It sets `html[data-motion]`. Off by default, on by default when the system asks for reduced motion, and it follows a change of the system setting until the person chooses.
 
 With motion paused: no breathing, no flip, no line animation; every kind keeps its form and word; timers show the start time.
 

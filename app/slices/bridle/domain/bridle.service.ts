@@ -85,4 +85,12 @@ export class BridleService {
   ): Promise<void> {
     return this.gateway.archiveTranscript(agentId, channel, share);
   }
+
+  answerProposal(
+    agentId: string,
+    proposalId: string,
+    answer: 'apply' | 'skip',
+  ): Promise<void> {
+    return this.gateway.answerProposal(agentId, proposalId, answer);
+  }
 }

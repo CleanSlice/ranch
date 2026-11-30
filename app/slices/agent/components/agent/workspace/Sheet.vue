@@ -324,7 +324,9 @@ const failedKey = computed(() => {
           :data-tone="indicator.tone"
           :aria-label="$t('sheet.turn_line')"
         >
-          <span :key="turn.phase" class="agent-sheet__turn-flip flex min-w-0 items-baseline gap-1.5">
+          <!-- Clipped to its own room: what does not fit is cut, never drawn
+               over the clock beside it (RANCH-5). -->
+          <span :key="turn.phase" class="agent-sheet__turn-flip flex max-h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
             <!-- May shorten with an ellipsis: with another agent's name in
                  it the line can be longer than the room beside the toolbar. -->
             <span
@@ -340,15 +342,21 @@ const failedKey = computed(() => {
             <span v-else class="min-w-0 truncate" :title="turn.stepLabel ?? undefined" data-turn-step>
               {{ turn.stepLabel }}
             </span>
+            <!-- The count of steps gives way first (RANCH-5): where it does
+                 not fit whole beside the word it wraps to a second line,
+                 which is clipped, so it is left out and never cut in half.
+                 The marks on the ring say the same. -->
             <template v-if="turn.phase === 'done' && turn.stepsDone > 0">
-              <span aria-hidden="true">·</span>
-              <span class="shrink-0 uppercase" data-turn-steps>
-                {{ $t('sheet.phase_steps', turn.stepsDone) }}
+              <span class="agent-sheet__turn-extra inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
+                <span aria-hidden="true">·</span>
+                <span class="uppercase" data-turn-steps>
+                  {{ $t('sheet.phase_steps', turn.stepsDone) }}
+                </span>
               </span>
             </template>
           </span>
           <template v-if="turnTime">
-            <span aria-hidden="true">·</span>
+            <span class="agent-sheet__turn-sep" aria-hidden="true">·</span>
             <span class="shrink-0 tabular-nums" data-turn-clock>{{ turnTime }}</span>
           </template>
           <template v-else-if="turnSince">
@@ -885,6 +893,12 @@ html[data-motion='off'] .agent-sheet__turn-flip {
    colour says it) and gives up its word, which stays in the page for a
    screen reader. */
 @container (max-width: 520px) {
+  /* Beside the toolbar there is room for the word and the clock and little
+     else (RANCH-5): the dot between them goes, the gap alone parts them, so
+     a six-letter word is not cut for the sake of a separator. */
+  .agent-sheet__turn-sep {
+    display: none;
+  }
   .agent-sheet__status {
     gap: 0;
     padding: 0;

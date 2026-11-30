@@ -1,5 +1,5 @@
 ---
-description: ranch identity, Jira CLEAN, and GitHub PR conventions
+description: ranch identity, Plane RANCH, solidtime, and GitHub PR conventions
 alwaysApply: true
 ---
 
@@ -16,29 +16,86 @@ This file is the project-specific map. Claude Code is told to read it from the t
 
 ## Tracker
 
-- System: Jira (dream / CleanSlice). Do not use Linear.
-- Project: `CLEAN`
-- Main board: [CLEAN board 498](https://dreamvention.atlassian.net/jira/software/c/projects/CLEAN/boards/498)
-- Issue URL: `https://dreamvention.atlassian.net/browse/CLEAN-123`
-- Branch: `{type}/CLEAN-<n>-short-slug` — Conventional Commits type (`feat`, `fix`, `docs`, `refactor`, `chore`, `test`, `ci`, …). Example: `feat/CLEAN-10-shimmer-thinking`, `fix/CLEAN-34-agent-usage-header`
-- Commit subject: Conventional Commits + ticket: `feat(bridle): thinking event relay (CLEAN-10)`
+- System: Plane, self-hosted at `https://tasks.dreamvention.com`. Do not use Jira or Linear.
+- Workspace: `dreamvention`. Project: `RANCH` (id `1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8`) — ranch and runtime tasks both go here.
+- Work items: [RANCH](https://tasks.dreamvention.com/dreamvention/projects/1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8/issues/)
+- Task URL: `https://tasks.dreamvention.com/dreamvention/browse/RANCH-123/`
+- Branch: `{type}/RANCH-<n>-short-slug` — Conventional Commits type (`feat`, `fix`, `docs`, `refactor`, `chore`, `test`, `ci`, …). Example: `feat/RANCH-10-shimmer-thinking`, `fix/RANCH-34-agent-usage-header`
+- Commit subject: Conventional Commits + task id: `feat(bridle): thinking event relay (RANCH-10)`
+- `CLEAN-<n>` in older commits, specs and comments is the Jira project that RANCH replaced. Its tickets were not imported: the ids stay as history, and nothing new is filed in Jira.
+
+States, by name and id:
+
+| State | Group | Id | When |
+|---|---|---|---|
+| Backlog | backlog | `fea48863-d003-416a-b5b8-5d5db0a0c2e3` | default for a new work item |
+| Todo | unstarted | `b18a0024-2732-44b7-9c56-b9377346e3a3` | agreed, nobody on it |
+| In Progress | started | `2e92646c-fd29-49fb-967f-4633c98934aa` | taken, and until it has shipped |
+| Done | completed | `4a0f8dbe-fb7d-4946-a9fe-8c761a9452c1` | merged and released |
+| Cancelled | cancelled | `df0508b6-5b2a-4e8b-978b-f164b8a0fc1b` | will not be done |
+
+The project has no review or testing state: a task with an open PR stays In Progress, with the PR linked on it.
+
+Labels: `admin` (`5a7513a0-d82e-486a-9d91-f64a4ca69e26`), `app` (`bca8bd04-c7ad-464b-9497-d5fe1b9894a8`).
+
+## Time
+
+- System: solidtime, self-hosted at `https://time.dreamvention.com`.
+- Organization: `Dreamvention` (id `56b70c8c-e381-43da-a80a-6f8e045271dd`).
+- An entry runs while you work on a task and at no other time. Start it when the task goes to In Progress; stop it when the work stops (PR open and only waiting, blocked on an answer, end of the session); start a new one when you come back.
+- Description: `RANCH-<n> · <task title>`. The task id is what ties the hours to the task.
+- One running entry per person. Check for a running one first and stop it before starting another.
 
 ## Secrets
 
-API keys live in **`.env.project`** (gitignored). Typical keys: `JIRA_API_TOKEN`, `JIRA_DOMAIN`, `JIRA_EMAIL`, `GITHUB_TOKEN`, plus others this repo needs. Read the file when calling Jira/GitHub. Never print values, never commit the file, never paste keys into rules or chat.
+API keys live in **`.env.project`** (gitignored). Typical keys: `TASKS_API_KEY` (Plane), `TIME_API_KEY` (solidtime), `GITHUB_TOKEN`, plus others this repo needs. Read the file when calling Plane/solidtime/GitHub. Never print values, never commit the file, never paste keys into rules or chat.
 
 The values live in Infisical; `.env.project` is a copy of them. `bun run env:pull` rewrites it (run it at the start of a task), logging in with the read-only machine identity in **`.env.infisical`** — gitignored, one per repo, copied into worktrees next to `.env.project`. It holds `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`, `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`, `INFISICAL_ENV` (the environment's slug, `dev`) and `INFISICAL_DOMAIN` (`https://eu.infisical.com`), and needs the `infisical` CLI. Do not edit `.env.project` by hand: add or rotate the key in Infisical and pull. A key Infisical does not have is kept and named by the pull, never dropped.
 
 ## If there is no ticket
 
-If the user describes work and does **not** give a `CLEAN-<n>` id, that description *is* the ticket. Do not start code, SpecKit, Brainstorm, or a git branch first.
+If the user describes work and does **not** give a `RANCH-<n>` id, that description *is* the ticket. Do not start code, SpecKit, Brainstorm, or a git branch first.
 
-1. Create a Jira issue in CLEAN from their description (title + short summary). Use `.env.project`.
-2. Mark surface: title prefix `[ADMIN]` / `[APP]` / `[ADMIN][APP]`, plus Jira labels `admin` / `app`. Infer from `admin/` vs `app/`; if unclear, ask. API-only → `[API]`.
-3. Assign to the Jira user matching `JIRA_EMAIL`: search `/rest/api/3/user/search?query=…`, set `assignee.accountId`. If no match, say so in the reply.
-4. Reply with the issue key and URL.
-5. Move it to In Progress.
+1. Create a Plane work item in RANCH from their description (title + short summary). Use `.env.project`.
+2. Mark surface: title prefix `[ADMIN]` / `[APP]` / `[ADMIN][APP]`, plus Plane labels `admin` / `app`. Infer from `admin/` vs `app/`; if unclear, ask. API-only → `[API]`, no label. Repo tooling and docs that change no surface carry no prefix.
+3. Assign to the owner of `TASKS_API_KEY`: `GET /api/v1/users/me/` returns the `id` that goes into `assignees`. If that fails, say so in the reply.
+4. Reply with the task id and URL.
+5. Move it to In Progress and start the time entry.
 6. Then the usual flow: branch → work → comments → PR.
+
+## Calls
+
+Both services answer JSON. A body with anything outside ASCII (the `·` of a time entry, Cyrillic in a title) goes from a file — `--data @body.json` — not from the command line: a Windows shell re-encodes it and the server sees no fields at all.
+
+### Plane
+
+Base `https://tasks.dreamvention.com/api/v1`, header `X-API-Key: $TASKS_API_KEY`. Below, `$P` is `/workspaces/dreamvention/projects/1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8` and `<uuid>` is the work item's `id`, which is not its `RANCH-<n>` number.
+
+| What | Call |
+|---|---|
+| Who the key belongs to | `GET /users/me/` → `id` |
+| Create | `POST $P/issues/` with `{"name": "[ADMIN] …", "description_html": "<p>…</p>", "assignees": ["<user id>"], "labels": ["<label id>"], "state": "<state id>"}` → `id`, `sequence_id` (the `n` of `RANCH-<n>`) |
+| Find by id | `GET /workspaces/dreamvention/issues/RANCH-<n>/` → `id` |
+| Assign, change state, relabel | `PATCH $P/issues/<uuid>/` with `{"assignees": ["<user id>"]}`, `{"state": "<state id>"}` or `{"labels": ["<label id>"]}` |
+| Comment | `POST $P/issues/<uuid>/comments/` with `{"comment_html": "<p>…</p>"}` |
+| Link the PR | `POST $P/issues/<uuid>/links/` with `{"title": "PR #123", "url": "https://github.com/CleanSlice/ranch/pull/123"}` |
+| States, labels | `GET $P/states/`, `GET $P/labels/` |
+
+A `403` on a project means the key's owner is not a member of it: say so, do not look for another project.
+
+### solidtime
+
+Base `https://time.dreamvention.com/api/v1`, headers `Authorization: Bearer $TIME_API_KEY` and `Accept: application/json`. Below, `$O` is `/organizations/56b70c8c-e381-43da-a80a-6f8e045271dd`. Times are UTC, `2026-11-30T20:54:48Z`.
+
+| What | Call |
+|---|---|
+| Your member id | `GET /users/me/memberships` → `data[0].id` |
+| Is one running | `GET /users/me/time-entries/active` → the entry, or `404` when there is none |
+| Start | `POST $O/time-entries` with `{"member_id": "<member id>", "start": "<now>", "end": null, "billable": false, "description": "RANCH-<n> · <title>", "project_id": null, "task_id": null, "tags": []}` → `data.id` |
+| Stop | `PUT $O/time-entries/<entry id>` with `{"end": "<now>"}` |
+| Projects, tasks | `GET $O/projects`, `GET $O/tasks` |
+
+`project_id` and `task_id` are set when the organization has a project or task for the work, and stay `null` when it has none.
 
 ## OpenAPI
 
@@ -50,23 +107,25 @@ If generated SDK/types are missing or the backend spec looks absent: regenerate 
 
 ## Status flow
 
-1. Create a Jira issue in CLEAN if none exists. Do not use Linear.
-2. Move it to In Progress when starting.
+1. Create a Plane work item in RANCH if none exists. Do not use Jira or Linear.
+2. Move it to In Progress when starting, and start the time entry.
 3. Branch from up-to-date `origin/main`. Never commit on `main`.
-4. Ticket comments in a few sentences (teammate tone). Small task: start + end of implementation. Large task (several steps / slices): a checkpoint after each chunk — what landed, what's next.
-5. Open a GitHub PR into `main`, link `CLEAN-<n>` in the title/description, put the PR URL on the issue.
-6. Move the issue to In Review / Done per the Jira board.
+4. Task comments in a few sentences (teammate tone). Small task: start + end of implementation. Large task (several steps / slices): a checkpoint after each chunk — what landed, what's next.
+5. Open a GitHub PR into `main`, put `RANCH-<n>` in the title/description, link the PR on the task.
+6. Stop the time entry when the work stops.
+7. Move the task to Done once the PR is merged and the change has shipped, and say in a comment what shipped it.
 
 ## Plugins
 
-Optional. Never a substitute for the Jira cycle.
+Optional. Never a substitute for the tracker cycle.
 
 - SpecKit: yes (already in this repo)
 - Brainstorm: yes
 
 ## Do not
 
-- Commit or open a PR without a `CLEAN-` id
+- Commit or open a PR without a `RANCH-` id
 - Push work on `main`
 - Rewrite `user.name` / `user.email` in this clone
-- Skip Jira because the change looks small
+- Skip the tracker because the change looks small
+- Leave a time entry running after the work has stopped

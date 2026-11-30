@@ -96,7 +96,23 @@ Outcome shown in the editor and the user list (FR-020, FR-022):
 | `none` | limited, 0 allowed | Reaches no agents — needs review |
 
 For an Admin looking at a User, n counts only entries inside the Admin's view,
-and `hasEntriesOutsideView` says there are more (FR-017).
+and `hasEntriesOutsideView` says there are more (FR-017). The editor and the
+assistant then say each sentence about the agents the Admin can see, and add
+one line that the account has access the Admin cannot see, which the Owner
+sees (CLEAN-284):
+
+| `kind` in view | Sentence, with `hasEntriesOutsideView` |
+|----------------|-----------------------------------------|
+| `all` | Reaches every agent you can see |
+| `all_except` | Reaches every agent you can see except n |
+| `only` | Reaches only these n of the agents you can see; with n = 0, Reaches none of the agents you can see |
+| `none` | Reaches no agents — needs review |
+
+The line: "Part of this account's access is about agents you cannot see. The
+Owner sees all of it." It names no agent and no number. The kind in the
+view is the whole account's, except that an open account whose denied agents
+are all outside the view is `all`. The user list's mark stays the whole
+account's.
 
 ## State transitions of an account
 

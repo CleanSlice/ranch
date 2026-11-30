@@ -304,7 +304,7 @@ try {
       const back = (await api(`/users/${user2Id}/agent-access`, { as: OWNER })).body;
       check(
         JSON.stringify([back.allowed, back.denied]) === JSON.stringify([wanted.allowed, wanted.denied]),
-        `USER2's access is put back as it was before this script (${back.outcome?.kind})`,
+        `USER2's access is put back as it was before this script (${back.visibleOutcome?.kind})`,
       );
     }
   }

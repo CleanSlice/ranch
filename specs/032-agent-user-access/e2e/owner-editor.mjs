@@ -68,13 +68,13 @@ const putAccess = (userId, body) => api(`/users/${userId}/agent-access`, { metho
 const sorted = (list) => [...(list ?? [])].sort().join(',');
 
 /** The second User's access as seed.mjs leaves it: open, no entries. Restored at the end. */
-const baseline = { allowed: [], denied: [], outcome: { kind: 'all' } };
+const baseline = { allowed: [], denied: [], visibleOutcome: { kind: 'all' } };
 /** What this run found on that account: put back exactly, at the end. */
 const found = await accessOf(ids.user2);
 
 async function restore(to = baseline) {
   const now = await accessOf(ids.user2);
-  if (sorted(now.allowed) === sorted(to.allowed) && sorted(now.denied) === sorted(to.denied) && now.outcome.kind === to.outcome.kind) return true;
+  if (sorted(now.allowed) === sorted(to.allowed) && sorted(now.denied) === sorted(to.denied) && now.visibleOutcome.kind === to.visibleOutcome.kind) return true;
   const res = await putAccess(ids.user2, {
     allowed: to.allowed,
     denied: to.denied,
@@ -168,7 +168,7 @@ try {
     await shot(page, `owner-editor-pending-${width}`);
     await saveAndSettle(page);
     let stored = await accessOf(ids.user2);
-    check(sorted(stored.denied) === AGENTS.a.id && stored.allowed.length === 0 && stored.outcome.kind === 'all_except', `saved: ${AGENTS.a.name} is denied (${stored.outcome.kind})`);
+    check(sorted(stored.denied) === AGENTS.a.id && stored.allowed.length === 0 && stored.visibleOutcome.kind === 'all_except', `saved: ${AGENTS.a.name} is denied (${stored.visibleOutcome.kind})`);
     check(puts.length === 1 && puts[0].version === startVersion && puts[0].confirmOpen === undefined, 'one PUT, the whole view, with the version it was read with');
     check((await saveDisabled(page)) && (await count(page, '[data-access-pending]')) === 0, 'Save is disabled again');
 
@@ -178,7 +178,7 @@ try {
     await saveAndSettle(page);
     check((await count(page, '[data-access-confirm]')) === 0, 'limiting an account asks for no confirmation');
     stored = await accessOf(ids.user2);
-    check(sorted(stored.allowed) === AGENTS.b.id && sorted(stored.denied) === AGENTS.a.id && stored.outcome.kind === 'only', `saved: only ${AGENTS.b.name}, ${AGENTS.a.name} still denied`);
+    check(sorted(stored.allowed) === AGENTS.b.id && sorted(stored.denied) === AGENTS.a.id && stored.visibleOutcome.kind === 'only', `saved: only ${AGENTS.b.name}, ${AGENTS.a.name} still denied`);
     const reachedNow = (await api('/agents', { as: USER2 })).body;
     const reached = reachedNow.filter((a) => !a.isAdmin).map((a) => a.name).join(',');
     check(reached === AGENTS.b.name, `the second User now reads only ${AGENTS.b.name} of the agents of the lists from GET /agents (${reached})`);
@@ -208,14 +208,14 @@ try {
     await page.locator('[data-access-confirm-cancel]').click();
     await page.locator('[data-access-confirm]').waitFor({ state: 'detached', timeout: 10000 });
     stored = await accessOf(ids.user2);
-    check(stored.outcome.kind === 'only' && puts.length === before, 'Cancel saves nothing');
+    check(stored.visibleOutcome.kind === 'only' && puts.length === before, 'Cancel saves nothing');
     check((await valueOf(page, AGENTS.b)) === 'none' && !(await saveDisabled(page)), 'and the choice is still selected');
     await page.locator('[data-access-save]').click();
     await page.locator('[data-access-confirm]').waitFor({ state: 'visible', timeout: 10000 });
     await page.locator('[data-access-confirm-accept]').click();
     await until(async () => (await count(page, '[data-access-changed]')) === 0 && (await saveDisabled(page)) && (await page.locator('[data-access-save]').innerText()).trim() === 'Save access', { timeout: 10000 });
     stored = await accessOf(ids.user2);
-    check(stored.outcome.kind === 'all_except' && stored.allowed.length === 0 && puts.at(-1)?.confirmOpen === true, `confirmed: the account is open again (${stored.outcome.kind}), sent with confirmOpen`);
+    check(stored.visibleOutcome.kind === 'all_except' && stored.allowed.length === 0 && puts.at(-1)?.confirmOpen === true, `confirmed: the account is open again (${stored.visibleOutcome.kind}), sent with confirmOpen`);
     check((await textOf(page, '[data-access-outcome]')) === SENTENCES.one_denied, `the editor reads "${await textOf(page, '[data-access-outcome]')}"`);
 
     // Somebody else saves first: the editor's version is stale.
@@ -264,10 +264,10 @@ try {
     view = res.body;
     res = await putAccess(ids.user2, { allowed: [], denied: [], version: view.version });
     check(
-      res.status === 409 && res.raw?.code === 'ACCESS_OPEN_NEEDS_CONFIRM' && res.raw?.outcome?.kind === 'all',
-      `opening it without confirmOpen: 409 ACCESS_OPEN_NEEDS_CONFIRM with the outcome (${res.status} ${res.raw?.code} ${res.raw?.outcome?.kind})`,
+      res.status === 409 && res.raw?.code === 'ACCESS_OPEN_NEEDS_CONFIRM' && res.raw?.visibleOutcome?.kind === 'all',
+      `opening it without confirmOpen: 409 ACCESS_OPEN_NEEDS_CONFIRM with the outcome (${res.status} ${res.raw?.code} ${res.raw?.visibleOutcome?.kind})`,
     );
-    check((await accessOf(ids.user2)).outcome.kind === 'only', 'and nothing was saved');
+    check((await accessOf(ids.user2)).visibleOutcome.kind === 'only', 'and nothing was saved');
   }
 } finally {
   await browser.close();

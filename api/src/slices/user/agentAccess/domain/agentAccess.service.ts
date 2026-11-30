@@ -423,7 +423,7 @@ export class AgentAccessService implements IAgentReach {
           throw new AgentAccessError(
             AgentAccessErrorCodes.OpenNeedsConfirm,
             AGENT_ACCESS_REFUSALS.confirm,
-            toView(next, viewerReach, agentIds).outcome,
+            toView(next, viewerReach, agentIds).visibleOutcome,
           );
         }
 
@@ -585,8 +585,18 @@ function sameEntries(
 
 /**
  * A state as one viewer may see it: the entries inside the viewer's view,
- * the outcome with its count taken from those, and whether there is more
- * the viewer cannot see. No id of anything outside the view leaves here.
+ * what they come to there, and whether there is more the viewer cannot see.
+ * No id of anything outside the view leaves here, and no number about it.
+ *
+ * The kind is the view's, not the whole account's (CLEAN-284). They differ
+ * in one case: an open account whose every denied agent is outside the view
+ * is `all` here, since it reaches every agent the viewer can see. As
+ * `all_except` with a count of 0 it told the viewer that an agent they
+ * cannot see is denied, which is more than the flag says, and it read as
+ * "every agent except none". A limited account whose allowed agents are all
+ * outside the view stays `only` with a count of 0: among the viewer's
+ * agents it reaches none, which is what an edit by this viewer starts from,
+ * and that it has access elsewhere is what the flag already says.
  */
 export function toView(
   state: IAgentAccessState,
@@ -596,7 +606,9 @@ export function toView(
   const inView = (id: string) => viewerReach.has(id);
   const allowed = allowedOf(state).filter(inView);
   const denied = deniedOf(state).filter(inView);
-  const { kind, needsReview } = summarize(state);
+  const { kind: wholeKind, needsReview } = summarize(state);
+  const kind: AgentAccessOutcomeKinds =
+    wholeKind === 'all_except' && denied.length === 0 ? 'all' : wholeKind;
   const targetReach = new AgentReach(state);
   const hasEntriesOutsideView =
     state.entries.some((e) => !inView(e.agentId)) ||
@@ -605,7 +617,7 @@ export function toView(
     userId: state.userId,
     allowed,
     denied,
-    outcome: {
+    visibleOutcome: {
       kind,
       count:
         kind === 'only'

@@ -5230,7 +5230,8 @@ export const AgentAccessOutcomeDtoSchema = {
   type: "object",
   properties: {
     kind: {
-      description: `\`all\`: reaches every agent. \`all_except\`: every agent except \`count\` denied. \`only\`: only the \`count\` allowed. \`none\`: limited with no allowed agent left, needs review.`,
+      description:
+        "Among the agents the caller can see (every agent, for the Owner). `all`: reaches every one of them. `all_except`: every one except `count` denied. `only`: only the `count` allowed; 0 when every allowed agent is outside the view. `none`: limited with no allowed agent left anywhere, needs review. Not a statement about the whole account when `hasEntriesOutsideView` is true.",
       allOf: [
         {
           $ref: "#/components/schemas/AgentAccessOutcomeKinds",
@@ -5240,7 +5241,7 @@ export const AgentAccessOutcomeDtoSchema = {
     count: {
       type: "number",
       description:
-        "The entries behind the sentence that the caller may see: denied for `all_except`, allowed for `only`, 0 otherwise.",
+        "The entries behind `kind` that the caller can see: denied for `all_except`, allowed for `only`, 0 otherwise. Never a count of anything outside the view.",
     },
   },
   required: ["kind", "count"],
@@ -5266,16 +5267,24 @@ export const AgentAccessDtoSchema = {
         type: "string",
       },
     },
-    outcome: {
-      $ref: "#/components/schemas/AgentAccessOutcomeDto",
+    visibleOutcome: {
+      description:
+        "What the lists come to among the agents the caller can see.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAccessOutcomeDto",
+        },
+      ],
     },
     needsReview: {
       type: "boolean",
+      description:
+        "Of the whole account: limited with no allowed agent left, so it reaches no agents until somebody edits its access.",
     },
     hasEntriesOutsideView: {
       type: "boolean",
       description:
-        "True when the account has entries, or reaches agents, that the caller cannot see. No id or name of those is returned.",
+        "True when the account has entries, or reaches agents, that the caller cannot see. No id, name or number of those is returned.",
     },
     version: {
       type: "string",
@@ -5288,7 +5297,7 @@ export const AgentAccessDtoSchema = {
     "userId",
     "allowed",
     "denied",
-    "outcome",
+    "visibleOutcome",
     "needsReview",
     "hasEntriesOutsideView",
     "version",

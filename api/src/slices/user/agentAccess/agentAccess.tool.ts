@@ -3,7 +3,8 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
-  agentNotFoundAdvice,
+  ACCESS_SCOPE_NOTE,
+  accessScope,
   callerIsOperator,
   callerParty,
   CONFIRM_SENTENCE,
@@ -24,19 +25,81 @@ import {
   type IAgentAccessView,
 } from './domain';
 
-/** The four sentences of the editor, for the assistant to say. */
-export function outcomeSentence(outcome: IAgentAccessOutcome): string {
+/**
+ * What a view adds when the account has more than the caller can see
+ * (CLEAN-284). It names no agent, no id and no number, and it is the same
+ * line whatever is out of view: an allowed agent, a denied one, or an agent
+ * an open account reaches. The console's note says the same.
+ */
+export const OUTSIDE_VIEW_SENTENCE =
+  "Part of this account's access is about agents you cannot see. The " +
+  'Owner sees all of it';
+
+/**
+ * What the lists come to, as the editor says it, for the assistant to say.
+ * With nothing outside the caller's view, the four sentences of the data
+ * model, about the whole account. With something outside it, each sentence
+ * is about the agents the caller can see and says so: on 2026-11-30
+ * "Reaches only these 0" was read as "this account reaches nothing" by an
+ * Admin who could not see the agent it reached. "Needs review" is of the
+ * whole account either way.
+ */
+export function outcomeSentence(
+  outcome: IAgentAccessOutcome,
+  outsideView = false,
+): string {
+  if (!outsideView) {
+    switch (outcome.kind) {
+      case 'all':
+        return 'Reaches every agent';
+      case 'all_except':
+        return `Reaches every agent except ${outcome.count}`;
+      case 'only':
+        return `Reaches only these ${outcome.count}`;
+      default:
+        return 'Reaches no agents — needs review';
+    }
+  }
   switch (outcome.kind) {
     case 'all':
-      return 'Reaches every agent';
+      return 'Reaches every agent you can see';
     case 'all_except':
-      return `Reaches every agent except ${outcome.count}`;
+      return `Reaches every agent you can see except ${outcome.count}`;
     case 'only':
-      return `Reaches only these ${outcome.count}`;
+      return outcome.count > 0
+        ? `Reaches only these ${outcome.count} of the agents you can see`
+        : 'Reaches none of the agents you can see';
     default:
       return 'Reaches no agents — needs review';
   }
 }
+
+/** The `sentence` of a view: the outcome, and the line about the rest. */
+export function accessSentence(
+  view: Pick<IAgentAccessView, 'visibleOutcome' | 'hasEntriesOutsideView'>,
+): string {
+  const outcome = outcomeSentence(
+    view.visibleOutcome,
+    view.hasEntriesOutsideView,
+  );
+  return view.hasEntriesOutsideView
+    ? `${outcome}. ${OUTSIDE_VIEW_SENTENCE}`
+    : outcome;
+}
+
+/**
+ * The refusal of a change that names an agent the caller cannot see, or one
+ * that does not exist (CLEAN-284). The two are one answer, byte for byte, as
+ * everywhere; what is the access tools' own is that the answer says it is
+ * one of the two and that nobody can tell which. Told "Agent not found", the
+ * assistant guessed "maybe it was deleted, or the id is mistyped" about an
+ * agent that existed and was out of view. Not the shared `agentNotFound`
+ * text of `#/mcp/tooling`, which other tools' specs pin as it is.
+ */
+export const ACCESS_AGENT_UNKNOWN =
+  'An agent named in this request is not available to you or does not ' +
+  'exist, and I cannot tell which of the two. Nothing was changed. Say ' +
+  'that, and do not guess why.';
 
 const idsSchema = (what: string) =>
   z
@@ -76,13 +139,16 @@ export class AgentAccessTool implements IConditionallyListedTool {
     title: "Show a user's agent access",
     template: 'Which agents can «email» use?',
     description:
-      'Which agents one user account reaches: its allowed and denied ' +
-      'agents (id and name), what the two lists come to in a sentence, ' +
-      'whether the account needs review (its last allowed agent was ' +
-      'deleted, so it reaches none), and whether it has access the caller ' +
-      'cannot see. Only agents the caller reaches are shown. Takes the ' +
+      'Which agents one user account reaches, among the agents the caller ' +
+      'can see: its allowed and denied agents (id and name), what they ' +
+      'come to in `sentence`, and whether the account needs review (its ' +
+      'last allowed agent was deleted, so it reaches none). When ' +
+      '`hasEntriesOutsideView` is true the account also has access the ' +
+      'caller cannot see, which the Owner sees: say that, and never ' +
+      'describe the account as having no access or no agents. Takes the ' +
       'user id — list_users turns an email into one. The Owner may read ' +
-      'any account; an Admin only accounts with the User role.',
+      'any account; an Admin only accounts with the User role. ' +
+      ACCESS_SCOPE_NOTE,
     parameters: z.object({
       userId: z.string().describe('User id, e.g. user-… (list_users has them)'),
     }),
@@ -95,9 +161,9 @@ export class AgentAccessTool implements IConditionallyListedTool {
     requireOperator(httpRequest);
     try {
       const view = await this.access.view(editorOf(httpRequest), userId);
-      return ok(await this.present(view));
+      return ok(await this.present(view, httpRequest));
     } catch (e) {
-      return this.refusal(e, httpRequest, userId);
+      return this.refusal(e, userId);
     }
   }
 
@@ -121,7 +187,8 @@ export class AgentAccessTool implements IConditionallyListedTool {
       'after a yes. The Owner may change Admins and Users; an Admin only ' +
       'Users, only with agents the Admin reaches, and never so that the ' +
       'user reaches an agent the Admin does not. Nobody changes the ' +
-      "Owner's access or their own. " +
+      "Owner's access or their own. An agent the caller cannot see is " +
+      'answered as one that does not exist, in one sentence: repeat it. ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       userId: z.string().describe('User id (list_users has them)'),
@@ -157,7 +224,7 @@ export class AgentAccessTool implements IConditionallyListedTool {
         // below is where they were told it would.
         { confirmOpen: true, dryRun: !confirmed },
       );
-      const access = await this.present(result.view);
+      const access = await this.present(result.view, httpRequest);
       if (!confirmed) {
         return ok({
           changed: false,
@@ -179,15 +246,20 @@ export class AgentAccessTool implements IConditionallyListedTool {
       }
       return ok({ changed: result.saved, access });
     } catch (e) {
-      return this.refusal(e, httpRequest, userId);
+      return this.refusal(e, userId);
     }
   }
 
-  /** The view with a name next to each id and the outcome as a sentence. */
-  private async present(view: IAgentAccessView) {
-    const [user, agents] = await Promise.all([
+  /**
+   * The view with a name next to each id and the outcome as a sentence, and
+   * `scope` when the caller's own lists narrow what they see (CLEAN-268):
+   * the lists shown are then the part inside the caller's view.
+   */
+  private async present(view: IAgentAccessView, httpRequest: Request) {
+    const [user, agents, reach] = await Promise.all([
       this.users.findById(view.userId),
       this.agents.findAll(),
+      this.access.reachableIds(callerParty(httpRequest)),
     ]);
     const names = new Map(agents.map((a) => [a.id, a.name]));
     const named = (ids: string[]) =>
@@ -197,25 +269,22 @@ export class AgentAccessTool implements IConditionallyListedTool {
       email: user?.email ?? null,
       allowed: named(view.allowed),
       denied: named(view.denied),
-      outcome: view.outcome,
-      sentence: outcomeSentence(view.outcome),
+      visibleOutcome: view.visibleOutcome,
+      sentence: accessSentence(view),
       needsReview: view.needsReview,
       hasEntriesOutsideView: view.hasEntriesOutsideView,
+      ...accessScope(reach),
     };
   }
 
   /** A refusal of the service as a tool error, in the same sentence. */
-  private refusal(
-    e: unknown,
-    httpRequest: Request,
-    userId: string,
-  ): ToolResult {
+  private refusal(e: unknown, userId: string): ToolResult {
     if (!(e instanceof AgentAccessError)) throw e;
     if (e.code === AgentAccessErrorCodes.UserNotFound) {
       return err(`User ${userId} not found — call list_users to find the id`);
     }
     if (e.code === AgentAccessErrorCodes.AgentNotFound) {
-      return err(`${e.message} — ${agentNotFoundAdvice(httpRequest)}`);
+      return err(ACCESS_AGENT_UNKNOWN);
     }
     return err(e.message);
   }

@@ -8,11 +8,13 @@ import { outcomeSentence, type IAccessOutcome } from '#agentAccess/utils/outcome
  */
 const props = defineProps<{
   outcome: IAccessOutcome;
+  /** The account has access the viewer cannot see: the sentence says "you can see". */
+  outsideView?: boolean;
   /** The sentence is about unsaved choices. */
   pending?: boolean;
 }>();
 
-const sentence = computed(() => outcomeSentence(props.outcome));
+const sentence = computed(() => outcomeSentence(props.outcome, props.outsideView));
 const tone = computed(() => {
   if (props.outcome.kind === 'none') return 'text-amber-700 dark:text-amber-400';
   return 'text-foreground';

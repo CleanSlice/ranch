@@ -49,7 +49,7 @@ describe('the ceiling', () => {
     expect(view.allowed).toEqual(['A']);
     expect(view.denied).toEqual([]);
     // The count is of what the Admin sees; that there is more is said, not shown.
-    expect(view.outcome).toEqual({ kind: 'only', count: 1 });
+    expect(view.visibleOutcome).toEqual({ kind: 'only', count: 1 });
     expect(view.hasEntriesOutsideView).toBe(true);
     expect(JSON.stringify(view)).not.toContain('"C"');
 
@@ -65,7 +65,7 @@ describe('the ceiling', () => {
     expect(view).toMatchObject({
       allowed: [],
       denied: [],
-      outcome: { kind: 'all', count: 0 },
+      visibleOutcome: { kind: 'all', count: 0 },
       hasEntriesOutsideView: true,
     });
   });
@@ -172,7 +172,7 @@ describe('the ceiling', () => {
       allowed: [],
       denied: [],
     });
-    expect(view.outcome).toEqual({ kind: 'only', count: 0 });
+    expect(view.visibleOutcome).toEqual({ kind: 'only', count: 0 });
     expect(await service.reaches(person(USER), 'C')).toBe(true);
     expect(await service.reaches(person(USER), 'A')).toBe(false);
 
@@ -191,7 +191,7 @@ describe('the ceiling', () => {
       { allowed: [], denied: [] },
       { confirmOpen: true },
     );
-    expect(view.outcome.kind).toBe('all');
+    expect(view.visibleOutcome.kind).toBe('all');
     expect(view.hasEntriesOutsideView).toBe(false);
   });
 

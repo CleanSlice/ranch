@@ -266,7 +266,7 @@ describe('AgentAccessService.replace as the Owner', () => {
       userId: USER.id,
       allowed: ['A', 'B'],
       denied: ['C'],
-      outcome: { kind: 'only', count: 2 },
+      visibleOutcome: { kind: 'only', count: 2 },
       needsReview: false,
       hasEntriesOutsideView: false,
     });
@@ -338,7 +338,7 @@ describe('AgentAccessService.replace as the Owner', () => {
     expect(caught).toBeInstanceOf(AgentAccessError);
     expect((caught as AgentAccessError).code).toBe('ACCESS_OPEN_NEEDS_CONFIRM');
     // The refusal carries what the change would come to.
-    expect((caught as AgentAccessError).outcome).toEqual({
+    expect((caught as AgentAccessError).visibleOutcome).toEqual({
       kind: 'all_except',
       count: 1,
     });
@@ -351,7 +351,7 @@ describe('AgentAccessService.replace as the Owner', () => {
       { confirmOpen: true },
     );
     expect(opens).toBe(true);
-    expect(view.outcome).toEqual({ kind: 'all_except', count: 1 });
+    expect(view.visibleOutcome).toEqual({ kind: 'all_except', count: 1 });
     expect(await service.reaches(person(USER), 'C')).toBe(true);
   });
 
@@ -407,7 +407,7 @@ describe('AgentAccessService.replace as the Owner', () => {
       { dryRun: true },
     );
     expect(dry.saved).toBe(false);
-    expect(dry.view.outcome).toEqual({ kind: 'only', count: 1 });
+    expect(dry.view.visibleOutcome).toEqual({ kind: 'only', count: 1 });
     expect(await service.reaches(person(USER), 'B')).toBe(true);
   });
 
@@ -650,7 +650,7 @@ describe('AgentAccessService: the assistant is set apart from the lists', () => 
     });
     const view = await service.view(person(OWNER), ADMIN.id);
     expect([...view.allowed, ...view.denied]).not.toContain('R');
-    expect(view.outcome).toEqual({ kind: 'only', count: 1 });
+    expect(view.visibleOutcome).toEqual({ kind: 'only', count: 1 });
   });
 
   it.each([

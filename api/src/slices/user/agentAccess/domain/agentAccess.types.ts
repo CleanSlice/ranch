@@ -35,10 +35,23 @@ export interface IAgentAccessState {
 
 export type AgentAccessOutcomeKinds = 'all' | 'all_except' | 'only' | 'none';
 
-/** What the lists come to, in the four sentences of the editor. */
+/**
+ * What the lists come to AMONG THE AGENTS THE VIEWER CAN SEE (CLEAN-284).
+ * For the Owner that is the whole account; for an Admin it is the part
+ * inside their view, and `hasEntriesOutsideView` says there is more. To a
+ * viewer who cannot see all of the account, neither field is a statement
+ * about all of it:
+ *
+ *   all         reaches every agent the viewer can see
+ *   all_except  every agent the viewer can see except `count` of them
+ *   only        only `count` of the agents the viewer can see; 0 when every
+ *               allowed agent is outside the view
+ *   none        limited with no allowed agent anywhere: needs review, which
+ *               is true of the whole account
+ */
 export interface IAgentAccessOutcome {
   kind: AgentAccessOutcomeKinds;
-  /** Entries behind the sentence that the viewer may see; 0 for all / none. */
+  /** Entries behind the kind that the viewer can see; 0 for all / none. */
   count: number;
 }
 
@@ -53,8 +66,14 @@ export interface IAgentAccessView {
   userId: string;
   allowed: string[];
   denied: string[];
-  outcome: IAgentAccessOutcome;
+  /** What the lists come to among the agents the viewer can see. */
+  visibleOutcome: IAgentAccessOutcome;
+  /** Of the whole account: limited with no allowed agent left. */
   needsReview: boolean;
+  /**
+   * The account has entries, or reaches agents, that the viewer cannot see.
+   * Nothing more about them: no id, no name, no number.
+   */
   hasEntriesOutsideView: boolean;
   /** The row's `updatedAt`, ISO; null for an account never edited. */
   version: string | null;
@@ -346,8 +365,11 @@ export class AgentAccessError extends Error {
   constructor(
     readonly code: AgentAccessErrorCodeTypes,
     message: string,
-    /** For ACCESS_OPEN_NEEDS_CONFIRM: what the change would come to. */
-    readonly outcome?: IAgentAccessOutcome,
+    /**
+     * For ACCESS_OPEN_NEEDS_CONFIRM: what the change would come to, among
+     * the agents the editor can see.
+     */
+    readonly visibleOutcome?: IAgentAccessOutcome,
   ) {
     super(message);
     this.name = 'AgentAccessError';

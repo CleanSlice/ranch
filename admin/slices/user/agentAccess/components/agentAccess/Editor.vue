@@ -137,7 +137,7 @@ const outcome = computed<IAccessOutcome | null>(() => {
   if (!access.value) return null;
   return dirty.value && prediction.value
     ? prediction.value.outcome
-    : access.value.outcome;
+    : access.value.visibleOutcome;
 });
 
 const saving = ref(false);
@@ -195,7 +195,7 @@ async function save(confirmed = false) {
   } catch (err) {
     const refusal = asAgentAccessRefusal(err);
     if (refusal?.code === AgentAccessRefusalCodes.OpenNeedsConfirm && !confirmed) {
-      askToOpen(refusal.message, refusal.outcome);
+      askToOpen(refusal.message, refusal.visibleOutcome);
     } else {
       saveError.value = shownError(err);
       if (refusal?.code === AgentAccessRefusalCodes.Changed) {
@@ -288,7 +288,12 @@ function onConfirm() {
           </Button>
         </div>
 
-        <AgentAccessOutcome v-if="outcome" :outcome="outcome" :pending="dirty" />
+        <AgentAccessOutcome
+          v-if="outcome"
+          :outcome="outcome"
+          :outside-view="access.hasEntriesOutsideView"
+          :pending="dirty"
+        />
 
         <p
           v-if="access.hasEntriesOutsideView"
@@ -383,7 +388,7 @@ function onConfirm() {
               {{ confirmMessage }}
             </AlertDialogDescription>
             <p v-if="confirmOutcome" class="text-sm font-medium" data-access-confirm-outcome>
-              {{ outcomeSentence(confirmOutcome) }}
+              {{ outcomeSentence(confirmOutcome, access?.hasEntriesOutsideView) }}
             </p>
           </div>
           <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

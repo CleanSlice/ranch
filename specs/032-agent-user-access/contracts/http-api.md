@@ -24,7 +24,7 @@ each user (kinds in the data model). The Owner's row carries `kind: 'all'`.
   "userId": "…",
   "allowed": ["agent-id", "…"],
   "denied": ["agent-id"],
-  "outcome": { "kind": "only", "count": 2 },
+  "visibleOutcome": { "kind": "only", "count": 2 },
   "needsReview": false,
   "hasEntriesOutsideView": false,
   "version": "2026-11-17T10:00:00.000Z"
@@ -33,7 +33,13 @@ each user (kinds in the data model). The Owner's row carries `kind: 'all'`.
 
 `allowed` and `denied` hold only agents the caller reaches.
 `hasEntriesOutsideView` is true when the target has entries, or reaches
-agents, that the caller cannot see; no id or name of those is returned.
+agents, that the caller cannot see; no id, name or number of those is
+returned. `visibleOutcome` is what the lists come to among the agents the
+caller can see (CLEAN-284; it was `outcome`): the whole account for the
+Owner, never a statement about the whole account to a caller for whom
+`hasEntriesOutsideView` is true. Its `kind` is the view's: an open account
+whose only denied agents are outside the view is `all`, not `all_except`
+with a count of 0. `needsReview` is of the whole account.
 `version` is null for an account never edited.
 
 ### `PUT` body
@@ -137,8 +143,8 @@ Where the code differs from the text above, and why.
 - **`UserDto.agentAccess` is optional in the schema**: present on the
   `/users` routes, absent on the session routes that reuse `UserDto`
   (`/auth/me`, login), so a User is not told what their lists come to.
-- **`ACCESS_OPEN_NEEDS_CONFIRM`** carries `outcome` next to `code` and
-  `message`.
+- **`ACCESS_OPEN_NEEDS_CONFIRM`** carries `visibleOutcome` next to `code`
+  and `message`.
 - **Order of refusals**: not editable, then the version, then overlap and
   unknown agents, then the ceiling, then the confirmation.
 - **`list_agents` and `get_agent` are `reader`**, a new audience: a

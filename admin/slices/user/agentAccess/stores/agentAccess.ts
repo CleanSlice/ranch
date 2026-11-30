@@ -27,10 +27,21 @@ export const useAgentAccessStore = defineStore('agentAccess', () => {
   // What the lists come to is also the mark on the user list. It is one
   // fact, so it is written into the user's own record (the user store), not
   // kept here for the list to prefer.
+  //
+  // The mark is of the whole account; what the editor reads is of the agents
+  // the viewer can see (CLEAN-284). The two are the same kind but in one
+  // case: `all` with more outside the view, which is `all` or `all_except`
+  // for the whole account. That one is not guessed: the account is read
+  // again, and its own route carries the mark.
   function markUser(access: IAgentAccessData) {
-    useUserStore().patch(access.userId, {
+    const users = useUserStore();
+    if (access.visibleOutcome.kind === 'all' && access.hasEntriesOutsideView) {
+      void users.fetchById(access.userId).catch(() => undefined);
+      return;
+    }
+    users.patch(access.userId, {
       agentAccess: {
-        kind: access.outcome.kind as AgentAccessKindTypes,
+        kind: access.visibleOutcome.kind as AgentAccessKindTypes,
         needsReview: access.needsReview,
       },
     });

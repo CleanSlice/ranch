@@ -8,9 +8,9 @@ Admin's: those show one line saying who manages this access.
 
 | Part | Behaviour | Hook for e2e |
 |------|-----------|--------------|
-| Outcome sentence | one of the four in [data-model.md](../data-model.md), recomputed as rows change, before saving | `data-access-outcome="all\|all_except\|only\|none"` |
+| Outcome sentence | one of the four in [data-model.md](../data-model.md), recomputed as rows change, before saving; with `hasEntriesOutsideView`, the "you can see" form of it (CLEAN-284) | `data-access-outcome="all\|all_except\|only\|none"` |
 | Review banner | shown when `needsReview`: "The last allowed agent was deleted. This account reaches no agents until you choose." | `data-access-review` |
-| Outside-view note | shown to an Admin when `hasEntriesOutsideView`: "This account also has access you cannot manage." | `data-access-outside` |
+| Outside-view note | shown to an Admin when `hasEntriesOutsideView`: "Part of this account's access is about agents you cannot see. The Owner sees all of it." The same line the assistant adds; no agent and no number (CLEAN-284) | `data-access-outside` |
 | Search | filters rows by agent name; shown above six agents, as `BindingPicker` does | |
 | Row | agent name and status, and one three-way choice: Default, Allowed, Denied | `data-access-row="<agentId>"`, `data-access-choice="none\|allowed\|denied"` |
 | Save | disabled until something changed; sends the whole view | `data-access-save` |
@@ -22,7 +22,9 @@ screen. On `ACCESS_CHANGED` the editor reloads the access and says someone
 else changed it.
 
 User list (`/users`): a badge per row, "Restricted" when the outcome is not
-`all`, "Needs review" when `needsReview`. `data-user-access="<kind>"`.
+`all`, "Needs review" when `needsReview`. `data-user-access="<kind>"`. The
+badges are of the whole account, for every viewer: both are true of it, and
+neither names an agent or a number.
 
 Admin strings are English literals. Agent status is shown through the
 existing status label; nothing here formats a date or a number outside

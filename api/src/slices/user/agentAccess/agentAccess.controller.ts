@@ -68,7 +68,10 @@ export function agentAccessErrorToHttp(err: unknown): never {
     case AgentAccessErrorCodes.UserNotFound:
       throw new NotFoundException(err.message);
     case AgentAccessErrorCodes.OpenNeedsConfirm:
-      throw new ConflictException({ ...body, outcome: err.outcome });
+      throw new ConflictException({
+        ...body,
+        visibleOutcome: err.visibleOutcome,
+      });
     default:
       throw new ConflictException(body);
   }
@@ -96,7 +99,8 @@ export class AgentAccessController {
     summary:
       "One account's agent access as the caller may see it: the allowed " +
       'and denied agents among the ones the caller reaches, what the lists ' +
-      'come to, and whether there is more the caller cannot see. Owner: any ' +
+      'come to among those, and whether there is more the caller cannot ' +
+      'see (never what, nor how much). Owner: any ' +
       'account. Admin: accounts with the User role.',
   })
   @ApiOkResponse({ type: AgentAccessDto })
@@ -146,7 +150,8 @@ export class AgentAccessController {
       '`ACCESS_EXCEEDS_CEILING`: an Admin would open agents they do not ' +
       'reach. `ACCESS_OPEN_NEEDS_CONFIRM`: the change turns a limited ' +
       'account into an open one and `confirmOpen` is not true; carries the ' +
-      'resulting `outcome`. `ACCESS_CHANGED`: `version` is not current.',
+      'resulting `visibleOutcome`. `ACCESS_CHANGED`: `version` is not ' +
+      'current.',
   })
   async set(
     @Param('id') id: string,

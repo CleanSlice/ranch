@@ -63,7 +63,7 @@ describe('AgentAccessController', () => {
       userId: USER.id,
       allowed: [],
       denied: [],
-      outcome: { kind: 'all', count: 0 },
+      visibleOutcome: { kind: 'all', count: 0 },
       needsReview: false,
       hasEntriesOutsideView: false,
       version: null,
@@ -76,7 +76,7 @@ describe('AgentAccessController', () => {
     expect(saved).toMatchObject({
       allowed: ['A'],
       denied: ['B'],
-      outcome: { kind: 'only', count: 1 },
+      visibleOutcome: { kind: 'only', count: 1 },
     });
     expect(saved.version).toEqual(expect.any(String));
     expect(await controller.get(USER.id, as(OWNER))).toEqual(saved);
@@ -122,7 +122,7 @@ describe('AgentAccessController', () => {
     await expect(controller.get(USER.id, as(ADMIN))).resolves.toBeDefined();
     await expect(controller.get(ADMIN.id, as(OWNER))).resolves.toBeDefined();
     // The Owner's own row: every agent, whatever lists were left behind.
-    expect((await controller.get(OWNER.id, as(OWNER))).outcome).toEqual({
+    expect((await controller.get(OWNER.id, as(OWNER))).visibleOutcome).toEqual({
       kind: 'all',
       count: 0,
     });
@@ -182,7 +182,7 @@ describe('AgentAccessController', () => {
     expect(answer.status).toBe(409);
     expect(answer.body).toMatchObject({
       code: 'ACCESS_OPEN_NEEDS_CONFIRM',
-      outcome: { kind: 'all_except', count: 1 },
+      visibleOutcome: { kind: 'all_except', count: 1 },
     });
     // Nothing was saved by the refusal.
     expect((await controller.get(USER.id, as(OWNER))).version).toBe(version);
@@ -192,7 +192,7 @@ describe('AgentAccessController', () => {
       body([], ['B'], version, true),
       as(OWNER),
     );
-    expect(saved.outcome).toEqual({ kind: 'all_except', count: 1 });
+    expect(saved.visibleOutcome).toEqual({ kind: 'all_except', count: 1 });
   });
 
   it('409 ACCESS_CHANGED: the version is not the current one', async () => {

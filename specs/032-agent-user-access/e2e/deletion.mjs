@@ -56,13 +56,13 @@ const accessOf = async () => (await api(`/users/${user2}/agent-access`, { as: OW
 const putAccess = (body) => api(`/users/${user2}/agent-access`, { method: 'PUT', as: OWNER, body });
 const sorted = (list) => [...(list ?? [])].sort().join(',');
 /** The second User's access as seed.mjs leaves it: open, no entries. Restored at the end. */
-const baseline = { allowed: [], denied: [], outcome: { kind: 'all' } };
+const baseline = { allowed: [], denied: [], visibleOutcome: { kind: 'all' } };
 /** What this run found on that account: put back exactly, at the end. */
 const found = await accessOf();
 
 async function restore(to = baseline) {
   const now = await accessOf();
-  if (sorted(now.allowed) === sorted(to.allowed) && sorted(now.denied) === sorted(to.denied) && now.outcome.kind === to.outcome.kind) return true;
+  if (sorted(now.allowed) === sorted(to.allowed) && sorted(now.denied) === sorted(to.denied) && now.visibleOutcome.kind === to.visibleOutcome.kind) return true;
   const res = await putAccess({ allowed: to.allowed, denied: to.denied, version: now.version, confirmOpen: true });
   return res.status === 200;
 }
@@ -125,7 +125,7 @@ try {
 
     let view = await accessOf();
     let res = await putAccess({ allowed: [first.id], denied: [], version: view.version });
-    check(res.status === 200 && res.body?.outcome?.kind === 'only', `the second User is limited to ${first.name}`);
+    check(res.status === 200 && res.body?.visibleOutcome?.kind === 'only', `the second User is limited to ${first.name}`);
 
     const { context, page, problems } = await watchedPage(browser, { width, height });
     await loginAs(page, OWNER, ADMIN);
@@ -153,7 +153,7 @@ try {
     res = await api(`/agents/${first.id}`, { method: 'DELETE', as: OWNER });
     check(res.status < 300, `${first.name} is deleted (${res.status})`);
     view = await accessOf();
-    check(view.outcome.kind === 'none' && view.needsReview === true && view.allowed.length === 0, `the account did not open: ${view.outcome.kind}, needs review`);
+    check(view.visibleOutcome.kind === 'none' && view.needsReview === true && view.allowed.length === 0, `the account did not open: ${view.visibleOutcome.kind}, needs review`);
     const reached = (await api('/agents', { as: USER2 })).body;
     // The assistant is no agent of the lists (CLEAN-240): it stays, by its
     // own switch, whatever the lists hold.
@@ -181,7 +181,7 @@ try {
     await until(async () => (await count(page, '[data-access-review]')) === 0 && (await page.locator('[data-access-save]').isDisabled()) && (await page.locator('[data-access-save]').innerText()).trim() === 'Save access', { timeout: 10000 });
     check((await count(page, '[data-access-confirm]')) === 0 && (await count(page, '[data-access-error]')) === 0, 'saved without a confirmation and without a refusal');
     view = await accessOf();
-    check(view.outcome.kind === 'only' && sorted(view.allowed) === AGENTS.b.id && view.needsReview === false, `the account reaches only ${AGENTS.b.name}, and no longer needs review`);
+    check(view.visibleOutcome.kind === 'only' && sorted(view.allowed) === AGENTS.b.id && view.needsReview === false, `the account reaches only ${AGENTS.b.name}, and no longer needs review`);
     check((await count(page, '[data-access-review]')) === 0, 'the banner is gone');
     mark = await listMark(page);
     check(mark.kind === 'only' && mark.text === 'Restricted', `the list marks it "Restricted" only ("${mark.text}")`);
@@ -196,13 +196,13 @@ try {
     await page.locator('[data-access-open]').click();
     await page.locator('[data-access-confirm]').waitFor({ state: 'visible', timeout: 10000 });
     check((await textOf(page, '[data-access-confirm]')).includes(CONFIRM_TEXT), `which is confirmed first: "${CONFIRM_TEXT}"`);
-    check((await accessOf()).outcome.kind === 'none', 'nothing is saved before the confirmation');
+    check((await accessOf()).visibleOutcome.kind === 'none', 'nothing is saved before the confirmation');
     await sleep(400);
     await shot(page, `deletion-confirm-${width}`);
     await page.locator('[data-access-confirm-accept]').click();
     await until(async () => (await count(page, '[data-access-review]')) === 0, { timeout: 10000 });
     view = await accessOf();
-    check(view.outcome.kind === 'all' && view.needsReview === false, `confirmed: the account reaches every agent (${view.outcome.kind})`);
+    check(view.visibleOutcome.kind === 'all' && view.needsReview === false, `confirmed: the account reaches every agent (${view.visibleOutcome.kind})`);
     check((await outcomeKind(page)) === 'all' && (await count(page, '[data-access-error]')) === 0, 'and the editor says so');
     mark = await listMark(page);
     check(mark.kind === 'all' && mark.text === '', 'the list shows no mark');

@@ -1,4 +1,9 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Inject,
+  Injectable,
+  forwardRef,
+} from '@nestjs/common';
 import { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
@@ -18,7 +23,6 @@ import { IAuthTokenPayload } from '#/user/auth/domain';
 import { callerAgentId, err } from '#/mcp/tooling';
 import {
   FileProposalService,
-  IFileGateway,
   IMPORT_MAX_ARCHIVE_BYTES,
   IMPORT_MAX_FILES,
   IMPORT_MAX_FILE_BYTES,
@@ -29,6 +33,7 @@ import {
   RANGE_BYTES,
   SyncGuardService,
   WorkspaceArchiveService,
+  WorkspaceFiles,
   buildFilesZip,
   expectedEtags,
   isZipSignature,
@@ -89,7 +94,9 @@ export class FileTool implements IConditionallyListedTool {
   constructor(
     @Inject(forwardRef(() => IAgentGateway))
     private readonly agents: IAgentGateway,
-    private readonly files: IFileGateway,
+    // Not the raw gateway (RANCH-8): secret stores are write-only here,
+    // for every caller, the Owner and the assistant included.
+    private readonly files: WorkspaceFiles,
     @Inject(forwardRef(() => IBridleGateway))
     private readonly bridle: IBridleGateway,
     private readonly syncGuard: SyncGuardService,
@@ -120,7 +127,9 @@ export class FileTool implements IConditionallyListedTool {
     description:
       'Files stored for an agent (path, size, kind, editable, updated). Use ' +
       '`prefix` to narrow (for example `skills/`). Binary files can be listed ' +
-      'and exported, not read. Resolve the agent id with list_agents first.',
+      'and exported, not read. Files that hold stored secrets (the agent’s ' +
+      'secrets, its channel settings, saved browser sessions) are write-only ' +
+      'and never listed. Resolve the agent id with list_agents first.',
     parameters: z.object({
       agentId: z.string(),
       prefix: z
@@ -167,7 +176,9 @@ export class FileTool implements IConditionallyListedTool {
     description:
       'Reads a text file in slices of up to 512 KB; the result carries ' +
       '`nextOffset` when more remains — pass it as `offset` to continue. ' +
-      'Binary files are refused: offer export_agent_files instead.',
+      'Binary files are refused: offer export_agent_files instead. A file ' +
+      'that holds stored secrets is refused for everybody: secrets are ' +
+      'write-only, set them with the secret and channel tools.',
     parameters: z.object({
       agentId: z.string(),
       path: z.string().describe('Relative path, e.g. agent.config.json'),
@@ -823,10 +834,16 @@ export class FileTool implements IConditionallyListedTool {
     if (refusal) return refusal;
 
     let deleted = 1;
-    if (args.recursive) {
-      deleted = await this.files.deletePrefix(args.agentId, args.path);
-    } else {
-      await this.files.delete(args.agentId, args.path);
+    try {
+      if (args.recursive) {
+        deleted = await this.files.deletePrefix(args.agentId, args.path);
+      } else {
+        await this.files.delete(args.agentId, args.path);
+      }
+    } catch (e) {
+      // A secret store is write-only (RANCH-8): say so, as the route does.
+      if (e instanceof ForbiddenException) return err(e.message);
+      throw e;
     }
 
     return ok({
@@ -931,7 +948,8 @@ export class FileTool implements IConditionallyListedTool {
       'runtime state) as a zip — the safety net before a destructive change. ' +
       'The zip cannot travel through the chat: the result gives the console ' +
       'path to open (it needs the person’s login) and how many files the ' +
-      'archive will hold. Resolve the agent id with list_agents first.',
+      'archive will hold. Stored secrets are write-only and not exported. ' +
+      'Resolve the agent id with list_agents first.',
     parameters: z.object({ agentId: z.string() }),
   })
   async exportAgentFiles(

@@ -36,7 +36,7 @@ import {
 } from '@nestjs/swagger';
 import { randomUUID } from 'crypto';
 import { IAgentGateway } from '#/agent/agent/domain';
-import { IFileGateway } from './domain/file.gateway';
+import { WorkspaceFiles } from './domain/workspaceFiles';
 import {
   IMPORT_MAX_ARCHIVE_BYTES,
   IMPORT_MAX_FILES,
@@ -93,7 +93,8 @@ export class FileImportController {
   constructor(
     @Inject(forwardRef(() => IAgentGateway))
     private readonly agentGateway: IAgentGateway,
-    private readonly fileGateway: IFileGateway,
+    // Not the raw gateway (RANCH-8): secret stores are write-only here.
+    private readonly fileGateway: WorkspaceFiles,
     private readonly archives: WorkspaceArchiveService,
   ) {}
 

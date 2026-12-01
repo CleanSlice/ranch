@@ -1,7 +1,12 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { OPEN_LINK_TTL_SEC } from './file.limits';
 import type { FileKind } from './fileKind';
+import { SECRET_STORE_REFUSAL, isSecretStorePath } from './secretStorePaths';
 
 export interface IOpenLinkClaims {
   agentId: string;
@@ -10,6 +15,8 @@ export interface IOpenLinkClaims {
 }
 
 const SUBJECT = 'open-link';
+/** What the token is for (RANCH-8): one file, never a sign-in or a chat. */
+const TYP = 'open-link';
 
 /**
  * "Open full" links (CLEAN-112, research R3): a short-lived token that names
@@ -26,9 +33,14 @@ export class OpenLinkService {
     path: string,
     kind: FileKind,
   ): { token: string; expiresAt: Date } {
+    // No link is ever signed for a secret store (RANCH-8); the raw route
+    // refuses one from before the change as well.
+    if (isSecretStorePath(path)) {
+      throw new ForbiddenException(SECRET_STORE_REFUSAL);
+    }
     const expiresAt = new Date(Date.now() + OPEN_LINK_TTL_SEC * 1000);
     const token = this.jwt.sign(
-      { sub: SUBJECT, agentId, path, kind },
+      { sub: SUBJECT, typ: TYP, agentId, path, kind },
       { expiresIn: OPEN_LINK_TTL_SEC },
     );
     return { token, expiresAt };
@@ -43,6 +55,8 @@ export class OpenLinkService {
     }
     if (
       payload.sub !== SUBJECT ||
+      // Its own `typ`, or none on a link from before RANCH-8.
+      (payload.typ !== undefined && payload.typ !== TYP) ||
       typeof payload.agentId !== 'string' ||
       typeof payload.path !== 'string'
     ) {

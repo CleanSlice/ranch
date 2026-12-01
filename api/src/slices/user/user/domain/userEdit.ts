@@ -21,6 +21,12 @@ export const USER_EDIT_REFUSALS = {
     'You cannot change the status of your own account. Ask the Owner, or ' +
     'another administrator, to do it.',
   notAllowed: 'Your account cannot change other accounts.',
+  // RANCH-8 (FR-003): a limited Admin who set the password of a wider
+  // account would sign in as it and reach agents they cannot. Names no
+  // agent and no count.
+  reachesBeyond:
+    'This account reaches agents outside your view, so you cannot change ' +
+    'its password or sign-in email. Ask the Owner.',
 } as const;
 
 /**

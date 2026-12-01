@@ -38,15 +38,21 @@ describe('clientIdFromJwtPayload', () => {
   // Owner wrote and a message sent during a turn joined it with the power of
   // whoever started it.
   it('gives the Owner the conversation the administrators shared, and every Admin their own', () => {
-    expect(clientIdFromJwtPayload({ sub: 'u1', roles: ['Owner'] })).toEqual({
+    expect(
+      clientIdFromJwtPayload({ sub: 'u1', sid: 's', roles: ['Owner'] }),
+    ).toEqual({
       clientId: 'admin',
       isAdmin: true,
     });
-    expect(clientIdFromJwtPayload({ sub: 'u2', roles: ['Admin'] })).toEqual({
+    expect(
+      clientIdFromJwtPayload({ sub: 'u2', sid: 's', roles: ['Admin'] }),
+    ).toEqual({
       clientId: 'u2',
       isAdmin: true,
     });
-    expect(clientIdFromJwtPayload({ sub: 'u3', roles: ['Admin'] })).toEqual({
+    expect(
+      clientIdFromJwtPayload({ sub: 'u3', sid: 's', roles: ['Admin'] }),
+    ).toEqual({
       clientId: 'u3',
       isAdmin: true,
     });
@@ -54,27 +60,30 @@ describe('clientIdFromJwtPayload', () => {
 
   it('an Admin token with no sub proves nobody in particular, and is unusable', () => {
     expect(clientIdFromJwtPayload({ roles: ['Admin'] })).toBeNull();
-    expect(clientIdFromJwtPayload({ sub: '', roles: ['Admin'] })).toBeNull();
+    expect(
+      clientIdFromJwtPayload({ sub: '', sid: 's', roles: ['Admin'] }),
+    ).toBeNull();
   });
 
   it('an Admin never becomes the Owner’s client by naming themselves so', () => {
     expect(
-      clientIdFromJwtPayload({ sub: 'admin', roles: ['Admin'] }),
+      clientIdFromJwtPayload({ sub: 'admin', sid: 's', roles: ['Admin'] }),
     ).toBeNull();
   });
 
   it('uses the sub for everyone else', () => {
-    expect(clientIdFromJwtPayload({ sub: 'u1', roles: ['User'] })).toEqual({
+    expect(
+      clientIdFromJwtPayload({ sub: 'u1', sid: 's', roles: ['User'] }),
+    ).toEqual({
       clientId: 'u1',
       isAdmin: false,
     });
   });
 
-  it('admits an admin token that carries no sub', () => {
-    expect(clientIdFromJwtPayload({ roles: ['Owner'] })).toEqual({
-      clientId: 'admin',
-      isAdmin: true,
-    });
+  // RANCH-8: a person is a console session, which names its person.
+  it('refuses an admin token that carries no sub, or no session id', () => {
+    expect(clientIdFromJwtPayload({ sid: 's', roles: ['Owner'] })).toBeNull();
+    expect(clientIdFromJwtPayload({ sub: 'u1', roles: ['Owner'] })).toBeNull();
   });
 
   it('never reads an agent’s service token as an administrator (CLEAN-232)', () => {
@@ -87,12 +96,16 @@ describe('clientIdFromJwtPayload', () => {
     }
     // Its own client: not the shared one, and not another agent's.
     expect(
-      clientIdFromJwtPayload({ sub: 'agent:other', roles: ['Owner'] })
+      clientIdFromJwtPayload({ sub: 'agent:other', sid: 's', roles: ['Owner'] })
         ?.clientId,
     ).toBe('agent:other');
     // A person whose id merely contains the word is still a person.
     expect(
-      clientIdFromJwtPayload({ sub: 'user-agent:1', roles: ['Owner'] }),
+      clientIdFromJwtPayload({
+        sub: 'user-agent:1',
+        sid: 's',
+        roles: ['Owner'],
+      }),
     ).toEqual({ clientId: 'admin', isAdmin: true });
   });
 
@@ -268,7 +281,9 @@ describe('reserved client ids (CLEAN-232)', () => {
   });
 
   it('an admin is still `admin`, whatever the sub says', () => {
-    expect(clientIdFromJwtPayload({ sub: 'cron', roles: ['Owner'] })).toEqual({
+    expect(
+      clientIdFromJwtPayload({ sub: 'cron', sid: 's', roles: ['Owner'] }),
+    ).toEqual({
       clientId: 'admin',
       isAdmin: true,
     });

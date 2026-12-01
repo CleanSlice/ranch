@@ -30,7 +30,11 @@ export class AssistantAccessMapper {
   }
 
   toAccount(row: AssistantAccountAccess): IAssistantAccountData {
-    return { userId: row.userId, ...this.toSetting(row) };
+    return {
+      userId: row.userId,
+      ...this.toSetting(row),
+      grantedById: row.grantedById ?? null,
+    };
   }
 
   /**

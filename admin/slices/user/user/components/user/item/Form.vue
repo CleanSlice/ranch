@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { IconAlertTriangle } from '@tabler/icons-vue';
 import {
   ASSIGNABLE_USER_ROLES,
   UserRoleTypes,
@@ -16,8 +17,10 @@ const props = withDefaults(
     submitting?: boolean;
     cardTitle?: string;
     cardDescription?: string;
+    // Create only: the viewer is an Admin limited to some agents (RANCH-8).
+    ceilingWarning?: boolean;
   }>(),
-  { mode: 'create', showRole: true, roleLocked: false },
+  { mode: 'create', showRole: true, roleLocked: false, ceilingWarning: false },
 );
 
 const emit = defineEmits<{
@@ -132,6 +135,21 @@ function onSubmit() {
         </div>
       </CardContent>
     </Card>
+
+    <!--
+      Read before the click, not explained after it (RANCH-8, FR-005a): a
+      limited Admin's new account reaches only what the Admin reaches. Kept
+      directly above the buttons so it stays in view at 390 px.
+    -->
+    <div
+      v-if="mode === 'create' && ceilingWarning"
+      class="-mb-3 flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200"
+      role="status"
+      data-user-ceiling-warning
+    >
+      <IconAlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+      <p>This account will reach only the agents you can see. Only the Owner can give it more.</p>
+    </div>
 
     <div class="flex items-center gap-3">
       <Button type="submit" :disabled="submitting">

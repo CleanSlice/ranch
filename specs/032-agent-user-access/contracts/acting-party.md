@@ -231,6 +231,29 @@ it, so the routes and `AgentManageGuard` keep the three lines above: a User
 manages nothing in the console. The Ranch admin agent stays the Owner's
 alone under this line as under the others.
 
+**Amended 2026-12-01 (RANCH-8).** "Works on every agent the person
+reaches" now holds for the Owner's pick only. The fourth line reads:
+
+```text
+         OR (agent is not the Ranch admin agent
+             AND the tool this call runs was ticked for the caller in a custom pick of the assistant setting
+             AND reaches(caller, agent)
+             AND (grantedBy is null
+                  OR (grantedBy is a live account
+                      AND (grantedBy is the Owner
+                           OR (grantedBy is an Admin AND reaches(grantedBy, agent))))))
+```
+
+`grantedBy` is who ticked the pick in force (`AssistantAccountAccess.grantedById`),
+read at the call, never stored with the grant: an Admin's pick follows that
+Admin's ceiling as it is today (owner decision C10, specs/042). The MCP
+handler notes it beside the granted names; `manageCaller` puts it on the
+party with `grantedThroughAssistant`. When only this clause refuses,
+`canManage` notes the agent on the party and `agentNotFound` answers
+`{ error: "<ability> through the assistant does not cover agent «<name>».
+Ask the Owner.", reason: "not_covered" }`, which names neither the granter
+nor what they reach.
+
 ### Amended 2026-11-27 (CLEAN-271): what the assistant is built from
 
 "The Ranch admin agent is the Owner's alone" covered the agent: its row,

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -15,6 +16,13 @@ import { ISecretGateway } from '#/agent/secret/domain';
 import { IBridleGateway } from '#/bridle/domain';
 import { IInfraConfigGateway } from '#/setting/domain/infraConfig.gateway';
 import { resolveAppOrigin } from '#/agent/shareLink/shareLink.tool';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import { UserRoleTypes } from '#/user/user/domain/user.types';
+import {
+  OWNER_CLIENT_ID,
+  clientIdOfAccount,
+} from '#/bridle/domain/chatIdentity';
+import { ownerOnlyText } from '#/mcp/tooling';
 import { IMcpServerGateway } from '../../domain/mcpServer.gateway';
 import { McpOauthClient } from '../data/mcpOauth.client';
 import {
@@ -38,6 +46,22 @@ export const EPHEMERAL_BUNDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SWEEP_INITIAL_DELAY_MS = 5 * 60 * 1000;
 
+/**
+ * A person may connect only their own account, or the agent-wide connection
+ * of an agent they manage (RANCH-8, owner decision C11).
+ */
+export const SUBJECT_NOT_YOURS =
+  'You can connect only your own account, or the agent-wide connection of ' +
+  'an agent you manage. Only the Owner connects an account for another person.';
+
+/** The callback's answer when whoever started a sign-in may no longer finish it. */
+export const SIGNIN_NO_LONGER_ALLOWED =
+  'The account that started this sign-in may no longer connect it. Start ' +
+  'again from the chat.';
+
+/** Who started a sign-in, as `McpOauthState` keeps it (RANCH-8, FR-021). */
+export type McpOauthStartedVia = 'tool' | 'runtime';
+
 export interface IMcpOauthStartInput {
   serverId: string;
   /** The agent whose secret store receives the bundle. */
@@ -50,6 +74,14 @@ export interface IMcpOauthStartInput {
   subject?: string;
   /** Display only — "connected as …". */
   email?: string;
+  /**
+   * Through which door it was started (RANCH-8): `tool` is start_mcp_oauth,
+   * whose person is `startedById` (null for a trusted party); `runtime` is
+   * the agent's own «server»__connect, which names no person. Re-checked at
+   * the callback.
+   */
+  startedVia?: McpOauthStartedVia;
+  startedById?: string | null;
   /**
    * Where the callback page sends the person afterwards (CLEAN-120): the
    * chat they started from, as an absolute URL. Kept only when its origin is
@@ -91,7 +123,61 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
     @Inject(forwardRef(() => IAgentGateway))
     private readonly agents: IAgentGateway,
     private readonly infra: IInfraConfigGateway,
+    private readonly access: AgentAccessService,
   ) {}
+
+  // ── Who may connect what (RANCH-8, owner decision C11) ─────────
+
+  /**
+   * The runtime's door (`POST …/oauth/start` with the bridle key). It names
+   * no person, only the chat sender as `subject`: on the Ranch assistant
+   * only the Owner's own identity passes (`admin`, or a live account whose
+   * role is Owner); anything else there, the agent-wide connection
+   * included, is refused. Other agents: as before. Null when allowed.
+   */
+  async runtimeRefusal(
+    agentId: string,
+    subject: string | null | undefined,
+  ): Promise<string | null> {
+    const assistant = await this.agents.findAdmin();
+    if (!assistant || assistant.id !== agentId) return null;
+    if (subject === OWNER_CLIENT_ID) return null;
+    if (subject) {
+      const account = await this.access.liveAccount(subject);
+      if (account?.role === UserRoleTypes.Owner) return null;
+    }
+    return `${assistant.name.trim() || 'This agent'} is the Ranch assistant. Only the Owner can connect a tool server on it.`;
+  }
+
+  /**
+   * Whether the person who started a sign-in may still complete it, asked
+   * with their role and reach today (FR-021): gone or disabled, no longer
+   * an Admin, the agent now out of their reach, or a rule the start broke.
+   * Null when it may complete.
+   */
+  async personRefusal(
+    starterId: string,
+    agentId: string,
+    subject: string | null | undefined,
+  ): Promise<string | null> {
+    const account = await this.access.liveAccount(starterId);
+    if (!account) return SIGNIN_NO_LONGER_ALLOWED;
+    if (account.role === UserRoleTypes.Owner) return null;
+    if (account.role !== UserRoleTypes.Admin) return SIGNIN_NO_LONGER_ALLOWED;
+    const assistant = await this.agents.findAdmin();
+    if (assistant && assistant.id === agentId) {
+      return ownerOnlyText(assistant.name, 'change');
+    }
+    const own = [account.id, clientIdOfAccount(account)];
+    if (subject && !own.includes(subject)) return SUBJECT_NOT_YOURS;
+    const reach = await this.access.reachableIds({
+      userId: account.id,
+      role: account.role,
+    });
+    return (subject ? reach : reach.forChanges()).has(agentId)
+      ? null
+      : SIGNIN_NO_LONGER_ALLOWED;
+  }
 
   onModuleInit(): void {
     // Late first pass so boot is not spent listing every agent's secrets;
@@ -216,6 +302,8 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
         codeVerifier,
         subject: input.subject ?? null,
         subjectEmail: input.email ?? null,
+        startedVia: input.startedVia ?? 'runtime',
+        startedById: input.startedById ?? null,
         redirectBack: allowedReturnTo(input.returnTo, await this.ownOrigins()),
       },
     });
@@ -265,6 +353,16 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
     if (Date.now() - st.createdAt.getTime() > STATE_TTL_MS) {
       throw new BadRequestException('OAuth handshake expired — start again');
     }
+    // Who started it is asked again, as they are now (RANCH-8, FR-021):
+    // before the code is exchanged, so a refused sign-in costs no call to
+    // the provider and stores nothing. The state is already gone.
+    const refusal =
+      st.startedVia === 'tool'
+        ? st.startedById
+          ? await this.personRefusal(st.startedById, st.agentId, st.subject)
+          : null
+        : await this.runtimeRefusal(st.agentId, st.subject);
+    if (refusal) throw new ForbiddenException(refusal);
 
     const server = await this.servers.findById(serverId);
     if (!server || !server.oauthClientId) {
@@ -388,7 +486,9 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
         continue;
       }
       for (const entry of list.secrets) {
-        const key = parseMcpOauthSecretKey(bareSecretName(entry.name, agent.id));
+        const key = parseMcpOauthSecretKey(
+          bareSecretName(entry.name, agent.id),
+        );
         if (!key?.subject || !isEphemeralSubject(key.subject)) continue;
         const bundle = parseBundle(entry.value);
         const lastUsed = bundle?.lastUsedAt ?? bundle?.connectedAt ?? 0;
@@ -396,7 +496,11 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
 
         if (bundle?.revocationEndpoint && bundle.refreshToken) {
           await this.client
-            .revoke(bundle.revocationEndpoint, bundle.refreshToken, bundle.clientId)
+            .revoke(
+              bundle.revocationEndpoint,
+              bundle.refreshToken,
+              bundle.clientId,
+            )
             .catch((error: unknown) =>
               this.logger.debug(
                 `revoke failed for ${entry.name} on agent ${agent.id}: ${error instanceof Error ? error.message : String(error)}`,

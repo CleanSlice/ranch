@@ -24,6 +24,18 @@ import {
 const props = defineProps<{ userId: string; name: string }>();
 
 const store = useAssistantAccessStore();
+const auth = useAuthStore();
+const userStore = useUserStore();
+
+/**
+ * The editor is an Admin limited to some agents (RANCH-8, FR-018): an
+ * ability they tick works only on agents they can see. Read from the
+ * viewer's own row in the user store; until it is in, nothing is said, and
+ * the API applies the rule either way.
+ */
+const grantCeilingNote = computed(
+  () => !!account.value?.editable && userStore.isLimitedAdmin(auth.user),
+);
 
 const loadError = ref<string | null>(null);
 const saveError = ref<string | null>(null);
@@ -49,7 +61,12 @@ async function load() {
         : messageOf(err, 'The assistant setting could not be read.');
   }
 }
-onMounted(load);
+onMounted(() => {
+  void load();
+  if (auth.user?.role === 'Admin') {
+    void userStore.fetchById(auth.user.id).catch(() => undefined);
+  }
+});
 watch(() => props.userId, load);
 
 const account = computed(() => store.accountOf(props.userId));
@@ -178,6 +195,10 @@ async function onAdvancedSave(choice: {
         </template>
       </p>
 
+      <AccessNote v-if="grantCeilingNote" data-grant-ceiling-note>
+        Abilities you tick here work only on agents you can see.
+      </AccessNote>
+
       <p
         v-if="saveError"
         class="text-sm text-destructive"
@@ -197,6 +218,7 @@ async function onAdvancedSave(choice: {
         :on="account.pick?.on ?? []"
         :fresh="account.pick?.new ?? []"
         :ceiling="account.ceiling"
+        :grant-ceiling-note="grantCeilingNote"
         :saving="saving"
         :error="advancedError"
         @save="onAdvancedSave"

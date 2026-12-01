@@ -55,6 +55,13 @@ model McpOauthState {
   // Where to bounce the user's browser after a successful/failed exchange
   // (the agent chat, or a small "you can return to the chat" page).
   redirectBack String?
+  // Who started this sign-in (RANCH-8, FR-021): the person behind
+  // start_mcp_oauth, null when a trusted party or the runtime started it.
+  // Re-read at the callback, with today's role and reach.
+  startedById  String?
+  // 'tool' (start_mcp_oauth) or 'runtime' (POST …/oauth/start with the
+  // bridle key: the agent's own «server»__connect).
+  startedVia   String   @default("runtime")
   createdAt    DateTime @default(now())
 
   @@index([mcpServerId, agentId])

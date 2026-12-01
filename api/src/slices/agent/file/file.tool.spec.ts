@@ -3,6 +3,7 @@ import { FileTool } from './file.tool';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IBridleGateway } from '#/bridle/domain';
 import type { IFileGateway, SyncGuardService } from './domain';
+import { WorkspaceFiles } from './domain/workspaceFiles';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asTrustedAgent } from '#/mcp/testing';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
@@ -176,7 +177,7 @@ function harness(): Harness {
 
   const tool = new FileTool(
     agents as unknown as IAgentGateway,
-    files as unknown as IFileGateway,
+    new WorkspaceFiles(files as unknown as IFileGateway),
     bridle as unknown as IBridleGateway,
     syncGuard as unknown as SyncGuardService,
     archive as never,

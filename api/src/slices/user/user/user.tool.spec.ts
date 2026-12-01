@@ -305,12 +305,15 @@ describe('UserTool — creating', () => {
         operator(),
       ),
     );
-    expect(users.create).toHaveBeenCalledWith({
-      name: 'New Person',
-      email: 'new@ranch.test',
-      password: SENTINEL,
-      role: UserRoleTypes.Admin,
-    });
+    expect(users.create).toHaveBeenCalledWith(
+      {
+        name: 'New Person',
+        email: 'new@ranch.test',
+        password: SENTINEL,
+        role: UserRoleTypes.Admin,
+      },
+      expect.objectContaining({ within: expect.any(Function) }),
+    );
     expect(text).toContain('"id": "user-new"');
     expect(text).toContain('new@ranch.test');
     expect(text).not.toContain(SENTINEL);
@@ -705,6 +708,7 @@ describe('UserTool — who may change which account', () => {
     expect(result.isError).toBeUndefined();
     expect(users.create).toHaveBeenCalledWith(
       expect.objectContaining({ role: UserRoleTypes.Admin }),
+      expect.objectContaining({ within: expect.any(Function) }),
     );
   });
 });

@@ -50,6 +50,8 @@ interface IExtensionTokenPayload {
    */
   userId: string;
   scope: 'browser:cookies';
+  /** What the token is for (RANCH-8); absent on tokens from before. */
+  typ?: 'ext-browser';
   iat: number;
   exp: number;
 }
@@ -115,6 +117,7 @@ export class BrowserExtensionController {
         agentId: dto.agentId,
         userId: identity.clientId,
         scope: 'browser:cookies',
+        typ: 'ext-browser',
       } satisfies Omit<IExtensionTokenPayload, 'iat' | 'exp'>,
       { expiresIn: `${ttlDays} days` },
     );
@@ -187,7 +190,12 @@ export class BrowserExtensionController {
       this.logger.warn(`Extension token rejected: ${(err as Error).message}`);
       throw new UnauthorizedException('Invalid extension token');
     }
-    if (payload.scope !== 'browser:cookies') {
+    // Its own `typ`, or none on a token from before RANCH-8: never another
+    // purpose's token, nor a sign-in that happens to carry the scope.
+    if (
+      payload.scope !== 'browser:cookies' ||
+      (payload.typ !== undefined && payload.typ !== 'ext-browser')
+    ) {
       throw new UnauthorizedException(
         'Token scope mismatch — expected browser:cookies',
       );

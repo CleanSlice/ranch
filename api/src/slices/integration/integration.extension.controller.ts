@@ -24,10 +24,7 @@ import * as archiver from 'archiver';
 import { Request, Response } from 'express';
 import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { JwtAuthGuard, Public } from '#/user/auth/guards';
-import {
-  hasAtLeastRole,
-  UserRoleTypes,
-} from '#/user/user/domain/user.types';
+import { hasAtLeastRole, UserRoleTypes } from '#/user/user/domain/user.types';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IntegrationService } from './domain/integration.service';
 import {
@@ -42,6 +39,8 @@ interface IIntegrationExtensionTokenPayload {
   /** Ranch user that minted the token (audit/replay). Owns the imported cookies. */
   sub: string;
   scope: 'integration:cookies';
+  /** What the token is for (RANCH-8); absent on tokens from before. */
+  typ?: 'ext-integration';
   iat: number;
   exp: number;
 }
@@ -85,6 +84,7 @@ export class IntegrationExtensionController {
       {
         sub: req.user.sub,
         scope: 'integration:cookies',
+        typ: 'ext-integration',
       } satisfies Omit<IIntegrationExtensionTokenPayload, 'iat' | 'exp'>,
       { expiresIn: `${ttlDays} days` },
     );
@@ -193,7 +193,11 @@ export class IntegrationExtensionController {
       this.logger.warn(`Extension token rejected: ${(err as Error).message}`);
       throw new UnauthorizedException('Invalid extension token');
     }
-    if (payload.scope !== 'integration:cookies') {
+    // Its own `typ`, or none on a token from before RANCH-8.
+    if (
+      payload.scope !== 'integration:cookies' ||
+      (payload.typ !== undefined && payload.typ !== 'ext-integration')
+    ) {
       throw new UnauthorizedException(
         'Token scope mismatch — expected integration:cookies',
       );

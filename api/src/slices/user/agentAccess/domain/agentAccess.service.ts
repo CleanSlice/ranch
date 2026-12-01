@@ -108,6 +108,7 @@ export class AgentAccessService implements IAgentReach {
   private readonly logger = new Logger(AgentAccessService.name);
   private readonly listeners = new Set<ChangedListener>();
   private readonly removedListeners = new Set<ChangedListener>();
+  private readonly disabledListeners = new Set<ChangedListener>();
 
   /** Whether a person has the assistant; null until its slice says (CLEAN-240). */
   private assistant: IAssistantAvailability | null = null;
@@ -522,12 +523,120 @@ export class AgentAccessService implements IAgentReach {
   }
 
   /**
+   * Whether the account that ticked an assistant ability still stands behind
+   * it on `agentId` (RANCH-8, FR-015): read now, never stored. Gone or
+   * disabled: no. The Owner: yes. An Admin: what their lists reach today. A
+   * User (an Admin demoted since): no.
+   */
+  async granterReaches(granterId: string, agentId: string): Promise<boolean> {
+    const granter = await this.liveAccount(granterId);
+    if (!granter) return false;
+    if (granter.role === UserRoleTypes.Owner) return true;
+    if (granter.role !== UserRoleTypes.Admin) return false;
+    return this.reaches(
+      { userId: granter.id, role: UserRoleTypes.Admin },
+      agentId,
+    );
+  }
+
+  /**
    * A new agent joins its creator's allowed list when that account is
    * limited (FR-023). `tx` is the transaction creating the agent, so the
    * agent never exists without the entry.
    */
   allowCreated(tx: unknown, userId: string, agentId: string): Promise<boolean> {
     return this.gateway.allowCreated(tx, userId, agentId);
+  }
+
+  /**
+   * An account is being created by `creator` (RANCH-8, FR-001). `tx` is the
+   * transaction creating it, so the account never exists without what is
+   * written here, not even between two statements.
+   *
+   * A limited Admin's new account gets a copy of the Admin's lists, as
+   * stored: it reaches exactly what the Admin reaches, agents created later
+   * included where the Admin's do. When the Admin does not have the
+   * assistant, the new account does not get it either. The Owner, a trusted
+   * party and an Admin with no lists create an account as before: no lists.
+   *
+   * The copy is not linked: what the Owner later does to the Admin's lists
+   * leaves the account's own alone, as for every account.
+   */
+  async seedCreated(
+    tx: unknown,
+    creator: IAccessEditor,
+    created: { id: string; role: UserRoleTypes },
+  ): Promise<boolean> {
+    if (creator.kind !== 'person') return false;
+    if (creator.role !== UserRoleTypes.Admin) return false;
+    const copied = await this.gateway.copyCeiling(
+      tx,
+      creator.userId,
+      created.id,
+    );
+    if (!copied || !this.assistant?.withholdFor) return copied;
+    const own = await this.assistant.forPerson({
+      userId: creator.userId,
+      role: UserRoleTypes.Admin,
+    });
+    if (own && !own.enabled) {
+      await this.assistant.withholdFor(
+        tx,
+        { userId: created.id, role: created.role },
+        creator.userId,
+      );
+    }
+    return true;
+  }
+
+  /**
+   * Whether `targetId` reaches an agent `editor` does not (RANCH-8, FR-003):
+   * what makes a new password or sign-in email on that account a way into
+   * agents outside the editor's view. The assistant counts: an account that
+   * has it reaches beyond an Admin who does not.
+   *
+   * Never true for a trusted party, the Owner, an Admin with no lists (who
+   * keep every power they had over accounts) or an account's own editor.
+   * Asked for an Admin with lists only, and only by the two places that
+   * change sign-in credentials.
+   */
+  async reachesBeyond(
+    editor: IAccessEditor,
+    targetId: string,
+  ): Promise<boolean> {
+    if (editor.kind !== 'person') return false;
+    if (editor.role !== UserRoleTypes.Admin) return false;
+    if (!targetId || targetId === editor.userId) return false;
+    const own = await this.gateway.load(editor.userId);
+    if (summarize(own).kind === 'all' && !own.accountMissing) return false;
+    const target = await this.users.findById(targetId);
+    if (!target) return false;
+    const [editorReach, targetReach, agentIds] = await Promise.all([
+      this.reachableIds(editor),
+      this.reachableIds({ userId: target.id, role: target.role }),
+      this.gateway.agentIds(),
+    ]);
+    return agentIds.some((id) => targetReach.has(id) && !editorReach.has(id));
+  }
+
+  /**
+   * The account was disabled (RANCH-8, FR-009): everything it holds open
+   * is closed, as for an account that was deleted. Its console token keeps
+   * its signature until it expires; the chat paths refuse it by asking
+   * `liveAccount`, and this closes the sockets it already has.
+   */
+  accountDisabled(userId: string): void {
+    if (userId) this.notify(this.disabledListeners, userId);
+  }
+
+  /**
+   * Called when an account is disabled. Kept apart from `onRemoved`: the
+   * account's settings stay (it may be enabled again), only what it holds
+   * open is closed.
+   */
+  onDisabled(listener: ChangedListener): () => void {
+    this.disabledListeners.add(listener);
+    return () => this.disabledListeners.delete(listener);
   }
 
   private notifyChanged(userId: string): void {

@@ -7,6 +7,12 @@ import {
 } from './file.types';
 import { IImportStageMeta } from './import.types';
 
+/** What an export leaves out, and what it says about it (RANCH-8). */
+export interface IExportOptions {
+  skip?: (relativePath: string) => boolean;
+  note?: { path: string; content: string };
+}
+
 export abstract class IFileGateway {
   abstract list(agentId: string): Promise<IFileNode[]>;
   abstract read(agentId: string, path: string): Promise<IFileContent>;
@@ -73,10 +79,14 @@ export abstract class IFileGateway {
   // by the admin UI before a destructive operation so the operator can
   // pre-download the agent's state.
   // `paths` (CLEAN-112): only these files, or folders by prefix.
+  // `opts.skip` (RANCH-8): keys left out of the archive, by relative path.
+  // When any was, `opts.note` is added as an entry of its own, so the person
+  // who unpacks it knows what is missing and why. `skipped` says how many.
   abstract exportZip(
     agentId: string,
     paths?: string[],
-  ): Promise<{ filename: string; buffer: Buffer }>;
+    opts?: IExportOptions,
+  ): Promise<{ filename: string; buffer: Buffer; skipped?: number }>;
   // ── Change proposals (CLEAN-112) ──────────────────────────────
   /** ETag of the stored object (quotes stripped), or null when absent. */
   abstract headEtag(agentId: string, path: string): Promise<string | null>;

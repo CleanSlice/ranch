@@ -16,6 +16,7 @@ import { IFileGateway } from './domain/file.gateway';
 import { S3FileGateway } from './data/file.gateway';
 import { OpenLinkService } from './domain/openLink.service';
 import { SyncGuardService } from './domain/syncGuard.service';
+import { WorkspaceFiles } from './domain/workspaceFiles';
 import { TranscriptReaderService } from './domain/transcriptReader.service';
 
 // AgentModule must be a forwardRef here because BridleModule (which imports
@@ -43,6 +44,9 @@ import { TranscriptReaderService } from './domain/transcriptReader.service';
       provide: IFileGateway,
       useClass: S3FileGateway,
     },
+    // What every caller-facing surface holds instead of IFileGateway: the
+    // secret stores are write-only through it (RANCH-8).
+    WorkspaceFiles,
     OpenLinkService,
     SyncGuardService,
     TranscriptReaderService,

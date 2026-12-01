@@ -5,6 +5,7 @@ import type { Response } from 'express';
 import { FileController } from './file.controller';
 import { OpenLinkService } from './domain/openLink.service';
 import type { IFileGateway } from './domain/file.gateway';
+import { WorkspaceFiles } from './domain/workspaceFiles';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IBridleGateway } from '#/bridle/domain';
 import type { SyncGuardService } from './domain/syncGuard.service';
@@ -78,7 +79,7 @@ function makeController(
   } as unknown as IAgentGateway;
   const controller = new FileController(
     agentGateway,
-    fileGateway,
+    new WorkspaceFiles(fileGateway),
     {} as IBridleGateway,
     {} as SyncGuardService,
     openLinks,

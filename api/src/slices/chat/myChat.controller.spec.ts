@@ -132,7 +132,11 @@ const req = (
   acceptLanguage?: string,
 ) =>
   ({
-    user: sub ? ({ sub, roles, email: '' } as IAuthTokenPayload) : undefined,
+    // A console token carries its session id (RANCH-8: no chat identity
+    // without it).
+    user: sub
+      ? ({ sub, roles, email: '', sid: 'session-1' } as IAuthTokenPayload)
+      : undefined,
     headers: acceptLanguage ? { 'accept-language': acceptLanguage } : {},
   }) as Request & { user?: IAuthTokenPayload };
 

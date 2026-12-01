@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { IAgentManagerResolver } from '#/mcp/interfaces/agent-manager.interface';
 import {
   highestPersonRole,
+  noteGrantNotCovering,
   type IAuthTokenPayload,
   type ICallerParty,
 } from '#/user/auth/domain/auth.types';
@@ -26,12 +27,26 @@ export type IManagedAgent = Pick<IAgentData, 'id' | 'isAdmin' | 'createdById'>;
  */
 export abstract class IAgentReach {
   abstract reaches(caller: IManagingPerson, agentId: string): Promise<boolean>;
+
+  /**
+   * Whether the account that ticked an assistant ability still stands
+   * behind it on this agent (RANCH-8, FR-015): it exists, is enabled, and
+   * is the Owner, or an Admin who reaches the agent today. A reach that
+   * cannot tell says no: an ability nobody can vouch for opens nothing.
+   */
+  granterReaches(_granterId: string, _agentId: string): Promise<boolean> {
+    return Promise.resolve(false);
+  }
 }
 
 /** The default: no access lists yet, everybody reaches every agent. */
 @Injectable()
 export class OpenAgentReach extends IAgentReach {
   reaches(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  granterReaches(): Promise<boolean> {
     return Promise.resolve(true);
   }
 }
@@ -50,7 +65,9 @@ const GUEST: ICallerParty = { kind: 'guest' };
  *         AND caller reaches the agent)
  *     OR (agent is not the Ranch admin agent AND the tool this call runs
  *         was ticked for the caller in a custom pick of the assistant
- *         setting AND caller reaches the agent)
+ *         setting AND caller reaches the agent AND (the pick is the
+ *         Owner's OR whoever ticked it is a live Admin who reaches the
+ *         agent today))
  *
  * The caller is a party (`ICallerParty`): a person, a trusted agent, or a
  * guest. A trusted party is the Ranch admin agent acting for itself and is
@@ -59,7 +76,13 @@ const GUEST: ICallerParty = { kind: 'guest' };
  * The last line is for tools only, and for one tool at a time (CLEAN-254).
  * The Owner or an Admin ticks agent abilities for a person in a custom pick
  * of the assistant setting (CLEAN-240); such an ability works through the
- * assistant on every agent that person reaches, whoever created it. A
+ * assistant on the agents that person reaches, whoever created them; ticked
+ * by an Admin, only on those of them that Admin reaches when it is used
+ * (RANCH-8, C10: an Admin never hands out more than their own ceiling, and a
+ * narrower ceiling later narrows what they handed out). When that is the
+ * only reason an agent is refused, the party is told so
+ * (`noteGrantNotCovering`) and the tool says the ability does not cover it,
+ * naming neither the Admin nor what they reach. A
  * built-in level (basic, standard, full) never does: nothing widens by
  * default, and for a User a level's agent abilities stay with line three. It arrives here as
  * `grantedThroughAssistant` on the party, which `manageCaller` sets when the
@@ -127,12 +150,24 @@ export class AgentPermissionService implements IAgentManagerResolver {
     // being called is one the assistant setting gave this person.
     const isGranted = caller.grantedThroughAssistant === true;
     if (!isAdmin && !isCreator && !isGranted) return false;
-    return (
+    const reaches =
       (await this.reach.reaches(
         { userId: caller.userId, role: caller.role },
         agent.id,
-      )) === true
-    );
+      )) === true;
+    if (!reaches) return false;
+    // Admitted by the grant alone: whoever ticked it must still reach the
+    // agent (RANCH-8, FR-014/FR-015). The Owner's pick carries no granter.
+    if (isAdmin || isCreator || typeof caller.grantedBy !== 'string') {
+      return true;
+    }
+    if (
+      (await this.reach.granterReaches(caller.grantedBy, agent.id)) === true
+    ) {
+      return true;
+    }
+    noteGrantNotCovering(caller, agent as { id: string; name?: string });
+    return false;
   }
 
   /**

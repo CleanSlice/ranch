@@ -6,6 +6,7 @@ import type {
   UserRoleTypes,
   UserService,
 } from '#user/domain';
+import { isLimitedAdmin as limitedAdmin } from '#user/utils/viewer';
 
 const getService = createServiceGetter<UserService>('$userService');
 
@@ -28,6 +29,15 @@ export const useUserStore = defineStore('user', () => {
   // and the edit page are the same record and cannot disagree.
   function byId(id: string): IUserData | undefined {
     return users.value.find((u) => u.id === id);
+  }
+
+  // Whether this viewer is an Admin whose own agent access is limited
+  // (RANCH-8), read from the viewer's own row: the same record every user
+  // screen renders (docs/state.md). Reactive inside a computed.
+  function isLimitedAdmin(
+    viewer: { id: string; role: UserRoleTypes | string } | null | undefined,
+  ): boolean {
+    return limitedAdmin(viewer, viewer ? byId(viewer.id) : undefined);
   }
 
   // Full records only (anything the API returned for one account): replaces
@@ -119,6 +129,7 @@ export const useUserStore = defineStore('user', () => {
   return {
     users,
     byId,
+    isLimitedAdmin,
     upsert,
     patch,
     resetForAccount,

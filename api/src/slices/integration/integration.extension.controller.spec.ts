@@ -12,28 +12,51 @@ import type { IntegrationService } from './domain/integration.service';
  * again on every use, as the browser import does: the minting account must
  * still be there, not disabled, and still allowed to mint the token.
  */
-function harness(accounts: { id: string; role: UserRoleTypes; status: string }[]) {
+function harness(
+  accounts: { id: string; role: UserRoleTypes; status: string }[],
+) {
   const users = {
-    findById: (id: string) => Promise.resolve(accounts.find((a) => a.id === id) ?? null),
+    findById: (id: string) =>
+      Promise.resolve(accounts.find((a) => a.id === id) ?? null),
   } as unknown as IUserGateway;
-  const access = new AgentAccessService(new MemoryAgentAccessGateway([]), users);
-  const connectAndImport = jest
-    .fn()
-    .mockResolvedValue({ id: 'acc-1', service: 'instagram', accountKey: 'main' });
+  const access = new AgentAccessService(
+    new MemoryAgentAccessGateway([]),
+    users,
+  );
+  const connectAndImport = jest.fn().mockResolvedValue({
+    id: 'acc-1',
+    service: 'instagram',
+    accountKey: 'main',
+  });
   const service = { connectAndImport } as unknown as IntegrationService;
   let sub = '';
+  // RANCH-8: the token names its job in `typ`; one from before has none.
+  let typ: string | undefined;
   const jwt = {
-    verify: () => ({ sub, scope: 'integration:cookies' }),
+    verify: () => ({
+      sub,
+      scope: 'integration:cookies',
+      ...(typ ? { typ } : {}),
+    }),
   } as unknown as JwtService;
   const controller = new IntegrationExtensionController(service, jwt, access);
   const importAs = (who: string) => {
     sub = who;
     return controller.importState(
-      { service: 'instagram', accountKey: 'main', cookies: [], origins: [] } as never,
+      {
+        service: 'instagram',
+        accountKey: 'main',
+        cookies: [],
+        origins: [],
+      } as never,
       'Bearer extension-token',
     );
   };
-  return { importAs, connectAndImport };
+  const importTyped = (who: string, kind: string | undefined) => {
+    typ = kind;
+    return importAs(who);
+  };
+  return { importAs, importTyped, connectAndImport };
 }
 
 describe('IntegrationExtensionController.importState', () => {
@@ -47,11 +70,46 @@ describe('IntegrationExtensionController.importState', () => {
 
   it.each([
     ['deleted', []],
-    ['disabled', [{ id: 'u-admin', role: UserRoleTypes.Admin, status: 'disabled' }]],
-    ['demoted to User', [{ id: 'u-admin', role: UserRoleTypes.User, status: 'active' }]],
-  ])('refuses an account that was %s since the token was minted', async (_, accounts) => {
-    const { importAs, connectAndImport } = harness(accounts);
-    await expect(importAs('u-admin')).rejects.toBeInstanceOf(UnauthorizedException);
+    [
+      'disabled',
+      [{ id: 'u-admin', role: UserRoleTypes.Admin, status: 'disabled' }],
+    ],
+    [
+      'demoted to User',
+      [{ id: 'u-admin', role: UserRoleTypes.User, status: 'active' }],
+    ],
+  ])(
+    'refuses an account that was %s since the token was minted',
+    async (_, accounts) => {
+      const { importAs, connectAndImport } = harness(accounts);
+      await expect(importAs('u-admin')).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(connectAndImport).not.toHaveBeenCalled();
+    },
+  );
+});
+
+describe('IntegrationExtensionController: the token’s purpose (RANCH-8)', () => {
+  const admin = [
+    { id: 'u-admin', role: UserRoleTypes.Admin, status: 'active' },
+  ];
+
+  it('takes its own typ, and none (a token from before)', async () => {
+    const { importTyped } = harness(admin);
+    await expect(
+      importTyped('u-admin', 'ext-integration'),
+    ).resolves.toBeDefined();
+    await expect(importTyped('u-admin', undefined)).resolves.toBeDefined();
+  });
+
+  it('refuses another purpose’s token that carries the same scope', async () => {
+    const { importTyped, connectAndImport } = harness(admin);
+    for (const kind of ['ext-browser', 'vnc', 'open-link', 'embed']) {
+      await expect(importTyped('u-admin', kind)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+    }
     expect(connectAndImport).not.toHaveBeenCalled();
   });
 });

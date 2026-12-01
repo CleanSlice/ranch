@@ -20,6 +20,7 @@ import {
   ASSIGNABLE_USER_ROLES,
   IUserGateway,
   refuseUserEdit,
+  USER_EDIT_REFUSALS,
   UserRoleTypes,
   type IUpdateUserData,
   type IUserData,
@@ -140,7 +141,10 @@ export class UserTool implements IConditionallyListedTool {
       'console does (there is no invitation email). Role defaults to User; ' +
       'Admin is the other option — Owner exists once and cannot be created. ' +
       'The result is the new account without the password; the person must ' +
-      'pass it on themselves, it is never shown again.',
+      'pass it on themselves, it is never shown again. When the person is ' +
+      'an Admin limited to some agents, the new account reaches only the ' +
+      'agents they can see and only the Owner can give it more: the result ' +
+      'says so, repeat it.',
     parameters: z.object({
       name: nameSchema,
       email: emailSchema,
@@ -159,13 +163,41 @@ export class UserTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const user = await this.users.create({ name, email, password, role });
+    // The same rule as POST /users (RANCH-8, FR-001, FR-004): a limited
+    // Admin's new account gets a copy of the Admin's lists, in the
+    // transaction that creates it.
+    const person = callerPerson(httpRequest);
+    const editor = person
+      ? ({ kind: 'person', ...person } as const)
+      : ({ kind: 'trusted' } as const);
+    let seeded = false;
+    const user = await this.users.create(
+      { name, email, password, role },
+      {
+        within: async (tx, created) => {
+          seeded = await this.access.seedCreated(tx, editor, created);
+        },
+      },
+    );
     // Log who was created, never with what — the API log is not a vault.
     this.logger.log(`User created through MCP: id=${user.id} email=${email}`);
+    const handOver =
+      'The password is not repeated here; the person hands it over.';
+    if (!seeded) {
+      return ok({ ok: true, user: publicUser(user), note: handOver });
+    }
+    // Said before the person relies on it (FR-005a): what the account
+    // reaches, never which agents or how many.
+    const agentAccess = await this.access.outcome(user.id);
+    const reach =
+      agentAccess.kind === 'none'
+        ? 'This account reaches no agent yet, as you reach none.'
+        : 'This account reaches only the agents you can see.';
     return ok({
       ok: true,
       user: publicUser(user),
-      note: 'The password is not repeated here; the person hands it over.',
+      agentAccess,
+      note: `${handOver} ${reach} Only the Owner can give it more.`,
     });
   }
 
@@ -216,8 +248,11 @@ export class UserTool implements IConditionallyListedTool {
     // password, never the Owner or another Admin. The editor is the person
     // the call is made for; the agent acting for itself is trusted.
     const person = callerPerson(httpRequest);
+    const editor = person
+      ? ({ kind: 'person', ...person } as const)
+      : ({ kind: 'trusted' } as const);
     const refusal = refuseUserEdit(
-      person ? { kind: 'person', ...person } : { kind: 'trusted' },
+      editor,
       target,
       (
         [
@@ -231,6 +266,14 @@ export class UserTool implements IConditionallyListedTool {
         .map(([field]) => field),
     );
     if (refusal) return err(refusal);
+    // Same rule as UserController.update (RANCH-8, FR-003): no new sign-in
+    // on an account that reaches beyond a limited Admin.
+    if (
+      (password !== undefined || email !== undefined) &&
+      (await this.access.reachesBeyond(editor, target.id))
+    ) {
+      return err(USER_EDIT_REFUSALS.reachesBeyond);
+    }
     // Same rule as UserController.update: the Owner's status is not for
     // changing, since a disabled Owner locks the Ranch.
     if (status !== undefined && target.role === UserRoleTypes.Owner) {
@@ -251,6 +294,8 @@ export class UserTool implements IConditionallyListedTool {
       );
     }
     const user = await this.users.update(userId, patch);
+    // As UserController.update (RANCH-8, FR-009): what it holds open closes.
+    if (status === 'disabled') this.access.accountDisabled(userId);
     this.logger.log(
       `User updated through MCP: id=${userId} fields=${Object.keys(patch).join(',')}`,
     );

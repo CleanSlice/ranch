@@ -39,6 +39,12 @@ export interface IAssistantSettingData {
 
 export interface IAssistantAccountData extends IAssistantSettingData {
   userId: string;
+  /**
+   * Who ticked the custom pick in force (RANCH-8): its abilities work only
+   * on agents that person reaches at the time of use. Null for a pick made
+   * by a trusted party and for a row that holds no custom pick.
+   */
+  grantedById?: string | null;
 }
 
 /** What an editor asks for. `on` only with `level: 'custom'`. */
@@ -88,6 +94,12 @@ export interface IAssistantGrant {
   /** null ⇒ no setting applies to this caller (Owner, trusted, not a person). */
   names: ReadonlySet<string> | null;
   level: AssistantLevelOrCustom | 'owner';
+  /**
+   * Who made the custom pick in force (RANCH-8, FR-014): the account row's
+   * granter. Null for a role pick (only the Owner makes those), a trusted
+   * party's pick and anything that is not a custom pick.
+   */
+  grantedBy: string | null;
 }
 
 export interface IAssistantPerson {

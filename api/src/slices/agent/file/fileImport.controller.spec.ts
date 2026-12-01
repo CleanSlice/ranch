@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { IFileGateway } from './domain/file.gateway';
+import { WorkspaceFiles } from './domain/workspaceFiles';
 import { IArchiveEntry, IImportPlan } from './domain/import.types';
 import { WorkspaceArchiveService } from './domain/workspaceArchive.service';
 import { FileImportController } from './fileImport.controller';
@@ -75,7 +76,11 @@ function build(
       };
     }),
   } as unknown as WorkspaceArchiveService;
-  const controller = new FileImportController(agents, files, archives);
+  const controller = new FileImportController(
+    agents,
+    new WorkspaceFiles(files),
+    archives,
+  );
   return { controller, files, archives, release };
 }
 

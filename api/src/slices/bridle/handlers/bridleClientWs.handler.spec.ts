@@ -385,7 +385,12 @@ describe('BridleClientWsHandler — handshake identity', () => {
   it('stores the JWT sub and kind "jwt" on the socket', async () => {
     const { handler, client, registered } = makeConnection({
       auth: { agentId: 'agent-1', token: 'signed' },
-      verify: () => ({ sub: 'u1', email: 'u1@example.test', roles: ['User'] }),
+      verify: () => ({
+        sub: 'u1',
+        email: 'u1@example.test',
+        sid: 'session-1',
+        roles: ['User'],
+      }),
     });
 
     await handler.handleConnection(client);
@@ -396,6 +401,7 @@ describe('BridleClientWsHandler — handshake identity', () => {
       email: 'u1@example.test',
       isAdmin: false,
       kind: 'jwt',
+      console: { userId: 'u1', sid: 'session-1', role: 'User' },
     });
     expect(registered).toEqual([
       {
@@ -412,6 +418,7 @@ describe('BridleClientWsHandler — handshake identity', () => {
       verify: () => ({
         sub: 'u2',
         email: 'boss@example.test',
+        sid: 'session-1',
         roles: ['Owner'],
       }),
     });
@@ -434,6 +441,7 @@ describe('BridleClientWsHandler — handshake identity', () => {
       verify: () => ({
         sub: 'u2',
         email: 'boss@example.test',
+        sid: 'session-1',
         roles: ['Owner'],
       }),
     });
@@ -456,6 +464,7 @@ describe('BridleClientWsHandler — handshake identity', () => {
       verify: () => ({
         sub: 'u2',
         email: 'boss@example.test',
+        sid: 'session-1',
         roles: ['Owner'],
       }),
     });
@@ -712,7 +721,7 @@ describe('BridleClientWsHandler — share-link handshake', () => {
         shareVisitor: 'v7',
       },
       agent: PRIVATE_AGENT,
-      verify: () => ({ sub: 'u1', roles: ['User'] }),
+      verify: () => ({ sub: 'u1', sid: 'session-1', roles: ['User'] }),
       authorizeChat: admitVisitor,
     });
 
@@ -815,10 +824,10 @@ describe('BridleClientWsHandler — access lists (CLEAN-231)', () => {
   });
 
   it('does not ask the lists about a token that is no console session', async () => {
-    // An embed token and a token with no session id name no person the
-    // lists apply to; a refusal here would lock visitors out.
+    // An embed token names no person the lists apply to; a refusal here
+    // would lock visitors out. (A token with roles and no session id is no
+    // chat identity at all since RANCH-8: see the allowlist spec.)
     for (const payload of [
-      { sub: 'u1', roles: ['User'] },
       { sub: 'u1', sid: 'session-1', roles: ['User'], typ: 'embed' },
     ]) {
       const { handler, client, registered, admits } = makeConnection({
@@ -899,7 +908,7 @@ describe('BridleClientWsHandler — limit state at connect (CLEAN-224)', () => {
   it('tells an operator too, so their chat can say visitors are waiting', async () => {
     const { handler, client, emitted } = makeConnection({
       auth: { agentId: 'agent-1', token: 'signed' },
-      verify: () => ({ sub: 'u2', roles: ['Owner'] }),
+      verify: () => ({ sub: 'u2', sid: 'session-1', roles: ['Owner'] }),
       limit: FULL,
     });
 
@@ -911,7 +920,7 @@ describe('BridleClientWsHandler — limit state at connect (CLEAN-224)', () => {
   it('says nothing when no limit is full', async () => {
     const { handler, client, emitted } = makeConnection({
       auth: { agentId: 'agent-1', token: 'signed' },
-      verify: () => ({ sub: 'u1', roles: ['User'] }),
+      verify: () => ({ sub: 'u1', sid: 'session-1', roles: ['User'] }),
     });
 
     await handler.handleConnection(client);
@@ -1001,5 +1010,40 @@ describe('BridleClientWsHandler — a deleted account’s sockets', () => {
     expect(anonymous.disconnected).toBe(0);
     // Unconditional: a wrong or failed answer cannot keep a socket open.
     expect(admits).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-8, audit §3: the live stream, its replay buffer and the sends of a
+ * socket open only for a chat credential. A purpose token gets the answer a
+ * forged token gets.
+ */
+describe('BridleClientWsHandler — purpose tokens (RANCH-8)', () => {
+  it.each([
+    ['browser view link', { sub: 'u1', sid: 'bs-1', scope: 'browser:vnc' }],
+    [
+      'browser extension',
+      { sub: 'u1', agentId: 'agent-1', userId: 'u1', scope: 'browser:cookies' },
+    ],
+    [
+      'integration extension',
+      { sub: 'u1', scope: 'integration:cookies', typ: 'ext-integration' },
+    ],
+    [
+      'file open link',
+      { sub: 'open-link', agentId: 'agent-1', path: 'a.md', typ: 'open-link' },
+    ],
+  ])('%s is refused at the handshake', async (_label, payload) => {
+    const { handler, client, emitted, registered } = makeConnection({
+      auth: { agentId: 'agent-1', token: 'signed' },
+      origin: 'https://embed.test',
+      agent: { isPublic: false, allowedOrigins: [] },
+      verify: () => payload,
+    });
+
+    await handler.handleConnection(client);
+
+    expect(registered).toHaveLength(0);
+    expect(emitted[0].payload).toMatchObject({ code: 'INVALID_TOKEN' });
   });
 });

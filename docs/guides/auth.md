@@ -85,6 +85,30 @@ Three kinds of JWT exist, told apart by their claims:
 | agent service (`sub: agent:<id>`) | the agent runtime bootstrap | the agent's own routes |
 | embed (`typ: embed`) | `POST /auth/embed/token` with an `embed:mint` key | the chat only: `/ws/client`, `/api/agent/*` |
 
+A chat path (the message, transcript, attachment and source routes,
+`/ws/client` and `/ws/me`) takes its identity from one function,
+`clientIdFromJwtPayload` (`bridle/domain/chatIdentity.ts`), and since
+RANCH-8 it is an allowlist: a console session (no `typ`, no `scope`, a
+`sid` and a person role), an embed token (`typ: embed`), or the agent's
+own service token for its own side. Anything else is answered as an invalid
+credential (`401`, or the socket's `INVALID_TOKEN`), with no hint that it
+was valid elsewhere. A console session whose account is disabled or deleted
+is refused there too (`ConsoleReachService` asks `liveAccount` first), and
+disabling an account closes its open chat sockets.
+
+Tokens issued for one narrow job name it in `typ` and open nothing else:
+
+| Token | `typ` | Accepted by |
+|---|---|---|
+| browser session view (VNC) | `vnc` | the browser pool's auth proxy (`scope: browser:vnc`) |
+| browser extension | `ext-browser` | `/browser/extension/import-state` |
+| integration extension | `ext-integration` | `/integrations/extension/import-state` |
+| single-file open link | `open-link` | `GET /agents/:id/files/raw` |
+
+Each own endpoint takes its own `typ` or none (a token from before the
+change, until it expires), never another's. `JwtAuthGuard` refuses the four
+with `401 TOKEN_INVALID`, as it refuses embed and call tokens.
+
 An embed token is rendered into a customer's page and read by every visitor of
 that page, so the platform guards refuse it with `401 TOKEN_INVALID` whatever
 roles it carries; inside the chat it is its `sub`, also when it was minted

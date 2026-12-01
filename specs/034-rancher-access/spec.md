@@ -109,6 +109,37 @@ The rule since:
   a User that they are for an Owner or Admin. `docs/agent-tools.md` has the
   table.
 
+### Amended 2026-12-01 (RANCH-8): within whoever ticked it
+
+The first point of the CLEAN-254 amendment above, "works through the
+assistant on every agent that person reaches", held whoever ticked the
+ability. A security audit found what that meant for an Admin limited to some
+agents: they ticked "Set an agent secret" for a User who reaches more, and
+the User set secrets, through the assistant, on agents the Admin cannot see.
+The Owner decided (C10) that an Admin never hands out more than their own
+ceiling, through the assistant included.
+
+The rule since (specs/042-audit-access-holes, FR-014 – FR-018):
+
+- An ability **the Owner** ticked (the role's pick, which only the Owner
+  makes, or an account's) works as above: on every agent the person
+  reaches, never on the Ranch assistant. So does one ticked by an Admin
+  with no lists, who reaches every agent.
+- An ability **an Admin** ticked works only on agents that both the person
+  and that Admin reach, **at the time of use**: when the Owner narrows the
+  Admin later, what the Admin handed out narrows with it; when the Admin is
+  removed, disabled or made a User, it opens no agent until somebody grants
+  it again.
+- Who ticked it is the account that last stated the pick
+  (`AssistantAccountAccess.grantedById`), not whoever last turned the
+  switch. The Owner saving the same pick makes it the Owner's.
+- Refused for this reason alone, the tool says that the ability does not
+  cover that agent (`reason: "not_covered"`), and never who ticked it or
+  what that Admin reaches. The editor says it to a limited Admin before they
+  tick anything: "Abilities you tick here work only on agents you can see."
+- Grants made by limited Admins before the release follow the rule at once;
+  the migration takes each custom pick's last writer as its granter.
+
 Read the passages marked "(amended, CLEAN-254)" below with this in place of
 "an agent the User created". The text is left as it was written.
 

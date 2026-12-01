@@ -124,6 +124,45 @@ export class AgentAccessGateway extends IAgentAccessGateway {
     return true;
   }
 
+  async copyCeiling(
+    tx: unknown,
+    creatorId: string,
+    userId: string,
+  ): Promise<boolean> {
+    if (!creatorId || !userId) return false;
+    const client = tx as Tx;
+    // Creator first, always: the Owner narrowing this Admin takes the same
+    // lock, so the copy sees the lists before or after that change, never
+    // half of it. `change()` locks only its target and `allowCreated` only
+    // an agent's creator, so nothing waits the other way round.
+    await this.lock(client, creatorId);
+    await this.lock(client, userId);
+    const creator = await this.loadWith(client, creatorId);
+    const source: Pick<IAgentAccessState, 'limited' | 'entries'> =
+      creator.accountMissing ? { limited: true, entries: [] } : creator;
+    const open =
+      !source.limited && !source.entries.some((e) => e.list === 'denied');
+    if (open) return false;
+    await client.userAgentAccess.create({
+      data: {
+        userId,
+        limited: source.limited,
+        updatedById: creatorId,
+        updatedAt: this.nextStamp(null),
+      },
+    });
+    if (source.entries.length > 0) {
+      await client.userAgentAccessEntry.createMany({
+        data: source.entries.map((e) => ({
+          userId,
+          agentId: e.agentId,
+          list: e.list,
+        })),
+      });
+    }
+    return true;
+  }
+
   async removeUser(userId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, userId);

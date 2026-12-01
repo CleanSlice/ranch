@@ -40,6 +40,10 @@ export class AssistantAccessWiring implements OnModuleInit {
         });
         return { id: assistant.id, enabled: grant.enabled };
       },
+      // A limited Admin without the assistant creates accounts without it
+      // too (RANCH-8): never more than the creator.
+      withholdFor: (tx, person, creatorId) =>
+        this.assistant.withholdFor(tx, person, creatorId),
     });
 
     this.catalog.addPolicy(this.policy);

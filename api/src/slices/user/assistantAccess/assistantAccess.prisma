@@ -30,6 +30,12 @@ model AssistantAccountAccess {
   level       String
   custom      Json?
   updatedById String?
+  // Who ticked the custom pick in force (RANCH-8, FR-014). Set when `level`
+  // becomes 'custom' or `custom.on` changes; carried over by every other
+  // write (a switch toggle, the same pick saved again). Null for a pick made
+  // by a trusted party and on rows that hold no custom pick. A bare user id,
+  // as `updatedById`: the account may be gone, which then opens no agent.
+  grantedById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }

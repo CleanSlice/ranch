@@ -55,6 +55,20 @@ export abstract class IAgentAccessGateway {
     agentId: string,
   ): Promise<boolean>;
 
+  /**
+   * Inside the transaction that creates an account (`tx` is that
+   * transaction's client), holding the creator's lock and then the new
+   * account's: when the creator has lists, give the new account a copy of
+   * them, row and entries as stored (RANCH-8, data-model.md I-1). A creator
+   * whose account is gone counts as limited with nothing allowed. True when
+   * a copy was written; false for a creator with no lists.
+   */
+  abstract copyCeiling(
+    tx: unknown,
+    creatorId: string,
+    userId: string,
+  ): Promise<boolean>;
+
   /** The account's row and entries, when the account is deleted. */
   abstract removeUser(userId: string): Promise<void>;
 }

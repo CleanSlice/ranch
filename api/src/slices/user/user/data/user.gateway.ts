@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '#/setup/prisma/prisma.service';
-import { IUserGateway } from '../domain/user.gateway';
+import { IUserGateway, type IUserCreateOptions } from '../domain/user.gateway';
 import {
   IUserData,
   ICreateUserData,
@@ -32,12 +32,21 @@ export class UserGateway extends IUserGateway {
     return record ? this.mapper.toEntity(record) : null;
   }
 
-  async create(data: ICreateUserData): Promise<IUserData> {
+  async create(
+    data: ICreateUserData,
+    opts: IUserCreateOptions = {},
+  ): Promise<IUserData> {
     const password = await bcrypt.hash(data.password, BCRYPT_ROUNDS);
-    const record = await this.prisma.user.create({
-      data: this.mapper.toCreate({ ...data, password }),
+    // One transaction with whatever the caller seeds for the account
+    // (RANCH-8): it never exists without it, not even between statements.
+    return this.prisma.$transaction(async (tx) => {
+      const record = await tx.user.create({
+        data: this.mapper.toCreate({ ...data, password }),
+      });
+      const user = this.mapper.toEntity(record);
+      if (opts.within) await opts.within(tx, user);
+      return user;
     });
-    return this.mapper.toEntity(record);
   }
 
   async update(id: string, data: IUpdateUserData): Promise<IUserData> {

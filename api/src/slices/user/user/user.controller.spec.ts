@@ -213,6 +213,7 @@ describe('the roles on the user routes', () => {
     });
     expect(users.create).toHaveBeenCalledWith(
       expect.objectContaining({ role: UserRoleTypes.Admin }),
+      expect.objectContaining({ within: expect.any(Function) }),
     );
   });
 });

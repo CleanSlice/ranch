@@ -125,6 +125,31 @@ export class MemoryAgentAccessGateway extends IAgentAccessGateway {
     return Promise.resolve(true);
   }
 
+  copyCeiling(
+    _tx: unknown,
+    creatorId: string,
+    userId: string,
+  ): Promise<boolean> {
+    const row = this.gone.has(creatorId)
+      ? { limited: true, entries: new Map<string, IAgentAccessEntry>() }
+      : this.rows.get(creatorId);
+    if (!row) return Promise.resolve(false);
+    const denies = [...row.entries.values()].some((e) => e.list === 'denied');
+    if (!row.limited && !denies) return Promise.resolve(false);
+    this.rows.set(userId, {
+      limited: row.limited,
+      updatedAt: new Date((this.clock += 1000)),
+      entries: new Map(
+        [...row.entries.values()].map((e) => [e.agentId, { ...e }]),
+      ),
+    });
+    this.copies.push({ creatorId, userId });
+    return Promise.resolve(true);
+  }
+
+  /** Every copy `copyCeiling` wrote, in order, for specs to inspect. */
+  copies: { creatorId: string; userId: string }[] = [];
+
   removeUser(userId: string): Promise<void> {
     this.rows.delete(userId);
     // The account row goes in the same delete; a token may still name it.

@@ -166,6 +166,18 @@ export interface IAssistantAvailability {
   assistantId(): Promise<string | null>;
   /** The switch for one person; null while there is no assistant. */
   forPerson(person: IAccessPerson): Promise<IAssistantSwitch | null>;
+  /**
+   * Inside the transaction that creates `person`'s account (`tx`): switch
+   * the assistant off for them when their role's setting would switch it
+   * on (RANCH-8). Asked when the account's limited creator does not have the
+   * assistant, so that the new account never reaches more than its creator.
+   * True when an exception was written.
+   */
+  withholdFor?(
+    tx: unknown,
+    person: IAccessPerson,
+    creatorId: string,
+  ): Promise<boolean>;
 }
 
 export class AgentReach {

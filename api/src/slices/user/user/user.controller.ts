@@ -21,6 +21,7 @@ import type { Request } from 'express';
 import {
   IUserGateway,
   refuseUserEdit,
+  USER_EDIT_REFUSALS,
   UserRoleTypes,
   type IUserData,
   type IUserEditor,
@@ -111,10 +112,23 @@ export class UserController {
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a user (admin sets the password)' })
+  @ApiOperation({
+    summary:
+      'Create a user (admin sets the password). An Admin whose agent access is limited creates an account limited the same way: it gets a copy of the creator’s lists, and only the Owner can widen it (`agentAccess` says what it reaches).',
+  })
   @ApiOkResponse({ type: UserDto })
-  async create(@Body() dto: CreateUserDto) {
-    return this.presentOne(await this.userGateway.create(dto));
+  async create(
+    @Body() dto: CreateUserDto,
+    @Req() req?: Request & { user?: IAuthTokenPayload },
+  ) {
+    const editor = editorOf(req);
+    // A limited Admin's new account gets the Admin's ceiling in the same
+    // transaction (RANCH-8, FR-001): with empty lists it would reach every
+    // agent, and the Admin would manage them all through it.
+    const user = await this.userGateway.create(dto, {
+      within: (tx, created) => this.access.seedCreated(tx, editor, created),
+    });
+    return this.presentOne(user);
   }
 
   @Put(':id')
@@ -131,18 +145,31 @@ export class UserController {
     // Who may change whom (CLEAN-232): an Admin edits Users and their own
     // name, email and password, never the Owner or another Admin. A new
     // password on either of those would be that person's role.
+    const editor = editorOf(req);
     const refusal = refuseUserEdit(
-      editorOf(req),
+      editor,
       target,
       EDITABLE_FIELDS.filter((field) => dto[field] !== undefined),
     );
     if (refusal) throw new ForbiddenException(refusal);
+    // A limited Admin who set the password or sign-in email of an account
+    // that reaches beyond them would sign in as it (RANCH-8, FR-003).
+    if (
+      (dto.password !== undefined || dto.email !== undefined) &&
+      (await this.access.reachesBeyond(editor, target.id))
+    ) {
+      throw new ForbiddenException(USER_EDIT_REFUSALS.reachesBeyond);
+    }
     if (dto.status !== undefined && target.role === UserRoleTypes.Owner) {
       throw new ForbiddenException(
         'The Owner account status cannot be changed',
       );
     }
-    return this.presentOne(await this.userGateway.update(id, dto));
+    const updated = await this.userGateway.update(id, dto);
+    // A disabled account's open chat sockets close now; its console token
+    // is refused on the chat paths from the next request (RANCH-8, FR-009).
+    if (dto.status === 'disabled') this.access.accountDisabled(target.id);
+    return this.presentOne(updated);
   }
 
   @Put(':id/role')

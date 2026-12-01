@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import * as crypto from 'crypto';
 import * as unzipper from 'unzipper';
-import { IFileGateway } from './file.gateway';
+import { WorkspaceFiles } from './workspaceFiles';
 import {
   IMPORT_MAX_ARCHIVE_BYTES,
   IMPORT_MAX_ENTRIES,
@@ -18,6 +18,11 @@ import {
   ImportMode,
 } from './import.types';
 import { isRuntimeOwned, safeEntryPath } from './importPath';
+import { isSecretStorePath } from './secretStorePaths';
+
+/** Why an archive entry under a secret store is not written (RANCH-8). */
+export const SECRET_STORE_SKIP_REASON =
+  'stored secrets are write-only: set them in the Secrets or Channels settings';
 
 // The runtime-owned list moved to importPath.ts (CLEAN-192) so the
 // selected-files resolver shares it; re-exported for existing importers.
@@ -65,7 +70,7 @@ export const CHANGED_SINCE_PREVIEWED = 'changed since previewed';
  */
 @Injectable()
 export class WorkspaceArchiveService {
-  constructor(private readonly files: IFileGateway) {}
+  constructor(private readonly files: WorkspaceFiles) {}
 
   /**
    * Parse and check the whole archive. Any offending entry refuses the
@@ -205,6 +210,18 @@ export class WorkspaceArchiveService {
     let multipart = 0;
 
     for (const entry of entries) {
+      // Never written by an import, whatever the options (RANCH-8): a
+      // secret changes only through its own settings.
+      if (isSecretStorePath(entry.path)) {
+        counts.skip += 1;
+        rows.push({
+          path: entry.path,
+          action: 'skip',
+          size: entry.size,
+          reason: SECRET_STORE_SKIP_REASON,
+        });
+        continue;
+      }
       if (!opts.includeSessions && this.isRuntimeOwned(entry.path)) {
         counts.skip += 1;
         rows.push({
@@ -373,6 +390,10 @@ export class WorkspaceArchiveService {
     const inArchive = new Set(entries.map((e) => e.path));
     const out = new Map<string, IImportPlanEntry['action']>();
     for (const entry of entries) {
+      if (isSecretStorePath(entry.path)) {
+        out.set(entry.path, 'skip');
+        continue;
+      }
       if (!opts.includeSessions && this.isRuntimeOwned(entry.path)) {
         out.set(entry.path, 'skip');
         continue;

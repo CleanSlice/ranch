@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { IFileGateway } from './file.gateway';
+import { WorkspaceFiles } from './workspaceFiles';
 import { IFileNode } from './file.types';
 
 // The runtime pulls its working copy at boot, moments BEFORE the bridle
@@ -31,7 +31,7 @@ export interface ISyncRiskAssessment {
  */
 @Injectable()
 export class SyncGuardService {
-  constructor(private readonly files: IFileGateway) {}
+  constructor(private readonly files: WorkspaceFiles) {}
 
   computeBaseline(
     lastPullAt: Date | null,

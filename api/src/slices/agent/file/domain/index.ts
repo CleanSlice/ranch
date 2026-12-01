@@ -12,3 +12,5 @@ export * from './openLink.service';
 export * from './syncGuard.service';
 export * from './transcriptReader.service';
 export * from './fileProposal.service';
+export * from './secretStorePaths';
+export * from './workspaceFiles';

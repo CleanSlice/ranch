@@ -15,6 +15,9 @@
  *     withheld, and none shown looks like a credential unless filed.
  *  5. A route or a tool that holds a gateway of a secret-bearing store
  *     answers its rows through a presenter, never as the gateway gave them.
+ *  6. A route or a tool that holds the raw workspace gateway is filed with
+ *     the fixed paths it touches; the file surfaces hold `WorkspaceFiles`,
+ *     through which the secret stores are write-only (RANCH-8).
  *
  * And the helpers themselves: what `writeOnly`, `secretWrite`,
  * `envAsRead`, `runtimeServersAsRead` and `scrubSecrets` promise.
@@ -446,6 +449,67 @@ describe('5. a route or a tool answers secret-bearing rows through a presenter',
       const [path, piece] = key.split('|');
       return !read(join(SLICES, path)).includes(piece);
     });
+    expect(stale).toEqual([]);
+  });
+});
+
+// ── 6: workspace files (RANCH-8) ─────────────────────────────
+
+/**
+ * An agent's stored secrets are kept partly in its workspace: the agent's
+ * and each person's secrets, its messaging bot's token, people's browser
+ * cookies (`agent/file/domain/secretStorePaths.ts`). The raw `IFileGateway`
+ * serves any of them by path. A route or a tool hands paths a caller chose
+ * to `WorkspaceFiles` instead, which refuses or skips those files for
+ * everybody; holding `IFileGateway` itself is filed here with the fixed
+ * paths it touches. Row presenters cannot see file content, so the rule is
+ * who holds what, not what a line returns (research R4).
+ */
+const RAW_FILE_HOLDERS: Record<string, string> = {
+  'agent/agent/agent.controller.ts':
+    'wipe() of a deleted agent, with the operator’s opt-in; no path from the caller',
+  'agent/agent/agentAdmin.tool.ts':
+    'wipe() of a deleted agent, as the route; no path from the caller',
+  'bridle/bridle.controller.ts':
+    'data/sessions/bridle:<channel>.jsonl only, behind requireChannelAccess',
+  'usage/usage.controller.ts': 'data/usage.json only',
+  'rancher/rancher.tool.ts': 'injected, not called',
+};
+
+describe('6. a route or a tool that holds the raw workspace gateway is filed', () => {
+  const sources = files(
+    SLICES,
+    (p) => p.endsWith('.controller.ts') || p.endsWith('.tool.ts'),
+  );
+  const holdsRaw = (file: string) =>
+    /(?:private|readonly|public)[\s\w]*?\s\w+\??:\s*IFileGateway\b/.test(
+      read(file),
+    );
+
+  it('every holder is filed with what it touches', () => {
+    const unfiled = sources
+      .filter(holdsRaw)
+      .map(rel)
+      .filter((file) => !(file in RAW_FILE_HOLDERS));
+    expect(unfiled).toEqual([]);
+  });
+
+  it('the file slice’s own surfaces hold WorkspaceFiles', () => {
+    for (const file of [
+      'agent/file/file.controller.ts',
+      'agent/file/fileImport.controller.ts',
+      'agent/file/file.tool.ts',
+    ]) {
+      const source = read(join(SLICES, file));
+      expect(holdsRaw(join(SLICES, file))).toBe(false);
+      expect(source).toMatch(/:\s*WorkspaceFiles\b/);
+    }
+  });
+
+  it('keeps no filing for a file that no longer holds it', () => {
+    const stale = Object.keys(RAW_FILE_HOLDERS).filter(
+      (file) => !holdsRaw(join(SLICES, file)),
+    );
     expect(stale).toEqual([]);
   });
 });

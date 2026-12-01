@@ -5,6 +5,11 @@ import { IFileGateway } from './file.gateway';
 import { IMPORT_MAX_ENTRIES } from './file.limits';
 import { IArchiveEntry } from './import.types';
 import { WorkspaceArchiveService } from './workspaceArchive.service';
+import { WorkspaceFiles } from './workspaceFiles';
+
+/** The service over a stub gateway, through the facade production uses. */
+const archiveOver = (files: IFileGateway) =>
+  new WorkspaceArchiveService(new WorkspaceFiles(files));
 
 // ── helpers ─────────────────────────────────────────────────────
 
@@ -56,7 +61,7 @@ const entry = (path: string, body: string): IArchiveEntry => ({
 // ── validate ────────────────────────────────────────────────────
 
 describe('WorkspaceArchiveService.validate', () => {
-  const service = new WorkspaceArchiveService(fakeGateway().gateway);
+  const service = archiveOver(fakeGateway().gateway);
 
   it('reads every file entry with its size and md5', async () => {
     const zip = await zipOf({ 'SOUL.md': 'hi', 'skills/run.py': 'print(1)' });
@@ -207,7 +212,7 @@ describe('WorkspaceArchiveService.plan', () => {
 
   it('classifies add / change / unchanged / skip in merge mode', async () => {
     const { gateway } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const plan = await service.plan(
       'a1',
       entries,
@@ -245,7 +250,7 @@ describe('WorkspaceArchiveService.plan', () => {
   });
 
   it('includes session files when asked', async () => {
-    const service = new WorkspaceArchiveService(fakeGateway(stored).gateway);
+    const service = archiveOver(fakeGateway(stored).gateway);
     const plan = await service.plan('a1', entries, {
       mode: 'merge',
       includeSessions: true,
@@ -257,7 +262,7 @@ describe('WorkspaceArchiveService.plan', () => {
   });
 
   it('lists removals in replace mode, sparing runtime state unless included', async () => {
-    const service = new WorkspaceArchiveService(fakeGateway(stored).gateway);
+    const service = archiveOver(fakeGateway(stored).gateway);
     const plan = await service.plan('a1', entries, {
       mode: 'replace',
       includeSessions: false,
@@ -270,7 +275,7 @@ describe('WorkspaceArchiveService.plan', () => {
   });
 
   it('never removes in merge mode', async () => {
-    const service = new WorkspaceArchiveService(fakeGateway(stored).gateway);
+    const service = archiveOver(fakeGateway(stored).gateway);
     const plan = await service.plan('a1', entries, {
       mode: 'merge',
       includeSessions: false,
@@ -280,7 +285,7 @@ describe('WorkspaceArchiveService.plan', () => {
 
   it('lists the gateway once per plan', async () => {
     const { gateway } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     await service.plan('a1', entries, {
       mode: 'merge',
       includeSessions: false,
@@ -306,7 +311,7 @@ describe('WorkspaceArchiveService.apply', () => {
 
   it('writes add/change, skips unchanged and sessions, removes in replace mode', async () => {
     const { gateway, puts, deletes } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const plan = await service.plan(
       'a1',
       entries,
@@ -330,7 +335,7 @@ describe('WorkspaceArchiveService.apply', () => {
   it('records a failing put instead of throwing', async () => {
     const { gateway, puts, failing } = fakeGateway(stored);
     failing.add('skills/new.py');
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const plan = await service.plan('a1', entries, {
       mode: 'merge',
       includeSessions: false,
@@ -345,7 +350,7 @@ describe('WorkspaceArchiveService.apply', () => {
 
   it('writes nothing for an all-unchanged merge', async () => {
     const { gateway, puts, deletes } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const only = [entry('SOUL.md', 'same')];
     const plan = await service.plan('a1', only, {
       mode: 'merge',
@@ -361,7 +366,7 @@ describe('WorkspaceArchiveService.apply', () => {
 
   it('refuses a row whose ETag moved since the preview and writes the rest', async () => {
     const { gateway, puts } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const files = [
       entry('workspace/old.txt', 'newer'),
       entry('memory/a.md', 'a'),
@@ -383,7 +388,7 @@ describe('WorkspaceArchiveService.apply', () => {
 
   it('refuses a row planned as new that exists by now', async () => {
     const { gateway, puts } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const files = [entry('workspace/old.txt', 'newer')];
     const plan = await service.plan('a1', files, {
       mode: 'merge',
@@ -398,7 +403,7 @@ describe('WorkspaceArchiveService.apply', () => {
 
   it('writes when the guard matches, and ignores paths the guard does not name', async () => {
     const { gateway, puts } = fakeGateway(stored);
-    const service = new WorkspaceArchiveService(gateway);
+    const service = archiveOver(gateway);
     const files = [
       entry('workspace/old.txt', 'newer'),
       entry('memory/a.md', 'a'),
@@ -416,7 +421,7 @@ describe('WorkspaceArchiveService.apply', () => {
 });
 
 describe('WorkspaceArchiveService.validate without wrapper stripping (CLEAN-192)', () => {
-  const service = new WorkspaceArchiveService(fakeGateway().gateway);
+  const service = archiveOver(fakeGateway().gateway);
 
   it('keeps a shared custom folder when told not to strip', async () => {
     const zip = await zipOf({ 'notes/a.md': 'a', 'notes/b.md': 'b' });
@@ -428,5 +433,80 @@ describe('WorkspaceArchiveService.validate without wrapper stripping (CLEAN-192)
       'notes/a.md',
       'notes/b.md',
     ]);
+  });
+});
+
+// ── secret stores (RANCH-8) ─────────────────────────────────────
+
+/**
+ * An export leaves an agent's secret stores out (they are write-only), so
+ * an import must neither write one from an archive nor remove an existing
+ * one in replace mode: otherwise "export, then replace-import" would wipe
+ * the bot token and every secret of the agent it was meant to restore.
+ */
+describe('WorkspaceArchiveService and the secret stores (RANCH-8)', () => {
+  const STORED: Stored[] = [
+    { path: 'notes.md', size: 2, etag: md5('hi') },
+    { path: 'data/secrets/a1.json', size: 9, etag: 'e1' },
+    { path: 'data/channels/telegram.json', size: 9, etag: 'e2' },
+    { path: 'data/channels.json', size: 9, etag: 'e3' },
+    { path: 'browser-state/admin/default.json', size: 9, etag: 'e4' },
+  ];
+
+  it('skips archive entries under a secret store, with the reason, in any mode', async () => {
+    const { gateway } = fakeGateway(STORED);
+    const service = archiveOver(gateway);
+    for (const mode of ['merge', 'replace'] as const) {
+      const plan = await service.plan(
+        'a1',
+        [
+          entry('notes.md', 'hi'),
+          entry('data/secrets/a1.json', '{"K":"attacker"}'),
+          entry('Data/Channels/telegram.json', '{"botToken":"x"}'),
+          entry('browser-state/x.json', '{}'),
+        ],
+        { mode, includeSessions: true },
+      );
+      const skipped = plan.entries.filter((e) => e.action === 'skip');
+      expect(skipped.map((e) => e.path).sort()).toEqual(
+        [
+          'Data/Channels/telegram.json',
+          'browser-state/x.json',
+          'data/secrets/a1.json',
+        ].sort(),
+      );
+      expect(skipped.every((e) => /write-only/.test(e.reason ?? ''))).toBe(
+        true,
+      );
+    }
+  });
+
+  it('replace mode never lists an existing secret store for removal', async () => {
+    const { gateway } = fakeGateway(STORED);
+    const plan = await archiveOver(gateway).plan(
+      'a1',
+      [entry('other.md', 'x')],
+      { mode: 'replace', includeSessions: true },
+    );
+    expect(
+      plan.entries.filter((e) => e.action === 'remove').map((e) => e.path),
+    ).toEqual(['notes.md']);
+  });
+
+  it('apply writes none and removes none', async () => {
+    const { gateway, puts, deletes } = fakeGateway(STORED);
+    const service = archiveOver(gateway);
+    const entries = [
+      entry('other.md', 'x'),
+      entry('data/secrets/a1.json', '{"K":"attacker"}'),
+    ];
+    const plan = await service.plan('a1', entries, {
+      mode: 'replace',
+      includeSessions: true,
+    });
+    const result = await service.apply('a1', entries, plan);
+    expect(puts).toEqual(['other.md']);
+    expect(deletes).toEqual(['notes.md']);
+    expect(result.failed).toEqual([]);
   });
 });

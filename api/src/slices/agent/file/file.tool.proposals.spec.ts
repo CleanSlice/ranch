@@ -3,6 +3,7 @@ import { FileTool, isPrivateAddress } from './file.tool';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IBridleGateway } from '#/bridle/domain';
 import type { IFileGateway, SyncGuardService } from './domain';
+import { WorkspaceFiles } from './domain/workspaceFiles';
 import { ProposalNeedsRemoveConfirmError } from './domain/fileProposal.service';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asTrustedAgent } from '#/mcp/testing';
@@ -138,7 +139,7 @@ function harness() {
   };
   const tool = new FileTool(
     agents as unknown as IAgentGateway,
-    files as unknown as IFileGateway,
+    new WorkspaceFiles(files as unknown as IFileGateway),
     {} as IBridleGateway,
     {} as SyncGuardService,
     archive as never,

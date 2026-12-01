@@ -18,7 +18,7 @@ import {
 } from '@aws-sdk/client-s3';
 import * as archiver from 'archiver';
 import { ISettingGateway } from '#/setting/domain';
-import { IFileGateway } from '../domain/file.gateway';
+import { IFileGateway, type IExportOptions } from '../domain/file.gateway';
 import {
   IFileChunk,
   IFileContent,
@@ -855,7 +855,9 @@ export class S3FileGateway extends IFileGateway {
   async exportZip(
     agentId: string,
     paths?: string[],
-  ): Promise<{ filename: string; buffer: Buffer }> {
+    opts: IExportOptions = {},
+  ): Promise<{ filename: string; buffer: Buffer; skipped: number }> {
+    let skipped = 0;
     const { client, bucket } = await this.connect();
     const prefix = this.prefix(agentId);
     // A selection (CLEAN-112): exact files, or folders by prefix.
@@ -892,6 +894,12 @@ export class S3FileGateway extends IFileGateway {
         if (!rel) continue;
         if (rel.split('/').some((s) => s === '..' || s === '.')) continue;
         if (!selected(rel)) continue;
+        // Left out without being read (RANCH-8): a secret store's bytes never
+        // reach the archive, nor this process.
+        if (opts.skip?.(rel)) {
+          skipped += 1;
+          continue;
+        }
         const res = await client.send(
           new GetObjectCommand({ Bucket: bucket, Key: obj.Key }),
         );
@@ -904,6 +912,11 @@ export class S3FileGateway extends IFileGateway {
         : undefined;
     } while (continuationToken);
 
+    if (skipped > 0 && opts.note) {
+      archive.append(Buffer.from(opts.note.content, 'utf-8'), {
+        name: opts.note.path,
+      });
+    }
     await archive.finalize();
     await done;
 
@@ -913,6 +926,7 @@ export class S3FileGateway extends IFileGateway {
           ? `agent-${agentId}-selection.zip`
           : `agent-${agentId}.zip`,
       buffer: Buffer.concat(chunks),
+      skipped,
     };
   }
 

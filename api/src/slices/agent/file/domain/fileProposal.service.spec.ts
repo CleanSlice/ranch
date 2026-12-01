@@ -6,6 +6,7 @@ import {
   computeDiff,
 } from './fileProposal.service';
 import type { IFileGateway } from './file.gateway';
+import { WorkspaceFiles } from './workspaceFiles';
 import type {
   ICreateProposal,
   IFileChangeProposal,
@@ -161,7 +162,7 @@ function build(
     apply: jest.fn(),
   };
   const service = new FileProposalService(
-    files,
+    new WorkspaceFiles(files),
     repo,
     archive as never,
     hub as never,

@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Inject,
@@ -30,7 +31,12 @@ import { IAgentGateway } from '#/agent/agent/domain';
 import { ManagesAgent } from '#/agent/agent/guards';
 import { IBridleGateway } from '#/bridle/domain';
 import { Public } from '#/user/auth/guards';
-import { IFileGateway, OpenLinkService, SyncGuardService } from './domain';
+import {
+  OpenLinkService,
+  SyncGuardService,
+  WorkspaceFiles,
+  isSecretStorePath,
+} from './domain';
 import { RANGE_BYTES, fileLimits } from './domain/file.limits';
 import { TEXT_EXTENSIONS, kindFromPath } from './domain/fileKind';
 import { rawResponseHeaders } from './domain/rawHeaders';
@@ -64,7 +70,8 @@ export class FileController {
   constructor(
     @Inject(forwardRef(() => IAgentGateway))
     private agentGateway: IAgentGateway,
-    private fileGateway: IFileGateway,
+    // Not the raw gateway (RANCH-8): secret stores are write-only here.
+    private fileGateway: WorkspaceFiles,
     @Inject(forwardRef(() => IBridleGateway))
     private bridleGateway: IBridleGateway,
     private syncGuard: SyncGuardService,
@@ -74,7 +81,7 @@ export class FileController {
   @Get()
   @ApiOperation({
     summary:
-      'List files for an agent. Each node says whether it is text or binary and whether it can be edited in place.',
+      'List files for an agent. Each node says whether it is text or binary and whether it can be edited in place. Files that hold stored secrets (data/secrets/, data/channels/, data/channels.json, browser-state/) are write-only and never listed; reading, writing or deleting one answers 403.',
   })
   @ApiOkResponse({ type: [FileNodeDto] })
   async list(@Param('agentId') agentId: string): Promise<FileNodeDto[]> {
@@ -197,6 +204,9 @@ export class FileController {
     let deleted = 0;
     const files = new Set(all.map((n) => n.path));
     for (const p of wanted) {
+      // A selection is not refused for naming a secret store (RANCH-8): the
+      // store is left alone and everything else selected goes.
+      if (isSecretStorePath(p)) continue;
       if (files.has(p)) {
         await this.fileGateway.delete(agentId, p);
         deleted += 1;
@@ -272,7 +282,7 @@ export class FileController {
   @ApiOperation({
     operationId: 'exportAgentFiles',
     summary:
-      'Download a ZIP archive of the agent’s entire S3 prefix (files, skills, runtime state). Used as a safety net before destructive actions.',
+      'Download a ZIP archive of the agent’s entire S3 prefix (files, skills, runtime state). Used as a safety net before destructive actions. Stored secrets are write-only and not exported; when any were left out the archive holds SECRET_STORES_NOT_EXPORTED.txt.',
   })
   async exportZip(
     @Param('agentId') agentId: string,
@@ -335,7 +345,7 @@ export class FileController {
   @ApiOperation({
     operationId: 'readAgentFileRaw',
     summary:
-      'Stream the raw stored file for an open link. 401 when the token is invalid, expired or minted for another agent; 404 (plain text) when the file is gone.',
+      'Stream the raw stored file for an open link. 401 when the token is invalid, expired or minted for another agent; 404 (plain text) when the file is gone; 403 for a file that holds stored secrets, which are write-only.',
   })
   async raw(
     @Param('agentId') agentId: string,
@@ -362,6 +372,11 @@ export class FileController {
     } catch (err) {
       if (err instanceof NotFoundException) {
         res.status(404).type('text/plain').send('File not found');
+        return;
+      }
+      // A link minted before RANCH-8 for a secret store: write-only.
+      if (err instanceof ForbiddenException) {
+        res.status(403).type('text/plain').send(err.message);
         return;
       }
       throw err;

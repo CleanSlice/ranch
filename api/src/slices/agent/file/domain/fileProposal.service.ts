@@ -15,7 +15,7 @@ import type {
   IBridleProposalEvent,
   IBridleProposalUpdateEvent,
 } from '#/bridle/domain';
-import { IFileGateway } from './file.gateway';
+import { WorkspaceFiles } from './workspaceFiles';
 import {
   DIFF_COMPARE_MAX_BYTES,
   DIFF_INLINE_MAX_BYTES,
@@ -107,7 +107,7 @@ export class FileProposalService {
   private readonly logger = new Logger(FileProposalService.name);
 
   constructor(
-    private readonly files: IFileGateway,
+    private readonly files: WorkspaceFiles,
     private readonly proposals: IFileProposalRepository,
     private readonly archive: WorkspaceArchiveService,
     @Inject(forwardRef(() => IBridleGateway))

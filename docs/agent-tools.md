@@ -946,6 +946,20 @@ level or a custom pick.
   `manage-agent` tool ticked in a custom pick works for a person who manages
   no agent, on the agents they reach. A built-in level opens nothing. See "Managing one agent". A setting never
   decides which agents; the access lists do.
+- Within whoever ticked it (RANCH-8, owner decision C10). The account row
+  keeps who stated the pick in force (`grantedById`); the Owner's pick,
+  the role's and a trusted party's carry nobody. An ability an Admin ticked
+  works only on agents that Admin reaches **at the time of the call**, and on
+  none once that Admin is gone, disabled or a User. The MCP handler notes the
+  granter beside the granted names (`IAssistantGrantResolver.grantedByFor`),
+  `manageCaller` puts it on the party as `grantedBy`, and `canManage`
+  asks `IAgentReach.granterReaches`. Refused for that reason alone, the
+  tool answers `{ error: "<title> through the assistant does not cover agent
+  «<name>». Ask the Owner.", reason: "not_covered" }` (`agentNotFound`
+  asks `grantNotCoveringRefusal` after `ownerOnlyRefusal`): it names the
+  ability and the agent the person already sees, never who ticked it or
+  what they reach. A tool with a "not found" of its own asks it too, as
+  `peerAdmin.tool.ts` does.
 - A level is a rule over a tool's `topic`, `effect` and audience
   (`assistantLevels.ts`): **Basic** = every `read` plus every `person` tool;
   **Standard** = Basic plus `write` in agents, agent workspace, knowledge,
@@ -1219,8 +1233,29 @@ Owner's call included — add your tool there.
 `api/src/slices/setup/writeOnly/writeOnly.census.spec.ts` reads the slices
 and fails on a credential-shaped DTO field nobody filed, a response DTO that
 declares a stored secret, a catalogued setting or a pod env name that looks
-like a credential and is shown, and a route or a tool that answers a
-secret-bearing gateway's row without a presenter.
+like a credential and is shown, a route or a tool that answers a
+secret-bearing gateway's row without a presenter, and a route or a tool that
+holds the raw workspace gateway without being filed.
+
+### Secrets kept in the workspace (RANCH-8)
+
+Some secrets live as files in the agent's workspace: `data/secrets/` (the
+agent's and each person's secrets, tool-server sign-ins), `data/channels/`
+and the legacy `data/channels.json` (a messaging bot's token),
+`browser-state/` (people's browser cookies). The Files routes, the import
+routes, change proposals, the sync guard, the open link and the file tools
+hold `WorkspaceFiles` (`agent/file/domain/workspaceFiles.ts`), never the raw
+`IFileGateway`. Through it those files are write-only for everybody, the
+Owner and the assistant included, however the path is spelled (case, `./`,
+`//`, a backslash, `%2F`): a list leaves them out without a mark, a read, write,
+delete or open link answers `SECRET_STORE_REFUSAL` (403 on a route,
+`err()` from a tool), a folder delete leaves them be, an export skips them
+unread and adds `SECRET_STORES_NOT_EXPORTED.txt`, and an import neither
+writes one nor removes one in replace mode. They change through the
+Secrets and Channels settings only. A new route or tool that needs the raw
+gateway is filed in the census with the fixed paths it touches;
+`api/src/slices/mcp/tool-secrets.files.spec.ts` plants a sentinel in each
+store and walks the file tools.
 
 ## Tests
 
@@ -1279,7 +1314,13 @@ puts the block back (it is idempotent and `make init` runs it).
   wider than its route is a hole; a tool narrower than its route says why.
 - Does any tool take the person as an argument (`userId`, `subject`)? It
   should take them from `requirePerson`, or check the argument against the
-  party.
+  party: anybody but the Owner names only themselves (their id, or
+  `clientIdOfAccount`), never another person and never a reserved id
+  (RANCH-8: `start_mcp_oauth` let an Admin connect their own outside
+  account under the Owner's subject).
+- Does the tool read or write workspace files? Then it holds
+  `WorkspaceFiles`, not `IFileGateway`, and the secret stores stay
+  write-only through it (see "Secrets kept in the workspace").
 - Does the spec call the tool as the Ranch admin agent answering a User, and
   is it refused?
 - Does the tool list agents, take an agent id, or take the id of something

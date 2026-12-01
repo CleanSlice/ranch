@@ -2,7 +2,20 @@
 import type { ICreateUserData } from '#user/domain/user.types';
 
 const userStore = useUserStore();
+const auth = useAuthStore();
 const submitting = ref(false);
+
+// The viewer's own row says whether their agent access is limited (RANCH-8):
+// a limited Admin's new account reaches only what the Admin reaches, and the
+// form says so before Create. Until the row is in, nothing is said; the API
+// applies the rule either way.
+const ceilingWarning = computed(() => userStore.isLimitedAdmin(auth.user));
+
+onMounted(() => {
+  if (auth.user?.role === 'Admin') {
+    void userStore.fetchById(auth.user.id).catch(() => undefined);
+  }
+});
 
 async function onSubmit(values: ICreateUserData) {
   submitting.value = true;
@@ -27,6 +40,7 @@ function onCancel() {
 
     <UserItemForm
       :submitting="submitting"
+      :ceiling-warning="ceilingWarning"
       @submit="onSubmit"
       @cancel="onCancel"
     />

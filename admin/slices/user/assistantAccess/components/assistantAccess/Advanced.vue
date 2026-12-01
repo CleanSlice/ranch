@@ -56,6 +56,11 @@ const props = defineProps<{
   fresh?: readonly string[];
   /** For an Admin editing a User: the names they may hand out. */
   ceiling?: readonly string[] | null;
+  /**
+   * The editor is an Admin limited to some agents (RANCH-8): what they tick
+   * works only on agents they can see, and the sheet says so.
+   */
+  grantCeilingNote?: boolean;
   saving?: boolean;
   error?: string | null;
   /**
@@ -214,6 +219,9 @@ function save() {
           Area by area. Nothing here gives more than the role can do in the
           console.
         </SheetDescription>
+        <AccessNote v-if="grantCeilingNote" class="pt-1" data-grant-ceiling-note>
+          Abilities you tick here work only on agents you can see.
+        </AccessNote>
       </SheetHeader>
 
       <div class="flex shrink-0 flex-col gap-3 border-b px-4 py-3">

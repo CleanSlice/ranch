@@ -6,7 +6,9 @@
 //
 //   seed → fake runtime → routes → acting → http → owner-only → live-status → switch →
 //   owner-editor → ceiling → deletion → enforce → pins → assistant → ownership →
-//   assistant-pages → badge → secrets → leak-sweep → assistant-built-from → table
+//   assistant-pages → badge → secrets → leak-sweep → audit-accounts →
+//   audit-chat-credentials → audit-files → audit-grants → audit-signin →
+//   assistant-built-from → table
 //
 // What it does NOT start: Postgres, the API on :3333 (built, `node
 // dist/main`), the app console on :3000 and the admin console on :3001
@@ -30,7 +32,10 @@ import { ADMIN, API, APP, HERE, OUT, arg, fake, until } from './lib.mjs';
 // Ranch assistant), so it runs after the scripts that read the seed as it is.
 // `badge` is the script of specs/034 (the assistant setting, CLEAN-240): it
 // runs on the same fixtures and belongs to the same set.
-const SCRIPTS = ['routes', 'acting', 'http', 'owner-only', 'live-status', 'switch', 'owner-editor', 'ceiling', 'deletion', 'enforce', 'pins', 'assistant', 'ownership', 'assistant-pages', 'badge', 'secrets', 'leak-sweep', 'assistant-built-from'];
+// The five audit-* scripts are the RANCH-8 checks (specs/042): the audit's
+// reproductions, each asserting the fixed behaviour; each puts back what it
+// changed.
+const SCRIPTS = ['routes', 'acting', 'http', 'owner-only', 'live-status', 'switch', 'owner-editor', 'ceiling', 'deletion', 'enforce', 'pins', 'assistant', 'ownership', 'assistant-pages', 'badge', 'secrets', 'leak-sweep', 'audit-accounts', 'audit-chat-credentials', 'audit-files', 'audit-grants', 'audit-signin', 'assistant-built-from'];
 /** Where a script lives when it is not next to this one. */
 const ELSEWHERE = { badge: '../../034-rancher-access/e2e/badge.mjs' };
 const only = typeof arg('only') === 'string' ? arg('only').split(',') : null;

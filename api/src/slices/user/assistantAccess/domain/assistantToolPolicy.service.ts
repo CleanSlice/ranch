@@ -95,6 +95,15 @@ export class AssistantToolPolicyService
     return grant.names;
   }
 
+  /**
+   * Who stands behind the names `grantedToolsFor` gives (RANCH-8): the
+   * account that ticked the custom pick in force, or null for the Owner's.
+   */
+  async grantedByFor(httpRequest: Request): Promise<string | null> {
+    if ((await this.grantedToolsFor(httpRequest)) === null) return null;
+    return (await this.settingFor(httpRequest))?.grantedBy ?? null;
+  }
+
   /** The setting behind this call; null when the call is not the assistant's. */
   private settingFor(httpRequest: Request): Promise<IAssistantGrant | null> {
     let pending = this.memo.get(httpRequest);

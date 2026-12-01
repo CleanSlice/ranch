@@ -79,6 +79,15 @@ export function peerAccessOver(agents: unknown, world: IPeerWorld = {}) {
   const agentReach: IAgentReach = {
     reaches: (person, agentId) =>
       Promise.resolve(reachOf(person.userId, person.role).has(agentId)),
+    // RANCH-8: whoever ticked an ability reaches the agent as their role and
+    // lists say, read now.
+    granterReaches: (granterId, agentId) => {
+      const granter = (world.users ?? PEOPLE).find((u) => u.id === granterId);
+      if (!granter) return Promise.resolve(false);
+      if (granter.role === UserRoleTypes.Owner) return Promise.resolve(true);
+      if (granter.role !== UserRoleTypes.Admin) return Promise.resolve(false);
+      return Promise.resolve(reachOf(granter.id, granter.role).has(agentId));
+    },
   };
   const permission = permissionOver(agents, agentReach);
   const people = world.users ?? PEOPLE;

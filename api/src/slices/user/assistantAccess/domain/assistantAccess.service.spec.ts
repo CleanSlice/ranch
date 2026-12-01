@@ -746,9 +746,7 @@ describe('each ability of a person’s role, and how it stands for them', () => 
     });
     // Which abilities act on one agent is the tool's audience, not a list a
     // console keeps (CLEAN-259): the manage-agent ones, whatever their state.
-    expect(
-      mine.abilities.filter((a) => a.onAgent).map((a) => a.name),
-    ).toEqual(
+    expect(mine.abilities.filter((a) => a.onAgent).map((a) => a.name)).toEqual(
       TOOLS.filter(([, , , audience]) => audience === 'manage-agent').map(
         ([name]) => name,
       ),
@@ -1097,5 +1095,83 @@ describe('what a User is told about agent abilities', () => {
     expect(
       service.levelsFor(UserRoleTypes.Admin).map((l) => l.ownAgentsOnly),
     ).toEqual([0, 0, 0]);
+  });
+});
+
+/**
+ * RANCH-8 (owner decision C10, FR-014): an ability works only on agents
+ * whoever ticked it reaches when it is used. That person is recorded with
+ * the pick, apart from the last writer: turning the switch of an account
+ * does not make a pick the switcher's.
+ */
+describe('who stands behind a custom pick (RANCH-8)', () => {
+  const PICK = { level: 'custom' as const, on: ['restart_agent'] };
+
+  it('a pick an Admin states is the Admin’s; the Owner stating the same pick makes it the Owner’s', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asAdmin, USER.id, PICK);
+    expect(accounts.get(USER.id)?.grantedById).toBe(ADMIN.id);
+    expect(
+      (
+        await service.grantFor({
+          kind: 'person',
+          userId: USER.id,
+          role: UserRoleTypes.User,
+        })
+      ).grantedBy,
+    ).toBe(ADMIN.id);
+
+    await service.setAccount(asOwner, USER.id, PICK);
+    expect(accounts.get(USER.id)?.grantedById).toBe(OWNER.id);
+  });
+
+  it('a switch toggle carries the granter, whoever turns it', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asAdmin, USER.id, PICK);
+    await service.setAccount(asOwner, USER.id, { enabled: false });
+    await service.setAccount(asOwner, USER.id, { enabled: true });
+    expect(accounts.get(USER.id)?.grantedById).toBe(ADMIN.id);
+    expect(accounts.get(USER.id)?.updatedById).toBe(OWNER.id);
+  });
+
+  it('a built-in level has nobody behind it', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asAdmin, USER.id, PICK);
+    await service.setAccount(asAdmin, USER.id, { level: 'basic' });
+    expect(accounts.get(USER.id)?.grantedById).toBeNull();
+  });
+
+  it('a trusted party’s pick is the Owner’s: nobody to bound it by', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount({ kind: 'trusted' }, USER.id, PICK);
+    expect(accounts.get(USER.id)?.grantedById).toBeNull();
+  });
+
+  it('a role pick (the Owner’s) and a row with no granter answer grantedBy null', async () => {
+    const { service } = harness();
+    await service.setRole(asOwner, UserRoleTypes.User, PICK);
+    const grant = await service.grantFor({
+      kind: 'person',
+      userId: USER_2.id,
+      role: UserRoleTypes.User,
+    });
+    expect(grant.level).toBe('custom');
+    expect(grant.grantedBy).toBeNull();
+  });
+
+  it('a limited Admin’s new account without the assistant: withholdFor writes the exception with no granter', async () => {
+    const { service, accounts } = harness();
+    expect(
+      await service.withholdFor(
+        { tx: true },
+        { userId: USER_2.id, role: UserRoleTypes.User },
+        ADMIN.id,
+      ),
+    ).toBe(true);
+    expect(accounts.get(USER_2.id)).toMatchObject({
+      enabled: false,
+      updatedById: ADMIN.id,
+      grantedById: null,
+    });
   });
 });

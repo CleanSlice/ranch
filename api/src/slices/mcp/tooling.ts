@@ -1,6 +1,7 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import {
+  grantNotCoveringOf,
   highestPersonRole,
   type IAuthTokenPayload,
   type ICallerParty,
@@ -112,6 +113,7 @@ export function setCallerParty(
     configurable: true,
     writable: true,
   });
+  forgetManageParty(httpRequest);
 }
 
 /**
@@ -294,8 +296,9 @@ export function callerManagesAgents(httpRequest: Request): boolean {
 //
 // The Owner, or an Admin, may tick agent abilities for a person in a custom
 // pick of the assistant setting (CLEAN-240). Such an ability works through
-// the assistant on every agent that person reaches, whoever created it, and
-// never on the Ranch admin agent. A built-in level opens nothing this way. Two facts carry that, both noted by the MCP handler on
+// the assistant on the agents that person reaches, whoever created them, and
+// never on the Ranch admin agent. Ticked by an Admin, only on those of them
+// that Admin reaches at the time of the call (RANCH-8). A built-in level opens nothing this way. Two facts carry that, both noted by the MCP handler on
 // the per-call view and never taken from the runtime or the model:
 //
 //  - the `manage-agent` tool names ticked in the person's custom pick, when
@@ -306,7 +309,10 @@ export function callerManagesAgents(httpRequest: Request): boolean {
 // `restart_agent`; it says nothing about `delete_agent`.
 
 const GRANT_PROPERTY = 'ranchAssistantGrant';
+const GRANTED_BY_PROPERTY = 'ranchAssistantGrantedBy';
 const CALLED_TOOL_PROPERTY = 'ranchCalledTool';
+const CALLED_TITLE_PROPERTY = 'ranchCalledToolTitle';
+const MANAGE_PARTY_PROPERTY = 'ranchManageParty';
 
 /**
  * Note the `manage-agent` tools the assistant setting gives the person this
@@ -317,6 +323,7 @@ const CALLED_TOOL_PROPERTY = 'ranchCalledTool';
 export function setCallerAssistantGrant(
   httpRequest: Request,
   names: Iterable<string>,
+  grantedBy: string | null = null,
 ): void {
   Object.defineProperty(httpRequest, GRANT_PROPERTY, {
     value: new Set(names),
@@ -324,6 +331,23 @@ export function setCallerAssistantGrant(
     configurable: true,
     writable: true,
   });
+  forgetManageParty(httpRequest);
+  // Who ticked them, when it was not the Owner (RANCH-8): the abilities then
+  // work only on agents that account reaches when they are used.
+  Object.defineProperty(httpRequest, GRANTED_BY_PROPERTY, {
+    value: typeof grantedBy === 'string' && grantedBy ? grantedBy : null,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/** Who ticked the noted abilities; null for the Owner's pick. */
+function assistantGrantedBy(httpRequest: Request): string | null {
+  const noted = (httpRequest as unknown as Record<string, unknown> | null)?.[
+    GRANTED_BY_PROPERTY
+  ];
+  return typeof noted === 'string' && noted ? noted : null;
 }
 
 /**
@@ -371,13 +395,32 @@ export function callerHoldsManageTools(httpRequest: Request): boolean {
  * Note which tool this call runs. The handler does this on tools/call, on
  * the per-call view, with the name it looked the tool up by.
  */
-export function setCalledTool(httpRequest: Request, toolName: string): void {
+export function setCalledTool(
+  httpRequest: Request,
+  toolName: string,
+  title?: string,
+): void {
   Object.defineProperty(httpRequest, CALLED_TOOL_PROPERTY, {
     value: toolName,
     enumerable: false,
     configurable: true,
     writable: true,
   });
+  forgetManageParty(httpRequest);
+  // What the ability is called where a person reads it (RANCH-8).
+  Object.defineProperty(httpRequest, CALLED_TITLE_PROPERTY, {
+    value: typeof title === 'string' ? title : null,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+}
+
+function calledToolTitle(httpRequest: Request): string | null {
+  const title = (httpRequest as unknown as Record<string, unknown> | null)?.[
+    CALLED_TITLE_PROPERTY
+  ];
+  return typeof title === 'string' && title.trim() ? title.trim() : null;
 }
 
 function calledTool(httpRequest: Request): string | null {
@@ -402,14 +445,80 @@ export function manageCaller(httpRequest: Request): ICallerParty {
   if (isPlainAgentToken(httpRequest)) return GUEST;
   const party = callerParty(httpRequest);
   if (party.kind !== 'person') return party;
+  // One party per call view (RANCH-8): what `canManage` notes on it about
+  // this call is what `agentNotFound` reads back.
+  const cached = (httpRequest as unknown as Record<string, unknown> | null)?.[
+    MANAGE_PARTY_PROPERTY
+  ] as ICallerParty | undefined;
+  if (cached) return cached;
   const person: ICallerParty = {
     kind: 'person',
     userId: party.userId,
     role: party.role,
   };
-  return callerGrantedTool(httpRequest, calledTool(httpRequest))
-    ? { ...person, grantedThroughAssistant: true }
+  const grantedBy = assistantGrantedBy(httpRequest);
+  const built: ICallerParty = callerGrantedTool(
+    httpRequest,
+    calledTool(httpRequest),
+  )
+    ? {
+        ...person,
+        grantedThroughAssistant: true,
+        ...(grantedBy ? { grantedBy } : {}),
+      }
     : person;
+  if (httpRequest && typeof httpRequest === 'object') {
+    Object.defineProperty(httpRequest, MANAGE_PARTY_PROPERTY, {
+      value: built,
+      enumerable: false,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return built;
+}
+
+/** A new note on the call view makes the party be built again. */
+function forgetManageParty(httpRequest: Request): void {
+  const view = httpRequest as unknown as Record<string, unknown> | null;
+  if (
+    view &&
+    Object.prototype.hasOwnProperty.call(view, MANAGE_PARTY_PROPERTY)
+  ) {
+    delete view[MANAGE_PARTY_PROPERTY];
+  }
+}
+
+/** The reason a `not_covered` refusal carries; the model reads it. */
+export const NOT_COVERED_REASON = 'not_covered';
+
+/**
+ * The refusal for `ref` when the ability the assistant setting gave this
+ * person does not cover that agent, and for that reason alone (RANCH-8,
+ * FR-014): an Admin limited to some agents ticked it, and the agent is not
+ * one of theirs today. It names the ability and the agent the person
+ * already sees, and never who ticked it or what that account reaches
+ * (FR-017). Null for anything else, which keeps its own answer.
+ */
+export function grantNotCoveringRefusal(
+  httpRequest: Request,
+  ref: string,
+): ToolResult | null {
+  const party = (httpRequest as unknown as Record<string, unknown> | null)?.[
+    MANAGE_PARTY_PROPERTY
+  ] as ICallerParty | undefined;
+  const agent = grantNotCoveringOf(party);
+  if (!agent || typeof ref !== 'string') return null;
+  const wanted = ref.trim().toLowerCase();
+  const named =
+    ref === agent.id ||
+    (wanted !== '' && wanted === agent.name.trim().toLowerCase());
+  if (!named) return null;
+  const ability = calledToolTitle(httpRequest) ?? 'This ability';
+  return ok({
+    error: `${ability} through the assistant does not cover agent «${agent.name || agent.id}». Ask the Owner.`,
+    reason: NOT_COVERED_REASON,
+  });
 }
 
 /**
@@ -556,6 +665,7 @@ export function agentNotFound(
 ): ToolResult {
   return (
     ownerOnlyRefusal(httpRequest, ref, kind) ??
+    grantNotCoveringRefusal(httpRequest, ref) ??
     ok({ error: agentNotFoundText(httpRequest, ref) })
   );
 }

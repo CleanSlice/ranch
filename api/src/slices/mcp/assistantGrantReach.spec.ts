@@ -1275,3 +1275,130 @@ describe('the Ranch admin agent is the Owner’s, and a person who has it is tol
     });
   });
 });
+
+/**
+ * RANCH-8, owner decision C10 (FR-014 – FR-017). An ability an Admin ticked
+ * works only on agents that Admin reaches when it is used. Here ADMIN is
+ * limited to alpha, and the second User, who reaches alpha and bravo, holds
+ * every manage-agent tool from ADMIN's pick. Through the assistant:
+ *
+ *  - alpha works as before;
+ *  - bravo is refused, by every tool that answers an unknown agent with
+ *    `agentNotFound`, with one sentence that names the ability and the
+ *    agent, `reason: "not_covered"`, and nothing of ADMIN;
+ *  - the Owner's pick of the same tools works on bravo.
+ */
+describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)', () => {
+  const pickBy = (userId: string, on: string[], grantedById: string | null) =>
+    assistantSettings.set(userId, {
+      enabled: true,
+      level: 'custom',
+      custom: { on, known: registered.map((t) => t.metadata.name) },
+      updatedById: grantedById ?? OWNER.id,
+      grantedById,
+      updatedAt: new Date('2026-12-01T10:00:00.000Z'),
+    } as IAssistantSettingData);
+
+  beforeEach(() =>
+    lists.seed(ADMIN.id, true, [{ agentId: A, list: 'allowed' }]),
+  );
+  afterEach(() => lists.seed(ADMIN.id, false, []));
+
+  const NOT_COVERED = (title: string, name: string) => ({
+    error: `${title} through the assistant does not cover agent «${name}». Ask the Owner.`,
+    reason: 'not_covered',
+  });
+
+  it('restart_agent: alpha works, bravo is not covered, and nothing is restarted there', async () => {
+    pickBy(USER2.id, ['restart_agent'], ADMIN.id);
+    const { call } = session();
+    expect(await call('restart_agent', { id: A }, as('user2'))).toContain(
+      'Restart started',
+    );
+    const said = await call('restart_agent', { id: B }, as('user2'));
+    expect(JSON.parse(said)).toEqual(NOT_COVERED('Restart an agent', 'bravo'));
+    expect(said).not.toContain(ADMIN.id);
+    expect(said).not.toMatch(/admin(?!.*Owner)|alpha|limited|reach/i);
+    expect(agentDeploy.restartAgent.mock.calls).toEqual([[A]]);
+  });
+
+  it('the same agent named by its name is answered the same', async () => {
+    pickBy(USER2.id, ['restart_agent'], ADMIN.id);
+    const said = await session().call(
+      'restart_agent',
+      { id: 'bravo' },
+      as('user2'),
+    );
+    // A tool that takes only an id says not found for a name; one that
+    // reads names would say not_covered. Either way nothing is restarted.
+    expect(agentDeploy.restartAgent).not.toHaveBeenCalled();
+    expect(said).not.toContain(ADMIN.id);
+  });
+
+  it('the Owner’s pick of the same tool works on bravo (FR-016)', async () => {
+    pickBy(USER2.id, ['restart_agent'], null);
+    expect(
+      await session().call('restart_agent', { id: B }, as('user2')),
+    ).toContain('Restart started');
+  });
+
+  it('an unknown agent and one out of the User’s reach keep their own answer', async () => {
+    pickBy(USER.id, ['restart_agent'], ADMIN.id);
+    const { call } = session();
+    // USER reaches alpha only; bravo is out of their own reach.
+    const hidden = JSON.parse(
+      await call('restart_agent', { id: B }, as('user')),
+    );
+    const ghost = JSON.parse(
+      await call('restart_agent', { id: GHOST }, as('user')),
+    );
+    expect(hidden.reason).toBeUndefined();
+    expect(hidden.error).toMatch(/not found/);
+    expect(ghost.error).toMatch(/not found/);
+  });
+
+  it('every manage-agent tool that answers an unknown agent with not found answers not_covered on bravo', async () => {
+    const naming = (id: string) => ({
+      id,
+      agentId: id,
+      agent: id,
+      confirm: true,
+      peerId: 'peer-1',
+      peerAgentId: A,
+      path: 'SOUL.md',
+      content: 'text',
+      key: 'KEY',
+      value: 'value',
+      secrets: {},
+      channels: [],
+      card: '{}',
+      open: true,
+      isPublic: true,
+    });
+    const titleOf = (name: string) =>
+      registered.find((t) => t.metadata.name === name)!.metadata.title;
+    const checked: string[] = [];
+    for (const name of MANAGE_AGENT) {
+      pickBy(USER2.id, [name], ADMIN.id);
+      const { call } = session();
+      const ghost = await call(name, naming(GHOST), as('user2'));
+      if (!/not found/.test(ghost)) continue;
+      const said = await call(name, naming(B), as('user2'));
+      let parsed: { reason?: string; error?: string } | null = null;
+      try {
+        parsed = JSON.parse(said) as { reason?: string; error?: string };
+      } catch {
+        parsed = null;
+      }
+      expect({ name, parsed }).toEqual({
+        name,
+        parsed: NOT_COVERED(titleOf(name), 'bravo'),
+      });
+      checked.push(name);
+    }
+    expect(checked.length).toBeGreaterThanOrEqual(10);
+    expect(agentDeploy.restartAgent).not.toHaveBeenCalled();
+    expect(agentDeploy.stopAgent).not.toHaveBeenCalled();
+    expect(agents.update).not.toHaveBeenCalled();
+  });
+});

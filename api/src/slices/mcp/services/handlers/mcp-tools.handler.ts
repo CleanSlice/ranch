@@ -169,7 +169,13 @@ export class McpToolsHandler extends McpHandlerBase {
     if (typeof client === 'string' && client) {
       setCallerTurnClient(view, client);
     }
-    if (calledTool) setCalledTool(view, calledTool);
+    if (calledTool) {
+      setCalledTool(
+        view,
+        calledTool,
+        this.registry.findTool?.(calledTool)?.metadata.title,
+      );
+    }
     await this.noteManagedAgents(view);
     await this.noteAssistantGrant(view);
     return view;
@@ -250,6 +256,7 @@ export class McpToolsHandler extends McpHandlerBase {
     if (!person || callerIsOperator(callRequest)) return;
     if (callerAgentId(callRequest) === null) return;
     let granted: string[] = [];
+    let grantedBy: string | null = null;
     try {
       const resolver = this.moduleRef.get<IAssistantGrantResolver>(
         ASSISTANT_GRANT_RESOLVER,
@@ -267,16 +274,26 @@ export class McpToolsHandler extends McpHandlerBase {
               tool.audience === 'manage-agent' && names.has(tool.metadata.name),
           )
           .map((tool) => tool.metadata.name);
+        // Who ticked them (RANCH-8): an Admin's pick works only on agents
+        // that Admin reaches when it is used. A resolver that cannot say
+        // leaves the names to the Owner's rule, as before.
+        if (
+          granted.length > 0 &&
+          typeof resolver?.grantedByFor === 'function'
+        ) {
+          grantedBy = await resolver.grantedByFor(callRequest);
+        }
       }
     } catch (e) {
       granted = [];
+      grantedBy = null;
       this.logger.warn(
         `could not tell what the assistant setting gives user ${person.userId}: ${
           e instanceof Error ? e.message : String(e)
         }`,
       );
     }
-    setCallerAssistantGrant(callRequest, granted);
+    setCallerAssistantGrant(callRequest, granted, grantedBy);
   }
 
   /**

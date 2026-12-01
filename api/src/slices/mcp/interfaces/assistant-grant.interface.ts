@@ -23,4 +23,11 @@ export const ASSISTANT_GRANT_RESOLVER = Symbol('ASSISTANT_GRANT_RESOLVER');
 
 export interface IAssistantGrantResolver {
   grantedToolsFor(httpRequest: Request): Promise<ReadonlySet<string> | null>;
+  /**
+   * Who ticked those names (RANCH-8, FR-014): the account behind the custom
+   * pick in force, when it was not the Owner. The abilities then work only
+   * on agents that account reaches at the time of the call. Null for the
+   * Owner's pick, and wherever `grantedToolsFor` answers null.
+   */
+  grantedByFor?(httpRequest: Request): Promise<string | null>;
 }

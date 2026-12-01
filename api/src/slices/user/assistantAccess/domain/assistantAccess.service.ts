@@ -29,6 +29,7 @@ import {
   IAssistantCustom,
   IAssistantEditor,
   IAssistantGrant,
+  IAssistantPerson,
   IAssistantPick,
   IAssistantResolved,
   IAssistantSettingData,
@@ -43,6 +44,8 @@ interface IEffective {
   custom: IAssistantCustom | null;
   source: 'role' | 'account';
   updatedAt: Date | null;
+  /** The account row's granter of its custom pick (RANCH-8); null otherwise. */
+  grantedById: string | null;
 }
 
 export interface IAssistantAreaCount {
@@ -271,16 +274,22 @@ export class AssistantAccessService {
     party: ICallerParty | null | undefined,
   ): Promise<IAssistantGrant> {
     if (!party || party.kind !== 'person') {
-      return { enabled: true, names: null, level: 'owner' };
+      return { enabled: true, names: null, level: 'owner', grantedBy: null };
     }
     if (!isAssistantRole(party.role)) {
-      return { enabled: true, names: null, level: 'owner' };
+      return { enabled: true, names: null, level: 'owner', grantedBy: null };
     }
     const effective = await this.effectiveFor(party.userId, party.role);
     return {
       enabled: effective.enabled,
       names: this.offeredNames(party.role, effective),
       level: effective.level,
+      // Only a custom pick on the account itself has a granter to bound it
+      // by; a role pick is the Owner's (RANCH-8, FR-014).
+      grantedBy:
+        effective.level === 'custom' && effective.source === 'account'
+          ? effective.grantedById
+          : null,
     };
   }
 
@@ -289,18 +298,27 @@ export class AssistantAccessService {
     role: AssistantRole,
   ): Promise<IEffective> {
     const own = await this.gateway.findAccount(userId);
-    if (own) return { ...this.pickFields(own), source: 'account' };
+    if (own) {
+      return {
+        ...this.pickFields(own),
+        source: 'account',
+        grantedById: own.grantedById ?? null,
+      };
+    }
     return this.effectiveForRole(role);
   }
 
   private async effectiveForRole(role: AssistantRole): Promise<IEffective> {
     const row = await this.gateway.findRole(role);
-    if (row) return { ...this.pickFields(row), source: 'role' };
+    if (row) {
+      return { ...this.pickFields(row), source: 'role', grantedById: null };
+    }
     return {
       ...ASSISTANT_ROLE_DEFAULTS[role],
       custom: null,
       source: 'role',
       updatedAt: null,
+      grantedById: null,
     };
   }
 
@@ -534,9 +552,16 @@ export class AssistantAccessService {
       }
     }
 
+    const editorId = editor.kind === 'person' ? editor.userId : null;
     await this.gateway.saveAccount(userId, {
       ...next,
-      updatedById: editor.kind === 'person' ? editor.userId : null,
+      updatedById: editorId,
+      grantedById: grantedByAfter(
+        before,
+        next,
+        editorId,
+        input.on !== undefined,
+      ),
     });
     this.audit(editor, `account ${userId}`, before, next);
     return this.accountView(editor, userId);
@@ -559,6 +584,36 @@ export class AssistantAccessService {
   /** The email next to an id, for an answer a person reads. */
   async emailOf(userId: string): Promise<string | null> {
     return (await this.users.findById(userId))?.email ?? null;
+  }
+
+  /**
+   * An account is being created by a limited Admin who does not have the
+   * assistant (RANCH-8): the account does not get it either. `tx` is the
+   * transaction creating it. Writes an exception switching it off only when
+   * the role's setting would switch it on; the role's level stays, so
+   * switching it on later is the Owner's one click. True when written.
+   */
+  async withholdFor(
+    tx: unknown,
+    person: IAssistantPerson,
+    creatorId: string,
+  ): Promise<boolean> {
+    if (!isAssistantRole(person.role)) return false;
+    const ofRole = await this.effectiveForRole(person.role);
+    if (!ofRole.enabled) return false;
+    await this.gateway.saveAccount(
+      person.userId,
+      {
+        enabled: false,
+        level: ofRole.level,
+        custom: ofRole.custom,
+        updatedById: creatorId,
+        // A role's pick is the Owner's: no granter to bound it by.
+        grantedById: null,
+      },
+      tx,
+    );
+    return true;
   }
 
   /** The exception goes with the account. */
@@ -598,6 +653,7 @@ export class AssistantAccessService {
       const effective: IEffective = {
         ...this.pickFields(row),
         source: 'account',
+        grantedById: row.grantedById ?? null,
       };
       const chosen = this.chosenNames(effective);
       const offered = this.offeredNames(person.role, effective);
@@ -1097,4 +1153,33 @@ export class AssistantAccessService {
       `assistant access: ${who} changed ${target} from ${say(before)} to ${say(after)}`,
     );
   }
+}
+
+/**
+ * Who stands behind an account's custom pick once it is saved (RANCH-8,
+ * FR-014). Its abilities work only on agents that person reaches at the
+ * time of use, so the answer follows the act of picking, not the last
+ * writer:
+ *
+ *  - not a custom pick: nobody;
+ *  - a pick the editor states (`on` given): whoever saved it, null for a
+ *    trusted party, which holds the Owner's power. The Owner saving the
+ *    pick a limited Admin made makes it the Owner's, and the reverse;
+ *  - the pick only carried along (the switch turned, the level re-chosen as
+ *    custom without a list): whoever stood behind it before. A pick that
+ *    was the role's is the Owner's and stays so.
+ */
+export function grantedByAfter(
+  before: {
+    level: AssistantLevelOrCustom;
+    source: 'role' | 'account';
+    grantedById: string | null;
+  },
+  next: { level: AssistantLevelOrCustom },
+  editorId: string | null,
+  stated: boolean,
+): string | null {
+  if (next.level !== 'custom') return null;
+  if (stated || before.level !== 'custom') return editorId;
+  return before.source === 'account' ? before.grantedById : null;
 }

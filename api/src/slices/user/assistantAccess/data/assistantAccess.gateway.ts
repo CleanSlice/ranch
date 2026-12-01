@@ -58,12 +58,14 @@ export class AssistantAccessGateway extends IAssistantAccessGateway {
   async saveAccount(
     userId: string,
     data: IAssistantSettingWrite,
+    tx?: unknown,
   ): Promise<IAssistantAccountData> {
     const values = this.values(data);
-    const row = await this.prisma.assistantAccountAccess.upsert({
+    const client = (tx as Prisma.TransactionClient | undefined) ?? this.prisma;
+    const row = await client.assistantAccountAccess.upsert({
       where: { userId },
-      create: { userId, ...values },
-      update: values,
+      create: { userId, ...values, grantedById: data.grantedById ?? null },
+      update: { ...values, grantedById: data.grantedById ?? null },
     });
     return this.mapper.toAccount(row);
   }

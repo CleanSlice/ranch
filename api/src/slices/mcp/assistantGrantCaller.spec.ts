@@ -244,3 +244,47 @@ describe('managesByGrantOnly / operatorOnly: a grant is not an operator’s powe
     ).toBeNull();
   });
 });
+
+/**
+ * RANCH-8 (FR-014): who ticked the ability travels on the party of the call,
+ * so `canManage` can bound it by that account's reach. The Owner's pick
+ * carries nobody.
+ */
+describe('manageCaller carries who ticked the ability (RANCH-8)', () => {
+  it('an Admin’s pick: grantedBy is that Admin', () => {
+    const req = asPerson(assistantToken(), UserRoleTypes.User);
+    setCallerAssistantGrant(req, ['restart_agent'], 'user-admin');
+    setCalledTool(req, 'restart_agent', 'Restart an agent');
+    expect(manageCaller(req)).toEqual({
+      ...USER,
+      grantedThroughAssistant: true,
+      grantedBy: 'user-admin',
+    });
+  });
+
+  it('the Owner’s pick: no grantedBy', () => {
+    const req = granted(['restart_agent'], 'restart_agent');
+    expect(manageCaller(req)).toEqual({
+      ...USER,
+      grantedThroughAssistant: true,
+    });
+  });
+
+  it('a tool the pick does not hold: no grant and no granter', () => {
+    const req = asPerson(assistantToken(), UserRoleTypes.User);
+    setCallerAssistantGrant(req, ['restart_agent'], 'user-admin');
+    setCalledTool(req, 'delete_agent');
+    expect(manageCaller(req)).toEqual(USER);
+  });
+
+  it('one party per call view; a new note builds it again', () => {
+    const req = asPerson(assistantToken(), UserRoleTypes.User);
+    setCallerAssistantGrant(req, ['restart_agent'], 'user-admin');
+    setCalledTool(req, 'restart_agent');
+    const first = manageCaller(req);
+    expect(manageCaller(req)).toBe(first);
+    setCalledTool(req, 'delete_agent');
+    expect(manageCaller(req)).not.toBe(first);
+    expect(manageCaller(req)).toEqual(USER);
+  });
+});

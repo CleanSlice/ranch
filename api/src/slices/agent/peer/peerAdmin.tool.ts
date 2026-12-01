@@ -15,6 +15,7 @@ import {
   confirmed,
   manageCaller,
   operatorOnly,
+  grantNotCoveringRefusal,
   ownerOnlyRefusal,
   PERSON_REFUSAL,
 } from '#/mcp/tooling';
@@ -614,6 +615,10 @@ export class PeerAdminTool implements IConditionallyListedTool {
         // refusal that says who manages the agent (CLEAN-263).
         const ownerOnly = ownerOnlyRefusal(httpRequest, agentId);
         if (ownerOnly) return ownerOnly;
+        // An ability an Admin ticked that does not cover this agent: said
+        // so, naming neither the Admin nor what they reach (RANCH-8).
+        const notCovered = grantNotCoveringRefusal(httpRequest, agentId);
+        if (notCovered) return notCovered;
         throw new NotFoundException({
           code: PeerErrorCodes.NotFound,
           message: 'Agent not found',

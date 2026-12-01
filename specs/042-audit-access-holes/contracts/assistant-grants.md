@@ -68,11 +68,12 @@ the granter clause fails, the tool answers:
 on REST `PUT users/:id/assistant-access` and tool `set_user_assistant_access`:
 
 - the saved level is `custom` and the editor states the pick (`on` given),
-  or the stored level was not `custom` → `grantedById = editor.userId` (null
-  for trusted);
+  or the editor is an Admin, or the stored level was not `custom` →
+  `grantedById = editor.userId` (null for trusted);
 - the saved level is not `custom` → `grantedById = null`;
-- otherwise (switch toggle, level re-chosen as custom without `on`) →
-  carried over; a pick carried from the role row is the Owner's (null).
+- otherwise (the Owner or a trusted party turns the switch or re-chooses
+  custom without `on`) → carried over; a pick carried from the role row is
+  the Owner's (null).
 
 *Implementation note (RANCH-8):* the first draft carried the granter over
 when the same pick was saved again. quickstart.md Story 4 step 3 expects the

@@ -1617,7 +1617,7 @@ export class FilesService {
   }
 
   /**
-   * List files for an agent. Each node says whether it is text or binary and whether it can be edited in place.
+   * List files for an agent. Each node says whether it is text or binary and whether it can be edited in place. Files that hold stored secrets (data/secrets/, data/channels/, data/channels.json, browser-state/) are write-only and never listed; reading, writing or deleting one answers 403.
    */
   public static fileControllerList<ThrowOnError extends boolean = false>(
     options: Options<FileControllerListData, ThrowOnError>,
@@ -1721,7 +1721,7 @@ export class FilesService {
   }
 
   /**
-   * Download a ZIP archive of the agent’s entire S3 prefix (files, skills, runtime state). Used as a safety net before destructive actions.
+   * Download a ZIP archive of the agent’s entire S3 prefix (files, skills, runtime state). Used as a safety net before destructive actions. Stored secrets are write-only and not exported; when any were left out the archive holds SECRET_STORES_NOT_EXPORTED.txt.
    */
   public static exportAgentFiles<ThrowOnError extends boolean = false>(
     options: Options<ExportAgentFilesData, ThrowOnError>,
@@ -1777,7 +1777,7 @@ export class FilesService {
   }
 
   /**
-   * Stream the raw stored file for an open link. 401 when the token is invalid, expired or minted for another agent; 404 (plain text) when the file is gone.
+   * Stream the raw stored file for an open link. 401 when the token is invalid, expired or minted for another agent; 404 (plain text) when the file is gone; 403 for a file that holds stored secrets, which are write-only.
    */
   public static readAgentFileRaw<ThrowOnError extends boolean = false>(
     options: Options<ReadAgentFileRawData, ThrowOnError>,
@@ -3149,7 +3149,7 @@ export class UsersService {
   }
 
   /**
-   * Create a user (admin sets the password)
+   * Create a user (admin sets the password). An Admin whose agent access is limited creates an account limited the same way: it gets a copy of the creator’s lists, and only the Owner can widen it (`agentAccess` says what it reaches).
    */
   public static userControllerCreate<ThrowOnError extends boolean = false>(
     options: Options<UserControllerCreateData, ThrowOnError>,
@@ -4528,7 +4528,7 @@ export class UpgradeService {
 
 export class McpOauthService {
   /**
-   * Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat.
+   * Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat. On the Ranch assistant only the Owner connects anything: a subject that is not the Owner, and the agent-wide connection, answer 403.
    */
   public static startMcpOauth<ThrowOnError extends boolean = false>(
     options: Options<StartMcpOauthData, ThrowOnError>,

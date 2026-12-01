@@ -34,13 +34,40 @@ export interface IAuthTokenPayload {
    * token it is read from a tool call's `_meta` and from the A2A message it
    * arrives in, and every verifier of a bearer refuses it.
    */
-  typ?: 'embed' | 'acting' | 'handover';
+  /**
+   * The purpose tokens (RANCH-8): each issued for one narrow job and
+   * accepted by the endpoints of that job alone. `'vnc'`: the link to a
+   * browser session view. `'ext-browser'` / `'ext-integration'`: the
+   * browser and integration extension tokens. `'open-link'`: one stored
+   * file. None is a sign-in: every bearer verifier and every chat path
+   * refuses them.
+   */
+  typ?: 'embed' | 'acting' | 'handover' | PurposeTokenTypes;
   /**
    * Acting and hand-over tokens only: `agent:<id>` of the one agent the
    * token was minted for. A token carried to another agent's runtime is
    * refused.
    */
   aud?: string;
+}
+
+/** What a purpose token is for (RANCH-8): its `typ`. */
+export const PURPOSE_TOKEN_TYPES = [
+  'vnc',
+  'ext-browser',
+  'ext-integration',
+  'open-link',
+] as const;
+export type PurposeTokenTypes = (typeof PURPOSE_TOKEN_TYPES)[number];
+
+/**
+ * True for a token issued for one narrow job (RANCH-8, FR-007): it names
+ * its purpose in `typ` and is no credential anywhere else.
+ */
+export function isPurposeToken(payload: unknown): boolean {
+  if (typeof payload !== 'object' || payload === null) return false;
+  const typ = (payload as { typ?: unknown }).typ;
+  return (PURPOSE_TOKEN_TYPES as readonly unknown[]).includes(typ);
 }
 
 /** True for a verified payload that `mintEmbedToken` produced. */
@@ -110,6 +137,13 @@ export type ICallerParty =
       userId: string;
       role: UserRoleTypes;
       grantedThroughAssistant?: true;
+      /**
+       * With `grantedThroughAssistant` only: who ticked the ability in the
+       * custom pick in force, when it was not the Owner (RANCH-8, FR-014).
+       * The ability then works only on agents that account reaches at the
+       * time of the call. Absent for the Owner's pick.
+       */
+      grantedBy?: string;
     }
   | { kind: 'trusted' }
   | {
@@ -197,4 +231,43 @@ export function classifyJwtError(err: unknown): AuthErrorCode {
   return name === 'TokenExpiredError'
     ? AuthErrorCodes.TokenExpired
     : AuthErrorCodes.TokenInvalid;
+}
+
+// ── An ability that does not cover an agent (RANCH-8) ───────
+
+const GRANT_NOT_COVERING = 'ranchGrantNotCovering';
+
+/**
+ * Note on the party of one tool call that the ability the assistant setting
+ * gave it does not cover `agent`, and for that reason alone: the agent
+ * exists, the person reaches it, the tool was ticked for them, and the
+ * account that ticked it does not reach the agent today (FR-014). Written by
+ * `AgentPermissionService.canManage`, read by `agentNotFound`, which says so
+ * in words that name neither that account nor what it reaches (FR-017). Not
+ * enumerable: it never travels as part of the party.
+ */
+export function noteGrantNotCovering(
+  party: ICallerParty,
+  agent: { id: string; name?: string | null },
+): void {
+  Object.defineProperty(party, GRANT_NOT_COVERING, {
+    value: { id: agent.id, name: String(agent.name ?? '') },
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+}
+
+/** What `noteGrantNotCovering` noted on this party, or null. */
+export function grantNotCoveringOf(
+  party: ICallerParty | null | undefined,
+): { id: string; name: string } | null {
+  const noted = (party as unknown as Record<string, unknown> | null)?.[
+    GRANT_NOT_COVERING
+  ];
+  if (typeof noted !== 'object' || noted === null) return null;
+  const { id, name } = noted as { id?: unknown; name?: unknown };
+  return typeof id === 'string' && id
+    ? { id, name: typeof name === 'string' ? name : '' }
+    : null;
 }

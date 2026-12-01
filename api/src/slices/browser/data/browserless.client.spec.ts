@@ -156,7 +156,13 @@ describe('BrowserlessClient', () => {
       const vnc = client.buildVncUrl('alice', 'browser-abc-123');
 
       expect(jwt.sign).toHaveBeenCalledWith(
-        { sub: 'alice', sid: 'browser-abc-123', scope: 'browser:vnc' },
+        {
+          sub: 'alice',
+          sid: 'browser-abc-123',
+          scope: 'browser:vnc',
+          // RANCH-8: the job it is for; the proxy reads only `scope`.
+          typ: 'vnc',
+        },
         { expiresIn: '15m' },
       );
       // The default template puts the session id and signed token into the

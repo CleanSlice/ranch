@@ -88,8 +88,14 @@ function makeHub(assistant?: {
 
   // The real reach rule over access lists that hide nothing (CLEAN-231): a
   // console person here reaches the agent, so what is tested stays the token.
+  // Every account here is there and enabled (RANCH-8 asks on every chat).
+  const access = openAccess();
+  jest.spyOn(access, 'liveAccount').mockImplementation(async (id: string) => ({
+    id,
+    role: UserRoleTypes.User,
+  }));
   const reach = new ConsoleReachService(
-    openAccess(),
+    access,
     agentGateway as never,
     permissionOver(agentGateway),
   );
@@ -477,7 +483,9 @@ describe('the hub mints no acting token for anyone else', () => {
     const client = await h.connect({ token: noSid });
     await h.say(client, 'hi');
 
-    expect(h.last()).not.toHaveProperty('acting');
+    // Since RANCH-8 it is no chat identity at all: the handshake refuses it,
+    // and no message reaches the agent, with or without an acting token.
+    expect(h.last()).toBeUndefined();
   });
 
   it('refuses an acting token at the handshake: it is not a chat credential', async () => {

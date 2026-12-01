@@ -56,7 +56,23 @@ function harness(accounts: IAccount[]) {
       'Bearer extension-token',
     );
   };
-  return { lists, importAs, importStorageState, accounts, controller, bridle };
+  /** Any claims, as a token from before or after RANCH-8 carries them. */
+  const importWith = (c: Record<string, unknown>) => {
+    claims = c;
+    return controller.importState(
+      { profile: 'default', cookies: [], origins: [] } as never,
+      'Bearer extension-token',
+    );
+  };
+  return {
+    lists,
+    importAs,
+    importWith,
+    importStorageState,
+    accounts,
+    controller,
+    bridle,
+  };
 }
 
 const admin = (): IAccount => ({
@@ -191,19 +207,73 @@ describe('BrowserExtensionController — whose cookies', () => {
     const { controller } = harness([admin()]);
     const mint = (user: Record<string, unknown>) =>
       controller
-        .issueToken({ agentId: 'agent-a', userId: 'admin' } as never, {
-          user,
-        } as never)
+        .issueToken(
+          { agentId: 'agent-a', userId: 'admin' } as never,
+          {
+            user,
+          } as never,
+        )
         .then((r) => JSON.parse(r.token) as Record<string, unknown>);
     await expect(
-      mint({ sub: 'user-admin', roles: [UserRoleTypes.Admin] }),
+      mint({
+        sub: 'user-admin',
+        sid: 'session-1',
+        roles: [UserRoleTypes.Admin],
+      }),
     ).resolves.toMatchObject({ sub: 'user-admin', userId: 'user-admin' });
     await expect(
-      mint({ sub: 'user-owner', roles: [UserRoleTypes.Owner] }),
+      mint({
+        sub: 'user-owner',
+        sid: 'session-1',
+        roles: [UserRoleTypes.Owner],
+      }),
     ).resolves.toMatchObject({ userId: 'admin' });
     // A token that proves no person mints nothing.
     await expect(mint({ roles: [UserRoleTypes.User] })).rejects.toBeInstanceOf(
       ForbiddenException,
     );
+  });
+});
+
+/**
+ * RANCH-8 (FR-007, FR-008). The extension token names its job in `typ`. Its
+ * own endpoint takes it with that `typ`, and without one (a token minted
+ * before the change, good until it expires), never with another's.
+ */
+describe('BrowserExtensionController: the token’s purpose (RANCH-8)', () => {
+  it('mints `typ: ext-browser`', async () => {
+    const { controller } = harness([admin()]);
+    const minted = await controller.issueToken(
+      { agentId: 'agent-a' } as never,
+      {
+        user: { sub: 'user-admin', sid: 's', roles: [UserRoleTypes.Admin] },
+      } as never,
+    );
+    expect(JSON.parse(minted.token)).toMatchObject({
+      scope: 'browser:cookies',
+      typ: 'ext-browser',
+    });
+  });
+
+  it('accepts its own typ, and none; refuses another', async () => {
+    for (const [typ, ok] of [
+      ['ext-browser', true],
+      [undefined, true],
+      ['ext-integration', false],
+      ['vnc', false],
+      ['open-link', false],
+      ['embed', false],
+    ] as const) {
+      const h = harness([admin()]);
+      const run = h.importWith({
+        sub: 'user-admin',
+        agentId: 'agent-a',
+        userId: 'user-admin',
+        scope: 'browser:cookies',
+        ...(typ ? { typ } : {}),
+      });
+      if (ok) await expect(run).resolves.toBeDefined();
+      else await expect(run).rejects.toBeInstanceOf(UnauthorizedException);
+    }
   });
 });

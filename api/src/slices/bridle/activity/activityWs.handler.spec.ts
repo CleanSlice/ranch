@@ -16,6 +16,8 @@ describe('ActivityWsHandler', () => {
       hidden?: Record<string, string[]>;
       /** Agents each account manages. */
       managed?: Record<string, string[]>;
+      /** Accounts that are gone or disabled (RANCH-8). */
+      dead?: string[];
     } = {},
   ) {
     const changes = new Subject<Record<string, unknown>>();
@@ -35,9 +37,13 @@ describe('ActivityWsHandler', () => {
         async (session: { userId: string }, agentId: string) =>
           !(options.hidden?.[session.userId] ?? []).includes(agentId),
       ),
-      manages: jest.fn(
-        async (session: { userId: string }, agentId: string) =>
-          (options.managed?.[session.userId] ?? []).includes(agentId),
+      manages: jest.fn(async (session: { userId: string }, agentId: string) =>
+        (options.managed?.[session.userId] ?? []).includes(agentId),
+      ),
+      // RANCH-8: whether the account behind the session is there and enabled.
+      live: jest.fn(
+        async (session: { userId: string }) =>
+          !(options.dead ?? []).includes(session.userId),
       ),
       onRemoved: jest.fn(() => () => undefined),
     };
@@ -49,7 +55,7 @@ describe('ActivityWsHandler', () => {
     handler.onModuleInit();
 
     let seq = 0;
-    const connect = (payload: Record<string, unknown> | 'bad' | null) => {
+    const connect = async (payload: Record<string, unknown> | 'bad' | null) => {
       const frames: Frame[] = [];
       const socket = {
         id: `s${(seq += 1)}`,
@@ -73,7 +79,7 @@ describe('ActivityWsHandler', () => {
           this.disconnected = true;
         }),
       };
-      handler.handleConnection(socket as never);
+      await handler.handleConnection(socket as never);
       return { socket, frames };
     };
     const settle = async () => {
@@ -98,40 +104,59 @@ describe('ActivityWsHandler', () => {
   };
 
   describe('the handshake', () => {
-    it('drops a socket with no token, a bad one, or a token that is not a console session', () => {
+    it('drops a socket with no token, a bad one, or a token that is not a console session', async () => {
       const { connect } = build();
-      expect(connect(null).socket.disconnect).toHaveBeenCalled();
-      expect(connect('bad').socket.disconnect).toHaveBeenCalled();
+      expect((await connect(null)).socket.disconnect).toHaveBeenCalled();
+      expect((await connect('bad')).socket.disconnect).toHaveBeenCalled();
       expect(
-        connect({ sub: 'u1', sid: 's', typ: 'acting' }).socket.disconnect,
+        (await connect({ sub: 'u1', sid: 's', typ: 'acting' })).socket
+          .disconnect,
       ).toHaveBeenCalled();
-      expect(connect({ sub: 'agent:a1' }).socket.disconnect).toHaveBeenCalled();
+      expect(
+        (await connect({ sub: 'agent:a1' })).socket.disconnect,
+      ).toHaveBeenCalled();
     });
 
-    it('keeps a person own console session', () => {
+    it('drops the session of an account that is gone or disabled (RANCH-8)', async () => {
+      const { connect } = build({ dead: ['u1'] });
+      const gone = await connect(person('u1'));
+      expect(gone.socket.disconnect).toHaveBeenCalled();
+      expect(gone.socket.data).toBeUndefined();
+    });
+
+    it('keeps a person own console session', async () => {
       const { connect } = build();
-      expect(connect(person('u1')).socket.disconnect).not.toHaveBeenCalled();
+      expect(
+        (await connect(person('u1'))).socket.disconnect,
+      ).not.toHaveBeenCalled();
     });
   });
 
   describe('activity frames', () => {
     it('go to the sockets of that identity only', async () => {
       const { connect, changes, settle } = build();
-      const mine = connect(person('u1'));
-      const theirs = connect(person('u2'));
+      const mine = await connect(person('u1'));
+      const theirs = await connect(person('u2'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
 
       changes.next({
         clientId,
         agentId: 'front',
-        activity: { kind: 'writing', since: Date.parse('2026-11-30T10:00:00Z') },
+        activity: {
+          kind: 'writing',
+          since: Date.parse('2026-11-30T10:00:00Z'),
+        },
       });
       await settle();
 
       expect(mine.frames).toEqual([
         {
           event: 'activity',
-          data: { agentId: 'front', kind: 'writing', since: '2026-11-30T10:00:00.000Z' },
+          data: {
+            agentId: 'front',
+            kind: 'writing',
+            since: '2026-11-30T10:00:00.000Z',
+          },
         },
       ]);
       expect(theirs.frames).toEqual([]);
@@ -139,9 +164,13 @@ describe('ActivityWsHandler', () => {
 
     it('are not sent for an agent the person no longer reaches', async () => {
       const { connect, changes, settle } = build({ hidden: { u1: ['front'] } });
-      const mine = connect(person('u1'));
+      const mine = await connect(person('u1'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
-      changes.next({ clientId, agentId: 'front', activity: { kind: 'writing', since: 1 } });
+      changes.next({
+        clientId,
+        agentId: 'front',
+        activity: { kind: 'writing', since: 1 },
+      });
       await settle();
       expect(mine.frames).toEqual([]);
     });
@@ -150,7 +179,7 @@ describe('ActivityWsHandler', () => {
   describe('a question between agents', () => {
     it('reaches the conversation own person, with the asked agent', async () => {
       const { connect, exchanges, settle } = build();
-      const mine = connect(person('u1'));
+      const mine = await connect(person('u1'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
 
       exchanges.next({ ...open, clientId });
@@ -159,14 +188,22 @@ describe('ActivityWsHandler', () => {
       expect(mine.frames).toEqual([
         {
           event: 'exchange',
-          data: { id: 'd1', from: 'front', to: 'back', status: 'open', own: true },
+          data: {
+            id: 'd1',
+            from: 'front',
+            to: 'back',
+            status: 'open',
+            own: true,
+          },
         },
       ]);
     });
 
     it('does not name an asked agent that person does not reach', async () => {
-      const { connect, exchanges, settle } = build({ hidden: { u1: ['back'] } });
-      const mine = connect(person('u1'));
+      const { connect, exchanges, settle } = build({
+        hidden: { u1: ['back'] },
+      });
+      const mine = await connect(person('u1'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
       exchanges.next({ ...open, clientId });
       await settle();
@@ -183,8 +220,8 @@ describe('ActivityWsHandler', () => {
       const { connect, exchanges, settle } = build({
         managed: { u2: ['front', 'back'] },
       });
-      const mine = connect(person('u1'));
-      const other = connect(person('u2'));
+      const mine = await connect(person('u1'));
+      const other = await connect(person('u2'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
       exchanges.next({ ...open, clientId });
       await settle();
@@ -195,23 +232,31 @@ describe('ActivityWsHandler', () => {
       const { connect, exchanges, settle } = build({
         managed: { adm: ['front', 'back'] },
       });
-      const mine = connect(person('u1'));
-      const admin = connect(person('adm', 'Admin'));
+      const mine = await connect(person('u1'));
+      const admin = await connect(person('adm', 'Admin'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
       exchanges.next({ ...open, clientId });
       await settle();
       expect(admin.frames).toEqual([
         {
           event: 'exchange',
-          data: { id: 'd1', from: 'front', to: 'back', status: 'open', own: false },
+          data: {
+            id: 'd1',
+            from: 'front',
+            to: 'back',
+            status: 'open',
+            own: false,
+          },
         },
       ]);
     });
 
     it('tells an Admin who manages only one of them nothing', async () => {
-      const { connect, exchanges, settle } = build({ managed: { adm: ['front'] } });
-      const mine = connect(person('u1'));
-      const admin = connect(person('adm', 'Admin'));
+      const { connect, exchanges, settle } = build({
+        managed: { adm: ['front'] },
+      });
+      const mine = await connect(person('u1'));
+      const admin = await connect(person('adm', 'Admin'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
       exchanges.next({ ...open, clientId });
       await settle();
@@ -220,12 +265,15 @@ describe('ActivityWsHandler', () => {
 
     it('says how it ended to the same people', async () => {
       const { connect, exchanges, settle } = build();
-      const mine = connect(person('u1'));
+      const mine = await connect(person('u1'));
       const clientId = (mine.socket.data as { clientId: string }).clientId;
       exchanges.next({ ...open, clientId });
       exchanges.next({ ...open, clientId, status: 'refused' });
       await settle();
-      expect(mine.frames.map((f) => f.data.status)).toEqual(['open', 'refused']);
+      expect(mine.frames.map((f) => f.data.status)).toEqual([
+        'open',
+        'refused',
+      ]);
     });
   });
 });

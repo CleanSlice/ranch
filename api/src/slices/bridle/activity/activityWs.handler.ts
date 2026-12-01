@@ -70,7 +70,7 @@ export class ActivityWsHandler
     this.stopListening?.();
   }
 
-  handleConnection(client: Socket): void {
+  async handleConnection(client: Socket): Promise<void> {
     const token = (client.handshake.auth as { token?: unknown } | undefined)
       ?.token;
     let payload: Record<string, unknown> | null = null;
@@ -87,6 +87,12 @@ export class ActivityWsHandler
     const identity = clientIdFromJwtPayload(payload);
     const session = consoleSessionOf(payload);
     if (!identity || !session) {
+      client.disconnect(true);
+      return;
+    }
+    // A disabled or deleted account's token still verifies until it
+    // expires; its feed does not open (RANCH-8, FR-009).
+    if (!(await this.reach.live(session).catch(() => false))) {
       client.disconnect(true);
       return;
     }

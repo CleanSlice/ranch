@@ -235,7 +235,12 @@ describe('get_my_stats: whose statistics', () => {
   it('answers a person on their own console token as that person', async () => {
     const { tool, forPerson } = recording();
     const own = {
-      user: { sub: 'user-9', email: '', roles: [UserRoleTypes.User] },
+      user: {
+        sub: 'user-9',
+        email: '',
+        sid: 'session-1',
+        roles: [UserRoleTypes.User],
+      },
     } as unknown as Request;
 
     await tool.getMyStats({}, undefined, own);
@@ -387,7 +392,12 @@ describe('get_my_stats: what it asks for and what it answers', () => {
       const viaRoute = await new MyStatsController(service).get(
         { period: 7, tz: 'Europe/Kyiv' },
         {
-          user: { sub: 'user-7', email: '', roles: [UserRoleTypes.User] },
+          user: {
+            sub: 'user-7',
+            email: '',
+            sid: 'session-1',
+            roles: [UserRoleTypes.User],
+          },
         } as never,
       );
 
@@ -690,7 +700,12 @@ describe('get_installation_stats: who may ask, and for which agents', () => {
   it('refuses a User on their own console token, and a plain agent acting for itself', async () => {
     const { tool, forCaller } = recording();
     const own = {
-      user: { sub: 'user-9', email: '', roles: [UserRoleTypes.User] },
+      user: {
+        sub: 'user-9',
+        email: '',
+        sid: 'session-1',
+        roles: [UserRoleTypes.User],
+      },
     } as unknown as Request;
     const plainAgent = asTrustedAgent({
       user: { sub: 'agent:helper', email: '', roles: [UserRoleTypes.Agent] },
@@ -734,7 +749,12 @@ describe('get_installation_stats: who may ask, and for which agents', () => {
   it('answers an Admin on their own console token as that Admin', async () => {
     const { tool, forCaller } = recording();
     const own = {
-      user: { sub: 'admin-9', email: '', roles: [UserRoleTypes.Admin] },
+      user: {
+        sub: 'admin-9',
+        email: '',
+        sid: 'session-1',
+        roles: [UserRoleTypes.Admin],
+      },
     } as unknown as Request;
 
     await tool.getInstallationStats({}, undefined, own);
@@ -831,7 +851,7 @@ describe('get_installation_stats: who may ask, and for which agents', () => {
       ),
     );
     const viaRoute = await new InstallationStatsController(service).get({}, {
-      user: { sub: ADMIN.id, email: '', roles: [ADMIN.role] },
+      user: { sub: ADMIN.id, email: '', sid: 'session-1', roles: [ADMIN.role] },
     } as never);
 
     expect(mine).not.toContain('a2');

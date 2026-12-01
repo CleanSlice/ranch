@@ -434,7 +434,7 @@ describe('BridleController — rejected share tokens', () => {
 describe('BridleController — identity precedence', () => {
   it('lets a valid JWT win over share headers that ride along', async () => {
     const { controller, registered, shareCalls } = makeController({
-      verify: () => ({ sub: 'user-1', roles: ['User'] }),
+      verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['User'] }),
     });
 
     await controller.sendMessageSync(
@@ -461,10 +461,12 @@ describe('BridleController — identity precedence', () => {
       return registered[0].clientId;
     };
 
-    expect(await identityOf({ sub: 'user-1', roles: ['Owner'] })).toBe('admin');
-    expect(await identityOf({ sub: 'user-9', roles: ['Admin'] })).toBe(
-      'user-9',
-    );
+    expect(
+      await identityOf({ sub: 'user-1', sid: 'session-1', roles: ['Owner'] }),
+    ).toBe('admin');
+    expect(
+      await identityOf({ sub: 'user-9', sid: 'session-1', roles: ['Admin'] }),
+    ).toBe('user-9');
   });
 
   it('answers 404 to a console person whose access lists hide the agent, on both routes', async () => {
@@ -607,7 +609,7 @@ describe('BridleController — requester travels into attachment expansion', () 
 
   it('marks a console sender jwt', async () => {
     const { controller, expandCalls } = makeController({
-      verify: () => ({ sub: 'user-1', roles: ['User'] }),
+      verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['User'] }),
     });
 
     await controller.sendMessage(
@@ -617,7 +619,12 @@ describe('BridleController — requester travels into attachment expansion', () 
     );
 
     expect(expandCalls).toEqual([
-      { clientId: 'user-1', kind: 'jwt', user: { id: 'user-1' } },
+      {
+        clientId: 'user-1',
+        kind: 'jwt',
+        user: { id: 'user-1' },
+        console: { userId: 'user-1', sid: 'session-1', role: 'User' },
+      },
     ]);
   });
 
@@ -721,7 +728,7 @@ describe('BridleController — transcripts on a share channel', () => {
 
   it('lets a console user read any share channel', async () => {
     const { controller, fileCalls } = makeController({
-      verify: () => ({ sub: 'user-1', roles: ['Admin'] }),
+      verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Admin'] }),
     });
 
     const out = await controller.transcript(
@@ -860,7 +867,9 @@ describe('BridleController — transcripts on a share channel', () => {
  * refuses and changes nothing. It never reports a clean slate it did not make.
  */
 describe('BridleController — closing a conversation', () => {
-  const OWNER = { verify: () => ({ sub: 'user-1', roles: ['Owner'] }) };
+  const OWNER = {
+    verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Owner'] }),
+  };
   const BEARER = request({ authorization: 'Bearer jwt-token' });
   const LIVE = 'data/sessions/bridle:admin.jsonl';
   const TRANSCRIPT = '{"type":"user","data":{"text":"hi"}}\n';
@@ -1062,7 +1071,9 @@ describe('BridleController — transcripts on a jwt channel (CLEAN-175)', () => 
   const OWN = 'wslid-A1234567';
   const OTHER = 'wslid-B9999999';
   const BEARER = request({ authorization: 'Bearer embed-token' });
-  const asVisitor = { verify: () => ({ sub: OWN, roles: [], typ: 'embed' }) };
+  const asVisitor = {
+    verify: () => ({ sub: OWN, sid: 'session-1', roles: [], typ: 'embed' }),
+  };
 
   it('lets the owner read, reset and archive their own channel', async () => {
     const { controller, fileCalls } = makeController(asVisitor);
@@ -1194,7 +1205,12 @@ describe('BridleController — transcripts on a jwt channel (CLEAN-175)', () => 
 
   it('an embed token minted with an administrator’s role reads its own channel and no other', async () => {
     const { controller, fileCalls } = makeController({
-      verify: () => ({ sub: 'kiosk', roles: ['Owner'], typ: 'embed' }),
+      verify: () => ({
+        sub: 'kiosk',
+        sid: 'session-1',
+        roles: ['Owner'],
+        typ: 'embed',
+      }),
     });
 
     await controller.transcript(AGENT, BEARER, { channel: 'kiosk' } as never);
@@ -1241,8 +1257,16 @@ describe('BridleController — request limits', () => {
   const FULL = {
     rateLimited: { retryAfterMs: 41_200, window: 'minute' as const },
   };
-  const ownerToken = () => ({ sub: 'user-1', roles: ['Owner'] });
-  const userToken = () => ({ sub: 'user-9', roles: ['User'] });
+  const ownerToken = () => ({
+    sub: 'user-1',
+    sid: 'session-1',
+    roles: ['Owner'],
+  });
+  const userToken = () => ({
+    sub: 'user-9',
+    sid: 'session-1',
+    roles: ['User'],
+  });
   const WITH_TOKEN = { authorization: 'Bearer jwt-token' };
 
   it('answers 429 with the wait on the fire-and-forget route', async () => {

@@ -81,8 +81,11 @@ export function consoleSessionOf(
   payload: Record<string, unknown> | null | undefined,
 ): IConsoleSession | null {
   if (!payload || payload.typ !== undefined) return null;
+  // A token issued for one job (RANCH-8) is no session, roles or not.
+  if (payload.scope !== undefined) return null;
   const sub = payload.sub;
   const sid = payload.sid;
+  if (sub === 'open-link') return null;
   if (typeof sub !== 'string' || !sub || sub.startsWith('agent:')) return null;
   if (typeof sid !== 'string' || !sid) return null;
   const roles = Array.isArray(payload.roles)
@@ -217,23 +220,41 @@ export function isReservedClientId(id: string): boolean {
 export function clientIdFromJwtPayload(
   payload: Record<string, unknown> | null | undefined,
 ): { clientId: string; isAdmin: boolean } | null {
-  const sub = payload?.sub;
-  const isAgent = typeof sub === 'string' && sub.startsWith('agent:');
-  const roles = payload?.roles as string[] | undefined;
-  const holds = (role: string) =>
-    !isAgent && Array.isArray(roles) && roles.includes(role);
-  const isAdmin = holds('Owner') || holds('Admin');
+  // An allowlist (RANCH-8, FR-006/FR-007). Three kinds of credential speak
+  // as somebody in chat; every other signed token is no identity, which the
+  // callers answer exactly as a missing credential. A token issued for one
+  // narrow job (the browser view link, an extension's token, a file link)
+  // used to open the person's conversations on every agent, past their
+  // lists: those carry a `scope`, a purpose `typ` or no person at all.
+  if (!payload || payload.scope !== undefined) return null;
+  const sub = payload.sub;
+  if (typeof sub !== 'string' || !sub) return null;
+  const roles = Array.isArray(payload.roles)
+    ? (payload.roles as unknown[])
+    : [];
+  const holds = (role: string) => roles.includes(role);
 
-  // A person's own token (no `typ`) that carries Owner. Not an embed token,
-  // which is whatever the holder of an API key asked it to be.
-  if (holds('Owner') && payload?.typ === undefined) {
+  // 1. A chat embed token: its `sub`, whatever roles it was minted with. One
+  //    minted with Owner is not the Owner's conversation (CLEAN-236).
+  if (payload.typ === 'embed') {
+    if (isReservedClientId(sub)) return null;
+    return { clientId: sub, isAdmin: holds('Owner') || holds('Admin') };
+  }
+  if (payload.typ !== undefined) return null;
+
+  // 2. The agent's own service token, for its own side: its own client,
+  //    never an administrator, whatever roles it carries (CLEAN-232).
+  if (sub.startsWith('agent:')) return { clientId: sub, isAdmin: false };
+
+  // 3. A person's own console session (`sid`, a person role): the Owner is
+  //    `admin`, anyone else their id.
+  const session = consoleSessionOf(payload);
+  if (!session) return null;
+  if (session.role === 'Owner') {
     return { clientId: OWNER_CLIENT_ID, isAdmin: true };
   }
-
-  if (typeof sub !== 'string' || !sub) return null;
-  const ownServiceToken = isAgent && payload?.typ === undefined;
-  if (!ownServiceToken && isReservedClientId(sub)) return null;
-  return { clientId: sub, isAdmin };
+  if (isReservedClientId(sub)) return null;
+  return { clientId: sub, isAdmin: session.role === 'Admin' };
 }
 
 /**

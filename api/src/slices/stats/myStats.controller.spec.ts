@@ -39,7 +39,13 @@ const req = (
 ): AuthedRequest =>
   ({
     user: sub
-      ? ({ sub, roles, email: '', ...extra } as IAuthTokenPayload)
+      ? ({
+          sub,
+          roles,
+          email: '',
+          sid: 'session-1',
+          ...extra,
+        } as IAuthTokenPayload)
       : undefined,
   }) as AuthedRequest;
 

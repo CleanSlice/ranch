@@ -47,6 +47,7 @@ export class ConsoleReachService {
     agentId: string,
   ): Promise<boolean> {
     if (!session) return false;
+    if (!(await this.live(session))) return false;
     const managed = await this.permission.manageable(
       {
         kind: 'person',
@@ -67,11 +68,25 @@ export class ConsoleReachService {
     });
   }
 
-  /** Whether this session may use the chat of that agent. */
+  /**
+   * Whether the account behind a console session is there and enabled
+   * (RANCH-8, FR-009). A console token outlives a disabled account until it
+   * expires; nothing that reads it as a chat identity may.
+   */
+  async live(session: IConsoleSession): Promise<boolean> {
+    return (await this.access.liveAccount(session.userId)) !== null;
+  }
+
+  /**
+   * Whether this session may use the chat of that agent. A session whose
+   * account is gone or disabled may not, the Owner's included: the rule is
+   * one for everybody (RANCH-8).
+   */
   async admits(
     session: IConsoleSession | null | undefined,
     agentId: string,
   ): Promise<boolean> {
+    if (session && !(await this.live(session))) return false;
     const subject = this.subjectOf(session);
     if (!subject) return true;
     if (!(await this.access.reaches(subject, agentId))) return false;
@@ -88,9 +103,17 @@ export class ConsoleReachService {
     return reach.filter(items, agentIdOf);
   }
 
-  /** Called when an account was deleted; see `AgentAccessService`. */
+  /**
+   * Called when an account was deleted or disabled (RANCH-8); see
+   * `AgentAccessService`. Either way everything it holds open is closed.
+   */
   onRemoved(listener: (userId: string) => void): () => void {
-    return this.access.onRemoved(listener);
+    const stopRemoved = this.access.onRemoved(listener);
+    const stopDisabled = this.access.onDisabled(listener);
+    return () => {
+      stopRemoved();
+      stopDisabled();
+    };
   }
 
   /** Called when an account's access changed; see `AgentAccessService`. */

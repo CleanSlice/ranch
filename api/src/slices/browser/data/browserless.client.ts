@@ -141,8 +141,10 @@ export class BrowserlessClient {
    * swap the image (browserless, steel-browser, etc.) without code changes.
    */
   buildVncUrl(userId: string, sessionId: string): string {
+    // `typ` names the job (RANCH-8): a browser view, no sign-in. The proxy
+    // checks `scope` and ignores the rest; every chat path refuses it.
     const token = this.jwt.sign(
-      { sub: userId, sid: sessionId, scope: 'browser:vnc' },
+      { sub: userId, sid: sessionId, scope: 'browser:vnc', typ: 'vnc' },
       { expiresIn: '15m' },
     );
     const path = this.vncUrlTemplate

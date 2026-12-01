@@ -31,7 +31,9 @@ interface IStubs {
 function makeGuard(stubs: IStubs = {}) {
   const calls: Array<[string, string, string]> = [];
   const jwt = {
-    verify: stubs.verify ?? (() => ({ sub: 'user-1', roles: ['User'] })),
+    verify:
+      stubs.verify ??
+      (() => ({ sub: 'user-1', sid: 'session-1', roles: ['User'] })),
   } as unknown as JwtService;
   const shareLinks = {
     authorizeChat: async (
@@ -84,7 +86,7 @@ describe('BridleChatAuthGuard — JWT callers', () => {
     // same function. The Owner keeps the conversation every administrator
     // shared; an Admin is their own client since CLEAN-236.
     const asOwner = makeGuard({
-      verify: () => ({ sub: 'user-9', roles: ['Owner'] }),
+      verify: () => ({ sub: 'user-9', sid: 'session-1', roles: ['Owner'] }),
     });
     const owner = makeContext({ authorization: 'Bearer jwt-token' });
     await asOwner.guard.canActivate(owner.context);
@@ -95,7 +97,7 @@ describe('BridleChatAuthGuard — JWT callers', () => {
     });
 
     const asAdmin = makeGuard({
-      verify: () => ({ sub: 'user-7', roles: ['Admin'] }),
+      verify: () => ({ sub: 'user-7', sid: 'session-1', roles: ['Admin'] }),
     });
     const admin = makeContext({ authorization: 'Bearer jwt-token' });
     await asAdmin.guard.canActivate(admin.context);
@@ -380,4 +382,58 @@ describe('BridleChatAuthGuard — acting tokens (CLEAN-232)', () => {
     expect(req.chatAuth).toEqual({ clientId: 'share-v-1', kind: 'share' });
     expect(req.user).toBeUndefined();
   });
+});
+
+/**
+ * RANCH-8, audit §3: a token issued for one job is no chat credential. The
+ * attachment, source content and rating routes answer it exactly as a
+ * forged bearer: 401, nothing on the request.
+ */
+describe('BridleChatAuthGuard — purpose tokens (RANCH-8)', () => {
+  const PURPOSE: [string, Record<string, unknown>][] = [
+    ['browser view link', { sub: 'user-1', sid: 'bs-1', scope: 'browser:vnc' }],
+    [
+      'browser view link, typed',
+      { sub: 'user-1', sid: 'bs-1', scope: 'browser:vnc', typ: 'vnc' },
+    ],
+    [
+      'browser extension',
+      {
+        sub: 'user-1',
+        agentId: 'agent-1',
+        userId: 'user-1',
+        scope: 'browser:cookies',
+        typ: 'ext-browser',
+      },
+    ],
+    [
+      'integration extension',
+      { sub: 'user-1', scope: 'integration:cookies', typ: 'ext-integration' },
+    ],
+    [
+      'file open link',
+      {
+        sub: 'open-link',
+        agentId: 'agent-1',
+        path: 'a.md',
+        kind: 'text',
+        typ: 'open-link',
+      },
+    ],
+  ];
+
+  it.each(PURPOSE)(
+    '%s: 401, and the lists are never asked',
+    async (_label, payload) => {
+      const { guard, admits } = makeGuard({ verify: () => payload });
+      const { context, req } = makeContext({ authorization: 'Bearer purpose' });
+      const err = await guard.canActivate(context).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(UnauthorizedException);
+      expect((err as UnauthorizedException).getResponse()).toMatchObject({
+        code: 'TOKEN_INVALID',
+      });
+      expect(req.chatAuth).toBeUndefined();
+      expect(admits).not.toHaveBeenCalled();
+    },
+  );
 });

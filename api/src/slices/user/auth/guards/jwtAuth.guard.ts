@@ -13,6 +13,7 @@ import {
   IAuthTokenPayload,
   isCallToken,
   isEmbedToken,
+  isPurposeToken,
   unauthorized,
 } from '../domain/auth.types';
 import { PUBLIC_METADATA_KEY } from './public.decorator';
@@ -92,6 +93,15 @@ export class JwtAuthGuard implements CanActivate {
       // presented as the bearer they open nothing (CLEAN-232, CLEAN-236).
       this.logger.warn(
         `Rejected ${String(payload.typ)} token as a bearer sub=${payload.sub} ${req.method} ${req.url}`,
+      );
+      throw unauthorized(AuthErrorCodes.TokenInvalid);
+    }
+    if (isPurposeToken(payload)) {
+      // A token issued for one job (a browser view, an extension, a file
+      // link) is no sign-in (RANCH-8, FR-007). Untyped ones from before were
+      // already refused by the role guard, having no role.
+      this.logger.warn(
+        `Rejected ${String(payload.typ)} token as a bearer ${req.method} ${req.url}`,
       );
       throw unauthorized(AuthErrorCodes.TokenInvalid);
     }

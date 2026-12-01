@@ -1125,13 +1125,28 @@ describe('who stands behind a custom pick (RANCH-8)', () => {
     expect(accounts.get(USER.id)?.grantedById).toBe(OWNER.id);
   });
 
-  it('a switch toggle carries the granter, whoever turns it', async () => {
+  it('the Owner turning the switch carries the granter', async () => {
     const { service, accounts } = harness();
     await service.setAccount(asAdmin, USER.id, PICK);
     await service.setAccount(asOwner, USER.id, { enabled: false });
     await service.setAccount(asOwner, USER.id, { enabled: true });
     expect(accounts.get(USER.id)?.grantedById).toBe(ADMIN.id);
     expect(accounts.get(USER.id)?.updatedById).toBe(OWNER.id);
+  });
+
+  it('an Admin switching on the Owner’s pick makes it the Admin’s: the Owner’s reach is not handed out', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asOwner, USER.id, PICK);
+    await service.setAccount(asOwner, USER.id, { enabled: false });
+    await service.setAccount(asAdmin, USER.id, { enabled: true });
+    expect(accounts.get(USER.id)?.grantedById).toBe(ADMIN.id);
+  });
+
+  it('an Admin re-choosing custom without a list on the Owner’s pick makes it the Admin’s', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asOwner, USER.id, PICK);
+    await service.setAccount(asAdmin, USER.id, { level: 'custom' });
+    expect(accounts.get(USER.id)?.grantedById).toBe(ADMIN.id);
   });
 
   it('a built-in level has nobody behind it', async () => {

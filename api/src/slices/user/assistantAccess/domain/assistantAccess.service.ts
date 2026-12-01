@@ -560,7 +560,9 @@ export class AssistantAccessService {
         before,
         next,
         editorId,
-        input.on !== undefined,
+        // An Admin's own ceiling bounds whatever they leave switched on, so
+        // their save counts as stating the pick (RANCH-8, C10).
+        input.on !== undefined || limit !== null,
       ),
     });
     this.audit(editor, `account ${userId}`, before, next);
@@ -1166,8 +1168,11 @@ export class AssistantAccessService {
  *    trusted party, which holds the Owner's power. The Owner saving the
  *    pick a limited Admin made makes it the Owner's, and the reverse;
  *  - the pick only carried along (the switch turned, the level re-chosen as
- *    custom without a list): whoever stood behind it before. A pick that
- *    was the role's is the Owner's and stays so.
+ *    custom without a list) by the Owner or a trusted party: whoever stood
+ *    behind it before. A pick that was the role's is the Owner's and stays
+ *    so. An Admin carrying a pick along counts as stating it (the caller
+ *    passes `stated`): switching on the Owner's pick must not hand out the
+ *    Owner's reach.
  */
 export function grantedByAfter(
   before: {

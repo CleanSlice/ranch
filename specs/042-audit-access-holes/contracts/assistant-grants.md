@@ -78,7 +78,11 @@ on REST `PUT users/:id/assistant-access` and tool `set_user_assistant_access`:
 when the same pick was saved again. quickstart.md Story 4 step 3 expects the
 Owner re-saving the same pick to make it the Owner's, and the console's
 custom sheet always sends `on`; stating the pick is what makes it the
-editor's. A switch toggle still never moves it.
+editor's. A switch toggle by the Owner never moves it. A toggle by an Admin
+does: otherwise a limited Admin could switch on the Owner's pick for a User
+and hand out the Owner's reach (found by the commit security review). Every
+Admin save makes the pick the Admin's, so it is bounded by what the Admin
+reaches.
 
 The grant-time ceiling on names (`editorCeiling`, :972-979) stays as is.
 No route or DTO changes; the overview's `updatedBy` keeps meaning last writer.

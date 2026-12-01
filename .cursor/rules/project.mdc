@@ -45,11 +45,12 @@ Labels: `admin` (`5a7513a0-d82e-486a-9d91-f64a4ca69e26`), `app` (`bca8bd04-c7ad-
 - Note the local time (`date +%H:%M`) when the task goes to In Progress. Log the interval when the work stops (PR open and only waiting, blocked on an answer, end of the session) and at natural checkpoints on long work; note a new start when you come back.
 - A running timer is never yours. It belongs to the person at the widget or to nobody you know: do not start one, do not stop one, do not "switch" one. `time_log` leaves a running timer alone, and Time accepts intervals that overlap, so several agents on one account each log their own and nothing is lost.
 - Change only entries you created in this session, by the `entry.id` that `time_log` returned. Never `time_delete`.
-- Do not pass `billable`. Without a project an entry is not billable; under a project it takes that project's setting. Whether ranch hours are billed has not been decided.
+- Ranch hours go to the Time project `Ranch` ([project](https://time.dreamvention.com/projects/0d723351-9694-4ed9-a935-e6b1d5c4d072), client Dreamvention, not billable), each on a Time task named `RANCH-<n> · <title>`. You do not name the project: `jiraKey: "RANCH-<n>"` does. The key resolves through the name of the Shadow project `Ranch`, which sits on the owner's account and points at that Time project; Shadow finds the Time task or creates it.
+- Do not pass `noProject`, `project` or `billable`. The entry takes the project's setting, which is not billable.
 - Never put ranch hours under another project (Mazda USA, Mobiflor) to give them a home, and never pick one from the `candidates` of a refusal.
+- Do not rename or edit the Time project `Ranch` or the Shadow project `Ranch`, and do not create another: the binding is the name, and a rename breaks it for every agent.
+- Other keys are not bound. For a task under one (`MZDAI`, for one), ask before logging.
 - If the `shadow` tools are missing from your session, do not fall back to solidtime: put the intervals (task id, date, start–end) in your report so they can be logged.
-
-Only the owner can do, and has not yet done: create the Time project for ranch (Shadow refuses an employee: "only a manager or an admin") and make a Shadow project name the key `RANCH` with that Time project. Until both exist, `time_log` with `jiraKey: "RANCH-<n>"` alone answers `logged: false`, and ranch hours go without a project, as below.
 
 ## Secrets
 
@@ -94,18 +95,16 @@ Tools of the `shadow` MCP server (in Claude Code `mcp__shadow__time_log` and so 
 
 | What | Call |
 |---|---|
-| Log an interval on a RANCH task | `time_log` `{"date": "2026-12-01", "start": "01:08", "end": "01:42", "noProject": true, "description": "RANCH-<n> · <task title>"}` → `logged: true`, `entry.id`; project and task empty, not billable |
+| Log an interval on a RANCH task | `time_log` `{"date": "2026-12-01", "start": "01:08", "end": "01:42", "jiraKey": "RANCH-<n>", "jiraSummary": "<task title>", "description": "RANCH-<n> · <task title>"}` → `logged: true`, `entry.id`; project `Ranch`, task `RANCH-<n> · <task title>`, not billable |
 | A missed interval, found later | the same call with the day and the times it really happened; `{"hours": 1.5}` in place of `start` / `end` only when the times are not known |
 | Correct an entry you logged | `time_update` `{"id": "<entry.id>", "end": "01:40"}`, or `start`, `date`, `description`: only what is passed changes |
 | What is logged | `time_entries` `{"period": "today"}` → entries with `id`, `start`, `end` (`null` = a running timer, not yours), `project`, `task`, `description` |
 
-- `description` is required here in practice. `time_log` with `jiraKey`, `noProject: true` and no `description` answers `logged: true` and saves an entry with an empty description: the id is only in the confirmation line, and nothing in Time says which task the hours were for. The widget and the timesheet skill both find a task by the `RANCH-<n> ·` at the start of the description.
-- `logged: false` means nothing was saved, whatever else the answer says. Logged is `logged: true` with an `entry.id`.
-- Without a Time project there is no Time task, so `time_report` by task shows these hours as "без задачи". That is expected until the project exists.
+- Always pass `description` as `RANCH-<n> · <task title>` yourself. The task link carries the hours to the task; the description keeps them traceable if the link is ever lost, and the timesheet skill reads either.
+- `logged: false` means nothing was saved, whatever else the answer says. Logged is `logged: true` with an `entry.id`, project `Ranch` and a task. After a `logged: false` do not retry with `project`, with a project from its `candidates`, or with `noProject`: put the interval (task id, date, start–end) in your report.
+- An entry that landed without a project or a task is corrected, not logged again: `time_update` `{"id": "<entry.id>", "jiraKey": "RANCH-<n>", "jiraSummary": "<task title>"}` → `updated: true`, project `Ranch`.
 
-**A task in another Plane project.** Ranch work mostly sits in `RANCH`; work for the Mazda fork can sit in `MZDAI` (Mazda USA), and the id on the task is the one to use. For such a task call `time_log` `{"jiraKey": "MZDAI-<n>", "jiraSummary": "<task title>", "date": …, "start": …, "end": …, "description": "<what was done>"}` and no `noProject`: by the tool's description Shadow finds the Time project through the Shadow project that names the key and finds or creates the Time task `MZDAI-<n> · <title>`. This has not been run here, because Mazda USA is billable. If it answers `logged: false`, nothing was saved: report the answer and ask. Do not pass `project` from its candidates and do not use `noProject` for a client's task.
-
-**When Time has a ranch project** (`time_projects` lists it): try `jiraKey: "RANCH-<n>"` with `jiraSummary` and without `noProject` first. If that logs, the entry sits on the project and on the task `RANCH-<n> · <title>`, and this section should be rewritten around it; if it answers `logged: false`, the Shadow side of the mapping is still missing: log without a project as above and say so.
+**A task in another Plane project.** Ranch work mostly sits in `RANCH`; work for the Mazda fork can sit in `MZDAI`, and the id on the task is the one to use. Only `RANCH` is bound in Shadow. For any other key, ask before logging: do not guess its project, and do not use `noProject` for a client's task.
 
 ## OpenAPI
 

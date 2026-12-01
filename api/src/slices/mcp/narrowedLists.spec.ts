@@ -1801,18 +1801,17 @@ describe('a tool server is connected for the assistant by the Owner alone', () =
     },
   );
 
-  it('their own account on that server is theirs to connect: it changes nothing about the assistant', async () => {
+  // RANCH-8, owner decision C11: this used to be allowed. On the assistant
+  // nobody but the Owner connects anything, their own account included: the
+  // assistant reads it in the Owner's conversations too.
+  it('not even their own account on that server: only the Owner connects anything on the assistant', async () => {
     const said = await asOpen('start_mcp_oauth', {
       ...SERVER,
       subject: ADMIN2.id,
     });
 
-    expect(said).not.toMatch(/owner_only|not found/);
-    expect(oauth.start).toHaveBeenCalledWith({
-      serverId: 'srv-1',
-      agentId: RANCH,
-      subject: ADMIN2.id,
-    });
+    expect(await parsed(Promise.resolve(said))).toEqual(MANAGED);
+    expect(oauth.start).not.toHaveBeenCalled();
   });
 
   it('an agent they reach is theirs to connect; one out of reach is not found', async () => {
@@ -2007,6 +2006,8 @@ const REACH_SERVICES: Record<string, string> = {
     'get_my_stats: the person’s own conversations, and `board.agents.reachable` says over how many agents',
   'installationStats.service.ts':
     'get_installation_stats: filed among the lists above; it carries `scope` and `notIncluded`',
+  'mcpOauth.service.ts':
+    'the callback of a tool-server sign-in asks again whether its starter reaches the agent (RANCH-8); start_mcp_oauth refuses before, as not found',
 };
 
 describe('services that ask the reach for a tool', () => {

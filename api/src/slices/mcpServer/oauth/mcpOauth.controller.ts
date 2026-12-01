@@ -1,6 +1,7 @@
 import { randomBytes } from 'crypto';
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -52,14 +53,20 @@ export class McpOauthController {
   @ApiOperation({
     operationId: 'startMcpOauth',
     summary:
-      'Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat.',
+      'Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat. On the Ranch assistant only the Owner connects anything: a subject that is not the Owner, and the agent-wide connection, answer 403.',
   })
   @ApiOkResponse({ type: StartMcpOauthResultDto })
   async start(
     @Param('serverId') serverId: string,
     @Body() dto: StartMcpOauthDto,
   ): Promise<StartMcpOauthResultDto> {
+    // The runtime cannot say who asked (one bridle key for all): on the
+    // Ranch assistant only the Owner's own identity is let through
+    // (RANCH-8, C11).
+    const refusal = await this.service.runtimeRefusal(dto.agentId, dto.subject);
+    if (refusal) throw new ForbiddenException(refusal);
     return this.service.start({
+      startedVia: 'runtime',
       serverId,
       agentId: dto.agentId,
       ...(dto.subject ? { subject: dto.subject } : {}),
@@ -134,7 +141,8 @@ export class McpOauthController {
   @ApiHeader({ name: 'x-bridle-api-key', required: true })
   @ApiOperation({
     operationId: 'mcpOauthStatus',
-    summary: 'Whether the given agent already has a usable token for this server.',
+    summary:
+      'Whether the given agent already has a usable token for this server.',
   })
   @ApiOkResponse({ type: McpOauthStatusDto })
   async status(

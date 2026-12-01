@@ -8,7 +8,14 @@ import { McpOauthTool } from './mcpOauth.tool';
 import type { McpOauthService } from './domain/mcpOauth.service';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
-import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import {
+  MemoryAgentAccessGateway,
+  openAccess,
+  usersGateway,
+} from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import { setCallerOwnerOnlyAgent } from '#/mcp/tooling';
+import { SUBJECT_NOT_YOURS } from './domain/mcpOauth.service';
 
 const AUTHORIZE_URL =
   'https://auth.provider.test/authorize?client_id=abc&state=xyz';
@@ -31,6 +38,31 @@ function harness() {
     oauth as unknown as McpOauthService,
     openAccess(),
   );
+  return { tool, oauth };
+}
+
+/**
+ * The Ranch assistant behind the access lists (RANCH-8): it is not among the
+ * agents a non-Owner may change, which is what `forChanges` takes out.
+ */
+function withAssistant(
+  adminLists: { agentId: string; list: 'allowed' | 'denied' }[] = [],
+) {
+  const oauth = {
+    start: jest.fn().mockResolvedValue({ authorizeUrl: AUTHORIZE_URL }),
+  };
+  const lists = new MemoryAgentAccessGateway([
+    'agent-ops',
+    'agent-b',
+    'agent-ranch',
+  ]);
+  if (adminLists.length) lists.seed('user-a', true, adminLists);
+  const access = new AgentAccessService(lists, usersGateway());
+  access.attachAssistant({
+    assistantId: () => Promise.resolve('agent-ranch'),
+    forPerson: () => Promise.resolve({ id: 'agent-ranch', enabled: true }),
+  });
+  const tool = new McpOauthTool(oauth as unknown as McpOauthService, access);
   return { tool, oauth };
 }
 
@@ -69,7 +101,10 @@ describe('McpOauthTool — who may use it', () => {
     expect(oauth.start).not.toHaveBeenCalled();
   });
 
-  it('lets an Admin start a connection for another user, as an operator may', async () => {
+  // RANCH-8, C11: this used to be allowed. An Admin who connected their own
+  // account at a provider under another person's subject had that person's
+  // turns run with the Admin's account, and read what they sent there.
+  it('refuses an Admin who starts a connection for another user', async () => {
     const { tool, oauth } = harness();
     const admin = asPerson(
       request([UserRoleTypes.Owner]),
@@ -83,12 +118,9 @@ describe('McpOauthTool — who may use it', () => {
       admin,
     );
 
-    expect(result.isError).toBeUndefined();
-    expect(oauth.start).toHaveBeenCalledWith({
-      serverId: 'mcp-1',
-      agentId: 'agent-ops',
-      subject: 'user-7',
-    });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(SUBJECT_NOT_YOURS);
+    expect(oauth.start).not.toHaveBeenCalled();
   });
 
   it('refuses a call from a plain agent even by name', async () => {
@@ -109,6 +141,8 @@ describe('McpOauthTool — starting a connect', () => {
     expect(oauth.start).toHaveBeenCalledWith({
       serverId: 'mcp-1',
       agentId: 'agent-ops',
+      startedVia: 'tool',
+      startedById: null,
     });
     expect(text).toContain(AUTHORIZE_URL);
     expect(text).toContain('"agentId": "agent-ops"');
@@ -125,6 +159,8 @@ describe('McpOauthTool — starting a connect', () => {
     expect(oauth.start).toHaveBeenCalledWith({
       serverId: 'mcp-1',
       agentId: 'agent-support',
+      startedVia: 'tool',
+      startedById: null,
     });
   });
 
@@ -175,5 +211,134 @@ describe('McpOauthTool — starting a connect', () => {
     await expect(
       tool.startMcpOauth({ serverId: 'mcp-1' }, null, operator()),
     ).rejects.toThrow('discovery timed out');
+  });
+});
+
+/**
+ * RANCH-8, owner decision C11 (FR-019, FR-020): who may start a sign-in,
+ * as contracts/tool-server-signin.md tabulates it.
+ */
+describe('McpOauthTool — who connects what (RANCH-8)', () => {
+  const admin = () => {
+    const req = asPerson(
+      request([UserRoleTypes.Owner], 'agent:agent-ranch'),
+      UserRoleTypes.Admin,
+      'user-a',
+    );
+    // What the MCP handler notes for a person who has the assistant.
+    setCallerOwnerOnlyAgent(req, { id: 'agent-ranch', name: 'Ranch' }, false);
+    return req;
+  };
+  const owner = () =>
+    asPerson(
+      request([UserRoleTypes.Owner], 'agent:agent-ranch'),
+      UserRoleTypes.Owner,
+      'user-owner',
+    );
+  const OWNER_ONLY = {
+    error:
+      'Ranch is the Ranch assistant. Only the Owner can restart, stop or change it.',
+    reason: 'owner_only',
+  };
+
+  it.each([
+    ['for the Owner', 'admin'],
+    ['for themselves', 'user-a'],
+    ['agent-wide', undefined],
+    ['for another person', 'user-7'],
+  ])(
+    'an Admin on the assistant, %s: owner-only, nothing started',
+    async (_label, subject) => {
+      const { tool, oauth } = withAssistant();
+      const result = await tool.startMcpOauth(
+        {
+          serverId: 'mcp-1',
+          agentId: 'agent-ranch',
+          ...(subject ? { subject } : {}),
+        },
+        null,
+        admin(),
+      );
+      expect(JSON.parse(textOf(result))).toEqual(OWNER_ONLY);
+      expect(oauth.start).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an Admin on an agent they manage: their own and agent-wide go, recording who started them', async () => {
+    const { tool, oauth } = withAssistant();
+    for (const subject of ['user-a', undefined]) {
+      const result = await tool.startMcpOauth(
+        {
+          serverId: 'mcp-1',
+          agentId: 'agent-b',
+          ...(subject ? { subject } : {}),
+        },
+        null,
+        admin(),
+      );
+      expect(result.isError).toBeUndefined();
+    }
+    expect(oauth.start.mock.calls.map((c) => c[0])).toEqual([
+      {
+        serverId: 'mcp-1',
+        agentId: 'agent-b',
+        subject: 'user-a',
+        startedVia: 'tool',
+        startedById: 'user-a',
+      },
+      {
+        serverId: 'mcp-1',
+        agentId: 'agent-b',
+        startedVia: 'tool',
+        startedById: 'user-a',
+      },
+    ]);
+  });
+
+  it('an Admin on an agent they manage, for anybody else or a reserved id: refused', async () => {
+    const { tool, oauth } = withAssistant();
+    for (const subject of ['user-7', 'admin', 'cron', 'agent:agent-b']) {
+      const result = await tool.startMcpOauth(
+        { serverId: 'mcp-1', agentId: 'agent-b', subject },
+        null,
+        admin(),
+      );
+      expect(textOf(result)).toBe(SUBJECT_NOT_YOURS);
+    }
+    expect(oauth.start).not.toHaveBeenCalled();
+  });
+
+  it('an Admin out of reach of the agent: not found, as before', async () => {
+    const { tool, oauth } = withAssistant([
+      { agentId: 'agent-ops', list: 'allowed' },
+    ]);
+    const result = await tool.startMcpOauth(
+      { serverId: 'mcp-1', agentId: 'agent-b', subject: 'user-a' },
+      null,
+      admin(),
+    );
+    expect(textOf(result)).toMatch(/not found/);
+    expect(oauth.start).not.toHaveBeenCalled();
+  });
+
+  it('the Owner on the assistant, for anybody: goes', async () => {
+    const { tool, oauth } = withAssistant();
+    for (const subject of ['admin', 'user-7', undefined]) {
+      const result = await tool.startMcpOauth(
+        {
+          serverId: 'mcp-1',
+          agentId: 'agent-ranch',
+          ...(subject ? { subject } : {}),
+        },
+        null,
+        owner(),
+      );
+      expect(result.isError).toBeUndefined();
+    }
+    expect(oauth.start).toHaveBeenCalledTimes(3);
+    expect(oauth.start.mock.calls[0][0]).toMatchObject({
+      startedVia: 'tool',
+      startedById: 'user-owner',
+    });
   });
 });

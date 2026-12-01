@@ -1,5 +1,17 @@
-import { BadRequestException } from '@nestjs/common';
-import { EPHEMERAL_BUNDLE_TTL_MS, McpOauthService, allowedReturnTo } from './mcpOauth.service';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  EPHEMERAL_BUNDLE_TTL_MS,
+  McpOauthService,
+  SIGNIN_NO_LONGER_ALLOWED,
+  SUBJECT_NOT_YOURS,
+  allowedReturnTo,
+} from './mcpOauth.service';
+import { UserRoleTypes } from '#/user/user/domain/user.types';
+import {
+  MemoryAgentAccessGateway,
+  usersGateway,
+} from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import {
   isEphemeralSubject,
   mcpOauthSecretKey,
@@ -55,8 +67,9 @@ function harness() {
         states.set(data.state as string, { ...data, createdAt: new Date() });
         return data;
       }),
-      findUnique: jest.fn(async ({ where }: { where: { state: string } }) =>
-        states.get(where.state) ?? null,
+      findUnique: jest.fn(
+        async ({ where }: { where: { state: string } }) =>
+          states.get(where.state) ?? null,
       ),
       delete: jest.fn(async ({ where }: { where: { state: string } }) => {
         states.delete(where.state);
@@ -79,13 +92,17 @@ function harness() {
     }),
   };
   const client = {
-    discover: jest
-      .fn()
-      .mockResolvedValue({ metadata: META, resource: SERVER.url, via: 'origin' }),
+    discover: jest.fn().mockResolvedValue({
+      metadata: META,
+      resource: SERVER.url,
+      via: 'origin',
+    }),
     register: jest.fn().mockResolvedValue('client-1'),
-    exchangeCode: jest
-      .fn()
-      .mockResolvedValue({ access_token: 'at-new', refresh_token: 'rt-new', expires_in: 3600 }),
+    exchangeCode: jest.fn().mockResolvedValue({
+      access_token: 'at-new',
+      refresh_token: 'rt-new',
+      expires_in: 3600,
+    }),
     revoke: jest.fn().mockResolvedValue(undefined),
   };
   const servers = {
@@ -94,11 +111,31 @@ function harness() {
     setOauthClientId: jest.fn().mockResolvedValue(undefined),
   };
   const bridle = { notifyMcpConnected: jest.fn() };
-  const agents = { findAll: jest.fn().mockResolvedValue([{ id: 'agent-1' }]) };
+  const agents = {
+    findAll: jest.fn().mockResolvedValue([{ id: 'agent-1' }]),
+    // The Ranch assistant (RANCH-8): only the Owner connects anything on it.
+    findAdmin: jest
+      .fn()
+      .mockResolvedValue({ id: 'agent-ranch', name: 'Ranch' }),
+  };
+  // Who is who today (RANCH-8): the callback asks again.
+  const people = [
+    { id: 'user-owner', role: UserRoleTypes.Owner, status: 'active' },
+    { id: 'user-admin', role: UserRoleTypes.Admin, status: 'active' },
+    { id: 'user-a', role: UserRoleTypes.User, status: 'active' },
+  ];
+  const lists = new MemoryAgentAccessGateway([
+    'agent-1',
+    'agent-2',
+    'agent-ranch',
+  ]);
+  const access = new AgentAccessService(lists, usersGateway(people as never));
   // Stands in for IInfraConfigGateway — the explicitly configured public
   // origin (setting or env), already stripped of a trailing slash.
   const infra = {
-    getConfiguredApiPublicUrl: jest.fn().mockResolvedValue('https://ranch.test'),
+    getConfiguredApiPublicUrl: jest
+      .fn()
+      .mockResolvedValue('https://ranch.test'),
   };
 
   const service = new McpOauthService(
@@ -109,8 +146,22 @@ function harness() {
     bridle as never,
     agents as never,
     infra as never,
+    access,
   );
-  return { service, prisma, secrets, client, servers, bridle, agents, infra, stores };
+  return {
+    service,
+    prisma,
+    secrets,
+    client,
+    servers,
+    bridle,
+    agents,
+    infra,
+    stores,
+    people,
+    lists,
+    states,
+  };
 }
 
 /** Runs start + callback and returns what the callback stored. */
@@ -131,9 +182,17 @@ describe('McpOauthService — where a token lands', () => {
   it('stores a personal bundle under server + subject and names the subject to the agent', async () => {
     const h = harness();
 
-    const result = await connect(h, { subject: 'user-a', email: 'a@example.test' });
+    const result = await connect(h, {
+      subject: 'user-a',
+      email: 'a@example.test',
+    });
 
-    expect(result).toEqual({ agentId: 'agent-1', serverName: 'Silpo', subject: 'user-a', redirectBack: null });
+    expect(result).toEqual({
+      agentId: 'agent-1',
+      serverName: 'Silpo',
+      subject: 'user-a',
+      redirectBack: null,
+    });
     const stored = JSON.parse(
       h.stores.get('agent-1')!.get('mcpOauth:srv-1:user-a') as string,
     ) as IMcpOauthBundle;
@@ -180,9 +239,9 @@ describe('McpOauthService — where a token lands', () => {
 
   it('refuses a state it never minted', async () => {
     const h = harness();
-    await expect(h.service.handleCallback('srv-1', 'nope', 'code')).rejects.toBeInstanceOf(
-      BadRequestException,
-    );
+    await expect(
+      h.service.handleCallback('srv-1', 'nope', 'code'),
+    ).rejects.toBeInstanceOf(BadRequestException);
   });
 });
 
@@ -196,18 +255,24 @@ describe('McpOauthService — status', () => {
       bundle({ subject: 'user-a', email: 'a@example.test', connectedAt: 5 }),
     );
 
-    await expect(h.service.status('srv-1', 'agent-1', 'user-a')).resolves.toEqual({
+    await expect(
+      h.service.status('srv-1', 'agent-1', 'user-a'),
+    ).resolves.toEqual({
       connected: true,
       scope: 'subject',
       email: 'a@example.test',
       connectedAt: 5,
     });
-    await expect(h.service.status('srv-1', 'agent-1', 'user-b')).resolves.toEqual({
+    await expect(
+      h.service.status('srv-1', 'agent-1', 'user-b'),
+    ).resolves.toEqual({
       connected: true,
       scope: 'agent',
     });
     await h.secrets.delete('agent-1', mcpOauthSecretKey('srv-1'));
-    await expect(h.service.status('srv-1', 'agent-1', 'user-b')).resolves.toEqual({
+    await expect(
+      h.service.status('srv-1', 'agent-1', 'user-b'),
+    ).resolves.toEqual({
       connected: false,
       scope: null,
     });
@@ -215,7 +280,11 @@ describe('McpOauthService — status', () => {
 
   it('does not count a bundle without a refresh token as connected', async () => {
     const h = harness();
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1'), bundle({ refreshToken: null }));
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1'),
+      bundle({ refreshToken: null }),
+    );
     await expect(h.service.status('srv-1', 'agent-1')).resolves.toMatchObject({
       connected: false,
     });
@@ -228,11 +297,31 @@ describe('McpOauthService — sweeping per-browser subjects', () => {
     const now = Date.now();
     const stale = now - EPHEMERAL_BUNDLE_TTL_MS - DAY;
     const fresh = now - DAY;
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1', 'anon-old'), bundle({ lastUsedAt: stale }));
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1', 'share-old'), bundle({ connectedAt: stale }));
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1', 'anon-new'), bundle({ lastUsedAt: fresh }));
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1', 'user-old'), bundle({ lastUsedAt: stale }));
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1'), bundle({ lastUsedAt: stale }));
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1', 'anon-old'),
+      bundle({ lastUsedAt: stale }),
+    );
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1', 'share-old'),
+      bundle({ connectedAt: stale }),
+    );
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1', 'anon-new'),
+      bundle({ lastUsedAt: fresh }),
+    );
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1', 'user-old'),
+      bundle({ lastUsedAt: stale }),
+    );
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1'),
+      bundle({ lastUsedAt: stale }),
+    );
     await h.secrets.set('agent-1', 'OTHER_SECRET', 'keep');
 
     const dropped = await h.service.sweepEphemeral(now);
@@ -245,7 +334,11 @@ describe('McpOauthService — sweeping per-browser subjects', () => {
       'mcpOauth:srv-1:user-old',
     ]);
     expect(h.client.revoke).toHaveBeenCalledTimes(2);
-    expect(h.client.revoke).toHaveBeenCalledWith(META.revocation_endpoint, 'rt', 'client-1');
+    expect(h.client.revoke).toHaveBeenCalledWith(
+      META.revocation_endpoint,
+      'rt',
+      'client-1',
+    );
   });
 
   it('still deletes when the provider refuses the revocation', async () => {
@@ -263,7 +356,11 @@ describe('McpOauthService — sweeping per-browser subjects', () => {
 
   it('treats a bundle with no timestamps as stale — nothing ever used it', async () => {
     const h = harness();
-    await h.secrets.set('agent-1', mcpOauthSecretKey('srv-1', 'anon-x'), bundle());
+    await h.secrets.set(
+      'agent-1',
+      mcpOauthSecretKey('srv-1', 'anon-x'),
+      bundle(),
+    );
     await expect(h.service.sweepEphemeral()).resolves.toBe(1);
   });
 });
@@ -272,7 +369,10 @@ describe('secret key helpers', () => {
   it('builds and parses both key shapes', () => {
     expect(mcpOauthSecretKey('srv-1')).toBe('mcpOauth:srv-1');
     expect(mcpOauthSecretKey('srv-1', 'user-a')).toBe('mcpOauth:srv-1:user-a');
-    expect(parseMcpOauthSecretKey('mcpOauth:srv-1')).toEqual({ serverId: 'srv-1', subject: null });
+    expect(parseMcpOauthSecretKey('mcpOauth:srv-1')).toEqual({
+      serverId: 'srv-1',
+      subject: null,
+    });
     expect(parseMcpOauthSecretKey('mcpOauth:srv-1:share-v7')).toEqual({
       serverId: 'srv-1',
       subject: 'share-v7',
@@ -306,7 +406,9 @@ describe('McpOauthService — scoped secret names from the file gateway', () => 
       ],
     });
 
-    await expect(h.service.status('srv-1', 'agent-1', 'user-a')).resolves.toMatchObject({
+    await expect(
+      h.service.status('srv-1', 'agent-1', 'user-a'),
+    ).resolves.toMatchObject({
       connected: true,
       scope: 'subject',
       email: 'a@example.test',
@@ -335,7 +437,10 @@ describe('McpOauthService — scoped secret names from the file gateway', () => 
 describe('McpOauthService — public API URL', () => {
   it('builds the redirect from the resolved public URL', async () => {
     const h = harness();
-    const { authorizeUrl } = await h.service.start({ serverId: 'srv-1', agentId: 'agent-1' });
+    const { authorizeUrl } = await h.service.start({
+      serverId: 'srv-1',
+      agentId: 'agent-1',
+    });
     expect(new URL(authorizeUrl).searchParams.get('redirect_uri')).toBe(
       'https://ranch.test/mcp-servers/srv-1/oauth/callback',
     );
@@ -365,7 +470,10 @@ describe('McpOauthService — remembering the registered client id', () => {
     await h.service.start({ serverId: 'srv-1', agentId: 'agent-1' });
 
     expect(h.client.register).toHaveBeenCalledTimes(1);
-    expect(h.servers.setOauthClientId).toHaveBeenCalledWith('srv-1', 'client-1');
+    expect(h.servers.setOauthClientId).toHaveBeenCalledWith(
+      'srv-1',
+      'client-1',
+    );
     expect(h.servers.update).not.toHaveBeenCalled();
   });
 
@@ -438,9 +546,208 @@ describe('McpOauthService — where the callback page returns to', () => {
 
   it('accepts localhost for development and refuses non-http schemes', () => {
     const own = ['https://admin.ranch.test'];
-    expect(allowedReturnTo('http://localhost:3002/agents/a', own)).toBe('http://localhost:3002/agents/a');
+    expect(allowedReturnTo('http://localhost:3002/agents/a', own)).toBe(
+      'http://localhost:3002/agents/a',
+    );
     expect(allowedReturnTo('javascript:alert(1)', own)).toBeNull();
     expect(allowedReturnTo('not a url', own)).toBeNull();
     expect(allowedReturnTo(undefined, own)).toBeNull();
+  });
+});
+
+/**
+ * RANCH-8, owner decision C11 (FR-019 – FR-021). Only the Owner connects a
+ * tool-server account on the Ranch assistant, and only the Owner connects
+ * one for another person anywhere. The runtime's door names no person, so on
+ * the assistant it lets through only the Owner's own identity. Whoever
+ * started a sign-in is asked again at the callback, as they are then,
+ * before the code is exchanged: a refused sign-in stores nothing and costs
+ * no call to the provider.
+ */
+describe('McpOauthService — who may connect (RANCH-8)', () => {
+  const startAndCallback = async (
+    h: ReturnType<typeof harness>,
+    input: Record<string, unknown>,
+  ) => {
+    const { authorizeUrl } = await h.service.start({
+      serverId: 'srv-1',
+      agentId: 'agent-1',
+      ...input,
+    } as never);
+    const state = new URL(authorizeUrl).searchParams.get('state') as string;
+    return h.service
+      .handleCallback('srv-1', state, 'code-1')
+      .catch((e: unknown) => e);
+  };
+
+  describe('the runtime door', () => {
+    it('on the assistant: the Owner’s channel and a live Owner pass; anybody else, and agent-wide, do not', async () => {
+      const h = harness();
+      expect(await h.service.runtimeRefusal('agent-ranch', 'admin')).toBeNull();
+      expect(
+        await h.service.runtimeRefusal('agent-ranch', 'user-owner'),
+      ).toBeNull();
+      const refused =
+        'Ranch is the Ranch assistant. Only the Owner can connect a tool server on it.';
+      expect(await h.service.runtimeRefusal('agent-ranch', 'user-a')).toBe(
+        refused,
+      );
+      expect(await h.service.runtimeRefusal('agent-ranch', 'user-admin')).toBe(
+        refused,
+      );
+      expect(await h.service.runtimeRefusal('agent-ranch', undefined)).toBe(
+        refused,
+      );
+      expect(await h.service.runtimeRefusal('agent-ranch', 'anon-x')).toBe(
+        refused,
+      );
+    });
+
+    it('on another agent: as before', async () => {
+      const h = harness();
+      expect(await h.service.runtimeRefusal('agent-1', 'user-a')).toBeNull();
+      expect(await h.service.runtimeRefusal('agent-1', undefined)).toBeNull();
+    });
+  });
+
+  describe('the start is kept with who made it', () => {
+    it('records startedVia and startedById', async () => {
+      const h = harness();
+      await h.service.start({
+        serverId: 'srv-1',
+        agentId: 'agent-1',
+        startedVia: 'tool',
+        startedById: 'user-admin',
+      });
+      await h.service.start({ serverId: 'srv-1', agentId: 'agent-1' });
+      const rows = [...h.states.values()];
+      expect(rows[0]).toMatchObject({
+        startedVia: 'tool',
+        startedById: 'user-admin',
+      });
+      expect(rows[1]).toMatchObject({
+        startedVia: 'runtime',
+        startedById: null,
+      });
+    });
+  });
+
+  describe('the callback asks again (FR-021)', () => {
+    const refusedBefore = async (
+      h: ReturnType<typeof harness>,
+      out: unknown,
+      sentence: string,
+    ) => {
+      expect(out).toBeInstanceOf(ForbiddenException);
+      expect((out as ForbiddenException).message).toBe(sentence);
+      expect(h.client.exchangeCode).not.toHaveBeenCalled();
+      expect(h.secrets.set).not.toHaveBeenCalled();
+      expect(h.bridle.notifyMcpConnected).not.toHaveBeenCalled();
+      expect(h.states.size).toBe(0);
+    };
+
+    it('an Admin who started it for themselves completes it, as before', async () => {
+      const h = harness();
+      const out = await startAndCallback(h, {
+        subject: 'user-admin',
+        startedVia: 'tool',
+        startedById: 'user-admin',
+      });
+      expect(out).toMatchObject({ subject: 'user-admin' });
+    });
+
+    it('refused once the Admin is a User, disabled or gone', async () => {
+      for (const change of ['demote', 'disable', 'delete'] as const) {
+        const h = harness();
+        const { authorizeUrl } = await h.service.start({
+          serverId: 'srv-1',
+          agentId: 'agent-1',
+          subject: 'user-admin',
+          startedVia: 'tool',
+          startedById: 'user-admin',
+        });
+        const admin = h.people.find((p) => p.id === 'user-admin')!;
+        if (change === 'demote') admin.role = UserRoleTypes.User;
+        if (change === 'disable') admin.status = 'disabled';
+        if (change === 'delete') h.people.splice(h.people.indexOf(admin), 1);
+        const state = new URL(authorizeUrl).searchParams.get('state') as string;
+        const out = await h.service
+          .handleCallback('srv-1', state, 'code-1')
+          .catch((e: unknown) => e);
+        await refusedBefore(h, out, SIGNIN_NO_LONGER_ALLOWED);
+      }
+    });
+
+    it('refused once the agent is out of the Admin’s reach', async () => {
+      const h = harness();
+      const { authorizeUrl } = await h.service.start({
+        serverId: 'srv-1',
+        agentId: 'agent-1',
+        startedVia: 'tool',
+        startedById: 'user-admin',
+      });
+      h.lists.seed('user-admin', true, [
+        { agentId: 'agent-2', list: 'allowed' },
+      ]);
+      const state = new URL(authorizeUrl).searchParams.get('state') as string;
+      const out = await h.service
+        .handleCallback('srv-1', state, 'code-1')
+        .catch((e: unknown) => e);
+      await refusedBefore(h, out, SIGNIN_NO_LONGER_ALLOWED);
+    });
+
+    it('a state an Admin started for somebody else is refused', async () => {
+      const h = harness();
+      const out = await startAndCallback(h, {
+        subject: 'user-a',
+        startedVia: 'tool',
+        startedById: 'user-admin',
+      });
+      await refusedBefore(h, out, SUBJECT_NOT_YOURS);
+    });
+
+    it('a state an Admin started on the assistant is refused, owner-only', async () => {
+      const h = harness();
+      const out = await startAndCallback(h, {
+        agentId: 'agent-ranch',
+        subject: 'user-admin',
+        startedVia: 'tool',
+        startedById: 'user-admin',
+      });
+      await refusedBefore(
+        h,
+        out,
+        'Ranch is the Ranch assistant. Only the Owner can restart, stop or change it.',
+      );
+    });
+
+    it('a runtime state on the assistant for a non-Owner subject is refused', async () => {
+      const h = harness();
+      const out = await startAndCallback(h, {
+        agentId: 'agent-ranch',
+        subject: 'user-a',
+      });
+      await refusedBefore(
+        h,
+        out,
+        'Ranch is the Ranch assistant. Only the Owner can connect a tool server on it.',
+      );
+    });
+
+    it('the Owner’s and a trusted party’s states complete anywhere, for anybody', async () => {
+      for (const startedById of ['user-owner', null]) {
+        const h = harness();
+        const out = await startAndCallback(h, {
+          agentId: 'agent-ranch',
+          subject: 'user-a',
+          startedVia: 'tool',
+          startedById,
+        });
+        expect(out).toMatchObject({
+          agentId: 'agent-ranch',
+          subject: 'user-a',
+        });
+      }
+    });
   });
 });

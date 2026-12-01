@@ -5,6 +5,7 @@ import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   callerAgentId,
   callerIsOperator,
+  callerIsOwner,
   callerPerson,
   err,
   ok,
@@ -13,10 +14,11 @@ import {
   agentNotFound,
   callerParty,
 } from '#/mcp/tooling';
+import { clientIdOfAccount } from '#/bridle/domain/chatIdentity';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import { IAuthTokenPayload } from '#/user/auth/domain';
-import { McpOauthService } from './domain/mcpOauth.service';
+import { McpOauthService, SUBJECT_NOT_YOURS } from './domain/mcpOauth.service';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -34,11 +36,17 @@ type AuthedRequest = Request & { user?: IAuthTokenPayload };
  *
  * Audience `admin`, which is stricter than `person`: registering and
  * connecting MCP servers is an operator's job in the console (`mcp-servers`
- * routes, Owner and Admin). `subject` stays an argument, because an Owner or
- * Admin may start a connection for another user, and is checked against the
- * party all the same: whoever is not an operator may name only themselves.
- * That second check cannot fire while the audience is `admin`; it is there so
- * that lowering the audience later does not reopen "name any user" (CLEAN-232).
+ * routes, Owner and Admin). Who connects what (RANCH-8, owner decision C11):
+ *
+ *  - the Owner, or the assistant acting for itself: any agent, for anybody;
+ *  - anybody else: never on the Ranch assistant, whatever the subject, their
+ *    own included (someone else's account there would be read in the
+ *    Owner's conversations); on another agent they manage, their own
+ *    account (`subject` = their id) or the agent-wide connection, never
+ *    somebody else's.
+ *
+ * Who started it is kept with the sign-in, and the callback asks again with
+ * that account's role and reach on the day it completes.
  */
 @ToolAudience('admin')
 @Injectable()
@@ -66,8 +74,9 @@ export class McpOauthTool implements IConditionallyListedTool {
       'their browser; they log in at the provider, and the callback stores ' +
       'the token for the agent named by `agentId` (the calling agent when ' +
       'omitted) and wakes it. Without `subject` this is the agent-wide ' +
-      'connection everyone who talks to that agent shares, which for the ' +
-      'Ranch assistant only the Owner can make; a person who ' +
+      'connection everyone who talks to that agent shares. On the Ranch ' +
+      'assistant only the Owner connects anything; elsewhere only the Owner ' +
+      'connects an account for another person (subject); a person who ' +
       "wants their own account connects from that agent's chat instead, " +
       'where its «server»__connect tool keys the token to them. The link is ' +
       'single-use and expires in ten minutes. Find the server id with ' +
@@ -101,16 +110,6 @@ export class McpOauthTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    if (
-      subject &&
-      subject !== callerPerson(httpRequest)?.userId &&
-      !callerIsOperator(httpRequest)
-    ) {
-      return err(
-        'A connection for another person needs an administrator. Omit ' +
-          'subject for the agent-wide connection.',
-      );
-    }
     const owner = agentId ?? callerAgentId(httpRequest);
     if (!owner) {
       return err(
@@ -127,7 +126,22 @@ export class McpOauthTool implements IConditionallyListedTool {
     // With `subject` it is one person's own account, keyed to them, and
     // changes nothing about the agent: reaching it is enough, as before.
     const reach = await this.access.reachableIds(callerParty(httpRequest));
-    if (!(subject ? reach : reach.forChanges()).has(owner)) {
+    const person = callerPerson(httpRequest);
+    if (!callerIsOwner(httpRequest)) {
+      // Not the Owner (RANCH-8, C11): the Ranch assistant is out whatever
+      // the subject, which is what `forChanges` takes out; and a subject is
+      // the caller's own or none.
+      if (!reach.forChanges().has(owner)) {
+        return agentNotFound(httpRequest, owner, 'change');
+      }
+      const own = person
+        ? [
+            person.userId,
+            clientIdOfAccount({ id: person.userId, role: person.role }),
+          ]
+        : [];
+      if (subject && !own.includes(subject)) return err(SUBJECT_NOT_YOURS);
+    } else if (!(subject ? reach : reach.forChanges()).has(owner)) {
       return agentNotFound(httpRequest, owner, 'change');
     }
     try {
@@ -135,6 +149,9 @@ export class McpOauthTool implements IConditionallyListedTool {
         serverId,
         agentId: owner,
         ...(subject ? { subject } : {}),
+        // Asked again at the callback, with that account as it is then.
+        startedVia: 'tool',
+        startedById: person?.userId ?? null,
       });
       this.logger.log(
         `OAuth connect started through MCP: server=${serverId} agent=${owner} subject=${subject ?? 'agent-wide'}`,

@@ -6,8 +6,8 @@
  * `.env.project` used to be edited by hand in every clone and worktree, and the
  * copies drifted: a key rotated in one place kept answering 401 in another.
  * Infisical is the source now and the file is a copy of it. It stays on disk
- * because i18n-sync, the timesheet skill, the CLI's GHCR login and the e2e
- * probes read it directly.
+ * because i18n-sync, the CLI's GHCR login, the e2e probes and tools people
+ * keep outside the repository read it directly.
  *
  * The login is a read-only machine identity in `.env.infisical` (gitignored,
  * one per repo, copied into worktrees next to `.env.project`):

@@ -20,8 +20,9 @@ This repository is public, so the team's delivery cycle is not in it: tracker,
 time, branch and commit ids, merge and rollout.
 
 - **On the team** (the checkout has `.env.project`): before any task, open the
-  project `Ranch` in Shadow (`project_open` on the `shadow` MCP server) and
-  follow the rules page it links. If you cannot read it, do not commit, push or
+  project `Ranch` in Shadow (`project_open` on the `shadow` MCP server), go to
+  its knowledge base, and follow the page "Ranch: team delivery rules for
+  agents" there. If you cannot read it, do not commit, push or
   open a pull request, and say so.
 - **Outside the team**: none of that applies. Send a pull request into `main`.
 

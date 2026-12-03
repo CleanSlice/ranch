@@ -7,8 +7,9 @@ Guidance for coding agents working in this repository. Project overview: `README
 **You have `.env.project` in this checkout: you are on the Ranch team.** The
 team's delivery cycle (tracker, time, branch and commit names, merge and
 rollout) is not kept in this repository, which is public. Before any task, open
-the project `Ranch` in Shadow (`project_open` on the `shadow` MCP server) and
-follow the rules page it links, start to finish. If you cannot read that page,
+the project `Ranch` in Shadow (`project_open` on the `shadow` MCP server), go to
+its knowledge base, and follow the page "Ranch: team delivery rules for agents"
+there (`knowledge_get_page`), start to finish. If you cannot read that page,
 do not commit, push or open a pull request: say that the team rules could not
 be read, and carry on only with what needs none of the three.
 

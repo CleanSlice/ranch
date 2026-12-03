@@ -1,46 +1,30 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for coding agents working in this repository. Project overview: `README.md`.
 
-## Delivery cycle (mandatory)
+## Who you are working for
 
-Applies to Claude Code, SpecKit, Brainstorm, and any other plugin. Plugins do not skip this.
+**You have `.env.project` in this checkout: you are on the Ranch team.** The
+team's delivery cycle (tracker, time, branch and commit names, merge and
+rollout) is not kept in this repository, which is public. Before any task, open
+the project `Ranch` in Shadow (`project_open` on the `shadow` MCP server), go to
+its knowledge base, and follow the page "Ranch: team delivery rules for agents"
+there (`knowledge_get_page`), start to finish. If you cannot read that page,
+do not commit, push or open a pull request: say that the team rules could not
+be read, and carry on only with what needs none of the three.
 
-At the start of every task, read `.cursor/rules/project.mdc` (project card), run `bun run env:pull`, and read `.env.project` (API keys). Never print key values.
+**You have no `.env.project`: you are installing Ranch or contributing from
+outside.** There is no tracker for you to file in and no time to log. The
+engineering rules below are everything this file asks of you. Changes come as a
+pull request into `main`.
 
-- Tracker: Plane at `https://tasks.dreamvention.com`, workspace `dreamvention`, project `RANCH` ([work items](https://tasks.dreamvention.com/dreamvention/projects/1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8/issues/))
-- Task: `https://tasks.dreamvention.com/dreamvention/browse/RANCH-123/`
-- Time: solidtime at `https://time.dreamvention.com`, organization `Dreamvention`, project `Ranch`, written through Shadow (`time_log` on the `shadow` MCP server), never by calling solidtime
-- Team: `RANCH` — branch `{type}/RANCH-<n>-short-slug` (`feat`, `fix`, `chore`, …), PR into `main`
-- `CLEAN-<n>` in older commits, specs and comments is the Jira project this one replaced. Those ids stay as history; nothing new is filed there.
-- Git author: keep this clone's existing `user.name` / `user.email`. Do not overwrite them.
-- Keys: `TASKS_API_KEY` (Plane), `TIME_API_KEY` (solidtime, read by the timesheet skill only), `GITHUB_TOKEN`, and any other tokens in `.env.project` only
-- Source of the keys: Infisical. `.env.project` is a copy that `bun run env:pull` rewrites, using the read-only login in `.env.infisical` (gitignored, one per repo). Do not edit `.env.project` by hand: a key that is missing or answers 401 is fixed in Infisical and pulled again. If the pull fails, say so and work from the file as it is.
+Whoever you are: never write a customer's name, an internal address or a key
+into this repository. It is public, history included.
 
-**No `RANCH-<n>` in the request:** the user's description *is* the ticket. Create the Plane work item first (keys in `.env.project`), mark `[ADMIN]` / `[APP]` in the title and labels, **assign it to the owner of `TASKS_API_KEY`** (`GET /api/v1/users/me/` gives the id, which goes into `assignees`). If that fails, say so — do not leave the task unassigned silently. Send back the id/URL, move to In Progress, note the local time you started — then branch/code. Do not start SpecKit or implementation without that id.
+## Engineering rules
 
-**Time:** hours go into Time (solidtime) through Shadow, as finished intervals: note the local time when the task goes to In Progress, and each time the work stops — the PR is open and you are only waiting, you are blocked on an answer, the session ends, or a natural checkpoint on long work — call `time_log` on the `shadow` MCP server with `date`, `start`, `end` (`HH:MM`, local), `jiraKey: "RANCH-<n>"`, `jiraSummary: "<title>"` and `description: "RANCH-<n> · <title>"`. Shadow resolves the key to the Time project `Ranch` and finds or creates the Time task `RANCH-<n> · <title>`; pass the description yourself all the same, so the hours stay traceable without the task link. Do not pass `noProject`, `project` or `billable`. Trust only `logged: true` with an `entry.id`, project Ranch and a task; `logged: false` saved nothing: do not retry under another project or without one, report the interval (date, start, end, task) so it can be logged later. Never start, stop or edit a running timer, never touch an entry that is not yours, and never call solidtime directly: a running timer belongs to the person at the Shadow widget, and other agents log on the same account. Never put ranch hours under another project (Mazda USA, Mobiflor). Do not rename or edit the Time project `Ranch` or the Shadow project `Ranch`: the key resolves through that name. Other keys (`MZDAI`, for one) are not bound: ask before logging time for them. The other cases — a missed interval, correcting an entry of yours — are in the project card.
+**OpenAPI:** if SDK/types or `api/swagger-spec.json` are missing, regenerate first (`cd api && bun run generate:swagger` or `bun run build`, then `cd admin && bun run build:api` / `cd app && bun run build:api`). Ask where the schema is only after that fails. Do not hand-write types that OpenAPI should emit.
 
-**OpenAPI:** if SDK/types or `api/swagger-spec.json` are missing, regenerate first (`cd api && bun run generate:swagger` or `bun run build`, then `cd admin && bun run build:api` / `cd app && bun run build:api`). Ask where the schema is only after that fails.
-
-Flow: Plane task → In Progress + start time noted → branch from `origin/main` → work + comments on the task (small: start+end; large: checkpoints) → commit with `RANCH-<n>` → GitHub PR into `main` → link PR on the task → log the interval through Shadow → Done once it has shipped.
-
-Do not commit, push, or open a PR without a `RANCH-` id. Do not use Jira or Linear in this repo.
-
-**Merge and rollout:** the one who opened the PR merges it — Claude included —
-once CI is green: `gh pr merge <n> --merge` with the `GITHUB_TOKEN` of that
-repo's `.env.project`. Check the account first (`gh api user`): CleanSlice
-repos merge as the DREAM account; the Mazda fork (`connectsolutions/mazda-ai-ranch`,
-PRs into `dev`, reached through `chore/catch-up-upstream-N` merges) as the coso
-account the device's git config sets for that path. Never cross them. A merge
-is not the end of the task. After a merge into `main` here, watch the GitHub
-Actions run for that push (`Release Platform` tags `v<root package.json version>`)
-and report its conclusion. After a merge into the fork's `dev`, CodeBuild
-rebuilds the images and rewrites `tag:` in `helm/*/values.dev.yaml` of
-`connectsolutions/mazda-ai-gitops`, then ArgoCD syncs: allow about 15 minutes,
-poll the gitops `main` for the new `chore(images)` commit, give the rollout a
-few minutes more, and only then re-test on dev. A check before that runs
-against the old image and proves nothing.
 
 **Running tests:** while you work, run only the tests you touched; run the whole
 suite once, before the PR, and leave the rest to CI, which runs everything on

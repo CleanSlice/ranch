@@ -1,110 +1,39 @@
 ---
-description: ranch identity, Plane RANCH, time through Shadow, and GitHub PR conventions
+description: ranch identity and where the team's delivery rules live
 alwaysApply: true
 ---
 
 # ranch project card
 
-Global cycle: Cursor User Rules + `~/.claude/CLAUDE.md` (Claude Code).
-This file is the project-specific map. Claude Code is told to read it from the top of `CLAUDE.md`. Overview lives in `README.md`.
+Overview lives in `README.md`. Engineering rules live in `CLAUDE.md`.
 
 ## Identity
 
 - Remote: GitHub `CleanSlice/ranch`
-- Default branch: `main`. Target every PR at `main`.
+- Default branch: `main`. Target every pull request at `main`.
 - Git author: use this clone's `user.name` / `user.email`. Do not overwrite them for another person.
+- Commit subjects follow Conventional Commits: `feat(bridle): thinking event relay`.
 
-## Tracker
+## Team delivery rules
 
-- System: Plane, self-hosted at `https://tasks.dreamvention.com`. Do not use Jira or Linear.
-- Workspace: `dreamvention`. Project: `RANCH` (id `1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8`) — ranch and runtime tasks both go here.
-- Work items: [RANCH](https://tasks.dreamvention.com/dreamvention/projects/1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8/issues/)
-- Task URL: `https://tasks.dreamvention.com/dreamvention/browse/RANCH-123/`
-- Branch: `{type}/RANCH-<n>-short-slug` — Conventional Commits type (`feat`, `fix`, `docs`, `refactor`, `chore`, `test`, `ci`, …). Example: `feat/RANCH-10-shimmer-thinking`, `fix/RANCH-34-agent-usage-header`
-- Commit subject: Conventional Commits + task id: `feat(bridle): thinking event relay (RANCH-10)`
-- `CLEAN-<n>` in older commits, specs and comments is the Jira project that RANCH replaced. Its tickets were not imported: the ids stay as history, and nothing new is filed in Jira.
+This repository is public, so the team's delivery cycle is not in it: tracker,
+time, branch and commit ids, merge and rollout.
 
-States, by name and id:
+- **On the team** (the checkout has `.env.project`): before any task, open the
+  project `Ranch` in Shadow (`project_open` on the `shadow` MCP server), go to
+  its knowledge base, and follow the page "Ranch: team delivery rules for
+  agents" there. If you cannot read it, do not commit, push or
+  open a pull request, and say so.
+- **Outside the team**: none of that applies. Send a pull request into `main`.
 
-| State | Group | Id | When |
-|---|---|---|---|
-| Backlog | backlog | `fea48863-d003-416a-b5b8-5d5db0a0c2e3` | default for a new work item |
-| Todo | unstarted | `b18a0024-2732-44b7-9c56-b9377346e3a3` | agreed, nobody on it |
-| In Progress | started | `2e92646c-fd29-49fb-967f-4633c98934aa` | taken, and until it has shipped |
-| Done | completed | `4a0f8dbe-fb7d-4946-a9fe-8c761a9452c1` | merged and released |
-| Cancelled | cancelled | `df0508b6-5b2a-4e8b-978b-f164b8a0fc1b` | will not be done |
-
-The project has no review or testing state: a task with an open PR stays In Progress, with the PR linked on it.
-
-Labels: `admin` (`5a7513a0-d82e-486a-9d91-f64a4ca69e26`), `app` (`bca8bd04-c7ad-464b-9497-d5fe1b9894a8`).
-
-## Time
-
-- System: Time, which is solidtime, self-hosted at `https://time.dreamvention.com`, organization `Dreamvention`. Agents write to it through Shadow only: the `shadow` MCP server (`https://shadow.dreamvention.com/mcp`), tools `time_log`, `time_update`, `time_entries`. No direct solidtime calls: entries written around Shadow are what its widget on a Plane task could not place.
-- Shadow has no tool that starts or switches a timer, and the owner does not need a live one. Hours are logged as finished intervals.
-- Note the local time (`date +%H:%M`) when the task goes to In Progress. Log the interval when the work stops (PR open and only waiting, blocked on an answer, end of the session) and at natural checkpoints on long work; note a new start when you come back.
-- A running timer is never yours. It belongs to the person at the widget or to nobody you know: do not start one, do not stop one, do not "switch" one. `time_log` leaves a running timer alone, and Time accepts intervals that overlap, so several agents on one account each log their own and nothing is lost.
-- Change only entries you created in this session, by the `entry.id` that `time_log` returned. Never `time_delete`.
-- Ranch hours go to the Time project `Ranch` ([project](https://time.dreamvention.com/projects/0d723351-9694-4ed9-a935-e6b1d5c4d072), client Dreamvention, not billable), each on a Time task named `RANCH-<n> · <title>`. You do not name the project: `jiraKey: "RANCH-<n>"` does. The key resolves through the name of the Shadow project `Ranch`, which sits on the owner's account and points at that Time project; Shadow finds the Time task or creates it.
-- Do not pass `noProject`, `project` or `billable`. The entry takes the project's setting, which is not billable.
-- Never put ranch hours under another project (Mazda USA, Mobiflor) to give them a home, and never pick one from the `candidates` of a refusal.
-- Do not rename or edit the Time project `Ranch` or the Shadow project `Ranch`, and do not create another: the binding is the name, and a rename breaks it for every agent.
-- Other keys are not bound. For a task under one (`MZDAI`, for one), ask before logging.
-- If the `shadow` tools are missing from your session, do not fall back to solidtime: put the intervals (task id, date, start–end) in your report so they can be logged.
+`RANCH-<n>` in commits and specs is the team's task id; `CLEAN-<n>` in older
+ones is the tracker it replaced. Both are history to an outside reader.
 
 ## Secrets
 
-API keys live in **`.env.project`** (gitignored). Typical keys: `TASKS_API_KEY` (Plane), `TIME_API_KEY` (solidtime, which only the timesheet skill reads), `GITHUB_TOKEN`, plus others this repo needs. Read the file when calling Plane/GitHub. Shadow needs no key from this file: its MCP server is set up per person, and its key is never printed or committed. Never print values, never commit the file, never paste keys into rules or chat.
-
-The values live in Infisical; `.env.project` is a copy of them. `bun run env:pull` rewrites it (run it at the start of a task), logging in with the read-only machine identity in **`.env.infisical`** — gitignored, one per repo, copied into worktrees next to `.env.project`. It holds `INFISICAL_UNIVERSAL_AUTH_CLIENT_ID`, `INFISICAL_UNIVERSAL_AUTH_CLIENT_SECRET`, `INFISICAL_PROJECT_ID`, `INFISICAL_ENV` (the environment's slug, `dev`) and `INFISICAL_DOMAIN` (`https://eu.infisical.com`), and needs the `infisical` CLI. Do not edit `.env.project` by hand: add or rotate the key in Infisical and pull. A key Infisical does not have is kept and named by the pull, never dropped.
-
-## If there is no ticket
-
-If the user describes work and does **not** give a `RANCH-<n>` id, that description *is* the ticket. Do not start code, SpecKit, Brainstorm, or a git branch first.
-
-1. Create a Plane work item in RANCH from their description (title + short summary). Use `.env.project`.
-2. Mark surface: title prefix `[ADMIN]` / `[APP]` / `[ADMIN][APP]`, plus Plane labels `admin` / `app`. Infer from `admin/` vs `app/`; if unclear, ask. API-only → `[API]`, no label. Repo tooling and docs that change no surface carry no prefix.
-3. Assign to the owner of `TASKS_API_KEY`: `GET /api/v1/users/me/` returns the `id` that goes into `assignees`. If that fails, say so in the reply.
-4. Reply with the task id and URL.
-5. Move it to In Progress and note the time you started.
-6. Then the usual flow: branch → work → comments → PR.
-
-## Calls
-
-Plane answers JSON. A body with anything outside ASCII (Cyrillic in a title, a `·`) goes from a file — `--data @body.json` — not from the command line: a Windows shell re-encodes it and the server sees no fields at all.
-
-### Plane
-
-Base `https://tasks.dreamvention.com/api/v1`, header `X-API-Key: $TASKS_API_KEY`. Below, `$P` is `/workspaces/dreamvention/projects/1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8` and `<uuid>` is the work item's `id`, which is not its `RANCH-<n>` number.
-
-| What | Call |
-|---|---|
-| Who the key belongs to | `GET /users/me/` → `id` |
-| Create | `POST $P/issues/` with `{"name": "[ADMIN] …", "description_html": "<p>…</p>", "assignees": ["<user id>"], "labels": ["<label id>"], "state": "<state id>"}` → `id`, `sequence_id` (the `n` of `RANCH-<n>`) |
-| Find by id | `GET /workspaces/dreamvention/issues/RANCH-<n>/` → `id` |
-| Assign, change state, relabel | `PATCH $P/issues/<uuid>/` with `{"assignees": ["<user id>"]}`, `{"state": "<state id>"}` or `{"labels": ["<label id>"]}` |
-| Comment | `POST $P/issues/<uuid>/comments/` with `{"comment_html": "<p>…</p>"}` |
-| Link the PR | `POST $P/issues/<uuid>/links/` with `{"title": "PR #123", "url": "https://github.com/CleanSlice/ranch/pull/123"}` |
-| States, labels | `GET $P/states/`, `GET $P/labels/` |
-
-A `403` on a project means the key's owner is not a member of it: say so, do not look for another project.
-
-### Time, through Shadow
-
-Tools of the `shadow` MCP server (in Claude Code `mcp__shadow__time_log` and so on). Times are `HH:MM` in local (company) time, to the minute; `date` is `YYYY-MM-DD`. An interval that crosses midnight is logged as two, one per date. Shadow does not check the clock: an `end` later than now is saved as given.
-
-| What | Call |
-|---|---|
-| Log an interval on a RANCH task | `time_log` `{"date": "2026-12-01", "start": "01:08", "end": "01:42", "jiraKey": "RANCH-<n>", "jiraSummary": "<task title>", "description": "RANCH-<n> · <task title>"}` → `logged: true`, `entry.id`; project `Ranch`, task `RANCH-<n> · <task title>`, not billable |
-| A missed interval, found later | the same call with the day and the times it really happened; `{"hours": 1.5}` in place of `start` / `end` only when the times are not known |
-| Correct an entry you logged | `time_update` `{"id": "<entry.id>", "end": "01:40"}`, or `start`, `date`, `description`: only what is passed changes |
-| What is logged | `time_entries` `{"period": "today"}` → entries with `id`, `start`, `end` (`null` = a running timer, not yours), `project`, `task`, `description` |
-
-- Always pass `description` as `RANCH-<n> · <task title>` yourself. The task link carries the hours to the task; the description keeps them traceable if the link is ever lost, and the timesheet skill reads either.
-- `logged: false` means nothing was saved, whatever else the answer says. Logged is `logged: true` with an `entry.id`, project `Ranch` and a task. After a `logged: false` do not retry with `project`, with a project from its `candidates`, or with `noProject`: put the interval (task id, date, start–end) in your report.
-- An entry that landed without a project or a task is corrected, not logged again: `time_update` `{"id": "<entry.id>", "jiraKey": "RANCH-<n>", "jiraSummary": "<task title>"}` → `updated: true`, project `Ranch`.
-
-**A task in another Plane project.** Ranch work mostly sits in `RANCH`; work for the Mazda fork can sit in `MZDAI`, and the id on the task is the one to use. Only `RANCH` is bound in Shadow. For any other key, ask before logging: do not guess its project, and do not use `noProject` for a client's task.
+Keys live in `.env.project` and `.env.infisical`, both gitignored. Never print
+their values, never commit either file, never paste a key into rules, a task or
+a chat. The team refreshes `.env.project` with `bun run env:pull`.
 
 ## OpenAPI
 
@@ -114,28 +43,15 @@ If generated SDK/types are missing or the backend spec looks absent: regenerate 
 2. Types: `cd admin && bun run build:api` and `cd app && bun run build:api` (`openapi-ts`).
 3. Only then ask for the schema path/URL. Do not hand-write DTOs that OpenAPI should emit.
 
-## Status flow
-
-1. Create a Plane work item in RANCH if none exists. Do not use Jira or Linear.
-2. Move it to In Progress when starting, and note the time you started.
-3. Branch from up-to-date `origin/main`. Never commit on `main`.
-4. Task comments in a few sentences (teammate tone). Small task: start + end of implementation. Large task (several steps / slices): a checkpoint after each chunk — what landed, what's next.
-5. Open a GitHub PR into `main`, put `RANCH-<n>` in the title/description, link the PR on the task.
-6. Log the interval through Shadow when the work stops.
-7. Move the task to Done once the PR is merged and the change has shipped, and say in a comment what shipped it.
-
 ## Plugins
 
-Optional. Never a substitute for the tracker cycle.
+Optional. Never a substitute for the team's delivery cycle.
 
 - SpecKit: yes (already in this repo)
 - Brainstorm: yes
 
 ## Do not
 
-- Commit or open a PR without a `RANCH-` id
 - Push work on `main`
 - Rewrite `user.name` / `user.email` in this clone
-- Skip the tracker because the change looks small
-- Start, stop or edit a running timer, or write to solidtime around Shadow
-- Finish a session with worked time that is not logged
+- Put a customer's name, an internal address or a key into this repository

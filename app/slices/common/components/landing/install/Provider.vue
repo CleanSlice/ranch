@@ -149,11 +149,9 @@ const adminUrl = addresses.find((a) => a.key === 'admin')!.url;
 const consoleUrl = addresses.find((a) => a.key === 'console')!.url;
 
 /**
- * The admin panel's "New agent" window, template and model key chosen.
- * Null until the screenshot is in public/landing/install: the step then shows its
- * four sub-steps as a list instead. To add it, save
- * `public/landing/install/admin-new-agent.{en,ru}.webp` (2160 × 1350, 2x) and set:
- *   { pattern: '/landing/install/admin-new-agent.{locale}.webp', locales: ['en', 'ru'], width: 2160, height: 1350 }
+ * The admin panel's "New agent" page, template and model key chosen. The admin
+ * panel is English only, so one picture serves every language. Set this to null
+ * and the step shows its four sub-steps as a list instead.
  */
 interface IShotFile {
   pattern: string;
@@ -161,7 +159,12 @@ interface IShotFile {
   width: number;
   height: number;
 }
-const ADMIN_SHOT = null as IShotFile | null;
+const ADMIN_SHOT = {
+  pattern: '/landing/install/admin-new-agent.{locale}.webp',
+  locales: ['en'],
+  width: 2160,
+  height: 1350,
+} as IShotFile | null;
 </script>
 
 <style scoped>

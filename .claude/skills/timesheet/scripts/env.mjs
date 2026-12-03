@@ -9,7 +9,7 @@ process.on('uncaughtException', (error) => {
   process.exit(1);
 });
 
-// Where the tasks and the hours live. The same values as the project card, `.cursor/rules/project.mdc`.
+// Where the tasks and the hours live. The same values as the team delivery rules.
 export const TASKS_SITE = 'https://tasks.dreamvention.com';
 export const TASKS_WORKSPACE = 'dreamvention';
 export const TASKS_PROJECT_ID = '1bb00764-cb1b-4293-a28c-3a9c2fd4b8f8';

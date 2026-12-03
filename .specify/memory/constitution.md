@@ -101,10 +101,11 @@ call the product makes, whoever the vendor is.
 hand-written. If `api/swagger-spec.json` or the console SDKs are missing,
 regenerate before asking where the schema is.
 
-**The tracker is Plane `RANCH`.** Not Jira, not Linear. Every branch, commit,
-and PR carries a `RANCH-<n>` id; `CLEAN-<n>` in older work is the Jira project
-it replaced. The project card at `.cursor/rules/project.mdc` holds the identity,
-states, time tracking, and PR conventions; this file does not duplicate them.
+**The team's work carries a task id.** Every branch, commit, and PR the team
+makes carries a `RANCH-<n>` id; `CLEAN-<n>` in older work is the tracker it
+replaced. The tracker itself, time tracking, and the merge and rollout order are
+the team's delivery rules, which are not kept in this public repository: the
+project card at `.cursor/rules/project.mdc` says where a team member finds them.
 
 **Surface marking is honest.** A ticket is `[ADMIN]`, `[APP]`, `[ADMIN][APP]`,
 or `[API]` according to what it actually changes. Repo tooling that changes no

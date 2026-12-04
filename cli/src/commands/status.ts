@@ -46,9 +46,11 @@ export const statusCommand = defineCommand({
     consola.box("Ranch local status");
 
     const ports = [
-      { port: 3000, name: "api" },
-      { port: 3001, name: "app" },
-      { port: 3002, name: "admin" },
+      // What `ranch dev` really opens: PORT in api/.env, and the two
+      // `nuxt dev --port` values in app/ and admin/package.json.
+      { port: 3333, name: "api" },
+      { port: 3000, name: "app" },
+      { port: 3001, name: "admin" },
     ];
     for (const { port, name } of ports) {
       const pid = portInUse(port);

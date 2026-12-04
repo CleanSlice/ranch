@@ -31,9 +31,9 @@ The two Ollama models that stack uses are fetched on first use rather than at st
 
 | Open | To |
 |---|---|
-| http://localhost:3002 | set things up in the admin panel |
-| http://localhost:3001 | talk to agents in the console |
-| http://localhost:3000/api | browse the API (Swagger) |
+| http://localhost:3001 | set things up in the admin panel |
+| http://localhost:3000 | talk to agents in the console |
+| http://localhost:3333/api | browse the API (Swagger) |
 
 Your first agent takes four steps in the admin panel:
 
@@ -49,7 +49,7 @@ Your first agent takes four steps in the admin panel:
 The examples use two variables:
 
 ```bash
-export RANCH_API=http://localhost:3000
+export RANCH_API=http://localhost:3333
 export AGENT_ID=<the agent's id, from its page address in the admin panel>
 ```
 

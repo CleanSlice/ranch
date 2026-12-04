@@ -106,3 +106,27 @@ EOF
 EOF
   exit 1
 fi
+
+# `docker compose up -d` returns as soon as the containers exist. On a first
+# start Postgres is still initialising its data directory then, and the
+# migration that `predev` runs next failed with P1001 "Can't reach database
+# server"; a second `ranch dev` passed (RANCH-30). Wait until it answers.
+# 60 s covers a cold first start on a laptop; a warm one answers at once.
+PG_WAIT_SEC=60
+waited=0
+until docker compose exec -T postgres-local pg_isready -U postgres >/dev/null 2>&1; do
+  if [ "$waited" -ge "$PG_WAIT_SEC" ]; then
+    cat >&2 <<MSG
+
+✖ Postgres did not accept connections within ${PG_WAIT_SEC}s.
+
+  See what it says:  docker logs ranch-postgres
+MSG
+    exit 1
+  fi
+  if [ "$waited" -eq 0 ]; then
+    echo >&2 "Waiting for Postgres to accept connections..."
+  fi
+  sleep 1
+  waited=$((waited + 1))
+done

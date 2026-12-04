@@ -74,8 +74,8 @@ generate: ## Generate schema.prisma from slices
 studio: ## Open Prisma Studio
 	cd api && bun run studio
 
-free-ports: ## Kill processes on ports 3000, 3001, 3002 and free 5432
-	@for port in 3000 3001 3002; do \
+free-ports: ## Kill processes on ports 3000, 3001, 3333 and free 5432
+	@for port in 3000 3001 3333; do \
 		pid=$$(lsof -ti :$$port 2>/dev/null); \
 		if [ -n "$$pid" ]; then \
 			echo "Killing process on port $$port (PID $$pid)"; \
@@ -91,13 +91,13 @@ free-ports: ## Kill processes on ports 3000, 3001, 3002 and free 5432
 dev: free-ports k3d lightrag-up ## Start all services (api + app + admin + k3d + lightrag)
 	bun run dev
 
-dev-api: free-ports ## Start API only (port 3000)
+dev-api: free-ports ## Start API only (port 3333)
 	bun run dev:api
 
-dev-app: free-ports ## Start app only (port 3001)
+dev-app: free-ports ## Start app only (port 3000)
 	bun run dev:app
 
-dev-admin: free-ports ## Start admin only (port 3002)
+dev-admin: free-ports ## Start admin only (port 3001)
 	bun run dev:admin
 
 build: ## Build all services

@@ -17,21 +17,23 @@ export const upCommand = defineCommand({
       required: false,
       description: "Optional: api | app | admin",
     },
-    "no-k3d": {
+    k3d: {
       type: "boolean",
-      description: "Skip k3d cluster start",
+      default: true,
+      description: "Skip the local k3d cluster and the knowledge stack",
     },
-    "no-install": {
+    install: {
       type: "boolean",
-      description: "Skip dependency freshness check",
+      default: true,
+      description: "Skip the dependency freshness check",
     },
   },
   async run({ args }) {
-    // Single source of truth: defer to `dev` with --no-test forced on. If
+    // Single source of truth: defer to `dev` with the tests switched off. If
     // dev grows new flags later, only the type signature here needs the
     // matching entry; the runtime behaviour is inherited automatically.
     await devCommand.run!({
-      args: { ...args, "no-test": true },
+      args: { ...args, test: false },
       // citty's RunContext is broader than just `args`; the dev command
       // doesn't touch the rest, so an empty shape is enough at runtime.
     } as Parameters<NonNullable<typeof devCommand.run>>[0]);

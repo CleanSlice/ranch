@@ -5,6 +5,7 @@
         <LandingBrandLogo variant="full" :size="28" mono :label="null" />
       </NuxtLink>
       <nav class="land-footer__nav" :aria-label="$t('landing_nav.footer')">
+        <NuxtLink to="/install">{{ $t('landing_nav.install') }}</NuxtLink>
         <NuxtLink to="/agents">{{ $t('nav.agents') }}</NuxtLink>
         <NuxtLink to="/templates">{{ $t('nav.templates') }}</NuxtLink>
         <NuxtLink v-if="!authStore.isAuthenticated" to="/login">{{ $t('auth.sign_in') }}</NuxtLink>

@@ -23,13 +23,16 @@
         <a
           v-for="item in sections"
           :key="item.id"
-          :href="`#${item.id}`"
+          :href="sectionHref(item.id)"
           class="land-header__link"
           :class="{ 'is-active': activeSection === item.id }"
           @click="onSectionClick(item.id, $event)"
         >
           {{ $t(item.key) }}
         </a>
+        <NuxtLink to="/install" class="land-header__link" active-class="is-active">
+          {{ $t('landing_nav.install') }}
+        </NuxtLink>
         <NuxtLink to="/agents" class="land-header__link">
           {{ $t('nav.agents') }}
         </NuxtLink>
@@ -106,12 +109,15 @@
           <a
             v-for="item in sections"
             :key="item.id"
-            :href="`#${item.id}`"
+            :href="sectionHref(item.id)"
             class="land-header__menu-link"
             @click="onSectionClick(item.id, $event)"
           >
             {{ $t(item.key) }}
           </a>
+          <NuxtLink to="/install" class="land-header__menu-link">
+            {{ $t('landing_nav.install') }}
+          </NuxtLink>
           <NuxtLink to="/agents" class="land-header__menu-link">
             {{ $t('nav.agents') }}
           </NuxtLink>
@@ -178,9 +184,22 @@ const menuEl = ref<HTMLElement | null>(null);
 const scrolled = ref(false);
 const activeSection = ref<string | null>(null);
 
+// The sections live on the landing page; from any other page (/install)
+// their links lead back to it instead of to a hash that is not there.
+function sectionHref(id: string) {
+  return route.path === '/' ? `#${id}` : `/#${id}`;
+}
+
 function onSectionClick(id: string, event: MouseEvent) {
   const target = document.getElementById(id);
-  if (!target) return; // not on the landing page: let the browser follow the hash
+  if (!target) {
+    // Another page (/install): go to the landing through the router, which
+    // scrolls to the section once the page is there.
+    event.preventDefault();
+    menuOpen.value = false;
+    navigateTo({ path: '/', hash: `#${id}` });
+    return;
+  }
   event.preventDefault();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
@@ -328,9 +347,16 @@ onBeforeUnmount(() => {
   border: 0;
   cursor: pointer;
   font-family: inherit;
+  white-space: nowrap;
   transition:
     color 0.3s var(--land-ease),
     background-color 0.3s var(--land-ease);
+}
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .land-header__link {
+    padding: 0 0.7rem;
+    font-size: 0.84rem;
+  }
 }
 .land-header__link:hover,
 .land-header__link.router-link-active {

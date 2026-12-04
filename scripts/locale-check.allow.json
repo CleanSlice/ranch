@@ -193,5 +193,41 @@
     "rule": "L5",
     "match": "pod/agent-7f2c-main · ContainerCreating",
     "reason": "Mock terminal output in a decorative illustration (aria-hidden). Logs are shown as received and never translated (CLAUDE.md)."
+  },
+  {
+    "file": "app/slices/common/components/landing/install/Provider.vue",
+    "rule": "L5",
+    "match": "Bun",
+    "reason": "A product name in the list of prerequisites; product names are not translated."
+  },
+  {
+    "file": "app/slices/common/components/landing/install/Provider.vue",
+    "rule": "L5",
+    "match": "Docker",
+    "reason": "A product name in the list of prerequisites; product names are not translated."
+  },
+  {
+    "file": "app/slices/common/components/landing/install/Provider.vue",
+    "rule": "L5",
+    "match": "ranch dev",
+    "reason": "A CLI command the reader types as written; commands are not translated."
+  },
+  {
+    "file": "app/slices/common/components/landing/install/Provider.vue",
+    "rule": "L5",
+    "match": "ranch down",
+    "reason": "A CLI command the reader types as written; commands are not translated."
+  },
+  {
+    "file": "app/slices/common/components/landing/install/Provider.vue",
+    "rule": "L5",
+    "match": "ranch status",
+    "reason": "A CLI command the reader types as written; commands are not translated."
+  },
+  {
+    "file": "app/slices/common/components/landing/install/Terminal.vue",
+    "rule": "L5",
+    "match": "~ / ranch",
+    "reason": "The working directory in the title bar of a mock terminal (aria-hidden); a path, not interface text."
   }
 ]

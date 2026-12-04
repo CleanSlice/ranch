@@ -7,7 +7,8 @@ import {
   ITemplateFileGateway,
   ITemplateFileUpload,
 } from '#/agent/templateFile/domain';
-import { IAgentGateway } from '#/agent/agent/domain';
+import { IAgentGateway, IAgentData } from '#/agent/agent/domain';
+import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
 import { ILlmGateway } from '#/llm/domain';
 import { ISettingGateway } from '#/setting/domain';
 import { IMcpServerGateway } from '#/mcpServer/domain';
@@ -15,11 +16,16 @@ import { RANCH_MCP_ID } from '#/mcpServer/domain/mcpServer.seeder';
 import { IPaddockScenarioGateway } from '#/paddock/scenario/domain';
 import { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
 import {
+  RANCHER_AGENT_NAME,
   RANCHER_TEMPLATE_ID,
   RANCHER_TEMPLATE_NAME,
   RANCHER_TEMPLATE_DEFAULTS,
   IRancherStatus,
+  RancherSetupError,
+  RancherSetupMissing,
 } from './rancher.types';
+import { isLocalInstall } from './localInstall';
+import { pickRancherLlm, rancherLlmOf } from './rancherLlm';
 
 const SEEDED_HASH_GROUP = 'rancher';
 const SEEDED_HASH_NAME = 'seeded_hash';
@@ -37,7 +43,24 @@ export class RancherService implements OnApplicationBootstrap {
     private mcpServerGateway: IMcpServerGateway,
     private scenarioGateway: IPaddockScenarioGateway,
     private scenarioService: PaddockScenarioService,
+    private agentDeploy: AgentDeployService,
   ) {}
+
+  // One run at a time, shared by whoever asks while it lasts (RANCH-31).
+  // The setup button can be pressed twice, or in two browsers; without this
+  // the second press seeds the template again and creates a second agent,
+  // which demotes the first admin and redeploys it. An in-process promise is
+  // enough BECAUSE the API is one process by design: the hub, the chats and
+  // the MCP sessions live in its memory, and it refuses to run as two
+  // replicas. Whoever lifts that limit has to move this guard into the
+  // database with it.
+  private templateRun: Promise<ITemplateData> | null = null;
+  private agentRun: Promise<IAgentData> | null = null;
+
+  // Why the last seed of the template left it without files, as the storage
+  // said it. Kept so the refusal of `ensureAgent` can show the reason at the
+  // stage it belongs to; cleared by a seed that worked.
+  private lastSeedFailure: string | null = null;
 
   // Auto-sync the Rancher template's files + paddock scenarios on every
   // api boot. Compares a content-hash of the local source against the
@@ -69,7 +92,90 @@ export class RancherService implements OnApplicationBootstrap {
       hasS3,
       template,
       admin,
+      local: isLocalInstall(process.env),
+      rancherLlm: rancherLlmOf(llms, admin),
+      templateSeeded: template ? await this.templateHasFiles() : false,
     };
+  }
+
+  // Whether the Rancher template holds its files. A template row with no
+  // files is what a failed seed leaves behind; a Rancher made from it starts
+  // without its instructions. A storage that cannot be listed (no bucket set
+  // yet, storage down) answers "no": the status must still answer.
+  private async templateHasFiles(): Promise<boolean> {
+    try {
+      const files = await this.templateFileGateway.list(RANCHER_TEMPLATE_ID);
+      return files.length > 0;
+    } catch {
+      return false;
+    }
+  }
+
+  // Creates the Ranch admin agent, once (RANCH-31). The whole of the last
+  // setup step: the template if it is not there, its files if they are not,
+  // the model by rule, then the agent as `POST /agents` with `isAdmin` makes
+  // it. It looks before it creates: an admin agent that exists is returned
+  // and nothing is touched, so a second press, a second browser or a retry
+  // can never replace it. A refusal is a `RancherSetupError`, thrown before
+  // anything of the agent exists.
+  async ensureAgent(
+    creatorId: string | null,
+  ): Promise<{ agent: IAgentData; created: boolean }> {
+    const existing = await this.agentGateway.findAdmin();
+    if (existing) return { agent: existing, created: false };
+
+    // Whoever finds a run under way joins it and is told it was not theirs.
+    const started = this.agentRun === null;
+    if (!this.agentRun) {
+      const run = this.createAdminAgent(creatorId).finally(() => {
+        if (this.agentRun === run) this.agentRun = null;
+      });
+      this.agentRun = run;
+    }
+    return { agent: await this.agentRun, created: started };
+  }
+
+  private async createAdminAgent(creatorId: string | null): Promise<IAgentData> {
+    const [llms, hasS3] = await Promise.all([
+      this.llmGateway.findAll(),
+      this.checkS3Configured(),
+    ]);
+    const llm = pickRancherLlm(llms);
+    const missing: RancherSetupMissing[] = [];
+    if (!llm) missing.push('model');
+    if (!hasS3) missing.push('storage');
+    if (!llm || missing.length > 0) {
+      throw new RancherSetupError(
+        'setup_incomplete',
+        `The Rancher cannot be created yet: ${missing
+          .map((step) =>
+            step === 'model' ? 'no model is connected' : 'storage is not set up',
+          )
+          .join(' and ')}.`,
+        missing,
+      );
+    }
+
+    const template = await this.ensureTemplate();
+    if (!(await this.templateHasFiles())) {
+      throw new RancherSetupError(
+        'template_seed_failed',
+        this.lastSeedFailure ??
+          'The template files could not be written to storage.',
+      );
+    }
+
+    const agent = await this.agentDeploy.createAgent(
+      {
+        name: RANCHER_AGENT_NAME,
+        templateId: template.id,
+        llmCredentialId: llm.id,
+        createdById: creatorId,
+      },
+      { isAdmin: true },
+    );
+    if (!agent) throw new Error('The Rancher was created and could not be read back');
+    return agent;
   }
 
   // S3 is "configured" once a bucket is set. AWS credentials are OPTIONAL:
@@ -99,9 +205,24 @@ export class RancherService implements OnApplicationBootstrap {
   // filesystem from the local source (rancher/.agent/, etc.). The image
   // override comes from `agent_defaults.image` if the operator set one
   // in Settings.
-  async ensureTemplate(): Promise<ITemplateData> {
+  ensureTemplate(): Promise<ITemplateData> {
+    if (!this.templateRun) {
+      const run = this.ensureTemplateOnce().finally(() => {
+        if (this.templateRun === run) this.templateRun = null;
+      });
+      this.templateRun = run;
+    }
+    return this.templateRun;
+  }
+
+  private async ensureTemplateOnce(): Promise<ITemplateData> {
     const existing = await this.templateGateway.findById(RANCHER_TEMPLATE_ID);
-    if (existing) return existing;
+    if (existing) {
+      // A template with no files is a seed that failed (RANCH-31). It used
+      // to be returned as it was, for ever: the retry is here.
+      if (!(await this.templateHasFiles())) await this.seedTemplate();
+      return existing;
+    }
 
     const imageSetting = await this.settingGateway.findByKey(
       'agent_defaults',
@@ -136,20 +257,35 @@ export class RancherService implements OnApplicationBootstrap {
       mcpServerIds,
     );
 
-    await this.seedTemplateFiles();
+    await this.seedTemplate();
+    return withMcps;
+  }
+
+  // Files, then scenarios, then the source hash. Best-effort, as it always
+  // was: a failure is logged and kept in `lastSeedFailure`, and the caller
+  // that needs to know asks `templateHasFiles`.
+  private async seedTemplate(): Promise<void> {
+    this.lastSeedFailure = await this.seedTemplateFiles();
     await this.seedTemplateScenarios();
     // Record the source hash only if seeds actually populated the template,
     // so a partial seed (e.g. transient S3 hiccup) doesn't trick the
     // next-boot sync into thinking "in sync" against an empty template.
-    const [filesAfter, scenariosAfter] = await Promise.all([
-      this.templateFileGateway.list(RANCHER_TEMPLATE_ID),
-      this.scenarioGateway.findAll({ templateId: RANCHER_TEMPLATE_ID }),
-    ]);
-    if (filesAfter.length > 0 && scenariosAfter.length > 0) {
+    let filesAfter = 0;
+    let scenariosAfter = 0;
+    try {
+      const [files, scenarios] = await Promise.all([
+        this.templateFileGateway.list(RANCHER_TEMPLATE_ID),
+        this.scenarioGateway.findAll({ templateId: RANCHER_TEMPLATE_ID }),
+      ]);
+      filesAfter = files.length;
+      scenariosAfter = scenarios.length;
+    } catch (err) {
+      this.lastSeedFailure ??= (err as Error).message;
+    }
+    if (filesAfter > 0 && scenariosAfter > 0) {
       const initialHash = await this.computeSourceHash();
       if (initialHash) await this.storeSourceHash(initialHash);
     }
-    return withMcps;
   }
 
   // Internal — boot-time. Replaces files + scenarios when the local source
@@ -252,8 +388,9 @@ export class RancherService implements OnApplicationBootstrap {
   // its agent dir directly to the agent's S3 prefix, so paths must be stored
   // relative to `.agent/` (otherwise they end up nested as .agent/.agent/…
   // when the runtime pulls). Best-effort — failures are logged but don't
-  // abort template creation.
-  private async seedTemplateFiles(): Promise<void> {
+  // abort template creation. Returns why nothing was written, or null when
+  // the files are in: the setup step shows that reason (RANCH-31).
+  private async seedTemplateFiles(): Promise<string | null> {
     const sourceDir =
       process.env.RANCHER_TEMPLATE_DIR ??
       path.resolve(process.cwd(), '..', 'rancher', '.agent');
@@ -265,12 +402,12 @@ export class RancherService implements OnApplicationBootstrap {
       this.logger.warn(
         `Rancher template source not found at ${sourceDir}: ${(err as Error).message}`,
       );
-      return;
+      return 'The Rancher template source was not found on the server.';
     }
 
     if (uploads.length === 0) {
       this.logger.warn(`Rancher template source ${sourceDir} is empty`);
-      return;
+      return 'The Rancher template source on the server is empty.';
     }
 
     try {
@@ -278,10 +415,12 @@ export class RancherService implements OnApplicationBootstrap {
       this.logger.log(
         `Seeded ${uploads.length} files into template ${RANCHER_TEMPLATE_ID} from ${sourceDir}`,
       );
+      return null;
     } catch (err) {
       this.logger.warn(
         `Failed to seed Rancher template files: ${(err as Error).message}`,
       );
+      return (err as Error).message;
     }
   }
 

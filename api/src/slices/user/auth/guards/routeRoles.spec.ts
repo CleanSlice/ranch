@@ -158,6 +158,10 @@ describe('every route asks for a role', () => {
         // an existing ingredient keep their Admin role and are refused per
         // resource (`@ChangesAssistantIngredient`, assistantBuildRoutes.spec).
         'POST /rancher/template',
+        // Creating the Ranch admin agent in one call (RANCH-31): making an
+        // agent the admin agent hands it Owner power, here as on
+        // POST /agents with `isAdmin` and on promote-admin.
+        'POST /rancher/agent',
         // Which settings the assistant is deployed from: what is kept back
         // from it, and applying the current ones (CLEAN-271).
         'GET /rancher/settings',

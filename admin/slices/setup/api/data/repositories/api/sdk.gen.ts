@@ -384,6 +384,7 @@ import type {
   GetInstallationStatsResponse,
   RancherControllerStatusData,
   RancherControllerEnsureTemplateData,
+  EnsureRancherAgentData,
   UpgradeControllerStatusData,
   UpgradeControllerRunData,
   StartMcpOauthData,
@@ -3810,7 +3811,7 @@ export class RancherService {
   }
 
   /**
-   * Stepper state for the Rancher setup wizard: do we have an LLM, storage, the special template, and an admin agent (`hasAdmin`)? `admin` is the Ranch admin agent as the caller may read it: null for a caller whose access lists do not reach it, without configuration for a caller who may not manage it (an Admin), whole for the Owner (CLEAN-231).
+   * Stepper state for the Rancher setup wizard: do we have an LLM, storage, the special template, and an admin agent (`hasAdmin`)? `admin` is the Ranch admin agent as the caller may read it: null for a caller whose access lists do not reach it, without configuration for a caller who may not manage it (an Admin), whole for the Owner (CLEAN-231). Also (RANCH-31): `local`, whether the API runs from a checkout beside the bundled services; `rancherLlm`, the model the Rancher uses or would get (id, provider, model, label; null for a caller who may not manage an existing Rancher); `templateSeeded`, whether the template has its files.
    */
   public static rancherControllerStatus<ThrowOnError extends boolean = false>(
     options?: Options<RancherControllerStatusData, ThrowOnError>,
@@ -3837,6 +3838,22 @@ export class RancherService {
       ThrowOnError
     >({
       url: "/rancher/template",
+      ...options,
+    });
+  }
+
+  /**
+   * Create the Ranch admin agent (the Rancher), once. Idempotent: an admin agent that exists is returned (200) and nothing is created or redeployed; otherwise the Rancher template is ensured and seeded, the earliest connected active chat model is picked, and the agent is created as the admin agent (201). Refused with 409 `setup_incomplete` (and `missing`: `model`, `storage`) when a model or storage is not set up, and with 503 `template_seed_failed` when the template files could not be written to storage; nothing is created on a refusal. Overlapping calls share one run. Owner only.
+   */
+  public static ensureRancherAgent<ThrowOnError extends boolean = false>(
+    options?: Options<EnsureRancherAgentData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).post<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/rancher/agent",
       ...options,
     });
   }

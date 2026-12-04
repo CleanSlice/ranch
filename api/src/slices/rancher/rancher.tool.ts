@@ -168,7 +168,7 @@ export class RancherTool {
     title: 'Rancher setup status',
     template: 'Is the Rancher setup complete?',
     description:
-      'The Rancher setup wizard state: is there an LLM credential, the special Rancher template, an admin agent (`hasAdmin`), and S3 configured. `admin` is the Ranch admin agent as the person asking may read it: absent for somebody who has no access to it, without its configuration for an Admin. Read-only; the console shows the same stepper.',
+      'The Rancher setup wizard state: is there an LLM credential, the special Rancher template, an admin agent (`hasAdmin`), and S3 configured. `admin` is the Ranch admin agent as the person asking may read it: absent for somebody who has no access to it, without its configuration for an Admin. Also `local` (the API runs from a checkout beside the bundled services), `rancherLlm` (the model the Rancher uses: id, provider, model, label, never a key) and `templateSeeded` (the template has its files). Read-only; the console shows the same stepper.',
     parameters: z.object({}),
   })
   async getRancherStatus(

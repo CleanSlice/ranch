@@ -13,6 +13,14 @@ export type IMenuData = {
   active: boolean;
   icon: string;
   sortOrder: number;
+  /**
+   * A short mark beside the title, set by the slice that owns the item when
+   * it has something to say about it ("1 of 3"). The menu draws it and does
+   * not know what it means.
+   */
+  badge?: string;
+  /** Shown in place of `title` while set; the item keeps its id and link. */
+  titleOverride?: string;
 };
 
 export const useMenuStore = defineStore('menu', {
@@ -40,6 +48,24 @@ export const useMenuStore = defineStore('menu', {
       if (!exists) {
         this.sidebar.push(item);
       }
+    },
+
+    /**
+     * Sets or clears the mark and the title override of one item. `undefined`
+     * clears. An item that was never added is left alone: the slice that
+     * owns it registers it first.
+     */
+    patchSidebar(
+      id: string,
+      group: MenuGroupTypes,
+      patch: { badge?: string; titleOverride?: string },
+    ) {
+      const item = this.sidebar.find(
+        (existing) => existing.id === id && existing.group === group,
+      );
+      if (!item) return;
+      item.badge = patch.badge;
+      item.titleOverride = patch.titleOverride;
     },
   },
 });

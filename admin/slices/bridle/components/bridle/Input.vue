@@ -155,7 +155,14 @@ watch(
   },
 )
 
-defineExpose({ requestEdit })
+// A host that offers starter requests (the Rancher's first screen, RANCH-31)
+// puts one into the box and stops there: the person reads what they are
+// about to ask, and sends it themselves.
+function fill(text: string) {
+  input.value = text
+}
+
+defineExpose({ requestEdit, fill })
 
 // ─── Tools panel (CLEAN-109) ─────────────────────────────────────────────
 // The sheet lives here, not in the Provider, because the draft does: picking

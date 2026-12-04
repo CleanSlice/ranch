@@ -1,4 +1,5 @@
 import { RancherService as RancherApi } from '#api/data';
+import type { IAgentData } from '#agent/domain';
 import type { ITemplateData } from '#template/domain';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
@@ -29,6 +30,18 @@ export class RancherGateway extends BaseGateway implements IRancherGateway {
       const template = this.mapper.toTemplate(unwrapEnvelope(res.data));
       if (!template) throw new Error('Ensure template returned no data');
       return template;
+    });
+  }
+
+  createAgent(): Promise<IAgentData> {
+    return this.execute(async () => {
+      const res = await RancherApi.ensureRancherAgent();
+      // The client does not throw: a refusal arrives as `error`.
+      const err = (res as { error?: unknown }).error;
+      if (err) throw this.mapper.toCreateError(err);
+      const agent = this.mapper.toAgent(unwrapEnvelope(res.data));
+      if (!agent) throw this.mapper.toCreateError(null);
+      return agent;
     });
   }
 

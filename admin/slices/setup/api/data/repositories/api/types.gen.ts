@@ -8753,6 +8753,17 @@ export type RancherControllerEnsureTemplateResponses = {
   201: unknown;
 };
 
+export type EnsureRancherAgentData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/rancher/agent";
+};
+
+export type EnsureRancherAgentResponses = {
+  201: unknown;
+};
+
 export type UpgradeControllerStatusData = {
   body?: never;
   path?: never;

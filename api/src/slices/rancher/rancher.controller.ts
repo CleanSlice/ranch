@@ -1,6 +1,15 @@
-import { Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import {
+  ConflictException,
+  Controller,
+  Get,
+  Post,
+  Req,
+  Res,
+  ServiceUnavailableException,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import type { Request } from 'express';
+import type { Request, Response } from 'express';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { JwtAuthGuard, Roles, RolesGuard } from '#/user/auth/guards';
@@ -10,8 +19,10 @@ import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.servic
 import { accessCallerOf } from '#/user/agentAccess/guards';
 import { UserRoleTypes } from '#/user/user/domain';
 import { RancherService } from './domain/rancher.service';
+import { RancherSetupError } from './domain/rancher.types';
 import {
   rancherStatusFor,
+  type IRancherAdminView,
   type IRancherStatusView,
 } from './domain/rancherStatusView';
 
@@ -30,7 +41,7 @@ export class RancherController {
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({
     summary:
-      'Stepper state for the Rancher setup wizard: do we have an LLM, storage, the special template, and an admin agent (`hasAdmin`)? `admin` is the Ranch admin agent as the caller may read it: null for a caller whose access lists do not reach it, without configuration for a caller who may not manage it (an Admin), whole for the Owner (CLEAN-231).',
+      'Stepper state for the Rancher setup wizard: do we have an LLM, storage, the special template, and an admin agent (`hasAdmin`)? `admin` is the Ranch admin agent as the caller may read it: null for a caller whose access lists do not reach it, without configuration for a caller who may not manage it (an Admin), whole for the Owner (CLEAN-231). Also (RANCH-31): `local`, whether the API runs from a checkout beside the bundled services; `rancherLlm`, the model the Rancher uses or would get (id, provider, model, label; null for a caller who may not manage an existing Rancher); `templateSeeded`, whether the template has its files.',
   })
   async status(
     @Req() req?: Request & { user?: IAuthTokenPayload },
@@ -69,5 +80,48 @@ export class RancherController {
   })
   ensureTemplate() {
     return this.rancherService.ensureTemplate();
+  }
+
+  // The last step of first-run setup, as one operation (RANCH-31). The
+  // console used to make the template and then create the agent itself, with
+  // a model it picked from a list; two presses made two agents. This looks
+  // first and creates once.
+  //
+  // It has no agent tool, on purpose (docs/agent-tools.md): it creates the
+  // agent that would have to call it, and once that agent exists the call
+  // changes nothing.
+  @Post('agent')
+  @Roles(UserRoleTypes.Owner)
+  @ApiOperation({
+    operationId: 'ensureRancherAgent',
+    summary:
+      'Create the Ranch admin agent (the Rancher), once. Idempotent: an admin agent that exists is returned (200) and nothing is created or redeployed; otherwise the Rancher template is ensured and seeded, the earliest connected active chat model is picked, and the agent is created as the admin agent (201). Refused with 409 `setup_incomplete` (and `missing`: `model`, `storage`) when a model or storage is not set up, and with 503 `template_seed_failed` when the template files could not be written to storage; nothing is created on a refusal. Overlapping calls share one run. Owner only.',
+  })
+  async ensureAgent(
+    @Req() req: Request & { user?: IAuthTokenPayload },
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<IRancherAdminView> {
+    // A person's own id, never an `agent:` subject, as on POST /agents.
+    const sub = typeof req.user?.sub === 'string' ? req.user.sub : '';
+    const creatorId = sub && !sub.startsWith('agent:') ? sub : null;
+    try {
+      const { agent, created } =
+        await this.rancherService.ensureAgent(creatorId);
+      res.status(created ? 201 : 200);
+      // The Owner's view of it, as the status gives it: whole, without the
+      // bare creator id.
+      const { createdById: _createdById, ...view } = agent;
+      return view;
+    } catch (err) {
+      if (!(err instanceof RancherSetupError)) throw err;
+      const body = {
+        code: err.code,
+        message: err.message,
+        ...(err.missing.length ? { missing: err.missing } : {}),
+      };
+      throw err.code === 'setup_incomplete'
+        ? new ConflictException(body)
+        : new ServiceUnavailableException(body);
+    }
   }
 }

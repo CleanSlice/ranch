@@ -248,6 +248,11 @@ const FILED: Record<string, Filed> = {
   'POST /rancher/template': {
     exempt: 'Owner only by role (@Roles(Owner)): routeRoles.spec.ts pins it',
   },
+  // Creating the assistant itself, once (RANCH-31): it ensures that same
+  // template and creates the admin agent from it.
+  'POST /rancher/agent': {
+    exempt: 'Owner only by role (@Roles(Owner)): routeRoles.spec.ts pins it',
+  },
   // Paddock: a scenario is text sent to an agent when it is evaluated.
   'POST /paddock-scenarios': {
     inMethod:

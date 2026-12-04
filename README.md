@@ -35,12 +35,11 @@ The two Ollama models that stack uses are fetched on first use rather than at st
 | http://localhost:3000 | talk to agents in the console |
 | http://localhost:3333/api | browse the API (Swagger) |
 
-Your first agent takes four steps in the admin panel:
+Your first agent takes three steps in the admin panel:
 
 1. Create the owner account. The panel asks for it on first open.
-2. Add a model key under **LLMs**.
-3. Add a template under **Templates**: write one, or install it from a zip or a git repository.
-4. Press **New agent**, pick the template and the key. The agent starts as a pod, and its chat opens when it is running.
+2. Finish setup. After you sign in the panel opens on **Finish setup**, three steps on one page: connect a model with its key, keep the bundled local storage (one button, nothing to type), and create the Rancher, the agent that sets up other agents for you. The menu shows how many steps are left until it is done.
+3. Ask the Rancher for an agent in its chat, or make one yourself: add a template under **Templates** (write one, or install it from a zip or a git repository) and press **New agent**. The model is already chosen. The agent starts as a pod, and its chat opens when it is running.
 
 `ranch down` stops everything. All commands: [`cli/README.md`](cli/README.md).
 

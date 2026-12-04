@@ -1085,6 +1085,15 @@ describe('get_rancher_status, when the Ranch admin agent is the hidden one', () 
           hasS3: true,
           template: null,
           admin: ranchAgent,
+          local: false,
+          // The hidden agent's own model: part of what must not be told.
+          rancherLlm: {
+            id: 'llm-hidden',
+            provider: 'claude',
+            model: 'model-x',
+            label: null,
+          },
+          templateSeeded: false,
         }),
     }),
     permission,
@@ -1102,9 +1111,15 @@ describe('get_rancher_status, when the Ranch admin agent is the hidden one', () 
       template: null,
       hasAdmin: true,
       admin: null,
+      // What first-run setup reads (RANCH-31). The model of an agent this
+      // caller may not manage is kept back with the rest of it.
+      local: false,
+      rancherLlm: null,
+      templateSeeded: false,
     });
     expect(mine).not.toContain(HIDDEN);
     expect(mine).not.toContain(HIDDEN_NAME);
+    expect(mine).not.toContain('llm-hidden');
   });
 
   it('the Owner gets the agent whole', async () => {

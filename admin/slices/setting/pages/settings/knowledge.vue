@@ -227,7 +227,9 @@ async function onSave(): Promise<void> {
     for (const f of TEXT_FIELDS) {
       if (isSecret(f)) values[f.name] = '';
     }
-    savedAt.value = formatClockSeconds(new Date());
+    // "Saved" only for a save that sent something (RANCH-31): Save on an
+    // untouched form used to report a save that never left the browser.
+    if (tasks.length > 0) savedAt.value = formatClockSeconds(new Date());
   } catch (err: unknown) {
     const e = err as {
       response?: { data?: { message?: string } };

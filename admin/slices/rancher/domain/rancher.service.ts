@@ -1,3 +1,4 @@
+import type { IAgentData } from '#agent/domain';
 import type { ITemplateData } from '#template/domain';
 import type { IRancherGateway } from './rancher.gateway';
 import type { IAssistantSettingDrift, IRancherStatus } from './rancher.types';
@@ -12,6 +13,10 @@ export class RancherService {
 
   ensureTemplate(): Promise<ITemplateData> {
     return this.gateway.ensureTemplate();
+  }
+
+  createAgent(): Promise<IAgentData> {
+    return this.gateway.createAgent();
   }
 
   settingsDrift(): Promise<IAssistantSettingDrift[]> {

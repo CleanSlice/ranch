@@ -3,6 +3,7 @@ import { toReaderView } from '#/agent/agent/domain/agentReaderView';
 import type { ITemplateData } from '#/agent/template/domain';
 import type { ISettingDrift } from '#/setting/domain';
 import type { IRancherStatus } from './rancher.types';
+import type { IRancherLlm } from './rancherLlm';
 
 /** The Ranch admin agent as a response carries it: never the bare creator id. */
 export type IRancherAdminView = Omit<IAgentData, 'createdById'>;
@@ -25,6 +26,17 @@ export interface IRancherStatusView {
   template: ITemplateData | null;
   hasAdmin: boolean;
   admin: IRancherAdminView | null;
+  /** The API runs from a checkout: the bundled storage can be offered (RANCH-31). */
+  local: boolean;
+  /**
+   * The model the Rancher uses, or would get if created now (RANCH-31).
+   * Null with no usable model, and null for a caller who may not manage an
+   * existing Rancher: its credential is part of the configuration the
+   * reader view keeps back.
+   */
+  rancherLlm: IRancherLlm | null;
+  /** The Rancher template exists and has its files (RANCH-31). */
+  templateSeeded: boolean;
   /**
    * For the Owner only (CLEAN-271): settings whose live value differs from
    * the one the assistant is deployed from. Absent for anybody else.
@@ -57,5 +69,11 @@ export function rancherStatusFor(
     template: status.template,
     hasAdmin: agent !== null,
     admin,
+    local: status.local,
+    // An existing Rancher's model is its configuration: told to whoever may
+    // manage it, as `admin.llmCredentialId` is. Before it exists the answer
+    // is only "what a new one would get", which names nothing of anybody's.
+    rancherLlm: agent && !caller.manages ? null : status.rancherLlm,
+    templateSeeded: status.templateSeeded,
   };
 }

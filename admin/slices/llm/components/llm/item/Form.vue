@@ -19,6 +19,11 @@ const props = defineProps<{
    * it keeps the stored key, typed into it replaces it. Undefined: creating.
    */
   apiKeySet?: boolean;
+  /**
+   * Embedded in another page's step (first-run setup, RANCH-31): no card
+   * heading of its own and no Cancel, the host has both.
+   */
+  compact?: boolean;
 }>();
 
 const editing = computed(() => props.apiKeySet !== undefined);
@@ -47,6 +52,21 @@ const form = reactive({
 const errors = reactive<
   Partial<Record<'provider' | 'model' | 'apiKey' | 'capabilities', string>>
 >({});
+
+// A complaint about a field goes away once the field is filled in, not only
+// at the next press of the button.
+watch(
+  () => form.model,
+  (value) => {
+    if (value.trim()) errors.model = undefined;
+  },
+);
+watch(
+  () => form.apiKey,
+  (value) => {
+    if (value.trim()) errors.apiKey = undefined;
+  },
+);
 
 const providerHasCustom = computed(() => !isKnownProvider(form.provider));
 
@@ -90,6 +110,13 @@ function validate(): boolean {
 }
 
 function onSubmit(): void {
+  // In first-run setup the model is for agents to talk with, the Rancher
+  // first of all: it is a chat model and it is switched on, whatever the
+  // model list knows about it. The person is not asked.
+  if (props.compact) {
+    form.supportsChat = true;
+    form.status = 'active';
+  }
   if (!validate()) return;
   emit('submit', {
     provider: form.provider.trim(),
@@ -106,8 +133,8 @@ function onSubmit(): void {
 
 <template>
   <form class="flex flex-col gap-6" autocomplete="off" @submit.prevent="onSubmit">
-    <Card>
-      <CardHeader>
+    <Card :class="compact ? 'border-0 py-0 shadow-none' : undefined">
+      <CardHeader v-if="!compact">
         <CardTitle>Credential</CardTitle>
         <CardDescription>
           The API key is write-only: once saved it is never shown again,
@@ -119,9 +146,9 @@ function onSubmit(): void {
           these flags.
         </CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4">
+      <CardContent class="grid max-w-xl gap-4" :class="compact ? 'px-0' : undefined">
         <div class="grid gap-4 sm:grid-cols-2">
-          <div class="grid gap-2">
+          <div class="grid content-start gap-2">
             <Label for="provider">Provider</Label>
             <select
               id="provider"
@@ -141,7 +168,7 @@ function onSubmit(): void {
               {{ errors.provider }}
             </p>
           </div>
-          <div class="grid gap-2">
+          <div class="grid content-start gap-2">
             <Label for="model">Model</Label>
             <input
               id="model"
@@ -163,7 +190,12 @@ function onSubmit(): void {
           </div>
         </div>
 
-        <div class="grid gap-4 sm:grid-cols-2">
+        <!-- Embedded in first-run setup (`compact`) the form asks for what a
+             first model needs and nothing else: a provider, a model, a key.
+             A fallback, a label, what the model is used for and whether it
+             is switched on are for somebody managing several models, on the
+             LLMs page. -->
+        <div v-if="!compact" class="grid gap-4 sm:grid-cols-2">
           <div class="grid gap-2">
             <Label for="fallbackModel">Fallback model (optional)</Label>
             <input
@@ -191,7 +223,7 @@ function onSubmit(): void {
           </div>
         </div>
 
-        <div class="grid gap-2">
+        <div v-if="!compact" class="grid gap-2">
           <Label>Capabilities</Label>
           <label class="flex items-center gap-2 text-sm" for="cap-chat">
             <Checkbox
@@ -223,7 +255,7 @@ function onSubmit(): void {
           </p>
         </div>
 
-        <div class="grid gap-2">
+        <div v-if="!compact" class="grid gap-2">
           <Label for="status">Status</Label>
           <select
             id="status"
@@ -270,7 +302,7 @@ function onSubmit(): void {
       <Button type="submit" :disabled="submitting">
         {{ submitting ? 'Saving…' : (submitLabel ?? 'Create credential') }}
       </Button>
-      <Button type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
+      <Button v-if="!compact" type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
     </div>
   </form>
 </template>

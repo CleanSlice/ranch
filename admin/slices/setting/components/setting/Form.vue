@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { formatClockSeconds } from '#common/utils/format';
+import type { SetupStepId } from '#rancher/utils/setupSteps';
+import { formChanges, formKey } from '#setting/utils/formChanges';
 import {
   APPROVED_SETTINGS_TEXT,
   keptFromAssistant,
@@ -24,12 +26,18 @@ interface IProps {
   description?: string;
   resetLabel?: string;
   fields: IFieldDef[];
+  /**
+   * The step of first-run setup these settings complete (RANCH-31). While
+   * that step is open the form says so and offers to save and go back.
+   */
+  setupStep?: SetupStepId;
 }
 
 const props = defineProps<IProps>();
 
 const settingStore = useSettingStore();
 const authStore = useAuthStore();
+const rancherStore = useRancherStore();
 // An Admin's change to one of these settings reaches every agent but the
 // Ranch assistant, which keeps the value the Owner approved (CLEAN-271).
 const keptBack = computed(() =>
@@ -47,7 +55,7 @@ const loadKey = `admin-settings-${props.fields
   .join(',')}`;
 await useAsyncData(loadKey, () => settingStore.fetchAll());
 
-const keyOf = (g: string, n: string) => `${g}.${n}`;
+const keyOf = formKey;
 
 // A secret is write-only for everybody, the Owner included (CLEAN-275): the
 // API answers `secret: true` with no value. Its field starts empty, says
@@ -108,49 +116,121 @@ async function onRemoveSecret(f: IFieldDef) {
   }
 }
 
-async function onSave() {
+// What a save would send, asked before anything is sent (RANCH-31). The form
+// used to await an empty list and then print "Saved at …": Save on an
+// untouched form claimed a save that never left the browser. An empty secret
+// keeps the stored one; a typed one replaces it.
+const changes = computed(() => {
+  const stored: Record<string, string | undefined> = {};
+  for (const f of props.fields) {
+    const current = settingStore.get(f.group, f.name)?.value;
+    stored[keyOf(f.group, f.name)] = typeof current === 'string' ? current : undefined;
+  }
+  return formChanges(
+    props.fields.map((f) => ({ group: f.group, name: f.name, secret: isSecret(f) })),
+    stored,
+    values,
+  );
+});
+const dirty = computed(() => changes.value.length > 0);
+
+// "Saved at" is about what the fields show. Once they differ from what is
+// stored again, it is no longer true of them.
+watch(dirty, (isDirty) => {
+  if (isDirty) savedAt.value = null;
+});
+
+// The setting keys are for someone looking a value up in the database or in
+// the API, not for someone filling the form in: one switch shows them all.
+const showKeys = ref(false);
+
+// First-run setup (RANCH-31): these settings are one of its steps. While the
+// step is open the form says so and offers the way back; once it is done, or
+// when the status is not known, the form is the ordinary settings form.
+const setupOpen = computed(() => {
+  if (!props.setupStep) return false;
+  const step = rancherStore.steps.find((s) => s.id === props.setupStep);
+  return !!step && step.state !== 'done';
+});
+const setupStepNumber = computed(
+  () => rancherStore.steps.find((s) => s.id === props.setupStep)?.number ?? null,
+);
+if (import.meta.client && props.setupStep) {
+  onMounted(() => void rancherStore.ensureStatus().catch(() => undefined));
+}
+
+/** Returns whether everything that had to be sent was accepted. */
+async function onSave(): Promise<boolean> {
+  const writes = changes.value;
+  if (writes.length === 0) return true;
   saving.value = true;
   errorMessage.value = null;
   try {
-    const tasks: Promise<unknown>[] = [];
-    for (const f of props.fields) {
-      const k = keyOf(f.group, f.name);
-      const next = values[k] ?? '';
-      if (isSecret(f)) {
-        // Empty keeps the stored secret; typed replaces it.
-        if (next.trim()) tasks.push(settingStore.upsert(f.group, f.name, next, 'string'));
-        continue;
-      }
-      const current = settingStore.get(f.group, f.name)?.value;
-      if (next !== (typeof current === 'string' ? current : '')) {
-        tasks.push(settingStore.upsert(f.group, f.name, next, 'string'));
-      }
-    }
-    await Promise.all(tasks);
+    await Promise.all(
+      writes.map((w) => settingStore.upsert(w.group, w.name, w.value, 'string')),
+    );
     // What was typed into a secret is now stored and never shown again.
     for (const f of props.fields) {
       if (isSecret(f)) values[keyOf(f.group, f.name)] = '';
     }
     savedAt.value = formatClockSeconds(new Date());
+    // The setup count follows what was just saved, here and in the menu.
+    if (props.setupStep) void rancherStore.fetchStatus().catch(() => undefined);
+    return true;
   } catch (err: unknown) {
     const e = err as { response?: { data?: { message?: string } }; message?: string };
     errorMessage.value = e?.response?.data?.message ?? e?.message ?? 'Save failed';
+    return false;
   } finally {
     saving.value = false;
   }
+}
+
+async function onSaveAndContinue() {
+  if (!(await onSave())) return;
+  await rancherStore.fetchStatus().catch(() => undefined);
+  await navigateTo('/rancher');
 }
 </script>
 
 <template>
   <div class="flex flex-col gap-6">
+    <div
+      v-if="setupOpen"
+      class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/40 bg-primary/5 px-4 py-3 text-sm"
+      data-setup-banner
+    >
+      <span>
+        <span class="font-medium">Step {{ setupStepNumber }} of setup.</span>
+        Agents keep their files here between restarts.
+      </span>
+      <NuxtLink to="/rancher" class="text-xs underline underline-offset-2">
+        Back to setup
+      </NuxtLink>
+    </div>
     <Card>
       <CardHeader>
-        <CardTitle>{{ title }}</CardTitle>
-        <CardDescription v-if="description">{{ description }}</CardDescription>
+        <div class="flex items-start justify-between gap-4">
+          <div class="flex flex-col gap-1.5">
+            <CardTitle>{{ title }}</CardTitle>
+            <CardDescription v-if="description">{{ description }}</CardDescription>
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            class="shrink-0 text-xs text-muted-foreground"
+            data-action="toggle-setting-keys"
+            :aria-pressed="showKeys"
+            @click="showKeys = !showKeys"
+          >
+            {{ showKeys ? 'Hide setting keys' : 'Show setting keys' }}
+          </Button>
+        </div>
       </CardHeader>
       <div
         v-if="showLocalHint"
-        class="mx-6 mb-4 flex items-center justify-between gap-4 rounded-md border border-dashed bg-muted/40 px-4 py-3 text-sm"
+        class="mx-6 mb-4 flex flex-col items-start gap-3 rounded-md border border-dashed bg-muted/40 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-4"
       >
         <span class="text-muted-foreground">
           Local install? Pre-fill all fields with bundled defaults (MinIO,
@@ -207,7 +287,9 @@ async function onSave() {
                 :placeholder="
                   settingStore.isSet(field.group, field.name)
                     ? 'Set · replace'
-                    : (field.placeholder ?? 'Not set')
+                    : field.default !== undefined
+                      ? 'Not set'
+                      : (field.placeholder ?? 'Not set')
                 "
               />
               <Button
@@ -231,14 +313,14 @@ async function onSave() {
               :id="keyOf(field.group, field.name)"
               v-model="values[keyOf(field.group, field.name)]"
               :type="field.type ?? 'text'"
-              :placeholder="field.placeholder"
+              :placeholder="field.default !== undefined ? 'Not set' : field.placeholder"
               :autocomplete="field.type === 'password' ? 'off' : undefined"
             />
           </template>
           <p v-if="field.description" class="text-xs text-muted-foreground">
             {{ field.description }}
           </p>
-          <p class="text-xs text-muted-foreground/70">
+          <p v-if="showKeys" class="text-xs text-muted-foreground/70" data-setting-key>
             {{ field.group }}/{{ field.name }}
           </p>
         </div>
@@ -249,14 +331,30 @@ async function onSave() {
       {{ APPROVED_SETTINGS_TEXT }}
     </AccessNote>
 
-    <div class="flex items-center gap-3">
-      <Button :disabled="saving" @click="onSave">
+    <div class="flex flex-wrap items-center gap-3">
+      <Button
+        v-if="setupOpen"
+        :disabled="saving || !dirty"
+        data-action="save-and-continue"
+        @click="onSaveAndContinue"
+      >
+        {{ saving ? 'Saving…' : 'Save and continue setup' }}
+      </Button>
+      <Button
+        :variant="setupOpen ? 'outline' : 'default'"
+        :disabled="saving || !dirty"
+        data-action="save-settings"
+        @click="onSave"
+      >
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
-      <span v-if="savedAt" class="text-xs text-muted-foreground">
+      <span v-if="savedAt" class="text-xs text-muted-foreground" data-saved-at>
         Saved at {{ savedAt }}
       </span>
-      <span v-if="errorMessage" class="text-xs text-destructive">
+      <span v-else-if="!dirty && !errorMessage" class="text-xs text-muted-foreground">
+        Nothing to save
+      </span>
+      <span v-if="errorMessage" class="text-xs text-destructive" data-save-error>
         {{ errorMessage }}
       </span>
     </div>

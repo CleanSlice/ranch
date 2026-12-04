@@ -59,17 +59,7 @@ watchEffect(() => {
     </Button>
   </div>
 
-  <div
-    v-else-if="!landing"
-    class="rounded-lg border border-dashed p-12 text-center"
-  >
-    <h1 class="text-base font-semibold">No agents yet</h1>
-    <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
-      Deploy an agent and this becomes its workspace — chat on the left,
-      settings on the right.
-    </p>
-    <Button class="mt-5" as-child>
-      <NuxtLink to="/agents/create">Create your first agent</NuxtLink>
-    </Button>
-  </div>
+  <!-- Nothing to land on: the first agent is made right here (RANCH-31).
+       This used to say "No agents yet" over one button to another page. -->
+  <AgentFirstProvider v-else-if="!landing" />
 </template>

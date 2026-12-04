@@ -2,6 +2,65 @@
   "rancher": {
     "title": "Rancher",
     "subtitle": "Direct chat with the Ranch admin agent.",
-    "deploying": "Rancher is deploying — chat will connect once it's running."
+    "deploying": "Rancher is deploying — chat will connect once it's running.",
+    "setup": {
+      "title": "Set up Ranch",
+      "about": "The Rancher is an agent that sets up other agents for you. It needs a model to think with and a place to keep files.",
+      "progress": "{done} of {total} done",
+      "change": "Change",
+      "open": "Open",
+      "details": "Details",
+      "ownerOnly": "The Owner finishes this step.",
+      "model": {
+        "title": "Connect a model",
+        "text": "Agents need a model to answer. One key is enough to start.",
+        "submit": "Connect",
+        "save": "Save model",
+        "done": "Connected",
+        "details": "This adds a credential to LLMs: a provider, a model and its API key. The key is write-only: once saved it is never shown again. More models, fallbacks and embedding models are managed in LLMs."
+      },
+      "storage": {
+        "title": "Choose where agent files live",
+        "text": "Agents keep their files here between restarts.",
+        "bundled": "Bundled local storage",
+        "bundledText": "Started with Ranch on this machine. Nothing to type.",
+        "own": "My own storage",
+        "ownText": "An S3 bucket or another MinIO.",
+        "keys": "Access keys",
+        "keysBundled": "bundled",
+        "useBundled": "Use bundled storage",
+        "save": "Save storage",
+        "saving": "Saving…",
+        "doneBundled": "Bundled local storage",
+        "doneOwn": "Bucket {bucket}",
+        "details": "Saved as six settings in the integrations group: s3_bucket, s3_endpoint, s3_endpoint_agent, aws_region, aws_access_key_id and aws_secret_access_key. The two keys are write-only. On a cloud install with role-based access the keys can stay empty. All of it can be changed later in Settings › Storage."
+      },
+      "rancher": {
+        "title": "Create the Rancher",
+        "text": "One click. Ranch makes its template and starts it.",
+        "model": "It will use {model}.",
+        "create": "Create the Rancher",
+        "retry": "Try again",
+        "needModel": "Connect a model first",
+        "needStorage": "Choose storage first",
+        "stageTemplate": "Making the template",
+        "stageStarting": "Starting the Rancher",
+        "stageReady": "Waiting for it to come online",
+        "failedNoReason": "It did not start. The agent's page has the details.",
+        "overdue": "This is taking longer than usual. The first start downloads the runtime image, which can take a few minutes. If nothing changes, check that the local cluster is running.",
+        "done": "Running",
+        "details": "The template has the id template-rancher and can be edited later in Templates. The agent is created as the Ranch admin agent: it can act on the rest of the install, which is why only the Owner can create it."
+      }
+    },
+    "welcome": {
+      "title": "The Rancher is ready.",
+      "text": "Ask it to set something up, or pick a first request. Nothing is sent until you press Send.",
+      "titleStarting": "The Rancher is not online yet.",
+      "textStarting": "It is starting, or reconnecting. You can pick a first request meanwhile; nothing is sent until you press Send.",
+      "s1": "Create an agent that answers questions from our docs",
+      "s2": "What can you do on this Ranch?",
+      "s3": "Show me what is set up here and what is missing",
+      "manual": "Create an agent myself"
+    }
   }
 }

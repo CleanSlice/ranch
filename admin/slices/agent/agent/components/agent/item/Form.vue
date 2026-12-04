@@ -1,26 +1,50 @@
 <script setup lang="ts">
+import { IconChevronDown } from '@tabler/icons-vue';
 import type { ICreateAgentData } from '#agent/stores/agent';
+import type { ICreateNotice } from '#agent/utils/createNotices';
 import type { ITemplateData } from '#template/stores/template';
 import type { IKnowledge } from '#reins/stores/knowledge';
 
 // The form for CREATING an agent. An existing agent is edited in place on its
 // Overview (CLEAN-228); the Edit page that also used this form is retired, and
 // its edit-only props went with it.
-const props = defineProps<{
-  templates: ITemplateData[];
-  llms: { id: string; provider: string; model: string; label: string | null; status: string }[];
-  knowledges: IKnowledge[];
-  knowledgeServiceEnabled: boolean;
-  initialValues?: ICreateAgentData;
-  submitLabel?: string;
-  submitting?: boolean;
-}>();
+//
+// Two layouts over one set of values and one submit (RANCH-31):
+//   - `full`, the page at /agents/create: every section open, as it was;
+//   - `first`, what an empty Agents page shows: a name, the template as
+//     cards, the model, and the rest folded into rows that print what they
+//     hold, so a first agent is a name and one button.
+const props = withDefaults(
+  defineProps<{
+    templates: ITemplateData[];
+    llms: { id: string; provider: string; model: string; label: string | null; status: string }[];
+    knowledges: IKnowledge[];
+    knowledgeServiceEnabled: boolean;
+    initialValues?: ICreateAgentData;
+    submitLabel?: string;
+    submitting?: boolean;
+    variant?: 'full' | 'first';
+    /**
+     * The model the form starts on when `initialValues` names none: the rule
+     * is the caller's (`defaultLlm`). The form used to start on "None"
+     * although a model was connected, and an agent without one does not
+     * answer. "None" stays a choice.
+     */
+    defaultLlmId?: string | null;
+    /** What is missing on the install, said above the fields. */
+    notices?: ICreateNotice[];
+    /** Why the last create was refused, in the server's words. */
+    errorMessage?: string | null;
+  }>(),
+  { variant: 'full', defaultLlmId: null, notices: () => [], errorMessage: null },
+);
 
 const emit = defineEmits<{
   submit: [values: ICreateAgentData];
   cancel: [];
 }>();
 
+const first = computed(() => props.variant === 'first');
 const firstTemplate = props.templates[0];
 
 // Live headroom hint for the Resources fields. Values are burst limits, so
@@ -60,13 +84,26 @@ const form = reactive<
       ? props.initialValues.config.description
       : '',
   templateId: props.initialValues?.templateId ?? firstTemplate?.id ?? '',
-  llmCredentialId: props.initialValues?.llmCredentialId ?? LLM_NONE,
+  llmCredentialId:
+    props.initialValues?.llmCredentialId ?? props.defaultLlmId ?? LLM_NONE,
   resources: {
     cpu: props.initialValues?.resources?.cpu ?? firstTemplate?.defaultResources.cpu ?? '500m',
     memory: props.initialValues?.resources?.memory ?? firstTemplate?.defaultResources.memory ?? '512Mi',
   },
   knowledgeIds: [...(props.initialValues?.knowledgeIds ?? [])],
 });
+
+// The default may arrive after the form is drawn (the setup status says
+// which model the Rancher uses). It is taken only while the person has not
+// chosen anything themselves.
+const llmTouched = ref(false);
+watch(
+  () => props.defaultLlmId,
+  (id) => {
+    if (llmTouched.value || props.initialValues?.llmCredentialId) return;
+    form.llmCredentialId = id ?? LLM_NONE;
+  },
+);
 
 watch(
   () => form.templateId,
@@ -76,6 +113,23 @@ watch(
     form.resources.cpu = template.defaultResources.cpu;
     form.resources.memory = template.defaultResources.memory;
   },
+);
+
+// The folded rows of the first-agent layout: closed until asked for, each
+// printing what it holds.
+const open = reactive({ description: false, knowledge: false, resources: false });
+const descriptionLine = computed(() => {
+  const text = form.description.trim();
+  if (!text) return 'From the template';
+  return text.length > 60 ? `${text.slice(0, 60)}…` : text;
+});
+const knowledgeLine = computed(() =>
+  form.knowledgeIds.length
+    ? `${form.knowledgeIds.length} attached`
+    : 'Inherited from the template',
+);
+const resourcesLine = computed(
+  () => `${form.resources.cpu || '500m'} CPU · ${form.resources.memory || '512Mi'}`,
 );
 
 const errors = reactive<Partial<Record<'name' | 'templateId', string>>>({});
@@ -120,22 +174,38 @@ function onSubmit() {
 
 <template>
   <form id="agent-form" class="flex flex-col gap-6" @submit.prevent="onSubmit">
+    <!-- What is missing on the install, before the person fills anything in
+         (RANCH-31). A notice leads somewhere; it never forbids. -->
+    <div v-if="notices.length" class="flex flex-col gap-2">
+      <div
+        v-for="notice in notices"
+        :key="notice.id"
+        class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-md border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm"
+        :data-notice="notice.id"
+      >
+        <span>{{ notice.text }}</span>
+        <NuxtLink :to="notice.to" class="shrink-0 text-xs font-medium underline underline-offset-2">
+          {{ notice.linkLabel }}
+        </NuxtLink>
+      </div>
+    </div>
+
     <Card>
-      <CardHeader>
+      <CardHeader v-if="!first">
         <CardTitle>Agent details</CardTitle>
         <CardDescription>
           Name, what this agent does (shown on its A2A card and its share
           link), and template.
         </CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4">
-        <div class="grid gap-2">
+      <CardContent class="grid gap-4" :class="first ? 'pt-6' : 'max-w-xl'">
+        <div class="grid max-w-xl gap-2">
           <Label for="name">Name</Label>
           <Input id="name" v-model="form.name" placeholder="Research bot #1" :aria-invalid="!!errors.name" />
           <p v-if="errors.name" class="text-xs text-destructive">{{ errors.name }}</p>
         </div>
 
-        <div class="grid gap-2">
+        <div v-if="!first" class="grid gap-2">
           <Label for="description">Description</Label>
           <Textarea
             id="description"
@@ -151,7 +221,36 @@ function onSubmit() {
           </p>
         </div>
 
-        <div class="grid gap-2">
+        <!-- First agent: the template is a choice between cards that say
+             what each one is, not a name in a list. -->
+        <div v-if="first" class="grid gap-2">
+          <span class="text-sm font-medium leading-none">Template</span>
+          <div class="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Template">
+            <button
+              v-for="template in templates"
+              :key="template.id"
+              type="button"
+              role="radio"
+              :aria-checked="form.templateId === template.id"
+              class="rounded-lg border p-3 text-left transition-colors"
+              :class="form.templateId === template.id ? 'border-primary bg-primary/5' : 'hover:bg-muted'"
+              data-template-card
+              :data-template-id="template.id"
+              @click="form.templateId = template.id"
+            >
+              <span class="block text-sm font-medium [overflow-wrap:anywhere]">{{ template.name }}</span>
+              <span class="mt-0.5 line-clamp-3 block text-xs text-muted-foreground">
+                {{ template.description || 'No description.' }}
+              </span>
+            </button>
+          </div>
+          <p v-if="errors.templateId" class="text-xs text-destructive">{{ errors.templateId }}</p>
+          <p class="text-xs text-muted-foreground">
+            The template can't be changed after creation.
+          </p>
+        </div>
+
+        <div v-else class="grid gap-2">
           <Label for="template">Template</Label>
           <Select v-model="form.templateId">
             <SelectTrigger id="template">
@@ -169,10 +268,10 @@ function onSubmit() {
           </p>
         </div>
 
-        <div class="grid gap-2">
-          <Label for="llm">LLM credential</Label>
-          <Select v-model="form.llmCredentialId">
-            <SelectTrigger id="llm">
+        <div class="grid max-w-xl gap-2">
+          <Label for="llm">{{ first ? 'Model' : 'LLM credential' }}</Label>
+          <Select v-model="form.llmCredentialId" @update:model-value="llmTouched = true">
+            <SelectTrigger id="llm" data-llm-select>
               <SelectValue placeholder="None (pod runs without LLM_* env)" />
             </SelectTrigger>
             <SelectContent>
@@ -186,7 +285,11 @@ function onSubmit() {
               </SelectItem>
             </SelectContent>
           </Select>
-          <p class="text-xs text-muted-foreground">
+          <p v-if="first" class="text-xs text-muted-foreground">
+            What the agent thinks with. More models are added in
+            <NuxtLink to="/llms" class="underline">LLMs</NuxtLink>.
+          </p>
+          <p v-else class="text-xs text-muted-foreground">
             Picks which credential's provider/model/apiKey become
             <code>LLM_*</code> env vars on the pod. Manage entries in
             <NuxtLink to="/llms" class="underline">LLMs</NuxtLink>.
@@ -195,6 +298,85 @@ function onSubmit() {
       </CardContent>
     </Card>
 
+    <!-- First agent: everything that has a sensible default is a row that
+         says what the default is, and opens on a click. -->
+    <div v-if="first" class="divide-y rounded-lg border">
+      <div data-fold="description">
+        <button
+          type="button"
+          class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm"
+          :aria-expanded="open.description"
+          @click="open.description = !open.description"
+        >
+          <span class="w-28 shrink-0 font-medium">Description</span>
+          <span class="min-w-0 flex-1 truncate text-muted-foreground" data-fold-value>{{ descriptionLine }}</span>
+          <IconChevronDown class="size-4 shrink-0 transition-transform" :class="open.description ? 'rotate-180' : ''" />
+        </button>
+        <div v-if="open.description" class="grid max-w-xl gap-2 px-4 pb-4">
+          <Textarea
+            v-model="form.description"
+            rows="3"
+            maxlength="500"
+            aria-label="Description"
+            placeholder="Ranch Store policy expert — returns, refunds, delivery, promo codes."
+          />
+          <p class="text-xs text-muted-foreground">
+            What this agent does, for people and for other agents. Left empty,
+            the template's description is used.
+          </p>
+        </div>
+      </div>
+
+      <div data-fold="knowledge">
+        <button
+          type="button"
+          class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm"
+          :aria-expanded="open.knowledge"
+          @click="open.knowledge = !open.knowledge"
+        >
+          <span class="w-28 shrink-0 font-medium">Knowledge</span>
+          <span class="min-w-0 flex-1 truncate text-muted-foreground" data-fold-value>{{ knowledgeLine }}</span>
+          <IconChevronDown class="size-4 shrink-0 transition-transform" :class="open.knowledge ? 'rotate-180' : ''" />
+        </button>
+        <div v-if="open.knowledge" class="grid max-w-xl gap-3 px-4 pb-4">
+          <p v-if="!knowledgeServiceEnabled" class="text-xs text-muted-foreground">
+            Knowledge service is disabled. Configure the URL in
+            <NuxtLink to="/settings" class="underline">Settings</NuxtLink>
+            to attach knowledges.
+          </p>
+          <p v-else-if="!knowledges.length" class="text-xs text-muted-foreground">
+            No knowledges yet. Create one in
+            <NuxtLink to="/knowledges" class="underline">Knowledges</NuxtLink>.
+          </p>
+          <AgentKnowledgeBindingPicker v-else v-model="form.knowledgeIds" :knowledges="knowledges" />
+        </div>
+      </div>
+
+      <div data-fold="resources">
+        <button
+          type="button"
+          class="flex w-full items-center gap-3 px-4 py-3 text-left text-sm"
+          :aria-expanded="open.resources"
+          @click="open.resources = !open.resources"
+        >
+          <span class="w-28 shrink-0 font-medium">Resources</span>
+          <span class="min-w-0 flex-1 truncate text-muted-foreground" data-fold-value>{{ resourcesLine }}</span>
+          <IconChevronDown class="size-4 shrink-0 transition-transform" :class="open.resources ? 'rotate-180' : ''" />
+        </button>
+        <div v-if="open.resources" class="grid max-w-xl gap-4 px-4 pb-4 sm:grid-cols-2">
+          <div class="grid gap-2">
+            <Label for="cpu">CPU</Label>
+            <Input id="cpu" v-model="form.resources.cpu" placeholder="500m" />
+          </div>
+          <div class="grid gap-2">
+            <Label for="memory">Memory</Label>
+            <Input id="memory" v-model="form.resources.memory" placeholder="512Mi" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <template v-else>
     <Card>
       <CardHeader>
         <CardTitle>Knowledge bases (override)</CardTitle>
@@ -284,12 +466,19 @@ function onSubmit() {
         </p>
       </CardContent>
     </Card>
+    </template>
+
+    <!-- A refused create: the reason, as the server gave it, and the button
+         back in the person's hands (RANCH-31). -->
+    <p v-if="errorMessage" class="text-sm text-destructive [overflow-wrap:anywhere]" data-create-error>
+      {{ errorMessage }}
+    </p>
 
     <div class="flex items-center gap-3">
-      <Button type="submit" :disabled="submitting">
+      <Button type="submit" :disabled="submitting" data-action="create-agent">
         {{ submitting ? 'Saving…' : (submitLabel ?? 'Create agent') }}
       </Button>
-      <Button type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
+      <Button v-if="!first" type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
     </div>
   </form>
 </template>

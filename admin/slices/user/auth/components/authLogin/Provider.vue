@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { safeRedirect } from '#auth/utils/safeRedirect';
+
 const authStore = useAuthStore();
 const route = useRoute();
 const submitting = ref(false);
@@ -12,7 +14,14 @@ async function onSubmit(values: { email: string; password: string }) {
     // Only the login *page* moves on after signing in. A sign-in from the
     // session-ended dialog stays exactly where the person was.
     if (route.path === '/login') {
-      await navigateTo(authStore.hasAdminAccess ? '/agents' : '/access-denied');
+      // A page asked for before signing in comes first (RANCH-31); only an
+      // address inside this console is accepted. With none, the default
+      // landing, which the setup middleware may turn into the setup page.
+      await navigateTo(
+        authStore.hasAdminAccess
+          ? (safeRedirect(route.query.redirect) ?? '/agents')
+          : '/access-denied',
+      );
     }
   } catch (err: unknown) {
     const e = err as { response?: { data?: { message?: string } }; message?: string };

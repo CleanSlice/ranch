@@ -147,17 +147,43 @@ const itemsByGroup = (group: MenuGroupTypes) =>
               v-for="item in itemsByGroup(group.key)"
               :key="item.id"
             >
+              <!-- An item may carry a mark from the slice that owns it
+                   (RANCH-31: "Finish setup · 1 of 3"). Collapsed to icons,
+                   the mark is a dot on the icon and its text is in the
+                   tooltip. -->
               <SidebarMenuButton
                 as-child
                 :is-active="item.active"
-                :tooltip="item.title"
+                :tooltip="
+                  item.badge
+                    ? `${item.titleOverride ?? item.title} · ${item.badge}`
+                    : (item.titleOverride ?? item.title)
+                "
               >
-                <NuxtLink :to="{ name: item.link }">
-                  <component
-                    :is="iconMap[item.icon]"
-                    v-if="iconMap[item.icon]"
-                  />
-                  <span>{{ item.title }}</span>
+                <NuxtLink
+                  :to="{ name: item.link }"
+                  :data-menu-item="item.id"
+                  :data-menu-badge="item.badge || undefined"
+                >
+                  <span class="relative flex shrink-0">
+                    <component
+                      :is="iconMap[item.icon]"
+                      v-if="iconMap[item.icon]"
+                      class="size-4"
+                    />
+                    <span
+                      v-if="item.badge"
+                      class="absolute -right-1 -top-1 hidden size-2 rounded-full bg-primary ring-2 ring-sidebar group-data-[collapsible=icon]:block"
+                      aria-hidden="true"
+                    />
+                  </span>
+                  <span class="truncate">{{ item.titleOverride ?? item.title }}</span>
+                  <span
+                    v-if="item.badge"
+                    class="ml-auto shrink-0 rounded-full bg-primary/10 px-1.5 py-0.5 text-[11px] font-medium leading-none text-primary tabular-nums group-data-[collapsible=icon]:hidden"
+                  >
+                    {{ item.badge }}
+                  </span>
                 </NuxtLink>
               </SidebarMenuButton>
             </SidebarMenuItem>

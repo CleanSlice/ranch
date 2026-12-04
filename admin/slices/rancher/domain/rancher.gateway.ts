@@ -1,3 +1,4 @@
+import type { IAgentData } from '#agent/domain';
 import type { ITemplateData } from '#template/domain';
 import type { IAssistantSettingDrift, IRancherStatus } from './rancher.types';
 
@@ -5,6 +6,11 @@ import type { IAssistantSettingDrift, IRancherStatus } from './rancher.types';
 export abstract class IRancherGateway {
   abstract status(): Promise<IRancherStatus | null>;
   abstract ensureTemplate(): Promise<ITemplateData>;
+  /**
+   * Owner only: create the Ranch admin agent, once (RANCH-31). Answers the
+   * agent that exists or was created; a refusal is a `RancherCreateError`.
+   */
+  abstract createAgent(): Promise<IAgentData>;
   /** Owner only: the settings kept back from the assistant (CLEAN-271). */
   abstract settingsDrift(): Promise<IAssistantSettingDrift[]>;
   /**

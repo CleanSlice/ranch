@@ -1,23 +1,8 @@
 <script setup lang="ts">
 import { Button } from '#theme/components/ui/button';
 import { Badge } from '#theme/components/ui/badge';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '#theme/components/ui/card';
 import { Skeleton } from '#theme/components/ui/skeleton';
-import {
-  IconShield,
-  IconRefresh,
-  IconLoader2,
-  IconCheck,
-  IconCircle,
-  IconExternalLink,
-  IconCloud,
-} from '@tabler/icons-vue';
+import { IconShield, IconRefresh, IconLoader2 } from '@tabler/icons-vue';
 import {
   isOwnerRole,
   ownerOnlyLeftOutText,
@@ -29,7 +14,6 @@ const agentStore = useAgentStore();
 const agentStatusStore = useAgentStatusStore();
 const bridleStore = useBridleStore();
 const authStore = useAuthStore();
-const llmStore = useLlmStore();
 const config = useRuntimeConfig();
 const { t } = useI18n();
 
@@ -70,7 +54,11 @@ const apiUrl =
   (typeof process !== 'undefined' ? process.env.API_URL : undefined) ??
   'http://localhost:3333';
 
-const { data: status, pending, refresh } = useAsyncData(
+// The status is the store's, read from there like everywhere else
+// (docs/state.md); the request is awaited here for its loading state only.
+// The menu count and the setup steps follow the same copy.
+const { status } = storeToRefs(rancherStore);
+const { pending, refresh } = useAsyncData(
   'rancher-status',
   // Not for an account that has no assistant (CLEAN-231): this page is
   // about to leave, and the status is about an agent that is not theirs.
@@ -89,10 +77,23 @@ async function onRefreshAll() {
   await Promise.all([refresh(), usagePanel.value?.refresh()]);
 }
 
-const hasLlm = computed(() => !!status.value?.hasLlm);
-const hasS3 = computed(() => !!status.value?.hasS3);
-const hasTemplate = computed(() => !!status.value?.template);
 const admin = computed(() => status.value?.admin ?? null);
+
+// First-run setup (RANCH-31) is shown until the install has what a first
+// agent needs, and for as long as a run the person started here is being
+// watched: the Rancher exists the moment the call answers, and it is not
+// the chat's turn until it can be talked to.
+const showSetup = computed(
+  () =>
+    !!status.value &&
+    (!rancherStore.finished || rancherStore.createPressedAt !== null),
+);
+function onRancherReady() {
+  rancherStore.closeCreation();
+}
+// Leaving the page ends the watching: coming back finds the chat, whose own
+// launch steps say where the start has got to.
+onBeforeUnmount(() => rancherStore.closeCreation());
 
 // The assistant's usage is the Owner's to read (CLEAN-268). Anybody else has
 // the workspace totals beside the chat, without the assistant in them: its
@@ -204,70 +205,12 @@ if (import.meta.client) {
   onBeforeUnmount(stop);
 }
 
-const stepDone = computed(() => ({
-  llm: hasLlm.value,
-  s3: hasS3.value,
-  template: hasTemplate.value,
-  agent: !!admin.value,
-}));
-
-const allDone = computed(
-  () =>
-    stepDone.value.llm &&
-    stepDone.value.s3 &&
-    stepDone.value.template &&
-    stepDone.value.agent,
-);
-
-const generatingTemplate = ref(false);
-const templateError = ref<string | null>(null);
-
-async function onGenerateTemplate() {
-  if (generatingTemplate.value) return;
-  generatingTemplate.value = true;
-  templateError.value = null;
-  try {
-    await rancherStore.ensureTemplate();
-    await refresh();
-  } catch (err) {
-    templateError.value =
-      (err as Error).message ?? 'Failed to generate template';
-  } finally {
-    generatingTemplate.value = false;
-  }
-}
-
-const deploying = ref(false);
-const deployError = ref<string | null>(null);
-
-async function onDeploy() {
-  if (deploying.value || !status.value?.template) return;
-  deploying.value = true;
-  deployError.value = null;
-  try {
-    // Pick the first active LLM. The API check ensures at least one exists,
-    // but we re-fetch to make sure the local list is fresh after step 1.
-    await llmStore.fetchAll();
-    const llm = llmStore.items.find((c) => c.status === 'active');
-    if (!llm) throw new Error('No active LLM credential found');
-    await agentStore.create({
-      name: 'Rancher',
-      templateId: status.value.template.id,
-      llmCredentialId: llm.id,
-      isAdmin: true,
-    });
-    await refresh();
-  } catch (err) {
-    deployError.value = (err as Error).message ?? 'Failed to deploy agent';
-  } finally {
-    deploying.value = false;
-  }
-}
 </script>
 
 <template>
   <div v-if="reachAsked && !assistantHidden" class="flex h-full flex-col gap-6">
-    <div class="flex items-start justify-between gap-4">
+    <!-- Setup has its own heading; this one is the chat's. -->
+    <div v-if="!showSetup" class="flex items-start justify-between gap-4">
       <div>
         <div class="flex items-center gap-2">
           <h1 class="text-2xl font-semibold">{{ t('rancher.title') }}</h1>
@@ -326,179 +269,9 @@ async function onDeploy() {
       <Skeleton class="h-32 w-full rounded-lg" />
       <Skeleton class="h-32 w-full rounded-lg" />
       <Skeleton class="h-32 w-full rounded-lg" />
-      <Skeleton class="h-32 w-full rounded-lg" />
     </div>
 
-    <div v-else-if="!allDone" class="mx-auto flex w-full max-w-2xl flex-col gap-4">
-      <!-- Step 1 — LLM credential -->
-      <Card :class="stepDone.llm ? 'border-primary/40' : ''">
-        <CardHeader>
-          <div class="flex items-center gap-3">
-            <div
-              class="flex size-7 items-center justify-center rounded-full border"
-              :class="stepDone.llm ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40 text-muted-foreground'"
-            >
-              <IconCheck v-if="stepDone.llm" class="size-4" />
-              <span v-else class="text-xs font-semibold">1</span>
-            </div>
-            <div class="flex-1">
-              <CardTitle class="text-base">Add an LLM credential</CardTitle>
-              <CardDescription>
-                The Rancher needs an active LLM provider (Claude, DeepSeek, OpenRouter…) to think.
-              </CardDescription>
-            </div>
-            <Badge v-if="stepDone.llm" variant="default">Done</Badge>
-            <IconCircle v-else class="size-4 text-muted-foreground" />
-          </div>
-        </CardHeader>
-        <CardContent v-if="!stepDone.llm">
-          <Button as-child>
-            <NuxtLink to="/llms/create">
-              Open LLMs
-              <IconExternalLink class="size-4" />
-            </NuxtLink>
-          </Button>
-        </CardContent>
-      </Card>
-
-      <!-- Step 2 — S3 storage -->
-      <Card :class="stepDone.s3 ? 'border-primary/40' : ''">
-        <CardHeader>
-          <div class="flex items-center gap-3">
-            <div
-              class="flex size-7 items-center justify-center rounded-full border"
-              :class="stepDone.s3 ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40 text-muted-foreground'"
-            >
-              <IconCheck v-if="stepDone.s3" class="size-4" />
-              <span v-else class="text-xs font-semibold">2</span>
-            </div>
-            <div class="flex-1">
-              <CardTitle class="text-base">Configure S3 storage</CardTitle>
-              <CardDescription>
-                Required to seed template files and persist agent state. Set
-                <code>s3_bucket</code> (and optionally <code>aws_region</code>).
-                <code>aws_access_key_id</code> / <code>aws_secret_access_key</code>
-                are optional — on EKS the pod's IRSA role is used automatically.
-                Local dev: use the included MinIO defaults.
-              </CardDescription>
-            </div>
-            <Badge v-if="stepDone.s3" variant="default">Done</Badge>
-            <IconCircle v-else class="size-4 text-muted-foreground" />
-          </div>
-        </CardHeader>
-        <CardContent v-if="!stepDone.s3">
-          <Button as-child>
-            <NuxtLink to="/settings/storage">
-              <IconCloud class="size-4" />
-              Open Storage settings
-              <IconExternalLink class="size-4" />
-            </NuxtLink>
-          </Button>
-        </CardContent>
-      </Card>
-
-      <!-- Step 3 — Rancher template -->
-      <Card :class="stepDone.template ? 'border-primary/40' : ''">
-        <CardHeader>
-          <div class="flex items-center gap-3">
-            <div
-              class="flex size-7 items-center justify-center rounded-full border"
-              :class="stepDone.template ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40 text-muted-foreground'"
-            >
-              <IconCheck v-if="stepDone.template" class="size-4" />
-              <span v-else class="text-xs font-semibold">3</span>
-            </div>
-            <div class="flex-1">
-              <CardTitle class="text-base">Generate the Rancher template</CardTitle>
-              <CardDescription>
-                Special template <code>template-rancher</code>. One click — server-side defaults, editable later in <NuxtLink to="/templates" class="underline">Templates</NuxtLink>.
-              </CardDescription>
-            </div>
-            <Badge v-if="stepDone.template" variant="default">Done</Badge>
-            <IconCircle v-else class="size-4 text-muted-foreground" />
-          </div>
-        </CardHeader>
-        <!-- The template the assistant is made from is the Owner's to
-             create, as the agent is (CLEAN-271). -->
-        <CardContent
-          v-if="!stepDone.template && !isOwner"
-          class="text-sm text-muted-foreground"
-          data-template-owner-only
-        >
-          Only the Owner can generate the template the Ranch assistant is built from.
-        </CardContent>
-        <CardContent v-else-if="!stepDone.template" class="flex flex-col gap-2">
-          <div>
-            <Button
-              :disabled="!stepDone.llm || !stepDone.s3 || generatingTemplate"
-              @click="onGenerateTemplate"
-            >
-              <IconLoader2 v-if="generatingTemplate" class="size-4 animate-spin" />
-              {{ generatingTemplate ? 'Generating…' : 'Generate template' }}
-            </Button>
-          </div>
-          <p v-if="!stepDone.llm || !stepDone.s3" class="text-xs text-muted-foreground">
-            Complete steps 1 and 2 first.
-          </p>
-          <p v-if="templateError" class="text-xs text-destructive">
-            {{ templateError }}
-          </p>
-        </CardContent>
-        <CardContent v-else class="text-sm text-muted-foreground">
-          <span class="font-mono">{{ status?.template?.name }}</span>
-          ·
-          <span class="font-mono text-xs">{{ status?.template?.image }}</span>
-        </CardContent>
-      </Card>
-
-      <!-- Step 4 — Deploy agent -->
-      <Card :class="stepDone.agent ? 'border-primary/40' : ''">
-        <CardHeader>
-          <div class="flex items-center gap-3">
-            <div
-              class="flex size-7 items-center justify-center rounded-full border"
-              :class="stepDone.agent ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground/40 text-muted-foreground'"
-            >
-              <IconCheck v-if="stepDone.agent" class="size-4" />
-              <span v-else class="text-xs font-semibold">4</span>
-            </div>
-            <div class="flex-1">
-              <CardTitle class="text-base">Deploy the Rancher agent</CardTitle>
-              <CardDescription>
-                Spawns an agent named <code>Rancher</code> on the template, attaches the LLM, and promotes it to Ranch admin (<code>RANCH_ADMIN=true</code> + service token).
-              </CardDescription>
-            </div>
-            <Badge v-if="stepDone.agent" variant="default">Done</Badge>
-            <IconCircle v-else class="size-4 text-muted-foreground" />
-          </div>
-        </CardHeader>
-        <CardContent
-          v-if="!stepDone.agent && !isOwner"
-          class="text-sm text-muted-foreground"
-          data-deploy-owner-only
-        >
-          Only the Owner can deploy the Ranch admin agent.
-        </CardContent>
-        <CardContent v-else-if="!stepDone.agent" class="flex flex-col gap-2">
-          <div>
-            <Button
-              data-deploy-admin-agent
-              :disabled="!stepDone.llm || !stepDone.s3 || !stepDone.template || deploying"
-              @click="onDeploy"
-            >
-              <IconLoader2 v-if="deploying" class="size-4 animate-spin" />
-              {{ deploying ? 'Deploying…' : 'Deploy admin agent' }}
-            </Button>
-          </div>
-          <p v-if="!stepDone.template" class="text-xs text-muted-foreground">
-            Complete steps 1, 2 and 3 first.
-          </p>
-          <p v-if="deployError" class="text-xs text-destructive">
-            {{ deployError }}
-          </p>
-        </CardContent>
-      </Card>
-    </div>
+    <RancherSetupProvider v-else-if="showSetup" @ready="onRancherReady" />
 
     <!-- Post-setup: the Rancher chat is the central surface, the usage panel
          sits to its right and stacks below the chat under lg. -->
@@ -519,7 +292,13 @@ async function onDeploy() {
           :title="`Chat with ${admin.name}`"
           :manageable="isOwner"
           class="h-full min-h-0 w-full max-w-none flex-1"
-        />
+        >
+          <!-- A chat nobody has written in says what the Rancher is for
+               (RANCH-31). -->
+          <template #empty="{ fill }">
+            <RancherChatWelcome :fill="fill" :online="fullyConnected" />
+          </template>
+        </BridleProvider>
       </div>
       <UsagePanel
         ref="usagePanel"

@@ -19,6 +19,11 @@ const props = defineProps<{
    * it keeps the stored key, typed into it replaces it. Undefined: creating.
    */
   apiKeySet?: boolean;
+  /**
+   * Embedded in another page's step (first-run setup, RANCH-31): no card
+   * heading of its own and no Cancel, the host has both.
+   */
+  compact?: boolean;
 }>();
 
 const editing = computed(() => props.apiKeySet !== undefined);
@@ -106,8 +111,8 @@ function onSubmit(): void {
 
 <template>
   <form class="flex flex-col gap-6" autocomplete="off" @submit.prevent="onSubmit">
-    <Card>
-      <CardHeader>
+    <Card :class="compact ? 'border-0 py-0 shadow-none' : undefined">
+      <CardHeader v-if="!compact">
         <CardTitle>Credential</CardTitle>
         <CardDescription>
           The API key is write-only: once saved it is never shown again,
@@ -119,7 +124,7 @@ function onSubmit(): void {
           these flags.
         </CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4">
+      <CardContent class="grid max-w-xl gap-4" :class="compact ? 'px-0' : undefined">
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="grid gap-2">
             <Label for="provider">Provider</Label>
@@ -270,7 +275,7 @@ function onSubmit(): void {
       <Button type="submit" :disabled="submitting">
         {{ submitting ? 'Saving…' : (submitLabel ?? 'Create credential') }}
       </Button>
-      <Button type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
+      <Button v-if="!compact" type="button" variant="ghost" @click="emit('cancel')">Cancel</Button>
     </div>
   </form>
 </template>

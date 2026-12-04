@@ -1,31 +1,22 @@
 <script setup lang="ts">
 import type { ICreateAgentData } from '#agent/stores/agent';
+import { useAgentCreate } from '#agent/composables/useAgentCreate';
 
-const agentStore = useAgentStore();
-const templateStore = useTemplateStore();
-const llmStore = useLlmStore();
-const knowledgeStore = useKnowledgeStore();
-
-const [
-  { data: templates, pending: pendingTemplates },
-  { pending: pendingLlms },
-  { data: knowledges, pending: pendingKnowledges },
-  { pending: pendingKnowledgeStatus },
-] = await Promise.all([
-  useAsyncData('agent-create-templates', () => templateStore.fetchAll()),
-  useAsyncData('agent-create-llms', () => llmStore.fetchAll()),
-  useAsyncData('agent-create-knowledges', () => knowledgeStore.fetchAll()),
-  useAsyncData('agent-create-knowledge-status', () =>
-    knowledgeStore.fetchStatus(),
-  ),
-]);
-const pending = computed(
-  () =>
-    pendingTemplates.value ||
-    pendingLlms.value ||
-    pendingKnowledges.value ||
-    pendingKnowledgeStatus.value,
-);
+// The full form. What it loads, the model it starts on, the notices and the
+// submit are shared with the first-agent form (RANCH-31): `useAgentCreate`.
+const create = useAgentCreate('agent-create');
+const {
+  pending,
+  templates,
+  knowledges,
+  llms,
+  knowledgeServiceEnabled,
+  defaultLlmId,
+  notices,
+  submitting,
+  errorMessage,
+} = create;
+await create.ready;
 
 // "Spawn agent" on a template page lands here with `?templateId=` (CLEAN-130):
 // that template is preselected and its resource defaults fill the form, the
@@ -41,15 +32,6 @@ const initialValues = computed<ICreateAgentData | undefined>(() => {
     resources: { ...preset.defaultResources },
   };
 });
-
-const submitting = ref(false);
-
-async function onSubmit(values: ICreateAgentData) {
-  submitting.value = true;
-  const created = await agentStore.create(values);
-  submitting.value = false;
-  await navigateTo(`/agents/${created.id}`);
-}
 
 function onCancel() {
   navigateTo('/agents');
@@ -70,15 +52,17 @@ function onCancel() {
     <AgentItemForm
       v-else
       :templates="templates ?? []"
-      :llms="llmStore.items"
+      :llms="llms"
       :knowledges="knowledges ?? []"
-      :knowledge-service-enabled="knowledgeStore.enabled"
+      :knowledge-service-enabled="knowledgeServiceEnabled"
       :initial-values="initialValues"
+      :default-llm-id="defaultLlmId"
+      :notices="notices"
+      :error-message="errorMessage"
       :submitting="submitting"
       submit-label="Create agent"
-      @submit="onSubmit"
+      @submit="create.submit"
       @cancel="onCancel"
     />
   </div>
 </template>
-

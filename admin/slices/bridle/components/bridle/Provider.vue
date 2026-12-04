@@ -692,7 +692,11 @@ async function onConfirmReset() {
             class="flex-1 flex items-center justify-center text-muted-foreground text-sm py-12"
             data-chat-state="empty"
           >
-            Start a conversation with the agent
+            <!-- A host may say more than this on a chat nobody has written in
+                 (RANCH-31); `fill` puts a starter request into the box. -->
+            <slot name="empty" :fill="(text: string) => inputRef?.fill(text)">
+              Start a conversation with the agent
+            </slot>
           </div>
 
           <template

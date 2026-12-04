@@ -51,8 +51,8 @@ interface IWorld {
   template: ITemplateData | null;
   files: string[];
   admin: IAgentData | null;
-  /** What an upload does: 'ok' writes the files, a string is the error it throws. */
-  upload: 'ok' | string;
+  /** What an upload does: 'ok' writes the files, anything else is the error it throws. */
+  upload: string;
   createDelayMs: number;
 }
 

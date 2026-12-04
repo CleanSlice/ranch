@@ -78,14 +78,12 @@ for (const [w, viewport] of WIDTHS) {
   check(`${w}: the last step is open with one button and no stage yet`,
     (await page.locator("[data-rancher-stages]").count()) === 0);
 
-  // The bar is what it says: two of three.
-  await sleep(500);
-  const bar = await page.evaluate(() => {
-    const track = document.querySelector('[data-setup] [role="progressbar"]');
-    const fill = track?.firstElementChild;
-    return track && fill ? fill.getBoundingClientRect().width / track.getBoundingClientRect().width : -1;
-  });
-  check(`${w}: the progress bar is two thirds wide`, Math.abs(bar - 2 / 3) < 0.02, bar.toFixed(3));
+  // The bar is what it says: one segment per step, two of three filled.
+  const segments = await page.locator("[data-setup-segment]").evaluateAll((els) =>
+    els.map((el) => el.getAttribute("data-setup-segment")),
+  );
+  check(`${w}: the progress bar is three segments, two of them done`,
+    segments.join(",") === "done,done,todo", segments.join(","));
 
   if (!SKIP_OUTAGE && w === "1440") {
     console.log("   stopping MinIO to make the seed fail");

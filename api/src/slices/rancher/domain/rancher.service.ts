@@ -135,7 +135,9 @@ export class RancherService implements OnApplicationBootstrap {
     return { agent: await this.agentRun, created: started };
   }
 
-  private async createAdminAgent(creatorId: string | null): Promise<IAgentData> {
+  private async createAdminAgent(
+    creatorId: string | null,
+  ): Promise<IAgentData> {
     const [llms, hasS3] = await Promise.all([
       this.llmGateway.findAll(),
       this.checkS3Configured(),
@@ -149,7 +151,9 @@ export class RancherService implements OnApplicationBootstrap {
         'setup_incomplete',
         `The Rancher cannot be created yet: ${missing
           .map((step) =>
-            step === 'model' ? 'no model is connected' : 'storage is not set up',
+            step === 'model'
+              ? 'no model is connected'
+              : 'storage is not set up',
           )
           .join(' and ')}.`,
         missing,
@@ -174,7 +178,8 @@ export class RancherService implements OnApplicationBootstrap {
       },
       { isAdmin: true },
     );
-    if (!agent) throw new Error('The Rancher was created and could not be read back');
+    if (!agent)
+      throw new Error('The Rancher was created and could not be read back');
     return agent;
   }
 

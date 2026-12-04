@@ -117,7 +117,9 @@ function harness(over: Partial<IWorld> = {}) {
     createAgent: async (input: Record<string, unknown>, opts: unknown) => {
       calls.createAgent.push({ input, opts });
       if (world.createDelayMs) {
-        await new Promise((resolve) => setTimeout(resolve, world.createDelayMs));
+        await new Promise((resolve) =>
+          setTimeout(resolve, world.createDelayMs),
+        );
       }
       world.admin = {
         id: 'agent-ranch',

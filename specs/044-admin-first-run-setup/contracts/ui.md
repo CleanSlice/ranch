@@ -122,3 +122,8 @@ The full form, as today, with three changes: the model is preselected by the sam
 ## Templates
 
 "Create Rancher template" stays where it is. After it runs, the menu count and the setup page reflect it, because both read the same store.
+
+## As built (2026-12-04, after review of the first screens)
+
+- **The model step asks for three things**: provider, model, API key. Fallback model, label, capabilities (chat / embedding) and status are not shown there: the model is saved as an active chat model, and the rest is managed on the LLMs page. Reopening a connected model with `Change` shows the same three fields and keeps the hidden ones as they are stored, except that it is saved active and for chat.
+- **The progress bar is one segment per step**, with a gap between them (`data-setup-segment="done|todo"`), not one bar that fills.

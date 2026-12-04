@@ -81,16 +81,21 @@ function close() {
         </p>
       </div>
       <div class="flex items-center gap-3">
+        <!-- One segment per step, with a gap between them: three things to
+             do, not a quantity that fills up. -->
         <div
-          class="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"
+          class="flex flex-1 gap-1.5"
           role="progressbar"
           :aria-valuenow="doneCount"
           aria-valuemin="0"
           :aria-valuemax="stepTotal"
         >
-          <div
-            class="h-full rounded-full bg-primary transition-[width] duration-300"
-            :style="{ width: `${stepTotal ? (doneCount / stepTotal) * 100 : 0}%` }"
+          <span
+            v-for="step in steps"
+            :key="step.id"
+            class="h-1.5 flex-1 rounded-full transition-colors duration-300"
+            :class="step.state === 'done' ? 'bg-primary' : 'bg-muted'"
+            :data-setup-segment="step.state === 'done' ? 'done' : 'todo'"
           />
         </div>
         <span class="shrink-0 text-xs text-muted-foreground tabular-nums" data-setup-count>

@@ -15,8 +15,8 @@ const dir = process.cwd();
 
 if (!existsSync(join(dir, '.nuxt', 'tsconfig.json'))) {
   console.log('No .nuxt types yet: running `nuxt prepare` once...');
-  // `shell: true` so Windows finds the `.cmd` / `.exe` shim of bun.
-  const result = spawnSync('bun', ['x', 'nuxt', 'prepare'], {
+  // Through the shell, as one fixed string, so Windows finds bun's shim.
+  const result = spawnSync('bun x nuxt prepare', {
     cwd: dir,
     stdio: 'inherit',
     shell: true,

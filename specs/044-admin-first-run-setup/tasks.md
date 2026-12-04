@@ -214,7 +214,7 @@ description: "Task list for admin first-run setup on a local install"
 - [ ] T062 Run quickstart scenarios 7 and 8 by hand against the demo data and an Admin account: an install that was set up shows no count and loses nothing; an Admin lands on Agents and sees owner-only steps
 - [ ] T063 Visual check, mandatory: run all scripts in `specs/044-admin-first-run-setup/e2e/` at 390 px and 1440 px in light and dark, read the console and the network, compare each screen with the prototype's matching screen and list what differs; screenshots stay in the scratchpad. Post the result on RANCH-31 in one line
 - [X] T064 Full gate, once, before the PR: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest`, `cd admin && bun test slices`, `cd app && bun test slices`, `bun run test:scripts`, `bun run locale:check`, `cd api && bun run build`, `npx nuxt typecheck` in `admin` and `app`
-- [ ] T065 Bump the version in the root `package.json` (no bump, no tag, no release), open the PR into `main` with RANCH-31 in the title, the commands that were run, and the twin-console statement from `specs/044-admin-first-run-setup/e2e/README.md` in words; link the PR on the ticket and log the time
+- [X] T065 Bump the version in the root `package.json` (no bump, no tag, no release), open the PR into `main` with RANCH-31 in the title, the commands that were run, and the twin-console statement from `specs/044-admin-first-run-setup/e2e/README.md` in words; link the PR on the ticket and log the time
 
 ---
 

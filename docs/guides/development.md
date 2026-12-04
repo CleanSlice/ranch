@@ -37,7 +37,7 @@ make help             # Show all commands
 
 # Development
 make setup            # Full local setup (first time)
-make dev              # Start all services (api:3000, app:3001, admin:3002)
+make dev              # Start all services (api:3333, app:3000, admin:3001)
 make dev-api          # Start API only
 make dev-app          # Start app only
 make dev-admin        # Start admin only
@@ -63,12 +63,12 @@ After `ranch dev` (or `make dev`):
 
 | URL | Description |
 |---|---|
-| `http://localhost:3000` | API (NestJS) |
-| `http://localhost:3000/api` | Swagger UI — full endpoint reference |
-| `http://localhost:3000/mcp/*` | MCP runtime (tools exposed via `@Tool` decorators) |
-| `http://localhost:3000/health` | Health check |
-| `http://localhost:3001` | App (user dashboard) |
-| `http://localhost:3002` | Admin panel |
+| `http://localhost:3333` | API (NestJS) |
+| `http://localhost:3333/api` | Swagger UI — full endpoint reference |
+| `http://localhost:3333/mcp/*` | MCP runtime (tools exposed via `@Tool` decorators) |
+| `http://localhost:3333/health` | Health check |
+| `http://localhost:3000` | App (user dashboard) |
+| `http://localhost:3001` | Admin panel |
 
 `ranch dev` also brings up a local **k3d** cluster (`ranch`) with the
 `platform` and `agents` namespaces and Argo workflow templates pre-applied,

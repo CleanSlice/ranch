@@ -29,7 +29,7 @@
     "studio": "dotenv -e .env.dev -- npx prisma studio",
     "docker": "bash ../scripts/docker-up.sh",
     "freeport": "lsof -ti:3333 | xargs kill -9 2>/dev/null || true",
-    "predev": "npm run docker && npm run migrate && npm run freeport"
+    "predev": "node ../scripts/ensure-env.mjs && npm run docker && npm run migrate && npm run freeport"
   },
   "prisma": {
     "import": {

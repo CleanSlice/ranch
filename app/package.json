@@ -4,7 +4,7 @@
   "license": "UNLICENSED",
   "type": "module",
   "scripts": {
-    "predev": "node ../scripts/wait-for-swagger.mjs && openapi-ts",
+    "predev": "node ../scripts/ensure-env.mjs && node ../scripts/wait-for-swagger.mjs && openapi-ts",
     "dev": "nuxt dev --port 3000",
     "prebuild": "openapi-ts",
     "build": "nuxt build",
@@ -13,6 +13,7 @@
     "pretypecheck": "openapi-ts",
     "typecheck": "nuxt typecheck",
     "lint": "echo 'app lint: not configured (see eslint.config.mjs TODO)'",
+    "pretest": "node ../scripts/ensure-nuxt-types.mjs",
     "test": "bun test slices"
   },
   "dependencies": {

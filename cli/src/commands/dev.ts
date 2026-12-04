@@ -9,6 +9,7 @@ import { ensureDepsInstalled } from "../utils/deps";
 import { ensureDockerRunning } from "../utils/docker";
 import { ensureBrowserPoolImage } from "../utils/ghcr";
 import { maybeUpdatePlatform } from "../utils/platform-update";
+import { isSwitchedOff } from "../utils/flags";
 
 export const devCommand = defineCommand({
   meta: {
@@ -21,17 +22,22 @@ export const devCommand = defineCommand({
       required: false,
       description: "Optional: api | app | admin",
     },
-    "no-k3d": {
+    // Declared by their positive name: citty turns `--no-k3d` into
+    // `k3d: false`, and never sets a key called "no-k3d" (see utils/flags).
+    k3d: {
       type: "boolean",
-      description: "Skip k3d cluster start",
+      default: true,
+      description: "Skip the local k3d cluster and the knowledge stack",
     },
-    "no-install": {
+    install: {
       type: "boolean",
-      description: "Skip dependency freshness check",
+      default: true,
+      description: "Skip the dependency freshness check",
     },
-    "no-test": {
+    test: {
       type: "boolean",
-      description: "Skip the pre-flight test run",
+      default: true,
+      description: "Skip the tests that run before the start",
     },
   },
   async run({ args }) {
@@ -46,7 +52,7 @@ export const devCommand = defineCommand({
     }
 
     const needsDocker = !target || target === "api";
-    const needsK3d = !args["no-k3d"] && needsDocker;
+    const needsK3d = !isSwitchedOff(args, "k3d") && needsDocker;
     if (needsDocker) {
       ensureDockerRunning();
       if (needsK3d) {
@@ -58,7 +64,7 @@ export const devCommand = defineCommand({
       await ensureBrowserPoolImage(root);
     }
 
-    if (!args["no-install"]) {
+    if (!isSwitchedOff(args, "install")) {
       await ensureDepsInstalled(root);
     }
 
@@ -66,7 +72,7 @@ export const devCommand = defineCommand({
     // turbo. We honour the same --filter as `dev` so `ranch dev api` only
     // exercises api tests. Skip with `--no-test` when you just need the
     // server up (e.g. mid-debug, or when other workspaces are red).
-    if (!args["no-test"]) {
+    if (!isSwitchedOff(args, "test")) {
       const testArgs = ["run", "turbo", "test"];
       if (target) testArgs.push(`--filter=${target}`);
       consola.start(target ? `Testing ${target}...` : "Testing api + app + admin...");
@@ -80,7 +86,9 @@ export const devCommand = defineCommand({
       consola.success("Tests passed");
     }
 
-    freePorts([3000, 3001, 3002]);
+    // The ports the dev scripts really open: console 3000, admin panel 3001,
+    // API 3333 (PORT in api/.env).
+    freePorts([3000, 3001, 3333]);
 
     const turboArgs = ["run", "turbo", "dev"];
     if (target) {

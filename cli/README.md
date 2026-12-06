@@ -101,16 +101,24 @@ so those tools must be present on the host.
 
 Releases are automated by `.github/workflows/publish-cli.yaml`.
 
-**One-time setup:**
+The workflow publishes through **npm Trusted Publishing** (OIDC): GitHub
+Actions proves to npm which repo and workflow is running, so there is no
+`NPM_TOKEN`, no 2FA prompt and nothing that expires. Releasing is merging a
+version bump to `main`; nobody needs an npm account for that.
 
-1. The npm scope `@cleanslice` already exists and is owned by `dmitriyzhuk`.
-   Add other maintainers via `npm org set cleanslice <user> developer`.
-2. Create an automation token at https://www.npmjs.com/settings/<user>/tokens
-   (type: **Automation**, so it bypasses 2FA in CI).
-3. In the GitHub repo: **Settings → Secrets and variables → Actions →
-   New repository secret** → name `NPM_TOKEN`, value = the token.
-4. The repository **must be public** — npm provenance refuses to verify
+**One-time setup (done once by an owner of `@cleanslice/ranch`):**
+
+1. On npmjs.com open the package → **Settings → Trusted Publisher →
+   GitHub Actions** and enter: organization `CleanSlice`, repository `ranch`,
+   workflow filename `publish-cli.yaml`, environment empty.
+2. The workflow file name is part of that binding — do not rename it.
+3. The repository **must be public** — npm provenance refuses to verify
    packages built from private GitHub Actions runs.
+
+Classic "Automation" tokens are deprecated by npm and granular tokens expire
+after at most 90 days; neither is needed with the trusted publisher. To give
+someone npm-side rights (deprecating versions, changing settings) an owner runs
+`npm org set cleanslice <user> developer`.
 
 **To cut a release:**
 

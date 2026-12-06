@@ -1,5 +1,12 @@
 name: Publish CLI
 
+# Publishes @cleanslice/ranch to npm through npm Trusted Publishing (OIDC):
+# no NPM_TOKEN, no 2FA, nothing to rotate. The trusted publisher on npmjs.com
+# is bound to this repo and this file name — renaming the file breaks it.
+# Setup: npmjs.com → @cleanslice/ranch → Settings → Trusted Publisher →
+# GitHub Actions, organization CleanSlice, repository ranch,
+# workflow publish-cli.yaml (see cli/README.md).
+
 on:
   push:
     branches:
@@ -39,7 +46,10 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-          always-auth: true
+
+      # Trusted Publishing needs npm >= 11.5.1; the npm bundled with Node may be older.
+      - name: Upgrade npm
+        run: npm install -g npm@^11.5.1
 
       - name: Resolve versions
         id: versions
@@ -108,8 +118,6 @@ jobs:
       - name: Publish to npm
         if: steps.gate.outputs.publish == 'true'
         working-directory: cli
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: |
           DIST_TAG="${{ github.event.inputs.tag || 'latest' }}"
           npm publish --tag "$DIST_TAG" --provenance --access public

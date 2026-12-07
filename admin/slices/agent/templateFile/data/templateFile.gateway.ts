@@ -1,6 +1,7 @@
 import { TemplateFilesService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ITemplateFileGateway } from '../domain/templateFile.gateway';
 import type { IFileContent, IFileNode } from '../domain/templateFile.types';
 import { TemplateFileMapper } from './templateFile.mapper';
@@ -16,6 +17,7 @@ export class TemplateFileGateway
       const res = await TemplateFilesService.templateFileControllerList({
         path: { id: templateId },
       });
+      throwIfReadFailed(res, 'Template files');
       return this.mapper.toNodeList(unwrapEnvelope(res.data));
     });
   }

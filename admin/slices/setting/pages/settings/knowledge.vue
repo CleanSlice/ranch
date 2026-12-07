@@ -52,7 +52,7 @@ const llmStore = useLlmStore();
 
 // Neither request is waited for (RANCH-40): the page is on screen at once,
 // and the fields take the saved values when the answer arrives, see below.
-const { status } = useAsyncData('admin-settings-knowledge', () => settingStore.fetchAll(), {
+const { status, refresh: reload } = useAsyncData('admin-settings-knowledge', () => settingStore.fetchAll(), {
   lazy: true,
 });
 useAsyncData('admin-settings-knowledge-llms', () => llmStore.fetchAll(), { lazy: true });
@@ -534,7 +534,18 @@ async function onSave(): Promise<void> {
       <Button :disabled="saving || !loaded" @click="onSave">
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
-      <span v-if="!loaded" class="text-xs text-muted-foreground">Loading saved values…</span>
+      <span
+        v-if="!loaded && status === 'error'"
+        role="alert"
+        class="flex items-center gap-2 text-xs text-destructive"
+        data-load-state="failed"
+      >
+        The saved values could not be loaded.
+        <button type="button" class="font-medium underline underline-offset-2" @click="reload()">
+          Try again
+        </button>
+      </span>
+      <span v-else-if="!loaded" class="text-xs text-muted-foreground">Loading saved values…</span>
       <span v-if="savedAt" class="text-xs text-muted-foreground">
         Saved at {{ savedAt }}
       </span>

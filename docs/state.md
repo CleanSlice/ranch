@@ -136,6 +136,14 @@ components (RANCH-40). So, in `admin`:
   cells), `LoadingRows` (rows in a card), `LoadingForm`, `LoadingRecord`, in
   `common/components/loading`. The page does not jump when the data lands,
   and the operator sees whether a table, a list or a form is on its way;
+- `failed` is `LoadingFailed`: what could not be loaded, and "Try again". A
+  refresh that fails behind content leaves the content and adds one line
+  (`quiet`). For `failed` to be reachable at all, a gateway's read has to
+  throw when the request failed: the generated client never does, and a
+  gateway that only looks at `data` answers an empty list, which the page then
+  shows as "nothing here yet". Every read calls `throwIfReadFailed`
+  (`#common/data/readOrThrow`) right after the request; for one record a 404
+  stays "not found", the gateway's `null`;
 - a form takes its values from a record once, and never over what has been
   typed (`#common/utils/formSeed`). An edit form is shown only once the
   request for its record has answered, not on a record the list left in the

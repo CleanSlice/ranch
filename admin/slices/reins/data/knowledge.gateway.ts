@@ -2,6 +2,7 @@ import { KnowledgesService, KnowledgeSourcesService } from '#api/data';
 import { client as apiClient } from '#api/data/repositories/api/client.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ErrorMapper } from '#error/data/error.mapper';
 import { IKnowledgeGateway } from '../domain/knowledge.gateway';
 import type {
@@ -76,6 +77,7 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
       const res = await KnowledgesService.getKnowledges({
         query: { perPage: 100 },
       });
+      throwIfReadFailed(res, 'Knowledge bases');
       return this.mapper.toKnowledgePage(unwrapEnvelope(res.data)).items;
     });
   }
@@ -89,6 +91,7 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
       const res = await KnowledgesService.getKnowledges({
         query: { search: search || undefined, page, perPage },
       });
+      throwIfReadFailed(res, 'Knowledge bases');
       return this.mapper.toKnowledgePage(unwrapEnvelope(res.data));
     });
   }
@@ -96,6 +99,7 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
   findById(id: string): Promise<IKnowledge | null> {
     return this.execute(async () => {
       const res = await KnowledgesService.getKnowledge({ path: { id } });
+      throwIfReadFailed(res, 'This knowledge base', { allowNotFound: true });
       return this.mapper.toKnowledge(unwrapEnvelope(res.data));
     });
   }

@@ -286,6 +286,8 @@ const userIcon: Partial<Record<string, Component>> = {
     <!-- Rows, a group per day -->
     <LoadingRows v-if="part.state === 'loading'" heading />
 
+    <LoadingFailed v-else-if="part.state === 'failed'" what="Chats" @retry="refresh()" />
+
     <Card v-else-if="rows.length" class="gap-0 overflow-hidden py-0">
       <template v-for="g in groups" :key="g.key">
         <ChatListDayHeading :at="g.at" :count="g.sessions.length" />

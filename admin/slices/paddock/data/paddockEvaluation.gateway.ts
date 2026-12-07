@@ -2,6 +2,7 @@ import { PaddockEvaluationsService } from '#api/data';
 import { client as apiClient } from '#api/data/repositories/api/client.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { IPaddockEvaluationGateway } from '../domain/paddockEvaluation.gateway';
 import type {
   IPaddockEvaluation,
@@ -26,6 +27,7 @@ export class PaddockEvaluationGateway
           limit: filter.limit?.toString(),
         },
       });
+      throwIfReadFailed(res, 'Evaluations');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }
@@ -35,6 +37,7 @@ export class PaddockEvaluationGateway
       const res = await PaddockEvaluationsService.paddockEvaluationControllerGet({
         path: { id },
       });
+      throwIfReadFailed(res, 'This evaluation', { allowNotFound: true });
       return this.mapper.toEvaluation(unwrapEnvelope(res.data));
     });
   }

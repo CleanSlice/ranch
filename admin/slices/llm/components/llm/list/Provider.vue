@@ -56,9 +56,22 @@ const {
       </Button>
     </div>
 
+    <LoadingFailed
+      v-if="part.refreshFailed"
+      quiet
+      :busy="status === 'pending'"
+      @retry="refresh()"
+    />
+
     <LoadingTable
       v-if="part.state === 'loading'"
       :columns="['Provider', 'Model', 'Label', 'API key', 'Status', 'Health', 'Actions']"
+    />
+
+    <LoadingFailed
+      v-else-if="part.state === 'failed'"
+      what="Model credentials"
+      @retry="refresh()"
     />
 
     <div v-else-if="items?.length">

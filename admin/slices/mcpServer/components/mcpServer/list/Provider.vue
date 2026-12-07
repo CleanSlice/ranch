@@ -12,7 +12,7 @@ const { lockedFor } = useBuiltFrom();
 // Rows from the store, loading state from the request (docs/state.md), and
 // the request is not waited for (RANCH-40).
 const { items } = storeToRefs(mcpServerStore);
-const { status } = useAsyncData('admin-mcp-servers', () => mcpServerStore.fetchAll(), {
+const { status, refresh } = useAsyncData('admin-mcp-servers', () => mcpServerStore.fetchAll(), {
   lazy: true,
 });
 const part = computed(() =>
@@ -57,11 +57,20 @@ async function onRemove() {
       </Button>
     </div>
 
+    <LoadingFailed
+      v-if="part.refreshFailed"
+      quiet
+      :busy="status === 'pending'"
+      @retry="refresh()"
+    />
+
     <LoadingTable
       v-if="part.state === 'loading'"
       :columns="['Name', 'URL', 'Transport', 'Enabled', 'Templates', 'Actions']"
       :rows="3"
     />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="MCP servers" @retry="refresh()" />
 
     <div v-else-if="items?.length">
       <Table>

@@ -9,6 +9,7 @@ import type {
 } from '#api/data/repositories/api/types.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ErrorMapper } from '#error/data/error.mapper';
 import { IChatGateway } from '../domain/chat.gateway';
 import {
@@ -46,6 +47,7 @@ export class ChatGateway extends BaseGateway implements IChatGateway {
   list(query: IChatListQuery): Promise<IChatListResult> {
     return this.execute(async () => {
       const res = await ChatsService.getChats({ query });
+      throwIfReadFailed(res, 'Chats');
       const dto = unwrapEnvelope<ChatListResponseDto>(res.data);
       return dto ? this.mapper.toList(dto) : emptyChatList(query);
     });
@@ -56,6 +58,7 @@ export class ChatGateway extends BaseGateway implements IChatGateway {
   listOwn(query: IOwnChatListQuery): Promise<IChatListResult> {
     return this.execute(async () => {
       const res = await ChatsService.getMyChats({ query });
+      throwIfReadFailed(res, 'Chats');
       const dto = unwrapEnvelope<ChatListResponseDto>(res.data);
       return dto ? this.mapper.toOwnList(dto) : emptyChatList(query);
     });

@@ -24,7 +24,7 @@ async function refresh() {
 
 // Not waited for (RANCH-40): the page is on screen at once and the header
 // below appears when the base has arrived.
-const { status: loadStatus } = useAsyncData(
+const { status: loadStatus, refresh: reload } = useAsyncData(
   `admin-knowledge-${knowledgeId.value}`,
   async () => {
     await refresh();
@@ -52,8 +52,20 @@ const outstanding = computed<'running' | 'processing' | 'none'>(() => {
   return k.processingCount > 0 ? 'processing' : 'none';
 });
 
+// For the poll and for the parts of the page that ask for a refresh after
+// their own action: a refresh that fails keeps the base that is shown
+// (RANCH-40). A failed read used to come back as "nothing" and took the
+// header off the page.
+async function refreshQuietly(): Promise<void> {
+  try {
+    await refresh();
+  } catch (err) {
+    console.warn('[knowledge] refresh failed', err);
+  }
+}
+
 const { pause, resume } = useIntervalFn(
-  refresh,
+  refreshQuietly,
   computed(() =>
     outstanding.value === 'running' ? POLL_RUNNING_MS : POLL_PROCESSING_MS,
   ),
@@ -225,7 +237,7 @@ const queuedCount = computed(() => {
 });
 
 provide('knowledge-current', current);
-provide('knowledge-refresh', refresh);
+provide('knowledge-refresh', refreshQuietly);
 </script>
 
 <template>
@@ -238,6 +250,11 @@ provide('knowledge-refresh', refresh);
     </NuxtLink>
 
     <LoadingRecord v-if="part.state === 'loading'" :cards="0" />
+    <LoadingFailed
+      v-else-if="part.state === 'failed'"
+      what="This knowledge base"
+      @retry="reload()"
+    />
     <div v-else-if="current" class="flex items-start justify-between gap-4">
       <div class="min-w-0 flex-1">
         <h1 class="text-2xl font-semibold truncate">{{ current.name }}</h1>

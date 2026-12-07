@@ -1,6 +1,7 @@
 import { McpServersService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { IMcpServerGateway } from '../domain/mcpServer.gateway';
 import type {
   ICreateMcpServerData,
@@ -16,6 +17,7 @@ export class McpServerGateway extends BaseGateway implements IMcpServerGateway {
   findAll(): Promise<IMcpServerData[]> {
     return this.execute(async () => {
       const res = await McpServersService.mcpServerControllerFindAll();
+      throwIfReadFailed(res, 'MCP servers');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }
@@ -41,6 +43,7 @@ export class McpServerGateway extends BaseGateway implements IMcpServerGateway {
       const res = await McpServersService.mcpServerControllerFindById({
         path: { id },
       });
+      throwIfReadFailed(res, 'This MCP server', { allowNotFound: true });
       return this.mapper.toEntity(unwrapEnvelope(res.data));
     });
   }

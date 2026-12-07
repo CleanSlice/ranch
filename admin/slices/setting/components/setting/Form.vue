@@ -56,7 +56,9 @@ const loadKey = `admin-settings-${props.fields
   .join(',')}`;
 // Not waited for (RANCH-40): the form is on screen at once. The fields take
 // the saved values when the answer arrives, see below.
-const { status } = useAsyncData(loadKey, () => settingStore.fetchAll(), { lazy: true });
+const { status, refresh: reload } = useAsyncData(loadKey, () => settingStore.fetchAll(), {
+  lazy: true,
+});
 // The saved values are known once the request has answered, or when the store
 // already holds settings from another page of this session.
 const loaded = computed(
@@ -385,7 +387,20 @@ async function onSaveAndContinue() {
       >
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
-      <span v-if="!loaded" class="text-xs text-muted-foreground" data-settings-loading>
+      <!-- The saved values did not arrive: said, with a way to ask again.
+           Save stays off, because what it sends is worked out against them. -->
+      <span
+        v-if="!loaded && status === 'error'"
+        role="alert"
+        class="flex items-center gap-2 text-xs text-destructive"
+        data-load-state="failed"
+      >
+        The saved values could not be loaded.
+        <button type="button" class="font-medium underline underline-offset-2" @click="reload()">
+          Try again
+        </button>
+      </span>
+      <span v-else-if="!loaded" class="text-xs text-muted-foreground" data-settings-loading>
         Loading saved values…
       </span>
       <span v-else-if="savedAt" class="text-xs text-muted-foreground" data-saved-at>

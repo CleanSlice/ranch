@@ -11,7 +11,7 @@ const errorMessage = ref<string | null>(null);
 
 // Not waited for (RANCH-40): the page is on screen at once. The form below is
 // mounted when the credential has arrived and takes its values then.
-const { data: credential, status } = useAsyncData(
+const { data: credential, status, refresh: reload } = useAsyncData(
   `admin-llm-${props.id}-edit`,
   () => llmStore.fetchById(props.id),
   { lazy: true },
@@ -47,6 +47,12 @@ function onCancel() {
     <PageBreadcrumbs :items="[{ label: 'LLMs', to: '/llms' }, { label: credential ? `${credential.provider} · ${credential.model}` : '…' }]" />
 
     <LoadingForm v-if="part.state === 'loading'" :fields="6" />
+
+    <LoadingFailed
+      v-else-if="part.state === 'failed'"
+      what="This credential"
+      @retry="reload()"
+    />
 
     <template v-else-if="credential">
       <div>

@@ -64,10 +64,19 @@ async function onRemove() {
       <Button @click="createOpen = true">New API key</Button>
     </div>
 
+    <LoadingFailed
+      v-if="part.refreshFailed"
+      quiet
+      :busy="status === 'pending'"
+      @retry="refresh()"
+    />
+
     <LoadingTable
       v-if="part.state === 'loading'"
       :columns="['Name', 'Key', 'Scopes', 'Last used', 'Expires', 'Created', 'Actions']"
     />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="API keys" @retry="refresh()" />
 
     <ApiKeyList
       v-else

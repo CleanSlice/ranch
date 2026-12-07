@@ -45,7 +45,7 @@ const confirmStore = useConfirmStore();
 // loading state and is not waited for (RANCH-40), so a template the store
 // already holds is on screen at once.
 const template = computed(() => templateStore.byId(props.id));
-const { status } = useAsyncData(
+const { status, refresh: reload } = useAsyncData(
   `admin-template-${props.id}`,
   () => templateStore.fetchById(props.id),
   { lazy: true },
@@ -372,6 +372,8 @@ async function onRemove() {
       <Skeleton class="h-10 w-full" />
       <Skeleton class="h-64 w-full rounded-[14px]" />
     </div>
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="This template" @retry="reload()" />
 
     <template v-else-if="template">
       <div class="flex flex-wrap items-start gap-4">

@@ -2,6 +2,8 @@
 
 `transitions.mjs` walks every page of the admin console in a real browser and times each page change. It is how the feature is accepted, and how a later regression is seen. `shots.mjs` photographs every page at 1440 px and 390 px, while it loads and once it has, and fails on a console error, a failed request or a page wider than its viewport. Reports and pictures go to `E2E_OUT` (default: the system temp directory), never into the repository.
 
+`failures.mjs` makes the request a page lives on fail (answered 500 in the browser) on five lists and two edit pages, and checks that the page says it could not be loaded with a "Try again", does not read as empty or "not found", leaves the menu working, and fills in on a retry; that a refresh failing behind rows already shown keeps the rows and says so in one line; and that a second click 100 ms after the first wins.
+
 What follows is about `transitions.mjs`.
 
 | Round | What it proves |
@@ -56,4 +58,4 @@ Every address the console links to from its menu and from the settings page, rea
 - Agents, templates, skills, MCP servers, conversations and evaluations are not made by the script, so those lists are timed empty and their detail pages are not visited. An empty list still waits for its answer, which is what is timed, but a detail page that draws a large record is not exercised here.
 - The local cluster starts no agent pod (`WORKFLOW_PROVIDER=mock`), so an agent's workspace is not walked with a live agent.
 - The timings are of one machine with the API beside the browser. The last round's request times say which answers are slow relative to the others, not what they take on a deployed install.
-- A quick second click and a failed request (pass 3 of the contract) are not in the script yet.
+- `failures.mjs` fails seven pages, not every page. The others have the same `LoadingFailed` and the same check in their gateway, and were not each made to fail in a browser.

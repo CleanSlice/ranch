@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { devTerminal, installCommand, localAddresses, LOCAL_PORTS } from './installSetup';
+import { devTerminal, installCommand, localAddresses, LOCAL_PORTS, quickStartCommand } from './installSetup';
 
 describe('installSetup', () => {
   test('installs the CLI globally with either package manager', () => {
@@ -28,5 +28,12 @@ describe('installSetup', () => {
 
   test('starts with the command the reader typed', () => {
     expect(devTerminal()[0]).toEqual({ text: '$ ranch dev', tone: 'prompt' });
+  });
+});
+
+describe('the one line on the landing', () => {
+  test('installs the CLI globally and starts Ranch, with either package manager', () => {
+    expect(quickStartCommand('bun')).toBe('bun add -g @cleanslice/ranch && ranch dev');
+    expect(quickStartCommand('npm')).toBe('npm install -g @cleanslice/ranch && ranch dev');
   });
 });

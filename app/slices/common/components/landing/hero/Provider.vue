@@ -1,82 +1,6 @@
-<template>
-  <section class="land-hero" :aria-label="$t('hero.region')">
-    <LandingHeroAtmosphere />
-
-    <div class="land-hero__inner land-wrap">
-      <div class="land-hero__copy">
-        <p
-          class="land-eyebrow land-hero__eyebrow land-enter"
-          style="--enter-delay: 100ms; --enter-dur: 700ms"
-        >
-          <span class="land-hero__pulse" aria-hidden="true" />
-          {{ $t('hero.eyebrow') }}
-        </p>
-
-        <h1 class="land-hero__title land-ink">
-          <!-- No entrance animation on the headline or the lede: they are the
-               page's largest text and must be on screen at first paint, not
-               fade in behind the brand mark (LCP stays the hero, FR-007). -->
-          <span class="land-hero__line">
-            {{ $t('hero.title_line1') }}
-          </span>
-          <span class="land-hero__line">
-            {{ $t('hero.title_line2') }}
-          </span>
-        </h1>
-
-        <p class="land-lede land-hero__lede">
-          {{ $t('hero.lede') }}
-        </p>
-
-        <div class="land-hero__cta land-enter" style="--enter-delay: 500ms">
-          <NuxtLink
-            v-if="authStore.isAuthenticated"
-            to="/agents"
-            class="land-btn land-btn--primary"
-          >
-            {{ $t('hero.cta_console') }}
-            <Icon name="arrow-right" :size="16" class="land-arrow" />
-          </NuxtLink>
-          <!-- A faint light sweeps the rim of the primary pill every few seconds;
-               it stays a NuxtLink with the same classes (effects #6). -->
-          <ShimmerButton v-else :as="NuxtLink" :to="startRoute" class="land-btn land-btn--primary" background="var(--land-text)">
-            {{ $t('hero.cta_start') }}
-            <Icon name="arrow-right" :size="16" class="land-arrow" />
-          </ShimmerButton>
-          <a href="#platform" class="land-btn land-btn--ghost" @click="scrollTo('platform', $event)">
-            {{ $t('hero.cta_platform') }}
-          </a>
-        </div>
-      </div>
-
-      <div ref="stageWrapEl" class="land-hero__stage land-enter land-enter--stage" style="--enter-delay: 620ms; --enter-dur: 1000ms">
-        <!-- A beam of light falls from above the headline into the demo panel
-             and pools along its top edge; short sparks run down its last
-             stretch, one landing every 1.2 s. It sits behind the copy and the panel, holds
-             while the hero is off screen and is still under reduced motion. -->
-        <span class="land-hero__beam land-fx" aria-hidden="true">
-          <span class="land-hero__beam-haze" />
-          <span class="land-hero__beam-glow" />
-          <span class="land-hero__beam-core" />
-          <span v-for="i in 2" :key="i" class="land-hero__beam-spark" :style="{ '--i': i - 1 }" />
-          <span class="land-hero__beam-pool" />
-        </span>
-        <LandingHeroStage :agent="featured" :origin="origin" />
-      </div>
-
-      <ol class="land-hero__strip land-enter" style="--enter-delay: 800ms">
-        <li v-for="(step, i) in strip" :key="step">
-          <span class="land-num" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
-          {{ $t(step) }}
-        </li>
-      </ol>
-    </div>
-  </section>
-</template>
-
 <script setup lang="ts">
 import type { IAgentData } from '#agent/stores/agent';
-import { NuxtLink } from '#components';
+import { repoLink } from '#common/utils/githubStars';
 
 const agentStore = useAgentStore();
 const authStore = useAuthStore();
@@ -124,14 +48,7 @@ const available = computed<IAgentData[]>(() =>
 );
 const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
 
-const { enabled: registrationEnabled, refresh: refreshRegistration } =
-  useRegistrationEnabled();
-if (!authStore.isAuthenticated) {
-  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
-}
-const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
-
-const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_interact'];
+const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
 
 function scrollTo(id: string, event: MouseEvent) {
   const target = document.getElementById(id);
@@ -142,6 +59,105 @@ function scrollTo(id: string, event: MouseEvent) {
   history.replaceState(null, '', `#${id}`);
 }
 </script>
+
+<template>
+  <section class="land-hero" :aria-label="$t('hero.region')">
+    <LandingHeroAtmosphere />
+
+    <div class="land-hero__inner land-wrap">
+      <div class="land-hero__copy">
+        <p
+          class="land-eyebrow land-hero__eyebrow land-enter"
+          style="--enter-delay: 100ms; --enter-dur: 700ms"
+        >
+          <span class="land-hero__pulse" aria-hidden="true" />
+          {{ $t('hero.eyebrow') }}
+        </p>
+
+        <h1 class="land-hero__title land-ink">
+          <!-- No entrance animation on the headline or the lede: they are the
+               page's largest text and must be on screen at first paint, not
+               fade in behind the brand mark (LCP stays the hero, FR-007). -->
+          <span class="land-hero__line">
+            {{ $t('hero.title_line1') }}
+          </span>
+          <span class="land-hero__line">
+            {{ $t('hero.title_line2') }}
+          </span>
+        </h1>
+
+        <p class="land-lede land-hero__lede">
+          {{ $t('hero.lede') }}
+        </p>
+
+        <div class="land-hero__cta land-enter" style="--enter-delay: 500ms">
+          <NuxtLink
+            v-if="authStore.isAuthenticated"
+            to="/agents"
+            class="land-btn land-btn--primary"
+          >
+            {{ $t('hero.cta_console') }}
+            <Icon name="arrow-right" :size="16" class="land-arrow" />
+          </NuxtLink>
+          <!-- For a visitor the first action is the repository: a star is what
+               the page is for (RANCH-14). A faint light sweeps the rim of the
+               pill every few seconds, as it did on the button it replaces. -->
+          <ShimmerButton
+            v-else
+            as="a"
+            :href="repoLink('hero')"
+            target="_blank"
+            rel="noopener"
+            class="land-btn land-btn--primary"
+            background="var(--land-text)"
+          >
+            <Icon name="star" :size="16" />
+            {{ $t('hero.cta_star') }}
+            <LandingGithubCount />
+          </ShimmerButton>
+          <a
+            v-if="authStore.isAuthenticated"
+            :href="repoLink('hero')"
+            target="_blank"
+            rel="noopener"
+            class="land-btn land-btn--ghost"
+          >
+            <Icon name="star" :size="16" />
+            {{ $t('hero.cta_star') }}
+            <LandingGithubCount />
+          </a>
+          <a v-else href="#demo" class="land-btn land-btn--ghost" @click="scrollTo('demo', $event)">
+            {{ $t('hero.cta_demo') }}
+          </a>
+        </div>
+
+        <LandingHeroCommand class="land-enter" style="--enter-delay: 560ms" />
+      </div>
+
+      <div id="demo" ref="stageWrapEl" class="land-hero__stage land-enter land-enter--stage" style="--enter-delay: 620ms; --enter-dur: 1000ms">
+        <!-- A beam of light falls from above the headline into the demo panel
+             and pools along its top edge; short sparks run down its last
+             stretch, one landing every 1.2 s. It sits behind the copy and the panel, holds
+             while the hero is off screen and is still under reduced motion. -->
+        <span class="land-hero__beam land-fx" aria-hidden="true">
+          <span class="land-hero__beam-haze" />
+          <span class="land-hero__beam-glow" />
+          <span class="land-hero__beam-core" />
+          <span v-for="i in 2" :key="i" class="land-hero__beam-spark" :style="{ '--i': i - 1 }" />
+          <span class="land-hero__beam-pool" />
+        </span>
+        <LandingHeroStage :agent="featured" :origin="origin" />
+      </div>
+
+      <ol class="land-hero__strip land-enter" style="--enter-delay: 800ms">
+        <li v-for="(step, i) in strip" :key="step">
+          <span class="land-num" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</span>
+          {{ $t(step) }}
+        </li>
+      </ol>
+    </div>
+  </section>
+</template>
 
 <style scoped>
 .land-hero {
@@ -170,6 +186,9 @@ function scrollTo(id: string, event: MouseEvent) {
   align-items: center;
   text-align: center;
   gap: 1.5rem;
+  /* A definite width: the install command below the buttons does not wrap,
+     and without it the column grew to that line and past a phone screen. */
+  width: 100%;
   max-width: 74rem;
 }
 .land-hero__eyebrow {
@@ -202,7 +221,7 @@ function scrollTo(id: string, event: MouseEvent) {
   /* Unbounded is about a third wider than Geist, so the size comes down to
      keep the second line on one row at 1440 (FR-007). */
   font-family: var(--land-display);
-  font-size: clamp(1.9rem, 0.75rem + 3.5vw, 3.3rem);
+  font-size: clamp(1.85rem, 0.6rem + 3.2vw, 3.3rem);
   line-height: 1.04;
   letter-spacing: -0.025em;
   font-weight: 700;
@@ -211,6 +230,12 @@ function scrollTo(id: string, event: MouseEvent) {
 }
 .land-hero__line {
   display: block;
+}
+/* Russian runs about a third longer than English for the same sentence, and
+   each line of the headline has to stay one row on a desktop (FR-007). The
+   page sets `lang` on <html>, so the smaller size follows the language. */
+.land-hero__title:lang(ru) {
+  font-size: clamp(1.7rem, 0.55rem + 2.9vw, 2.75rem);
 }
 .land-hero__lede {
   text-align: center;
@@ -232,7 +257,10 @@ function scrollTo(id: string, event: MouseEvent) {
     width: 100%;
   }
 }
+/* The demo panel is a scroll target ("Try the live demo"): leave room for
+   the floating header above it. */
 .land-hero__stage {
+  scroll-margin-top: 6rem;
   position: relative;
   z-index: 1;
   width: 100%;

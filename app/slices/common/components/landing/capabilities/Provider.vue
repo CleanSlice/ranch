@@ -1,3 +1,120 @@
+<script setup lang="ts">
+const { t: translate } = useI18n();
+
+// One lamp over the whole bento: the pointer position reaches every card as
+// --mx / --my and the cards' ::before / ::after paint the shared light (see
+// useGridSpotlight). Off under reduced motion and on devices without hover.
+const fx = useFxTokens();
+const rootEl = ref<HTMLElement | null>(null);
+const gridEl = ref<HTMLElement | null>(null);
+useGridSpotlight(gridEl, fx);
+useFxPause(rootEl);
+
+// The scenes' clock: one tick is 90 ms. Every value below is derived from
+// it, so nothing here owns a timer and a scene resumes where it paused.
+const { t: tick, still } = useSceneClock(rootEl);
+
+// ── Chat ──────────────────────────────────────────────────────────────
+// Two exchanges alternate. Positions on an exchange's own timeline, in ticks:
+const USER_AT = 3;
+const THINK_AT = 12;
+const STREAM_AT = 24;
+const WORD = 2; // ticks per word of the reply
+const SOURCE_AFTER = 5; // after the last word
+const HOLD = 38; // the finished exchange stays readable
+const FADE = 4; // then clears before the next one
+
+const exchanges = computed(() => [
+  {
+    user: translate('capabilities.chat_msg_user'),
+    agent: translate('capabilities.chat_msg_agent').split(' '),
+    source: translate('capabilities.chat_source_events'),
+  },
+  {
+    user: translate('capabilities.chat_msg_user2'),
+    agent: translate('capabilities.chat_msg_agent2').split(' '),
+    source: translate('capabilities.chat_source_workflow'),
+  },
+]);
+const exchangeLength = (words: number) => STREAM_AT + words * WORD + SOURCE_AFTER + HOLD + FADE;
+
+const chatAt = computed(() => {
+  const lengths = exchanges.value.map((e) => exchangeLength(e.agent.length));
+  // Reduced motion: the first exchange, complete.
+  if (still.value) return { index: 0, at: lengths[0]! - FADE - 1, length: lengths[0]! };
+  let at = tick.value % (lengths[0]! + lengths[1]!);
+  const index = at >= lengths[0]! ? 1 : 0;
+  if (index === 1) at -= lengths[0]!;
+  return { index, at, length: lengths[index]! };
+});
+const exchange = computed(() => exchanges.value[chatAt.value.index]!);
+const chatUser = computed(() => chatAt.value.at >= USER_AT);
+const chatThinking = computed(() => chatAt.value.at >= THINK_AT && chatAt.value.at < STREAM_AT);
+const chatWords = computed(() => {
+  const { at } = chatAt.value;
+  if (at < STREAM_AT) return 0;
+  return Math.min(exchange.value.agent.length, Math.floor((at - STREAM_AT) / WORD) + 1);
+});
+const chatStreaming = computed(() => chatWords.value > 0 && chatWords.value < exchange.value.agent.length);
+const chatSource = computed(() => chatAt.value.at >= STREAM_AT + exchange.value.agent.length * WORD + SOURCE_AFTER);
+const chatOut = computed(() => chatAt.value.at >= chatAt.value.length - FADE);
+
+// ── Templates ─────────────────────────────────────────────────────────
+const templates = [
+  { name: 'ranch/agent-base', tag: ':1.4', resources: '500m · 1Gi', dim: false },
+  { name: 'ranch/agent-research', tag: ':0.9', resources: '1 · 2Gi', dim: false },
+  { name: 'custom/image', tag: ':tag', resources: '…', dim: true },
+];
+const templateRow = computed(() => (still.value ? 0 : Math.floor(tick.value / 28) % templates.length));
+
+// ── Lifecycle ─────────────────────────────────────────────────────────
+// How long each phase holds, in ticks. -1 (reduced motion) lights them all.
+const phases = ['pending', 'deploying', 'running', 'stopped'] as const;
+const PHASE_TICKS = [12, 24, 46, 16];
+const PHASE_TOTAL = PHASE_TICKS.reduce((sum, n) => sum + n, 0);
+const lifePhase = computed(() => {
+  if (still.value) return -1;
+  let at = tick.value % PHASE_TOTAL;
+  for (let i = 0; i < PHASE_TICKS.length; i += 1) {
+    if (at < PHASE_TICKS[i]!) return i;
+    at -= PHASE_TICKS[i]!;
+  }
+  return 0;
+});
+
+// ── Workflow ──────────────────────────────────────────────────────────
+// Steps 0–3 light one node each, 4–6 hold the finished graph, 7 clears it.
+const dag = ['submit', 'schedule', 'pull', 'start'];
+const dagStep = computed(() => {
+  if (still.value) return dag.length;
+  const step = Math.floor(tick.value / 11) % 8;
+  return step === 7 ? -1 : step;
+});
+
+// ── Logs ──────────────────────────────────────────────────────────────
+const LOG = [
+  '[bridle] channel open',
+  '[agent] memory restored from s3',
+  '[agent] ready · listening',
+  '[chat] message received',
+  '[agent] tool call started',
+  '[agent] reply streamed',
+  '[bridle] heartbeat ok',
+  '[agent] idle · listening',
+];
+const LOG_ROWS = 3;
+const logStart = computed(() => (still.value ? 0 : Math.floor(tick.value / 15)));
+const logTail = computed(() =>
+  Array.from({ length: LOG_ROWS }, (_, k) => {
+    const id = logStart.value + k;
+    return { id, text: LOG[id % LOG.length]!, last: k === LOG_ROWS - 1 };
+  }),
+);
+
+// ── Fleet ─────────────────────────────────────────────────────────────
+const fleet = ['A', 'B', 'C'];
+</script>
+
 <template>
   <section id="platform" ref="rootEl" class="land-cap">
     <div class="land-wrap">
@@ -144,123 +261,6 @@
     </div>
   </section>
 </template>
-
-<script setup lang="ts">
-const { t: translate } = useI18n();
-
-// One lamp over the whole bento: the pointer position reaches every card as
-// --mx / --my and the cards' ::before / ::after paint the shared light (see
-// useGridSpotlight). Off under reduced motion and on devices without hover.
-const fx = useFxTokens();
-const rootEl = ref<HTMLElement | null>(null);
-const gridEl = ref<HTMLElement | null>(null);
-useGridSpotlight(gridEl, fx);
-useFxPause(rootEl);
-
-// The scenes' clock: one tick is 90 ms. Every value below is derived from
-// it, so nothing here owns a timer and a scene resumes where it paused.
-const { t: tick, still } = useSceneClock(rootEl);
-
-// ── Chat ──────────────────────────────────────────────────────────────
-// Two exchanges alternate. Positions on an exchange's own timeline, in ticks:
-const USER_AT = 3;
-const THINK_AT = 12;
-const STREAM_AT = 24;
-const WORD = 2; // ticks per word of the reply
-const SOURCE_AFTER = 5; // after the last word
-const HOLD = 38; // the finished exchange stays readable
-const FADE = 4; // then clears before the next one
-
-const exchanges = computed(() => [
-  {
-    user: translate('capabilities.chat_msg_user'),
-    agent: translate('capabilities.chat_msg_agent').split(' '),
-    source: translate('capabilities.chat_source_events'),
-  },
-  {
-    user: translate('capabilities.chat_msg_user2'),
-    agent: translate('capabilities.chat_msg_agent2').split(' '),
-    source: translate('capabilities.chat_source_workflow'),
-  },
-]);
-const exchangeLength = (words: number) => STREAM_AT + words * WORD + SOURCE_AFTER + HOLD + FADE;
-
-const chatAt = computed(() => {
-  const lengths = exchanges.value.map((e) => exchangeLength(e.agent.length));
-  // Reduced motion: the first exchange, complete.
-  if (still.value) return { index: 0, at: lengths[0]! - FADE - 1, length: lengths[0]! };
-  let at = tick.value % (lengths[0]! + lengths[1]!);
-  const index = at >= lengths[0]! ? 1 : 0;
-  if (index === 1) at -= lengths[0]!;
-  return { index, at, length: lengths[index]! };
-});
-const exchange = computed(() => exchanges.value[chatAt.value.index]!);
-const chatUser = computed(() => chatAt.value.at >= USER_AT);
-const chatThinking = computed(() => chatAt.value.at >= THINK_AT && chatAt.value.at < STREAM_AT);
-const chatWords = computed(() => {
-  const { at } = chatAt.value;
-  if (at < STREAM_AT) return 0;
-  return Math.min(exchange.value.agent.length, Math.floor((at - STREAM_AT) / WORD) + 1);
-});
-const chatStreaming = computed(() => chatWords.value > 0 && chatWords.value < exchange.value.agent.length);
-const chatSource = computed(() => chatAt.value.at >= STREAM_AT + exchange.value.agent.length * WORD + SOURCE_AFTER);
-const chatOut = computed(() => chatAt.value.at >= chatAt.value.length - FADE);
-
-// ── Templates ─────────────────────────────────────────────────────────
-const templates = [
-  { name: 'ranch/agent-base', tag: ':1.4', resources: '500m · 1Gi', dim: false },
-  { name: 'ranch/agent-research', tag: ':0.9', resources: '1 · 2Gi', dim: false },
-  { name: 'custom/image', tag: ':tag', resources: '…', dim: true },
-];
-const templateRow = computed(() => (still.value ? 0 : Math.floor(tick.value / 28) % templates.length));
-
-// ── Lifecycle ─────────────────────────────────────────────────────────
-// How long each phase holds, in ticks. -1 (reduced motion) lights them all.
-const phases = ['pending', 'deploying', 'running', 'stopped'] as const;
-const PHASE_TICKS = [12, 24, 46, 16];
-const PHASE_TOTAL = PHASE_TICKS.reduce((sum, n) => sum + n, 0);
-const lifePhase = computed(() => {
-  if (still.value) return -1;
-  let at = tick.value % PHASE_TOTAL;
-  for (let i = 0; i < PHASE_TICKS.length; i += 1) {
-    if (at < PHASE_TICKS[i]!) return i;
-    at -= PHASE_TICKS[i]!;
-  }
-  return 0;
-});
-
-// ── Workflow ──────────────────────────────────────────────────────────
-// Steps 0–3 light one node each, 4–6 hold the finished graph, 7 clears it.
-const dag = ['submit', 'schedule', 'pull', 'start'];
-const dagStep = computed(() => {
-  if (still.value) return dag.length;
-  const step = Math.floor(tick.value / 11) % 8;
-  return step === 7 ? -1 : step;
-});
-
-// ── Logs ──────────────────────────────────────────────────────────────
-const LOG = [
-  '[bridle] channel open',
-  '[agent] memory restored from s3',
-  '[agent] ready · listening',
-  '[chat] message received',
-  '[agent] tool call started',
-  '[agent] reply streamed',
-  '[bridle] heartbeat ok',
-  '[agent] idle · listening',
-];
-const LOG_ROWS = 3;
-const logStart = computed(() => (still.value ? 0 : Math.floor(tick.value / 15)));
-const logTail = computed(() =>
-  Array.from({ length: LOG_ROWS }, (_, k) => {
-    const id = logStart.value + k;
-    return { id, text: LOG[id % LOG.length]!, last: k === LOG_ROWS - 1 };
-  }),
-);
-
-// ── Fleet ─────────────────────────────────────────────────────────────
-const fleet = ['A', 'B', 'C'];
-</script>
 
 <style scoped>
 .land-cap {

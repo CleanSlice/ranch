@@ -1,3 +1,9 @@
+<script setup lang="ts">
+import { devTerminal } from '#common/utils/installSetup';
+
+const lines = devTerminal();
+</script>
+
 <template>
   <!-- Real text, not a picture: it can be read, selected and translated by
        the browser. The lines come from installSetup (the CLI's own strings). -->
@@ -15,12 +21,6 @@
     ><span class="land-term__text">{{ line.text }}</span><span v-if="line.mark" class="land-term__tag">{{ $t(`install.address_${line.mark}`) }}</span></span></code></pre>
   </figure>
 </template>
-
-<script setup lang="ts">
-import { devTerminal } from '#common/utils/installSetup';
-
-const lines = devTerminal();
-</script>
 
 <style scoped>
 .land-term {

@@ -1,3 +1,33 @@
+<script setup lang="ts">
+import type { IAgentData } from '#agent/stores/agent';
+
+const props = defineProps<{
+  agent: IAgentData | null;
+  origin: string;
+}>();
+
+const { t, te } = useI18n();
+
+// Effect settings from the landing tokens; the border beam pauses while the
+// hero is off screen or the tab is hidden.
+const fx = useFxTokens();
+const fxRoot = ref<HTMLElement | null>(null);
+useFxPause(fxRoot);
+
+const initial = computed(() => (props.agent?.name ?? 'R').trim().charAt(0).toUpperCase());
+
+// Status vocabulary is the console's (`status.*` keys live in the agent slice).
+const status = computed(() => props.agent?.status ?? 'running');
+const statusLabel = computed(() => {
+  const key = `status.${status.value}`;
+  return te(key) ? t(key) : status.value;
+});
+
+// Questions any agent of a Ranch can answer. They are the page's own copy
+// until an agent can carry its own.
+const starters = ['stage.starter_can', 'stage.starter_run', 'stage.starter_where'];
+</script>
+
 <template>
   <div ref="fxRoot" class="land-stage">
     <div class="land-stage__glow" aria-hidden="true" />
@@ -70,36 +100,6 @@
     </p>
   </div>
 </template>
-
-<script setup lang="ts">
-import type { IAgentData } from '#agent/stores/agent';
-
-const props = defineProps<{
-  agent: IAgentData | null;
-  origin: string;
-}>();
-
-const { t, te } = useI18n();
-
-// Effect settings from the landing tokens; the border beam pauses while the
-// hero is off screen or the tab is hidden.
-const fx = useFxTokens();
-const fxRoot = ref<HTMLElement | null>(null);
-useFxPause(fxRoot);
-
-const initial = computed(() => (props.agent?.name ?? 'R').trim().charAt(0).toUpperCase());
-
-// Status vocabulary is the console's (`status.*` keys live in the agent slice).
-const status = computed(() => props.agent?.status ?? 'running');
-const statusLabel = computed(() => {
-  const key = `status.${status.value}`;
-  return te(key) ? t(key) : status.value;
-});
-
-// Questions any agent of a Ranch can answer. They are the page's own copy
-// until an agent can carry its own.
-const starters = ['stage.starter_can', 'stage.starter_run', 'stage.starter_where'];
-</script>
 
 <style scoped>
 .land-stage {

@@ -1,3 +1,28 @@
+<script setup lang="ts">
+import { installCommand, type PackageManager } from '#common/utils/installSetup';
+
+const managers: PackageManager[] = ['bun', 'npm'];
+const pm = ref<PackageManager>('bun');
+const command = computed(() => installCommand(pm.value));
+
+const copied = ref(false);
+let timer: ReturnType<typeof setTimeout> | null = null;
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(command.value);
+  } catch {
+    // No clipboard (insecure origin, denied permission): the line stays selectable.
+    return;
+  }
+  copied.value = true;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => (copied.value = false), 2000);
+}
+onBeforeUnmount(() => {
+  if (timer) clearTimeout(timer);
+});
+</script>
+
 <template>
   <div class="land-cmd land-card">
     <div class="land-cmd__bar">
@@ -24,31 +49,6 @@
     <span class="land-cmd__sr" aria-live="polite">{{ copied ? $t('install.copied') : '' }}</span>
   </div>
 </template>
-
-<script setup lang="ts">
-import { installCommand, type PackageManager } from '#common/utils/installSetup';
-
-const managers: PackageManager[] = ['bun', 'npm'];
-const pm = ref<PackageManager>('bun');
-const command = computed(() => installCommand(pm.value));
-
-const copied = ref(false);
-let timer: ReturnType<typeof setTimeout> | null = null;
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(command.value);
-  } catch {
-    // No clipboard (insecure origin, denied permission): the line stays selectable.
-    return;
-  }
-  copied.value = true;
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => (copied.value = false), 2000);
-}
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer);
-});
-</script>
 
 <style scoped>
 .land-cmd {

@@ -76,7 +76,7 @@ describe('scanTranscript', () => {
   it('counts roles other than user as assistant-side text', () => {
     // read() surfaces user + assistant by default; anything else that slips
     // through still has to be seen, not silently ignored.
-    const scan = scanTranscript([msg('summary', 'Клиент спрашивал про CX-5')]);
+    const scan = scanTranscript([msg('summary', 'Клиент спрашивал про DX-5')]);
 
     expect(scan.hit).toBe(true);
     expect(scan.assistantChars).toBe(18);

@@ -15,7 +15,7 @@ import {
 } from './knowledgeContext';
 
 const QUERY =
-  'For the Mazda3 hatchback what trim levels come with adaptive headlights?';
+  'For the Marlo3 hatchback what trim levels come with adaptive headlights?';
 
 /**
  * A chunk the size the reference base produces (~4 600 chars), with one
@@ -34,7 +34,7 @@ function chunk(n: number, chars = 4_600): string {
 function block(texts: string[], facts: string[] = []): IContextBlock {
   return {
     knowledge_id: 'k1',
-    knowledge_name: 'Mazda',
+    knowledge_name: 'Client-1',
     complete: true,
     passages: texts.map((text, i) => ({
       source: `doc-${i + 1}.pdf`,
@@ -54,8 +54,8 @@ const bodyOf = (text: string): string =>
   text.replace(BEFORE, '').replace(AFTER, '');
 
 // CLEAN-194: the passage whose source spells the model and the year the
-// person asked about goes first, so the budget keeps it. Seen on mai-dev,
-// 2026-10-29: "2026 Mazda3 fuel tank" came back led by a 2023 order guide
+// person asked about goes first, so the budget keeps it. Seen on client-1-dev,
+// 2026-10-29: "2026 Marlo3 fuel tank" came back led by a 2023 order guide
 // and a test-results file, and the 26MY spec deck chunk was among the ones
 // dropped at the budget.
 describe('rankBySourceAffinity', () => {
@@ -69,36 +69,36 @@ describe('rankBySourceAffinity', () => {
       order(
         [
           'Genius_Test_Results_RAG.md',
-          '2023 Mazda3 Order Guide 2022-10-20.md',
-          '2021 Mazda6 Order Guide 2020-11-16 (1).md',
-          '26my-mazda3-spec-deck-final-effective-06122026 - Specifications.csv',
+          '2023 Marlo3 Order Guide 2022-10-20.md',
+          '2021 Marlo6 Order Guide 2020-11-16 (1).md',
+          '26my-marlo3-spec-deck-final-effective-06122026 - Specifications.csv',
         ],
-        'What is the fuel tank capacity of the 2026 Mazda3?',
+        'What is the fuel tank capacity of the 2026 Marlo3?',
       ),
     ).toEqual([
-      '26my-mazda3-spec-deck-final-effective-06122026 - Specifications.csv',
-      '2023 Mazda3 Order Guide 2022-10-20.md',
+      '26my-marlo3-spec-deck-final-effective-06122026 - Specifications.csv',
+      '2023 Marlo3 Order Guide 2022-10-20.md',
       'Genius_Test_Results_RAG.md',
-      '2021 Mazda6 Order Guide 2020-11-16 (1).md',
+      '2021 Marlo6 Order Guide 2020-11-16 (1).md',
     ]);
   });
 
-  test('a year is matched in both spellings, and CX-30 as file names spell it', () => {
-    expect(nameTokens('26MY CX-30 trims', true)).toEqual(
-      new Set(['26my', '2026', 'cx30', 'trims']),
+  test('a year is matched in both spellings, and DX-30 as file names spell it', () => {
+    expect(nameTokens('26MY DX-30 trims', true)).toEqual(
+      new Set(['26my', '2026', 'dx30', 'trims']),
     );
     expect(
       order(
-        ['2023 CX-30 Order Guide.md', '26my-cx-30-spec-deck-final.md'],
-        'What trims does the 2026 Mazda CX-30 come in?',
+        ['2023 DX-30 Order Guide.md', '26my-dx-30-spec-deck-final.md'],
+        'What trims does the 2026 Client-1 DX-30 come in?',
       ),
-    ).toEqual(['26my-cx-30-spec-deck-final.md', '2023 CX-30 Order Guide.md']);
+    ).toEqual(['26my-dx-30-spec-deck-final.md', '2023 DX-30 Order Guide.md']);
     expect(
       order(
-        ['2026_CX30_sch_maint.md', 'cx-30-26my-order-form.md'],
-        '26MY CX-30 order form',
+        ['2026_DX30_sch_maint.md', 'dx-30-26my-order-form.md'],
+        '26MY DX-30 order form',
       ),
-    ).toEqual(['cx-30-26my-order-form.md', '2026_CX30_sch_maint.md']);
+    ).toEqual(['dx-30-26my-order-form.md', '2026_DX30_sch_maint.md']);
   });
 
   test('a question that names no model or year keeps the retrieval order', () => {
@@ -109,10 +109,10 @@ describe('rankBySourceAffinity', () => {
   test('ties keep the retrieval order', () => {
     expect(
       order(
-        ['2023 Mazda3 Order Guide.md', '2022 Mazda3 Order Guide.md'],
-        'Mazda3 wheels',
+        ['2023 Marlo3 Order Guide.md', '2022 Marlo3 Order Guide.md'],
+        'Marlo3 wheels',
       ),
-    ).toEqual(['2023 Mazda3 Order Guide.md', '2022 Mazda3 Order Guide.md']);
+    ).toEqual(['2023 Marlo3 Order Guide.md', '2022 Marlo3 Order Guide.md']);
   });
 });
 
@@ -127,13 +127,13 @@ describe('fitContextToBudget ranks before it fits (CLEAN-194)', () => {
           text: chunk(1),
         },
         {
-          source: '2023 Mazda3 Order Guide 2022-10-20.md',
+          source: '2023 Marlo3 Order Guide 2022-10-20.md',
           source_id: 's2',
           text: chunk(2),
         },
         {
           source:
-            '26my-mazda3-spec-deck-final-effective-06122026 - Specifications.csv',
+            '26my-marlo3-spec-deck-final-effective-06122026 - Specifications.csv',
           source_id: 's3',
           text: chunk(3),
         },
@@ -141,11 +141,11 @@ describe('fitContextToBudget ranks before it fits (CLEAN-194)', () => {
     };
     const { block: out } = fitContextToBudget(
       b,
-      'What is the fuel tank capacity of the 2026 Mazda3?',
+      'What is the fuel tank capacity of the 2026 Marlo3?',
       TOOL_RESULT_BUDGET_CHARS,
     );
     expect(out.passages[0].source).toBe(
-      '26my-mazda3-spec-deck-final-effective-06122026 - Specifications.csv',
+      '26my-marlo3-spec-deck-final-effective-06122026 - Specifications.csv',
     );
     expect(out.passages[0].text).toBe(chunk(3));
     expect(out.passages[0].cut).toBeUndefined();
@@ -290,7 +290,7 @@ describe('fitContextToBudget', () => {
         id: `source-${n}`,
         name: `doc-${n}.pdf`,
         knowledgeId: 'k1',
-        knowledgeName: 'Mazda',
+        knowledgeName: 'Client-1',
       })),
     });
     expect(out.omitted_passages).toBeUndefined();

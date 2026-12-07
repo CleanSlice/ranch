@@ -54,7 +54,7 @@ Seed a few skills if the library is empty (New skill or Import from GitHub).
 4. **US4 — widths**: devtools device toolbar at 1440 / 1280 (column, sticky, own scroll), 1024 / 768 (drawer `min(420px, 90vw)`, Esc / backdrop / × / Back close it, focus returns to the row), 390 (cards, ⋯ menu 44×44, bottom sheet with handle closable by swipe/button, 2×2 summary, chips scroll, sort select, Reorder button → handles + pinned Cancel / Save order). At every width `document.documentElement.scrollWidth === clientWidth`; with the panel open the list is ≥ 560 px. Enable "Emulate prefers-reduced-motion" → no slide animations.
 5. **US5 — delete**: select a skill in two templates → Delete → `Delete <slug>? It is removed from A and B.` → Keep leaves it; Delete removes it and selects the neighbour; the templates page no longer lists it. Delete the only skill → empty state with New skill / Import from GitHub.
 6. **States**: throttle network → skeletons (summary + 6 rows); block `GET /skills` → error + Retry; search gibberish → `No skills match` + Clear search and filters.
-7. **Agent tools**: in the Rancher chat Tools panel, topic Skills lists `reorder_skills`; "Put mazda-year-resolution first" reorders the library and the page shows it after refresh; "Set the group of alm-api to API" uses `update_skill` with `group`. Confirm no agent restarted and no template changed.
+7. **Agent tools**: in the Rancher chat Tools panel, topic Skills lists `reorder_skills`; "Put client-1-year-resolution first" reorders the library and the page shows it after refresh; "Set the group of alm-api to API" uses `update_skill` with `group`. Confirm no agent restarted and no template changed.
 
 ## E2E scripts
 

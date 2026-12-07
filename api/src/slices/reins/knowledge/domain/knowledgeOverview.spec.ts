@@ -7,7 +7,7 @@ import { IKnowledgeConfigGateway } from '../../config/domain/knowledgeConfig.gat
 
 function makeService(exists: boolean): KnowledgeService {
   const gateway = {
-    findById: jest.fn(async () => (exists ? { id: 'k1', name: 'Mazda' } : null)),
+    findById: jest.fn(async () => (exists ? { id: 'k1', name: 'Client-1' } : null)),
   } as unknown as IKnowledgeGateway;
   const sources = {
     countByKnowledgeIds: jest.fn(async () =>

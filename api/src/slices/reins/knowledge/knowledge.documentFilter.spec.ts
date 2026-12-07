@@ -19,8 +19,8 @@ const AFS_ROW =
 const OTHER_ROW = 'Adaptive headlights (AFS) standard on Premium (23MY)';
 
 const HATCHBACK_SHEET =
-  '26my-mazda3-spec-deck-final-effective-06122026 - Equipment and Features - Hatchback.csv';
-const OLD_GUIDE = '2023 Mazda3 Order Guide 2022-10-20.md';
+  '26my-marlo3-spec-deck-final-effective-06122026 - Equipment and Features - Hatchback.csv';
+const OLD_GUIDE = '2023 Marlo3 Order Guide 2022-10-20.md';
 
 function source(name: string, lightragDocId: string | null): ISourceData {
   return {
@@ -56,7 +56,7 @@ function makeHarness(
   const gateway = {
     findById: jest.fn(async (id: string) => ({
       id,
-      name: 'Mazda',
+      name: 'Client-1',
       migrationState: 'done',
       instanceState: 'ready',
     })),
@@ -119,7 +119,7 @@ describe('KnowledgeService.retrieveContext — the document filter (CLEAN-203)',
     const { service, retrieve } = makeHarness(sources, chunks);
 
     const result = await service.retrieveContext('k1', 'AFS by trim', {
-      documents: ['26MY Mazda3 Equipment and Features Hatchback'],
+      documents: ['26MY Marlo3 Equipment and Features Hatchback'],
     });
 
     expect(retrieve).toHaveBeenCalledWith('k1', 'AFS by trim', undefined, [
@@ -139,7 +139,7 @@ describe('KnowledgeService.retrieveContext — the document filter (CLEAN-203)',
 
     await service.retrieveContext('k1', 'q', { documents: [HATCHBACK_SHEET] });
     await service.retrieveContext('k1', 'q', {
-      documents: ['2023 mazda3 order guide'],
+      documents: ['2023 marlo3 order guide'],
     });
 
     expect(retrieve.mock.calls[0][3]).toEqual(['insert_hb']);
@@ -228,7 +228,7 @@ describe('KnowledgeService.retrieveContext — the document filter (CLEAN-203)',
   });
 
   it('a phrase the named document carries verbatim leads the passages even when the retrieval service returned other rows (CLEAN-211)', async () => {
-    const OM = '2026_CX70_PHEV_OM.md';
+    const OM = '2026_DX70_PHEV_OM.md';
     const DAA_TEXT =
       'The DAA operates when all of the following conditions are met and the system detects driver fatigue.';
     const UDS_TEXT =
@@ -251,7 +251,7 @@ describe('KnowledgeService.retrieveContext — the document filter (CLEAN-203)',
 
     const result = await service.retrieveContext(
       'k1',
-      'CX-70 PHEV driver attention alert unresponsive driver',
+      'DX-70 PHEV driver attention alert unresponsive driver',
       { documents: [OM] },
     );
 
@@ -267,24 +267,24 @@ describe('KnowledgeService.retrieveContext — the document filter (CLEAN-203)',
 
   it('skips a document that is not text, and stays empty when nothing is scannable', async () => {
     const pdf = {
-      ...source('26MY CX-30 Spec Deck.pdf', 'upload_pdf'),
+      ...source('26MY DX-30 Spec Deck.pdf', 'upload_pdf'),
       mimeType: 'application/pdf',
     } as ISourceData;
     const { service } = makeHarness([pdf], [], {
-      '26MY CX-30 Spec Deck.pdf': 'binary soup liftgate',
+      '26MY DX-30 Spec Deck.pdf': 'binary soup liftgate',
     });
     const sourceService = (
       service as unknown as { sources: { readContent: jest.Mock } }
     ).sources;
 
     const result = await service.retrieveContext('k1', 'liftgate', {
-      documents: ['26MY CX-30 Spec Deck'],
+      documents: ['26MY DX-30 Spec Deck'],
     });
 
     expect(sourceService.readContent).not.toHaveBeenCalled();
     expect(result.passages).toEqual([]);
     expect(result.reason).toBe('no_relevant_content');
-    expect(result.documents).toEqual(['26MY CX-30 Spec Deck.pdf']);
+    expect(result.documents).toEqual(['26MY DX-30 Spec Deck.pdf']);
   });
 
   it('leaves the unfiltered path as it was', async () => {

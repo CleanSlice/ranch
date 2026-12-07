@@ -72,12 +72,12 @@ describe('PdfParseProbe', () => {
   jest.setTimeout(60_000);
 
   it('reads the page count and the text layer of a real PDF', () => {
-    const pdf = buildPdf('BT /F1 12 Tf 20 100 Td (Hello Mazda) Tj ET');
+    const pdf = buildPdf('BT /F1 12 Tf 20 100 Td (Hello Client-1) Tj ET');
 
     const result = probeInBun(pdf);
 
     expect(result.pages).toBe(1);
-    expect(result.text).toContain('Hello Mazda');
+    expect(result.text).toContain('Hello Client-1');
     expect(result.error).toBeUndefined();
   });
 

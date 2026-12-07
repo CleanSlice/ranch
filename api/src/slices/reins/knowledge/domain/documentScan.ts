@@ -4,7 +4,7 @@ import { nameTokens, STOPWORDS } from './knowledgeContext';
  * The lines of a document that carry the words of a query (CLEAN-203).
  *
  * When the agent names the document that owns a fact and the retrieval
- * service still returns nothing — on the Mazda base a short query such as
+ * service still returns nothing — on the Client-1 base a short query such as
  * "power liftgate" falls under LightRAG's similarity threshold against a
  * 16 KB equipment sheet, while the row is right there — similarity has
  * done all it can. What is left is the document's own text and a
@@ -91,7 +91,7 @@ function cut(line: string): string {
 /**
  * The lines of a document that carry a phrase of the query verbatim
  * (CLEAN-211). Similarity ranks by the whole question: against the 2026
- * CX-70 PHEV owner's manual, "driver monitoring driver attention alert …
+ * DX-70 PHEV owner's manual, "driver monitoring driver attention alert …
  * unresponsive driver" came back as Driver Attention Alert paragraphs and
  * never the "Unresponsive Driver Support" section the manual carries
  * sixteen times, and the agent told the person the term does not exist.
@@ -102,7 +102,7 @@ function cut(line: string): string {
  * one-letter tokens breaking the pair. Each phrase the document carries
  * contributes its first lines in turn, so one phrase cannot crowd out
  * another, within its own budget so the retrieval service's passages still
- * fit. A pair carried by a large share of the lines — "cx 70" in a CX-70
+ * fit. A pair carried by a large share of the lines — "cx 70" in a DX-70
  * manual's page headers — is a name of the document, not a phrase of the
  * question, and is left out.
  */
@@ -121,7 +121,7 @@ export interface IScannedPhraseLine extends IScannedLine {
   end: number;
 }
 
-/** Lowercased words with letters and digits only; "CX-70" reads as "cx70", the way nameTokens reads it. */
+/** Lowercased words with letters and digits only; "DX-70" reads as "dx70", the way nameTokens reads it. */
 function words(text: string): string[] {
   return text
     .toLowerCase()

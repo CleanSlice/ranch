@@ -2,7 +2,7 @@
 # production (CLEAN-218, docs/operations/error-tracking.md).
 #
 # Why a workflow and not a manifest: the reporting destinations (DSNs) are
-# kept out of the repository on purpose — the Mazda fork merges this repo, and
+# kept out of the repository on purpose — the Client-1 fork merges this repo, and
 # a DSN in a file would send their failures to our tracker. They live in the
 # cluster secret `ranch-error-tracking`, and this is the one place that writes
 # it. The values come from repository secrets and are never printed.

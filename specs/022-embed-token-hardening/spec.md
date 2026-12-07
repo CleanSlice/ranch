@@ -8,16 +8,16 @@
 
 **Ticket**: [CLEAN-175](https://dreamvention.atlassian.net/browse/CLEAN-175)
 
-**Input**: User description: "Изучи папку внутри E:\code\dream\cleanslice\ranch\task\augeo_v1.1-dev-fix, посмотри что это, содержится ли там фикс или это задача которую нужно реализовать, в чем проблема и создай таску, работаем с этим, изначально дело в безопастности и токенах, возможно это с ролями связано, не уверен, нужно мне понять изначально, помоги с этим, чтобы я смог принимать решения"
+**Input**: User description: "Изучи папку внутри E:\code\dream\cleanslice\ranch\task\client-2_v1.1-dev-fix, посмотри что это, содержится ли там фикс или это задача которую нужно реализовать, в чем проблема и создай таску, работаем с этим, изначально дело в безопастности и токенах, возможно это с ролями связано, не уверен, нужно мне понять изначально, помоги с этим, чтобы я смог принимать решения"
 
 ## Background
 
-Augeo embeds the Ranch chat widget on their website and wants the agent to know
-which signed-in Augeo user (their WSLID) is talking. The agreed design is that
-Augeo's own server asks the platform for a short-lived, signed **embed token**
+Client-2 embeds the Ranch chat widget on their website and wants the agent to know
+which signed-in Client-2 user (their WSLID) is talking. The agreed design is that
+Client-2's own server asks the platform for a short-lived, signed **embed token**
 for that user, renders it into the page, and the chat hub trusts the token
 instead of anything the browser claims. The demo package and the internal
-handoff of 2026-10-26 (outside this repository, in `task/augeo_v1.1-dev-fix`)
+handoff of 2026-10-26 (outside this repository, in `task/client-2_v1.1-dev-fix`)
 describe that design and the problems that block it.
 
 The handoff is not a fix. It is a list of verified findings about the platform,
@@ -33,7 +33,7 @@ re-checked against this repository on 2026-10-26:
    July 2026 was left unmerged.
 2. **An embed token is indistinguishable from a console login.** Wherever a
    credential *is* required, the embed token satisfies it. So a visitor who
-   lifts the token out of Augeo's page can read platform settings, keys and
+   lifts the token out of Client-2's page can read platform settings, keys and
    configuration, exactly like a logged-in operator.
 3. **Any chat transcript can be read, deleted or archived by anyone** who knows
    the channel name. Only share-link channels are protected. Anonymous channels
@@ -47,10 +47,10 @@ re-checked against this repository on 2026-10-26:
    Not a leak by itself; it becomes one the moment a tool looks up personal
    data by WSLID.
 
-Finding 1 is wider than the Augeo integration and is the most severe. Finding 2
+Finding 1 is wider than the Client-2 integration and is the most severe. Finding 2
 is only dangerous because of finding 1 and because the settings area hands out
 secrets (tracked separately as CLEAN-141). Findings 3 and 4 are specific to
-identified chat users and block the Augeo rollout on their own.
+identified chat users and block the Client-2 rollout on their own.
 
 ## Scope
 
@@ -73,13 +73,13 @@ identified chat users and block the Augeo rollout on their own.
 - Putting the verified identity into the agent's context so it can answer
   "who am I" from the token and ignore identity claims in page-supplied text
   (finding 5). **Decided 2026-10-26: a follow-up ticket** (it touches the agent
-  runtime in another repository). Augeo is not told "identification works"
+  runtime in another repository). Client-2 is not told "identification works"
   until that follow-up lands.
 - Refreshing an expired embed token on reconnect in the widget SDK (today the
   visitor silently continues anonymously; a one-hour token lifetime is the
   agreed workaround).
 - Operational follow-ups from the handoff: revoking the demo key minted on the
-  development instance, issuing one key per environment to Augeo, confirming
+  development instance, issuing one key per environment to Client-2, confirming
   the production agent and its allowed origins.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -119,12 +119,12 @@ them still work; confirm the console still logs in, refreshes and logs out.
 
 ### User Story 2 - An embed token only opens the chat (Priority: P1)
 
-An Augeo visitor holds an embed token (they can always read it out of the page).
+An Client-2 visitor holds an embed token (they can always read it out of the page).
 With it they can chat as themselves. They cannot read platform settings, keys,
 knowledge, models, agents or anything else an operator sees.
 
-**Why this priority**: As soon as Augeo renders a token into every page, the
-token is in the hands of every Augeo user. It must be worth nothing outside the
+**Why this priority**: As soon as Client-2 renders a token into every page, the
+token is in the hands of every Client-2 user. It must be worth nothing outside the
 chat.
 
 **Independent Test**: Mint an embed token for a test user; connect to the chat
@@ -161,8 +161,8 @@ visitor (presenting their own token) or by a platform admin. Another visitor,
 or someone with no credential, gets a refusal and cannot tell whether the
 channel exists.
 
-**Why this priority**: WSLIDs are known identifiers. Without this, any Augeo
-user can read and erase any other Augeo user's conversation.
+**Why this priority**: WSLIDs are known identifiers. Without this, any Client-2
+user can read and erase any other Client-2 user's conversation.
 
 **Independent Test**: Create a conversation for test user A; request its
 transcript with no credential (refused), with user B's token (refused), with
@@ -218,7 +218,7 @@ mint with `wslid-A1234567` (accepted).
 - An embed token that expires while the chat is open: the widget reconnects,
   the hub treats the token as invalid, and on a public agent the visitor
   silently continues anonymously with an empty history. Unchanged by this
-  feature; documented so Augeo keeps the one-hour lifetime.
+  feature; documented so Client-2 keeps the one-hour lifetime.
 - An embed token presented to the chat's machine-to-machine surface (the
   endpoints the agent runtime uses with its own token): refused like any other
   non-chat route.
@@ -314,7 +314,7 @@ mint with `wslid-A1234567` (accepted).
 
 ## Assumptions
 
-- Tokens minted for Augeo use a one-hour lifetime and are re-minted per page
+- Tokens minted for Client-2 use a one-hour lifetime and are re-minted per page
   render; refresh on reconnect is not needed for v1.
 - Anonymous channels remain randomly named and reachable as today; closing them
   is a separate decision.

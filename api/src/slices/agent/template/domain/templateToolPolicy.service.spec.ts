@@ -27,7 +27,7 @@ function build(opts: {
     findById: jest.fn(async (id: string) =>
       opts.template === false
         ? null
-        : { id, name: 'Mazda', toolAllowlist: opts.toolAllowlist ?? null },
+        : { id, name: 'Client-1', toolAllowlist: opts.toolAllowlist ?? null },
     ),
   };
   return {

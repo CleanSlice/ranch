@@ -5,7 +5,7 @@
 import { isTabularSource, parseCsv, tabularRowsText } from './tabularText';
 
 const DECK =
-  '26my-mazda3-spec-deck-final-effective-06122026 - Specifications.csv';
+  '26my-marlo3-spec-deck-final-effective-06122026 - Specifications.csv';
 const CSV = [
   'Category,Specification,Sub-Item,Sedan,Hatchback',
   'Exterior Dimensions,"Minimum Ground Clearance, unladen (inches)",,5.5,5.5',
@@ -58,8 +58,8 @@ describe('tabularRowsText', () => {
   test('every row carries the document name and the column labels; empty cells and empty rows are skipped', () => {
     expect(tabularRowsText(DECK, CSV)).toBe(
       [
-        '26my-mazda3-spec-deck-final-effective-06122026 - Specifications | Category: Exterior Dimensions | Specification: Minimum Ground Clearance, unladen (inches) | Sedan: 5.5 | Hatchback: 5.5',
-        '26my-mazda3-spec-deck-final-effective-06122026 - Specifications | Category: Weights and Capacities | Specification: Fuel Tank Capacity (gallons) | Sedan: FWD 13.2 / AWD 12.7 | Hatchback: FWD 13.2 / AWD 12.7',
+        '26my-marlo3-spec-deck-final-effective-06122026 - Specifications | Category: Exterior Dimensions | Specification: Minimum Ground Clearance, unladen (inches) | Sedan: 5.5 | Hatchback: 5.5',
+        '26my-marlo3-spec-deck-final-effective-06122026 - Specifications | Category: Weights and Capacities | Specification: Fuel Tank Capacity (gallons) | Sedan: FWD 13.2 / AWD 12.7 | Hatchback: FWD 13.2 / AWD 12.7',
       ].join('\n'),
     );
   });

@@ -61,7 +61,7 @@ export function agentEventsLink(consoleUrl: string, agentId: string): string {
 }
 
 /**
- * "[dev-mazda] " at the start of a channel-level message, so a reader knows
+ * "[dev-client-1] " at the start of a channel-level message, so a reader knows
  * which installation it came from (CLEAN-167). Escaped like any text that
  * is not ours; empty when no environment is set.
  */

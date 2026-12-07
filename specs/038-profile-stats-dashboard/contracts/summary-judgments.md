@@ -267,7 +267,7 @@ What they were run on, the same in all three:
 - **The sample.** Conversations of our own installation, exported through
   the read-only account on 2026-11-27 and 28 into a folder outside the repo.
   The installation's index held 204. Left out, by agreement with the owner:
-  the Owner's assistant, the Mazda agents and the test agents (28); Telegram
+  the Owner's assistant, the Client-1 agents and the test agents (28); Telegram
   (7); conversations written by outside or anonymous identities, that is
   share links, widgets and HTTP callers (81); fewer than three messages from
   the person (52). Of the 36 that remained, 3 had a transcript that could not

@@ -8,7 +8,7 @@
 ## Summary
 
 Four API-only changes, in this order: (R0) require a JWT on every route by
-default with a test-pinned `@Public()` allowlist, copied from the Mazda fork's
+default with a test-pinned `@Public()` allowlist, copied from the Client-1 fork's
 shape; (R1) stamp embed tokens with `typ: 'embed'` and refuse them in the
 platform-side verifiers so they open only the chat; (R3) hand a transcript to
 its owner or an admin only, uniform 403 otherwise, anonymous and share
@@ -27,7 +27,7 @@ alternatives are in [research.md](research.md); contracts in
 
 **Testing**: Jest (colocated `*.spec.ts`), run as `npx jest <paths>` after `npx prisma generate`; typecheck via `bun run build`
 
-**Target Platform**: Linux containers (Kubernetes) for upstream prod and the Mazda dev/prod installs; the change reaches the fork via the next catch-up merge
+**Target Platform**: Linux containers (Kubernetes) for upstream prod and the Client-1 dev/prod installs; the change reaches the fork via the next catch-up merge
 
 **Project Type**: web service (API) with two Nuxt consoles that need no change
 
@@ -135,7 +135,7 @@ Implementation order (for `/speckit-tasks`):
    transcript rule never meets a `sub` it was not designed for.)
 4. **R3**: `requireChannelAccess` owner rule, `CHANNEL_FORBIDDEN`, specs.
 5. Gates: `npx jest` on the touched paths, `bun run build`; manual quickstart
-   on a local API; the handoff's section 8 script once deployed to dev-mazda
+   on a local API; the handoff's section 8 script once deployed to dev-client-1
    through the fork's catch-up.
 6. PR into `main` with the twin-console statement, the commands run, and the
    fork follow-up (a2a + OAuth exemptions) called out for the catch-up merge.

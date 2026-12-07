@@ -30,7 +30,7 @@ what they strip out, is one set of rules.
 
 **Who reports.** Only the Ranch production installation deployed from this
 repository. Ranch has no dev or stage environment — production is the only
-deployed one — and local development never reports. The Mazda installation,
+deployed one — and local development never reports. The Client-1 installation,
 built from a fork that merges this repository in, reports nothing.
 
 ## User Scenarios & Testing *(mandatory)*
@@ -139,14 +139,14 @@ failure; the tracker receives exactly one event, with its labels.
 ### User Story 5 - Only the Ranch production reports; every other build stays silent (Priority: P2)
 
 The team collects errors from one place: the Ranch production deployed from
-this repository. The same code also runs elsewhere — the Mazda installation is
+this repository. The same code also runs elsewhere — the Client-1 installation is
 built from a fork that regularly merges this repository in — and from there the
 team receives nothing. Reporting is therefore switched on by the configuration
 of the Ranch production alone. A build that sets nothing reports nothing, and a
 merge of this code into the fork cannot switch reporting on there, because no
 address travels with the source.
 
-**Why this priority**: Without this, the next catch-up merge into the Mazda
+**Why this priority**: Without this, the next catch-up merge into the Client-1
 fork sends a customer's failures — and whatever context comes with them — to
 our tracker.
 
@@ -158,7 +158,7 @@ arrive there, labelled with that installation's name.
 
 1. **Given** an installation with no destination configured for a project, **When** that project fails, **Then** nothing is sent and the project behaves exactly as it does today.
 2. **Given** a destination left at a placeholder value, **When** the project starts, **Then** reporting is off, the same as if it were empty.
-3. **Given** the Mazda fork after it has merged this feature in, with no destination configured there, **When** any of its three projects fails, **Then** nothing is sent to any tracker.
+3. **Given** the Client-1 fork after it has merged this feature in, with no destination configured there, **When** any of its three projects fails, **Then** nothing is sent to any tracker.
 4. **Given** any event in the tracker, **When** a developer looks at it, **Then** it names the installation it came from, so an event from an unexpected source is recognisable at once.
 5. **Given** a repository checkout, **When** it is searched, **Then** it contains no reporting destination of any real installation.
 
@@ -282,14 +282,14 @@ repository at that release.
 - **SC-008**: For every console event from a released build, a developer reaches the failing source line from the event without consulting the built bundle.
 - **SC-009**: The repository contains zero real reporting destinations and zero publishing credentials.
 - **SC-010**: One repeating failure produces one issue in the tracker, regardless of how many times it occurs.
-- **SC-011**: After this feature reaches the Mazda fork through a catch-up merge, zero events from that installation arrive in the tracker.
+- **SC-011**: After this feature reaches the Client-1 fork through a catch-up merge, zero events from that installation arrive in the tracker.
 
 ## Assumptions
 
 - **Errors only.** GlitchTip's setup page suggests sampling 1% of transactions for performance tracing. main-site turns tracing off and removes it from the bundle; this feature follows main-site. Tracing can be a later, separate decision.
 - **The tracker and its three projects exist.** GlitchTip is already running and the Ranch Api, Ranch App and Ranch Admin projects have been created. Creating projects, members and alert rules in the tracker is done there, not by this feature.
 - **A reporting destination is not a credential.** A console's destination is delivered to every browser by design, so it is public the moment it deploys; it identifies where to send, it does not grant access to read. It is still kept out of the repository because it is per-installation, not because it is secret. The credential that publishes source mapping *is* a secret and is handled as one.
-- **One source of events.** The team collects from the Ranch production deployed from this repository and from nowhere else. There is no dev or stage environment to configure, label or tell apart. The Mazda installation is not a source: its fork receives this code through catch-up merges, and stays silent because nothing is configured there. Switching reporting on for Mazda, to their tracker or ours, would be a separate decision and a separate ticket.
+- **One source of events.** The team collects from the Ranch production deployed from this repository and from nowhere else. There is no dev or stage environment to configure, label or tell apart. The Client-1 installation is not a source: its fork receives this code through catch-up merges, and stays silent because nothing is configured there. Switching reporting on for Client-1, to their tracker or ours, would be a separate decision and a separate ticket.
 - **Verification uses a production-mode run.** Since local development never reports, checking the feature means running a production build with a destination set. There is no development-mode override.
 - **The agent runtime is out of scope.** Failures inside an agent's own process are a different product surface with different privacy questions. Only `api`, `admin` and `app` are covered. The CLI is out of scope as well.
 - **No user-facing change.** No screen, message or setting is added to either console, so there is no new copy to translate and no new console capability for the Ranch agent to mirror with a tool.

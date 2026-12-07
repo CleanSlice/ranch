@@ -44,7 +44,7 @@ English-only; `app` copy goes through `en.json` + `i18n:sync`.
 │ Agents                                                                  │
 │  Reaches only these 1                                                   │
 │  [ search ]                                                             │
-│  OneMazda Intra  ● Running                  ( Default | Allowed | Denied ) │
+│  OneClient Intra  ● Running                  ( Default | Allowed | Denied ) │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 

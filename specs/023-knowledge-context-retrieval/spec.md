@@ -10,7 +10,7 @@
 
 **Input**: User description: "Задача: `query_knowledge` должен отдавать агенту найденные фрагменты, а не ответ чужой LLM. … Агент получает сырые найденные фрагменты (чанки текста, плюс сущности и связи графа, если они полезны) с указанием источника и сам составляет ответ. Генерации ответа внутри LightRAG на пути агента больше нет. Консольный путь не трогать." The full brief, with its proposed design, tests and manual check, is kept verbatim in [`brief.md`](./brief.md); the plan phase takes its design from there after verifying it against the deployed retrieval service.
 
-Earlier description from the same conversation (the symptom as first reported): the agent, asked about adaptive headlights on the 2026 Mazda3 Hatchback, had the answer in two of three knowledge lookups and still hedged, later explaining that one lookup's "I don't have enough information" had outweighed the two that answered; and the answer carried a plain "Source: 26MY Mazda3 Spec Deck" line instead of a cited source.
+Earlier description from the same conversation (the symptom as first reported): the agent, asked about adaptive headlights on the 2026 Marlo3 Hatchback, had the answer in two of three knowledge lookups and still hedged, later explaining that one lookup's "I don't have enough information" had outweighed the two that answered; and the answer carried a plain "Source: 26MY Marlo3 Spec Deck" line instead of a cited source.
 
 ## Background
 
@@ -21,8 +21,8 @@ passages. The agent never sees the passages. It sees a second model's prose,
 including that model's refusals, and has no way to tell a refusal born of a
 thin retrieval from a document that genuinely says nothing.
 
-The production case that exposed this: a Mazda agent, 26MY Mazda3 Spec Deck
-indexed, asked "For the Mazda3 hatchback what trim levels come with adaptive
+The production case that exposed this: a Client-1 agent, 26MY Marlo3 Spec Deck
+indexed, asked "For the Marlo3 hatchback what trim levels come with adaptive
 headlights?". The agent issued three rephrased lookups in parallel. Two came
 back with the trim table (AFS standard on 2.5 S Premium and 2.5 Turbo Premium
 Plus, absent on 2.5 S, Select Sport, Preferred and Carbon Edition). The third
@@ -45,7 +45,7 @@ answer" screen. That stays as it is; this feature changes the agent's path.
 
 ### User Story 1 - The agent answers from the document's own words (Priority: P1)
 
-A visitor asks the Mazda agent a factual question whose answer is in an
+A visitor asks the Client-1 agent a factual question whose answer is in an
 indexed document. The agent's knowledge lookup returns the matching passages
 verbatim, each naming the document it came from. The agent reads the table,
 answers directly and cites the spec deck. No second model stands between the
@@ -55,16 +55,16 @@ document and the agent.
 wrong, hedged answer while holding the right one. Everything else in this
 spec exists to make this story safe to ship.
 
-**Independent Test**: With the Mazda base indexed, ask the AFS question five
+**Independent Test**: With the Client-1 base indexed, ask the AFS question five
 times. Every answer names 2.5 S Premium and 2.5 Turbo Premium Plus, carries no
-"I cannot guarantee" hedge, and cites the 26MY Mazda3 Spec Deck. Inspect the
+"I cannot guarantee" hedge, and cites the 26MY Marlo3 Spec Deck. Inspect the
 tool result: it holds passage text containing the trim table, with the deck as
 source, and no sentence written by the retrieval service.
 
 **Acceptance Scenarios**:
 
-1. **Given** the Mazda base holds the indexed spec deck, **When** the agent
-   looks up adaptive headlights on the Mazda3 hatchback, **Then** the tool
+1. **Given** the Client-1 base holds the indexed spec deck, **When** the agent
+   looks up adaptive headlights on the Marlo3 hatchback, **Then** the tool
    result contains at least one passage whose verbatim text includes the AFS
    trim table and whose source is the spec deck, and contains no prose
    composed by the retrieval service.
@@ -97,7 +97,7 @@ side, the consuming side truncates blindly and the agent reads garbage or
 nothing. This is what makes Story 1 reliable rather than lucky.
 
 **Independent Test**: Ask four or five table- or list-shaped questions
-(prices, engines, trims) against the Mazda base; every tool result is at or
+(prices, engines, trims) against the Client-1 base; every tool result is at or
 under the budget, parses as valid structured data, and, when the matches did
 not all fit, states `truncated` and the count of omitted passages.
 
@@ -275,9 +275,9 @@ as "no relevant content" or an equivalent visible flag.
 
 ### Measurable Outcomes
 
-- **SC-001**: On staging with the Mazda base, the adaptive-headlights question
+- **SC-001**: On staging with the Client-1 base, the adaptive-headlights question
   is answered correctly and without a hedge in 5 of 5 consecutive runs, each
-  answer citing the 26MY Mazda3 Spec Deck.
+  answer citing the 26MY Marlo3 Spec Deck.
 - **SC-002**: For the AFS question and 3 to 4 further table- or list-shaped
   questions, 100% of tool results are at or under the budget and parse as
   valid structured data.
@@ -288,7 +288,7 @@ as "no relevant content" or an equivalent visible flag.
   and is expected to fall, since the retrieval service no longer generates;
   the before/after numbers are in the PR.
 - **SC-005**: The automated specs beside the slice (retrieval client, tool,
-  isolation, console path) pass, including the Mazda AFS regression case, and
+  isolation, console path) pass, including the Client-1 AFS regression case, and
   the PR names the command that ran them.
 - **SC-006**: The console query screen behaves as before for ordinary
   questions, and a partial refusal is visibly flagged.

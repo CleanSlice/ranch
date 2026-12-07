@@ -25,7 +25,7 @@ function makeSource(overrides: Partial<ISourceData> = {}): ISourceData {
     name: 'notes.txt',
     url: null,
     mimeType: null,
-    content: 'Mazda CX-5 has a naturally aspirated engine.',
+    content: 'Client-1 DX-5 has a naturally aspirated engine.',
     sizeBytes: null,
     indexed: false,
     indexStatus: 'pending',
@@ -432,7 +432,7 @@ describe('SourceGateway.indexSources', () => {
     const run = gateway.indexSources([
       makeSource({
         type: 'file',
-        name: '26my-mazda3-spec-deck - Specifications.csv',
+        name: '26my-marlo3-spec-deck - Specifications.csv',
         url: 's3://b/k/deck - Specifications.csv',
         mimeType: 'text/csv',
       }),
@@ -443,7 +443,7 @@ describe('SourceGateway.indexSources', () => {
     expect(lightrag.ingestFile).not.toHaveBeenCalled();
     expect(lightrag.ingestText).toHaveBeenCalledWith(
       expect.objectContaining({
-        text: '26my-mazda3-spec-deck - Specifications | Category: Weights and Capacities | Specification: Fuel Tank Capacity (gallons) | Sedan: FWD 13.2 / AWD 12.7',
+        text: '26my-marlo3-spec-deck - Specifications | Category: Weights and Capacities | Specification: Fuel Tank Capacity (gallons) | Sedan: FWD 13.2 / AWD 12.7',
         fileSource: 'src-1',
       }),
     );
@@ -516,7 +516,7 @@ describe('SourceGateway.indexSources', () => {
   it('answers from the document snapshot instead of asking LightRAG per source', async () => {
     // One listDocuments call per run already says which doc ids are
     // processed. Before this, every confirmed source still cost a
-    // getTrackStatus round-trip: 651 of them on the Mazda base, against a
+    // getTrackStatus round-trip: 651 of them on the Client-1 base, against a
     // service busy indexing, before the run had anything to wait on.
     const prisma = makePrismaStub({ 'src-1': 'doc-existing' });
     const lightrag = makeLightragStub(

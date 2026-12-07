@@ -14,7 +14,7 @@ to this repository, so a checkout, a local run, and a fork that merges this
 code all report nowhere.
 
 Only the Ranch production reports. There is no dev or stage environment, and
-the Mazda installation is not a source: its gitops has neither the secret nor
+the Client-1 installation is not a source: its gitops has neither the secret nor
 the reference described below.
 
 ## What is reported

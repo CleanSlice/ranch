@@ -4,7 +4,7 @@ import {
   scanDocumentPhrases,
 } from './documentScan';
 
-// CLEAN-203: the 26MY CX-30 equipment sheet, as the base stores it. The
+// CLEAN-203: the 26MY DX-30 equipment sheet, as the base stores it. The
 // row the person needs carries "liftgate"; similarity search missed it for
 // the two-word query, a substring scan cannot.
 const SHEET = [
@@ -65,10 +65,10 @@ describe('scanDocumentLines', () => {
 describe('queryPhrases / scanDocumentPhrases (CLEAN-211)', () => {
   it('pairs adjacent words of the query in order; a stopword breaks the pair', () => {
     expect(
-      queryPhrases('Did the 2026 CX-70 PHEV have unresponsive driver support?'),
+      queryPhrases('Did the 2026 DX-70 PHEV have unresponsive driver support?'),
     ).toEqual([
-      '2026 cx70',
-      'cx70 phev',
+      '2026 dx70',
+      'dx70 phev',
       'unresponsive driver',
       'driver support',
     ]);
@@ -123,11 +123,11 @@ describe('queryPhrases / scanDocumentPhrases (CLEAN-211)', () => {
     const text = [
       ...Array.from(
         { length: 2_500 },
-        (_, i) => `2026 CX-70 Owner's Manual page ${i + 1}`,
+        (_, i) => `2026 DX-70 Owner's Manual page ${i + 1}`,
       ),
       'Unresponsive Driver Support decelerates the vehicle.',
     ].join('\n');
-    const lines = scanDocumentPhrases(text, '2026 CX-70 unresponsive driver');
+    const lines = scanDocumentPhrases(text, '2026 DX-70 unresponsive driver');
     expect(lines.map((l) => l.phrase)).toEqual(['unresponsive driver']);
   });
 

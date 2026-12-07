@@ -298,18 +298,18 @@ describe('SC-002 — an agent cannot see what it was not given', () => {
 });
 
 describe("CLEAN-184 — the agent gets the passages, not another model's answer", () => {
-  test('Mazda AFS regression: the trim table arrives verbatim, bound to the deck, with no refusal sentence', async () => {
+  test('Client-1 AFS regression: the trim table arrives verbatim, bound to the deck, with no refusal sentence', async () => {
     const deck = passage(AFS_TABLE_CHUNK, {
-      filePath: '26MY Mazda3 Spec Deck.pdf',
+      filePath: '26MY Marlo3 Spec Deck.pdf',
       sourceId: 'source-deck',
-      sourceName: '26MY Mazda3 Spec Deck.pdf',
+      sourceName: '26MY Marlo3 Spec Deck.pdf',
     });
     const { tool } = toolAnswering(() => context('k1', [deck]), ['k1']);
 
     const result = await tool.query(
       {
         query:
-          'For the Mazda3 hatchback what trim levels come with adaptive headlights?',
+          'For the Marlo3 hatchback what trim levels come with adaptive headlights?',
       },
       null,
       agentRequest('agent-1'),
@@ -319,13 +319,13 @@ describe("CLEAN-184 — the agent gets the passages, not another model's answer"
     expect(block.passages[0].text).toBe(AFS_TABLE_CHUNK);
     expect(block.passages[0].text).toContain('2.5 S Premium: Std');
     expect(block.passages[0].text).toContain('2.5 Turbo Premium Plus: Std');
-    expect(block.passages[0].source).toBe('26MY Mazda3 Spec Deck.pdf');
+    expect(block.passages[0].source).toBe('26MY Marlo3 Spec Deck.pdf');
     expect(block.passages[0].source_id).toBe('source-deck');
     expect(block.sources).toEqual([
       {
         kind: 'knowledge',
         id: 'source-deck',
-        name: '26MY Mazda3 Spec Deck.pdf',
+        name: '26MY Marlo3 Spec Deck.pdf',
         knowledgeId: 'k1',
         knowledgeName: 'Base k1',
       },
@@ -615,7 +615,7 @@ describe('query_knowledge when the knowledge base does not answer', () => {
     );
 
     const result = await tool.query(
-      { query: 'CX-5 advantages over RAV4' },
+      { query: 'DX-5 advantages over RAV4' },
       null,
       agentRequest('agent-1'),
     );
@@ -742,13 +742,13 @@ describe('query_knowledge — the document filter', () => {
     const { tool } = toolAnswering(
       (id) =>
         context(id, [passage(K1_FACT)], {
-          documents: ['26MY CX-30 Spec Deck - Equipment & Features.csv'],
+          documents: ['26MY DX-30 Spec Deck - Equipment & Features.csv'],
         }),
       ['k1'],
     );
 
     await tool.query(
-      { query: 'q', document: ' 26MY CX-30 Equipment & Features ' },
+      { query: 'q', document: ' 26MY DX-30 Equipment & Features ' },
       null,
       agentRequest('agent-1'),
     );
@@ -761,7 +761,7 @@ describe('query_knowledge — the document filter', () => {
 
     const calls = callsOf(tool);
     expect(calls[0][2]).toEqual({
-      documents: ['26MY CX-30 Equipment & Features'],
+      documents: ['26MY DX-30 Equipment & Features'],
     });
     expect(calls[1][2]).toEqual({ documents: ['Spec Deck', 'Order Form'] });
     expect(calls[2][2]).toEqual({});
@@ -771,19 +771,19 @@ describe('query_knowledge — the document filter', () => {
     const { tool } = toolAnswering(
       (id) =>
         context(id, [passage(K1_FACT)], {
-          documents: ['26MY CX-30 Spec Deck - Equipment & Features.csv'],
+          documents: ['26MY DX-30 Spec Deck - Equipment & Features.csv'],
         }),
       ['k1'],
     );
     const block = blockOf(
       await tool.query(
-        { query: 'q', document: 'CX-30 Equipment' },
+        { query: 'q', document: 'DX-30 Equipment' },
         null,
         agentRequest('agent-1'),
       ),
     ) as { documents?: string[] };
     expect(block.documents).toEqual([
-      '26MY CX-30 Spec Deck - Equipment & Features.csv',
+      '26MY DX-30 Spec Deck - Equipment & Features.csv',
     ]);
   });
 

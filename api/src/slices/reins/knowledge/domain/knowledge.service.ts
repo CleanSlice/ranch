@@ -108,9 +108,9 @@ export function isNoRelevantContentAnswer(answer: string): boolean {
  * from sentences actually seen — each line names where — not from guesses.
  */
 const PARTIAL_REFUSAL_MARKERS: readonly RegExp[] = [
-  // production, Mazda3 AFS 2026-10 and CX-30 2026-10-28
+  // production, Marlo3 AFS 2026-10 and DX-30 2026-10-28
   /do(?:es)? not have (?:sufficient|enough|complete) information/i,
-  // production, 2025 CX-30, 2026-10-28
+  // production, 2025 DX-30, 2026-10-28
   /(?:do not|don['’]t) have access to/i,
   // the ticket's root-cause note
   /not able to provide a complete/i,
@@ -737,7 +737,7 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
     let via: IKnowledgeContextResult['via'] = raw.via;
 
     // A filtered call the retrieval service answered empty (CLEAN-203): on
-    // the Mazda base "power liftgate" against a 16 KB equipment sheet falls
+    // the Client-1 base "power liftgate" against a 16 KB equipment sheet falls
     // under the similarity threshold while the row is right there. The
     // document is named, so its own text is read and the lines carrying the
     // query's words are the passages — what a person does with the sheet
@@ -754,7 +754,7 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
     }
     // A phrase of the question the named document carries word for word
     // leads the passages whatever similarity ranked (CLEAN-211): against the
-    // CX-70 PHEV owner's manual "… unresponsive driver" came back as Driver
+    // DX-70 PHEV owner's manual "… unresponsive driver" came back as Driver
     // Attention Alert paragraphs and never the "Unresponsive Driver Support"
     // section, and the agent told the person the term does not exist.
     if (scan && scan.phrases.length > 0) {

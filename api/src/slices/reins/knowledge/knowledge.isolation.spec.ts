@@ -490,13 +490,13 @@ describe('no-relevant-content detection', () => {
 // the console still does, so it marks these for what they are.
 describe('partial-refusal detection on the console path (CLEAN-184)', () => {
   const REFUSALS = [
-    // production, Mazda3 AFS, 2026-10
-    'I do not have sufficient information in the provided knowledge base to generate a comprehensive list of 2026 Mazda3 Hatchback trim levels.',
-    // production, CX-30 trims and pricing, 2026-10-28
-    'I do not have complete information about the full 2026 Mazda CX-30 trim lineup specifications in the provided context.',
-    'I do not have sufficient information in the provided context to answer your query about the 2026 CX-30 Aire Edition Turbo pricing and trim details.',
-    // production, 2025 CX-30, 2026-10-28
-    "I don't have access to the 2025 Mazda CX-30 specification document.",
+    // production, Marlo3 AFS, 2026-10
+    'I do not have sufficient information in the provided knowledge base to generate a comprehensive list of 2026 Marlo3 Hatchback trim levels.',
+    // production, DX-30 trims and pricing, 2026-10-28
+    'I do not have complete information about the full 2026 Client-1 DX-30 trim lineup specifications in the provided context.',
+    'I do not have sufficient information in the provided context to answer your query about the 2026 DX-30 Aire Edition Turbo pricing and trim details.',
+    // production, 2025 DX-30, 2026-10-28
+    "I don't have access to the 2025 Client-1 DX-30 specification document.",
     // wordings from the ticket's root-cause note and the server's own literal
     'The documents do not have enough information to answer that.',
     'The provided knowledge base does not contain enough information about pricing.',

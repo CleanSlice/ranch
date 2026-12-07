@@ -173,21 +173,21 @@ the tool spec's `knowledgeService.query` mock becomes `retrieveContext`.
 - The hypothesis about the chat hiding intermediate text behind "Thought
   for a moment" is not touched here.
 
-### F10. Where the Mazda base actually runs (added 2026-10-28, from `mazda-ai-gitops` and `mazda-ai-ranch`)
+### F10. Where the Client-1 base actually runs (added 2026-10-28, from `client-1-gitops` and `client-1-ranch`)
 
 The installation that reported the defect is not deployed from this
-repository's manifests. Read in `E:/code/coso/mazda-ai-gitops` (`main`,
-`49fd58a`) and `E:/code/coso/mazda-ai-ranch` (fork, `origin/dev` at
+repository's manifests. Read in `partner-1/client-1-gitops` (`main`,
+`49fd58a`) and `partner-1/client-1-ranch` (fork, `origin/dev` at
 `9e46f0fd`, `origin/main`):
 
-- **Code**: the fork `connectsolutions/mazda-ai-ranch`. CodeBuild
-  (`mai-<env>-ranch-images`) builds the fork's `dev` branch for `mai-dev`
-  (`dev-mazda-ai.mycoso.cloud`) and `main` for `mai-prod`
-  (`mazda-ai.mycoso.cloud`), then bumps `image.tag` in
+- **Code**: the fork `partner-1/client-1-ranch`. CodeBuild
+  (`mai-<env>-ranch-images`) builds the fork's `dev` branch for `client-1-dev`
+  (`dev-client-1.example.com`) and `main` for `client-1-prod`
+  (`client-1.example.com`), then bumps `image.tag` in
   `helm/ranch-api/values.<env>.yaml`; ArgoCD rolls it out. The fork tracks
   this repository through periodic `chore/catch-up-upstream-N` merges
   (#50 is the latest on `dev`). A fix merged to `CleanSlice/ranch` `main`
-  reaches Mazda only through such a merge.
+  reaches Client-1 only through such a merge.
 - **LightRAG**: one shared instance per environment, chart
   `helm/ranch-lightrag`, image **`ghcr.io/hkuds/lightrag:v1.4.16`** (pinned
   tag, both envs), service `lightrag.ranch.svc.cluster.local:9621` in
@@ -196,44 +196,44 @@ repository's manifests. Read in `E:/code/coso/mazda-ai-gitops` (`main`,
   `amazon.titan-embed-text-v2:0` (1024). No `REINS_INSTANCE_ISOLATION` in
   the API values → isolation off, every base on this shared instance. The
   v1.5.6 digest in `instance.manifest.ts` and the `:latest` in this repo's
-  `k8s/` are a different deployment and do not apply to Mazda.
+  `k8s/` are a different deployment and do not apply to Client-1.
 - **v1.4.16 has `POST /query/data`** (upstream `query_routes.py` at that
   tag): `mode` default `mix` with `naive | local | global | hybrid | mix |
   bypass`, `only_need_context`, `top_k`, `chunk_top_k`,
   `include_references`, `include_chunk_content`; `/query` answers
   `"No relevant context found for the query."` on empty content, no
-  `llm_generated`. D1's structured route is available on Mazda; the 404
+  `llm_generated`. D1's structured route is available on Client-1; the 404
   fallback stays as insurance for any other deployment.
-- **Access for the evidence gate**: AWS profiles `mazda` (dev) and
-  `mazda-prod` (prod), region `us-east-2`, EKS clusters `mai-dev-use2-eks`
-  / `mai-prod-use2-eks`; LightRAG is not exposed outside the cluster, so
+- **Access for the evidence gate**: AWS profiles `client-1` (dev) and
+  `client-1-prod` (prod), region `us-east-2`, EKS clusters `client-1-dev-use2-eks`
+  / `client-1-prod-use2-eks`; LightRAG is not exposed outside the cluster, so
   `kubectl port-forward -n ranch svc/lightrag 9621:9621` is the way in. The
   machine this plan was written on has only a `default` AWS profile and no
   kube contexts — T002 needs those credentials first.
 
-### F11. The fork already learned something about query modes on the Mazda corpus
+### F11. The fork already learned something about query modes on the Client-1 corpus
 
 Fork commit `ac87454a` (2026-09-30, "query knowledge in global mode by
 default") changed the agent query to `mode: input.mode ?? 'global'` with
 this reason in code: *hybrid's local half fetches every edge of the seed
 entities before truncating, so a broad question about a hub ("what is
-Mazda", 2621 relations) outlived `QUERY_TIMEOUT_MS` and kept running in
+Client-1", 2621 relations) outlived `QUERY_TIMEOUT_MS` and kept running in
 LightRAG after we gave up; global is bounded by `top_k` and answered the
 same facts.* The fork's console default is `global` too
 (`queryKnowledge.dto.ts`). These are the only two `reins` files where the
 fork differs from this repository's `main` (file-level diff, 2026-10-28).
 
-Consequence: `mix` contains that same local half. On the Mazda graph a
+Consequence: `mix` contains that same local half. On the Client-1 graph a
 hub-shaped question through `/query/data` in `mix` mode can hit the same
 edge explosion before any token budget applies. The mode for the passages
 path cannot be chosen from upstream defaults; it is chosen by measurement
-on the Mazda instance (D2, revised).
+on the Client-1 instance (D2, revised).
 
-### F13. T002 evidence gate, run 2026-10-28 on `mai-dev` (read-only)
+### F13. T002 evidence gate, run 2026-10-28 on `client-1-dev` (read-only)
 
-Setup: `mazda` dev keys from `.env.project` (account `489364174951`
+Setup: `client-1` dev keys from `.env.project` (account `489364174951`
 verified with `sts get-caller-identity` before anything else), scratch
-kubeconfig for `mai-dev-use2-eks`, `kubectl -n ranch port-forward
+kubeconfig for `client-1-dev-use2-eks`, `kubectl -n ranch port-forward
 svc/lightrag 9621:9621`, API key from the `lightrag-api` secret (field
 `apiKey`). `GET /health`: core `1.4.16`, api `0291`, LLM `aws_bedrock`
 `us.anthropic.claude-haiku-4-5-20251001-v1:0`, embedding
@@ -248,8 +248,8 @@ graph modes report extracted keywords. D1 holds without the fallback.
 
 | question | naive | global | mix |
 |---|---|---|---|
-| AFS trims (Mazda3 hatchback) | 1.45 s, 0.71 s | 3.28 s, 1.00 s | 6.10 s, 3.09 s |
-| "what is Mazda" (hub) | 0.73 s | 1.52 s | **21.65 s** |
+| AFS trims (Marlo3 hatchback) | 1.45 s, 0.71 s | 3.28 s, 1.00 s | 6.10 s, 3.09 s |
+| "what is Client-1" (hub) | 0.73 s | 1.52 s | **21.65 s** |
 
 F11 confirmed: the hub question in `mix` costs twenty seconds while
 `naive` and `global` stay around a second.
@@ -261,8 +261,8 @@ cuts a `chunk_top_k 60` request at 21 chunks ≈ 94 000 characters. At the
 
 **What the natural question retrieves** — the finding that matters:
 
-- In every mode, at `chunk_top_k` 12 and 60, **no chunk of the 26MY Mazda3
-  Spec Deck comes back** for "For the Mazda3 hatchback what trim levels
+- In every mode, at `chunk_top_k` 12 and 60, **no chunk of the 26MY Marlo3
+  Spec Deck comes back** for "For the Marlo3 hatchback what trim levels
   come with adaptive headlights?" — neither the DOCX (20 chunks in the
   store) nor the `… - Equipment and Features - Hatchback.csv` (4 chunks,
   the AFS row). The PDF form of the deck has one chunk of 169 characters
@@ -274,8 +274,8 @@ cuts a `chunk_top_k 60` request at 21 chunks ≈ 94 000 characters. At the
   `Genius_Correct_QA.docx` / `.md` ("Correct Answers and Correct
   Behaviours (Reinforcement Set)") are in the store too. The dev base
   therefore answers Q1 from an answer sheet, not from the deck.
-- Ranks 3–12: 2025 and 2023 safety-feature charts, 2021–2024 Mazda3 order
-  guides, MX-5 trim CSVs — mostly older model years that also carry an
+- Ranks 3–12: 2025 and 2023 safety-feature charts, 2021–2024 Marlo3 order
+  guides, MV-5 trim CSVs — mostly older model years that also carry an
   AFS row. On a base without the answer sheet, these are what a passages
   result would hand the agent.
 - The deck chunks **are** retrievable: a query in the document's own
@@ -311,57 +311,57 @@ see the open points below before Phase 2.
 
 ### F14. Second production example (owner, 2026-10-28)
 
-Asked about 2026 CX-30 trims and pricing, the agent made two lookups and
+Asked about 2026 DX-30 trims and pricing, the agent made two lookups and
 relayed both refusals as the base's answer: "I do not have complete
-information about the full 2026 Mazda CX-30 trim lineup specifications in
+information about the full 2026 Client-1 DX-30 trim lineup specifications in
 the provided context" and "I do not have sufficient information in the
-provided context to answer your query about the 2026 CX-30 Aire Edition
+provided context to answer your query about the 2026 DX-30 Aire Edition
 Turbo pricing and trim details", then told the visitor the base lacks the
-data and to check the 26MY CX-30 Order Form and Price Bulletin. The dev
-base holds `26my-cx-30-spec-deck-final-effective-0612026` as DOCX plus
+data and to check the 26MY DX-30 Order Form and Price Bulletin. The dev
+base holds `26my-dx-30-spec-deck-final-effective-0612026` as DOCX plus
 `- Product Summary.csv` and `- Equipment & Features.csv` (F13 listing), so
-the trim line-up at least is indexed; whether the CX-30 price bulletin is
+the trim line-up at least is indexed; whether the DX-30 price bulletin is
 in the base was not checked. Same defect as F1; two new refusal
-phrasings added to the console detector (contract, D9); a CX-30 trims
+phrasings added to the console detector (contract, D9); a DX-30 trims
 question added to the quickstart as the second regression, with its
 answer key to be taken from that deck during T003.
 
-Third example, same day, same base, "show me the 2025 trims" (CX-30): the
+Third example, same day, same base, "show me the 2025 trims" (DX-30): the
 lookups returned "I do not have sufficient information in the provided
-context" and "I don't have access to the 2025 Mazda CX-30 specification
+context" and "I don't have access to the 2025 Client-1 DX-30 specification
 document", and the agent told the visitor the system "cannot retrieve this
 information reliably" — the phrasing "don't have access to" joins the
 detector. And the counter-example that shows the nondeterminism: the same
-"what trims are available for CX-30 2026" asked in the admin chat minutes
+"what trims are available for DX-30 2026" asked in the admin chat minutes
 later came back with the full eight-trim table and two cited sources. Same
 retrieval, different generation; the passages path removes the generation.
 That admin screenshot also shows the agent's opening sentence ("I'll check
-the 2026 CX-30 documents…") rendered twice — once as its own bubble, once
+the 2026 DX-30 documents…") rendered twice — once as its own bubble, once
 glued to the final answer — which is the chat-rendering hypothesis from the
 brief and belongs to the `chat`/`bridle` twins, not here.
 
 Fourth example, documented by a colleague the same day: asked for 2026
-CX-30 trims the agent said it lacked complete information; asked which
-documents it has, it listed them (the 26MY CX-30 Spec Deck among them);
+DX-30 trims the agent said it lacked complete information; asked which
+documents it has, it listed them (the 26MY DX-30 Spec Deck among them);
 asked whether it had looked there, it admitted it "ran queries but leaned
-on the Price Bulletin … I hadn't queried the 26MY CX-30 Spec Deck directly
+on the Price Bulletin … I hadn't queried the 26MY DX-30 Spec Deck directly
 before saying the detail wasn't there — so I declared a gap that didn't
 exist", then proposed at length that someone edit its own SOUL and skills
 ("retry before you hedge", "query the owning document by name before any
 gap statement", a paddock scenario). Two layers in that: the retrieval
 summaries saying "not fully detailed" that it took as authoritative gaps —
 gone on the passages path, where there is no summary to take — and the
-agent's own process rules, which live in its template on the Mazda
+agent's own process rules, which live in its template on the Client-1
 installation, not in this repository. The description's "one more lookup
 in spec-sheet terms before concluding anything" is this ticket's share of
 the second layer; whether a prompt/skill change and a paddock regression
 scenario are still needed is decided after the "after" run (quickstart Q6
 is this exact case).
 
-### F15. "Before" measurement on `mai-dev` (T003, run 2026-10-28, old path still deployed)
+### F15. "Before" measurement on `client-1-dev` (T003, run 2026-10-28, old path still deployed)
 
 Agent `agent-014db660-3744-42c8-a3c1-4d5fa17743d5`, bound to the dev base
-"Mazda" (750 files + 1 URL, 216.2 MB). Driven over
+"Client-1" (750 files + 1 URL, 216.2 MB). Driven over
 `POST /api/agent/:id/message/sync` as the console user, with
 `DELETE /api/agent/:id/transcript?channel=<user>` before every run so each
 is a fresh conversation. The anonymous embed channel is accepted by the API
@@ -372,9 +372,9 @@ per question; the "after" run must use the same method.
 
 | question | run 1 | run 2 | run 3 | correct | direct (no hedge) |
 |---|---|---|---|---|---|
-| Q1 AFS trims, 2026 Mazda3 hatchback | 24.5 s | 6.6 s | 5.0 s | 3/3 | **2/3** |
-| Q2 curb weight, 2026 Mazda3 hatchback | 30.9 s | 4.5 s | 4.4 s | 3/3 | 3/3 |
-| Q3 fuel tank, 2026 Mazda3 | 10.2 s | 2.4 s | 2.2 s | 3/3 | 3/3 |
+| Q1 AFS trims, 2026 Marlo3 hatchback | 24.5 s | 6.6 s | 5.0 s | 3/3 | **2/3** |
+| Q2 curb weight, 2026 Marlo3 hatchback | 30.9 s | 4.5 s | 4.4 s | 3/3 | 3/3 |
+| Q3 fuel tank, 2026 Marlo3 | 10.2 s | 2.4 s | 2.2 s | 3/3 | 3/3 |
 
 Read run 1 as the uncached figure: LightRAG caches its model's answer per
 query, so runs 2 and 3 of the same wording come back in a few seconds with
@@ -382,7 +382,7 @@ near-identical text. Medians (6.6 / 4.5 / 2.4 s) therefore flatter the old
 path; the honest "before" for a first-time question is 10–31 s.
 
 **The production symptom reproduced, Q1 run 1** (24.5 s): "The knowledge
-base returned information about the 2026 Mazda3's Adaptive Front-Lighting
+base returned information about the 2026 Marlo3's Adaptive Front-Lighting
 System (AFS) availability, but I should note that the source documents
 don't show the complete trim-level breakdown … I cannot confirm the
 specific trim levels (2.5 S Premium, 2.5 Turbo Premium Plus, etc.) that you
@@ -399,13 +399,13 @@ now" and sent the visitor to the spec deck for it — the deck's row reads
 `FWD 3,117 / AWD 3,274 / Turbo 3,417`, i.e. the figure sat in the same
 table. Its reply also begins with two of the agent's intermediate
 sentences glued to the answer ("Let me search specifically for the 26MY
-Mazda3 spec deck… Let me pull the complete Turbo weight row…") — the same
+Marlo3 spec deck… Let me pull the complete Turbo weight row…") — the same
 rendering symptom as in F14, now visible in the sync route's text. The
 sheet-free questions do reach the deck through the old path (Q2/Q3
 3/3 correct); what the old path adds is the hesitation and the
 first-time latency.
 
-### F16. "After" measurement on `mai-dev` (T035–T037, run 2026-10-28 17:06–17:11 UTC)
+### F16. "After" measurement on `client-1-dev` (T035–T037, run 2026-10-28 17:06–17:11 UTC)
 
 Same agent, same base, same method as F15. Deployed: fork `dev` merge of
 `catch-up-upstream-18` at 16:44 UTC → image `api-20261028-164624` → pod
@@ -420,7 +420,7 @@ at boot.
 | Q3 fuel tank | 2.4 / 2.3 / 2.2 | 3/3 | 3/3 |
 | Q4 ground clearance | 3.3 | 1/1 | sync reply was an intermediate sentence (below) |
 | Q5 manual-transmission trims | 21.9 (contaminated), re-run 6.1 | **0/1 — wrong** | confident |
-| Q6 CX-30 2026 trims | 13.8 (intermediate hedge), re-run 6.0 | 1/1 | 1/1 |
+| Q6 DX-30 2026 trims | 13.8 (intermediate hedge), re-run 6.0 | 1/1 | 1/1 |
 
 **The lookups themselves** (API log, `query_knowledge knowledge=… via=…`):
 six calls between 17:06:57 and 17:07:25, every one `via=query_data`,
@@ -443,8 +443,8 @@ code:**
 1. *The agent's memory survives the transcript reset.* Only six lookups
    were logged for fourteen questions; runs 2–5 of Q1–Q3 came back in ~3 s
    with identical text and no `query_knowledge` call; Q4's reply opened
-   with "From an earlier read of the 26MY Mazda3 Spec Deck"; the Q5/Q6
-   re-run made no lookup at all and still produced the full CX-30 list.
+   with "From an earlier read of the 26MY Marlo3 Spec Deck"; the Q5/Q6
+   re-run made no lookup at all and still produced the full DX-30 list.
    `DELETE /transcript` clears the conversation, not what the agent has
    kept in its own memory. So the F15 "warm runs" were this, not only
    LightRAG's cache, and in both tables only the first run of a question is
@@ -453,11 +453,11 @@ code:**
 2. *`POST /message/sync` returns on the first assistant message.* Q4's
    reply was "…5.5 inches… Let me confirm the sedan figure before answering
    both." and Q6's first reply, at 13.8 s, was a hedge ("found passages
-   from the 2023 CX-30 Order Guide and test results … cannot provide a
+   from the 2023 DX-30 Order Guide and test results … cannot provide a
    definitive list") — while the log shows two more lookups three seconds
    apart right after (17:07:22, 17:07:25): the agent did what the
    description asks, re-queried, and its *final* answer was the full
-   eight-trim CX-30 line-up citing the 26MY CX-30 Spec Deck (seen in the
+   eight-trim DX-30 line-up citing the 26MY DX-30 Spec Deck (seen in the
    re-run, where it came straight from memory). The sync route handed the
    caller the intermediate text as "the reply". That is the same defect
    as the doubled opening sentence in F14/F15 (intermediate assistant text
@@ -515,8 +515,8 @@ take the agent path down with a 404 nobody expects.
 ### D2. Mode: chosen by the evidence gate among `naive`, `global`, `mix`; `naive` is the proposed default (revised after F11)
 
 **Decision**: one constant `CONTEXT_QUERY_MODE` in the client, set from
-T002's measurement on the Mazda instance, which runs the AFS question and
-the hub question "what is Mazda" through `/query/data` in all three modes
+T002's measurement on the Client-1 instance, which runs the AFS question and
+the hub question "what is Client-1" through `/query/data` in all three modes
 and records, per mode: whether a chunk with the AFS trim table comes back
 and at what rank, total chunk characters, and elapsed time. Selection
 rule, in order: (1) the table is returned; (2) the hub question finishes
@@ -673,23 +673,23 @@ This is what the PR's "before/after" and SC-002 are read from on staging.
 
 ### D11. Where "staging" is for the manual check (revised after F10)
 
-`mai-dev` (`dev-mazda-ai.mycoso.cloud`), built from the fork's `dev`
+`client-1-dev` (`dev-client-1.example.com`), built from the fork's `dev`
 branch. The staging run therefore needs the change on a fork branch merged
 into `dev` (D13), a CodeBuild run, and the spec deck indexed in a base there
-— whether `mai-dev` already holds the 26MY Mazda3 Spec Deck is not known
+— whether `client-1-dev` already holds the 26MY Marlo3 Spec Deck is not known
 from the repositories and is checked first; if not, it is uploaded there
 once. Where that is impossible, the fallback is the local stack
 (`api/docker-compose.yml`, LightRAG pinned to `v1.4.16` for the check, not
 `:latest`) with the deck ingested into one base — slower, same checks. The
-"after" numbers for SC-004 come from `mai-dev`; the "before" numbers
-(T003) can be taken on `mai-prod` read-only, where the old path still runs.
+"after" numbers for SC-004 come from `client-1-dev`; the "before" numbers
+(T003) can be taken on `client-1-prod` read-only, where the old path still runs.
 
-### D13. Delivery into the Mazda fork
+### D13. Delivery into the Client-1 fork
 
 The fix lands in `CleanSlice/ranch` `main` first (this ticket's PR). To
-reach Mazda it is then merged into `mazda-ai-ranch` `dev` the way the fork
-already takes upstream (`chore/catch-up-upstream-N`), verified on `mai-dev`,
-and promoted to `main` → `mai-prod`. To keep that merge clean, this change
+reach Client-1 it is then merged into `client-1-ranch` `dev` the way the fork
+already takes upstream (`chore/catch-up-upstream-N`), verified on `client-1-dev`,
+and promoted to `main` → `client-1-prod`. To keep that merge clean, this change
 **does not touch the body of `LightragHttpClient.query` or the console
 mode default** — the fork's `'global'` lines stay theirs; the new
 `retrieveContext` is a separate method with its own mode constant. The
@@ -711,7 +711,7 @@ ground clearance, manual-transmission trims — checked against both sheets
 on 2026-10-28).
 
 **Passage size** (replaces the "whole passages only" rule of D6). Chunks on
-the Mazda base run ~4 600 characters (F13); whole passages give two per
+the Client-1 base run ~4 600 characters (F13); whole passages give two per
 call. The fitting rule becomes: the **first passage travels whole** up to
 `FIRST_PASSAGE_MAX_CHARS = 5_000` (the best match most often holds the
 answer, and tables are long; a typical chunk fits); **every further

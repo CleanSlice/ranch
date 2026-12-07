@@ -46,7 +46,7 @@ describe('groupTranscript', () => {
     const items = groupTranscript([
       msg('user', 'Packages?'),
       msg('assistant', 'Let me look.', { interim: true }),
-      msg('tool_call', 'search({"q":"cx-5"})'),
+      msg('tool_call', 'search({"q":"dx-5"})'),
       msg('tool_result', 'ok'),
       msg('assistant', 'Now the order form.', { interim: true }),
       msg('assistant', 'Here they are.'),

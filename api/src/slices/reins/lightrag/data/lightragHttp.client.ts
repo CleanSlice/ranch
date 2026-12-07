@@ -63,9 +63,9 @@ const CONTEXT_TIMEOUT_MS = 30_000;
 
 /**
  * `naive`: vector top-k over the chunks, no keyword-extraction model call,
- * no graph walk. Measured 2026-10-28 on the Mazda base against LightRAG
+ * no graph walk. Measured 2026-10-28 on the Client-1 base against LightRAG
  * 1.4.16: 0.7–1.5 s, where `mix` took 3–6 s and 21.7 s on the hub question
- * "what is Mazda" (the fork had already moved off `hybrid` for the same
+ * "what is Client-1" (the fork had already moved off `hybrid` for the same
  * reason), and no mode retrieved more of the right document for the natural
  * question (specs/023-knowledge-context-retrieval/research.md, F11, F13,
  * D2). Graph modes stay reachable through `mode`.

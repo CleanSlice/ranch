@@ -32,7 +32,8 @@ describe('installSetup', () => {
 });
 
 describe('the one line on the landing', () => {
-  test('installs the CLI globally and starts Ranch', () => {
-    expect(quickStartCommand()).toBe('npm install -g @cleanslice/ranch && ranch dev');
+  test('installs the CLI globally and starts Ranch, with either package manager', () => {
+    expect(quickStartCommand('bun')).toBe('bun add -g @cleanslice/ranch && ranch dev');
+    expect(quickStartCommand('npm')).toBe('npm install -g @cleanslice/ranch && ranch dev');
   });
 });

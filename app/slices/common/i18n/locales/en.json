@@ -34,7 +34,7 @@
     "install": "Install",
     "docs": "Docs",
     "github": "GitHub",
-    "stars": "{count} stars"
+    "stars": "{count} stars | {count} star | {count} stars"
   },
   "hero": {
     "region": "Introduction",

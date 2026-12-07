@@ -1,7 +1,7 @@
 <template>
   <!-- The star count beside a GitHub button. Nothing at all until the number
        is known: the button reads fine without it. -->
-  <span v-if="stars !== null" class="land-gh-count" :aria-label="$t('landing_nav.stars', { count: label })">
+  <span v-if="stars !== null" class="land-gh-count" :aria-label="$t('landing_nav.stars', { count: label }, stars)">
     <span aria-hidden="true">{{ label }}</span>
   </span>
 </template>

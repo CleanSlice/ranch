@@ -31,12 +31,11 @@ export function installCommand(pm: PackageManager): string {
 }
 
 /**
- * Install and start in one line, for the landing's first screen. npm, because
- * a visitor who has not met Ranch has Node more often than Bun; the install
- * page offers both.
+ * Install and start in one line, for the landing's first screen, for the
+ * package manager the visitor picked.
  */
-export function quickStartCommand(): string {
-  return `${installCommand('npm')} && ranch dev`;
+export function quickStartCommand(pm: PackageManager): string {
+  return `${installCommand(pm)} && ranch dev`;
 }
 
 export interface ILocalAddress {

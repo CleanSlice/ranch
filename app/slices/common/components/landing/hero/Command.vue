@@ -3,6 +3,20 @@
        a visitor who came to try it can copy it without leaving the first
        screen. The step-by-step version is /install. -->
   <div class="land-hero-cmd land-glass">
+    <!-- bun or npm, as on the install page: the same two, the same default. -->
+    <div class="land-hero-cmd__tabs" role="tablist" :aria-label="$t('install.pm_label')">
+      <button
+        v-for="option in managers"
+        :key="option"
+        type="button"
+        role="tab"
+        class="land-hero-cmd__tab"
+        :aria-selected="pm === option"
+        @click="pm = option"
+      >
+        {{ option }}
+      </button>
+    </div>
     <code class="land-hero-cmd__line"><span class="land-hero-cmd__prompt" aria-hidden="true">$ </span>{{ command }}</code>
     <button type="button" class="land-hero-cmd__copy" :aria-label="$t('install.copy')" @click="copy">
       <Icon :name="copied ? 'check' : 'copy'" :size="14" />
@@ -17,15 +31,17 @@
 </template>
 
 <script setup lang="ts">
-import { quickStartCommand } from '#common/utils/installSetup';
+import { quickStartCommand, type PackageManager } from '#common/utils/installSetup';
 
-const command = quickStartCommand();
+const managers: PackageManager[] = ['bun', 'npm'];
+const pm = ref<PackageManager>('bun');
+const command = computed(() => quickStartCommand(pm.value));
 
 const copied = ref(false);
 let timer: ReturnType<typeof setTimeout> | null = null;
 async function copy() {
   try {
-    await navigator.clipboard.writeText(command);
+    await navigator.clipboard.writeText(command.value);
   } catch {
     // No clipboard (insecure origin, denied permission): the line stays selectable.
     return;
@@ -46,10 +62,43 @@ onBeforeUnmount(() => {
   gap: 0.6rem;
   max-width: 100%;
   min-height: 2.5rem;
-  padding: 0.3rem 0.45rem 0.3rem 0.95rem;
+  padding: 0.3rem 0.45rem 0.3rem 0.3rem;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   font-size: 0.8rem;
+}
+.land-hero-cmd__tabs {
+  flex: none;
+  display: inline-flex;
+  gap: 0.125rem;
+  padding: 0.125rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.land-hero-cmd__tab {
+  min-height: 1.65rem;
+  padding: 0 0.6rem;
+  border: 0;
+  border-radius: 999px;
+  background: none;
+  color: var(--land-text-3);
+  font-family: var(--land-mono);
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition:
+    background-color 0.2s var(--land-ease),
+    color 0.2s var(--land-ease);
+}
+.land-hero-cmd__tab:hover {
+  color: var(--land-text);
+}
+.land-hero-cmd__tab[aria-selected='true'] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--land-text);
+}
+.land-hero-cmd__tab:focus-visible {
+  outline: 2px solid var(--land-orange);
+  outline-offset: 2px;
 }
 .land-hero-cmd__line {
   min-width: 0;

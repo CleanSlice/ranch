@@ -163,8 +163,6 @@
     "cta_agents": "Browse agents"
   },
   "install": {
-    "meta_title": "Install Ranch on your machine",
-    "meta_description": "Install the Ranch CLI, run ranch dev and get the admin panel, the console and the API on your own machine. Agents run as real pods in a local k3d cluster.",
     "eyebrow": "Install",
     "title": "Your own Ranch, one command away.",
     "lede": "Ranch runs on your machine with Bun and Docker. The CLI clones the repository and starts the API, the console, the admin panel, PostgreSQL and a local Kubernetes cluster, so agents run as real pods.",

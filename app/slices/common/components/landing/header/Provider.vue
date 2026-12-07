@@ -159,14 +159,20 @@
 </template>
 
 <script setup lang="ts">
+import { sectionAtLine } from '#common/utils/landingSection';
+
 const route = useRoute();
 const authStore = useAuthStore();
 const { locale, locales, setLocale } = useI18n();
 
-/** In-page sections the pill scrolls to; the ids are set by the page. */
+/**
+ * In-page sections the pill scrolls to; the ids are set by the page. In the
+ * order the page has them (RANCH-41): with any other order the lit link
+ * jumps back and forth while a reader simply scrolls down.
+ */
 const sections = [
-  { id: 'platform', key: 'landing_nav.platform' },
   { id: 'how', key: 'landing_nav.how' },
+  { id: 'platform', key: 'landing_nav.platform' },
   { id: 'infrastructure', key: 'landing_nav.infrastructure' },
 ];
 
@@ -202,9 +208,44 @@ function onSectionClick(id: string, event: MouseEvent) {
   }
   event.preventDefault();
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The link pressed is lit at once and stays lit while the page travels:
+  // the sections it passes on the way are not what the reader asked for.
+  activeSection.value = id;
+  travellingTo = id;
+  if (travelTimer) clearTimeout(travelTimer);
+  travelTimer = setTimeout(endTravel, TRAVEL_MS);
   target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
   history.replaceState(null, '', `#${id}`);
   menuOpen.value = false;
+}
+
+/**
+ * The longest a press on a link holds its own highlight. Browsers finish a
+ * smooth scroll well inside a second and say so (`scrollend`); this is for
+ * the ones that do not say, and for a scroll that never starts because the
+ * page is already there.
+ */
+const TRAVEL_MS = 1200;
+let travellingTo: string | null = null;
+let travelTimer: ReturnType<typeof setTimeout> | null = null;
+function endTravel() {
+  if (travelTimer) clearTimeout(travelTimer);
+  travelTimer = null;
+  travellingTo = null;
+  readSection();
+}
+
+/** Light the link of the section under the reader's eyes, or none. */
+function readSection() {
+  if (travellingTo) return;
+  const boxes = [];
+  for (const { id } of sections) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    boxes.push({ id, top: rect.top, bottom: rect.bottom });
+  }
+  activeSection.value = sectionAtLine(boxes, window.innerHeight);
 }
 
 async function onLogout() {
@@ -226,36 +267,36 @@ function onPointerDown(event: PointerEvent) {
   if ((target as HTMLElement).closest?.('.land-header__burger')) return;
   menuOpen.value = false;
 }
+// One reading of the page per frame, however many scroll events the frame
+// brought: the header's state and the section the reader is in.
+let frame = 0;
 function onScroll() {
-  scrolled.value = window.scrollY > 24;
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    scrolled.value = window.scrollY > 24;
+    readSection();
+  });
 }
 
-let observer: IntersectionObserver | null = null;
 onMounted(() => {
   window.addEventListener('keydown', onKeydown);
   window.addEventListener('pointerdown', onPointerDown);
   window.addEventListener('scroll', onScroll, { passive: true });
-  onScroll();
-
-  // Active state for the section pill: whichever section crosses the top band.
-  observer = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (entry.isIntersecting) activeSection.value = entry.target.id;
-      }
-    },
-    { rootMargin: '-40% 0px -55% 0px' },
-  );
-  for (const { id } of sections) {
-    const el = document.getElementById(id);
-    if (el) observer.observe(el);
-  }
+  // A window made taller or shorter moves the reading line.
+  window.addEventListener('resize', onScroll, { passive: true });
+  window.addEventListener('scrollend', endTravel);
+  scrolled.value = window.scrollY > 24;
+  readSection();
 });
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKeydown);
   window.removeEventListener('pointerdown', onPointerDown);
   window.removeEventListener('scroll', onScroll);
-  observer?.disconnect();
+  window.removeEventListener('resize', onScroll);
+  window.removeEventListener('scrollend', endTravel);
+  if (frame) cancelAnimationFrame(frame);
+  if (travelTimer) clearTimeout(travelTimer);
 });
 </script>
 
@@ -366,6 +407,18 @@ onBeforeUnmount(() => {
   color: var(--land-text);
   background: rgba(255, 255, 255, 0.08);
 }
+/* The header floats over the whole page, light product screenshots included,
+   so its pills are denser than the page's glass (RANCH-41). At 0.62 a pill
+   over white turned mid-grey and its quieter text (the language that is not
+   chosen, a link that is not active) had about 2:1 against it; at 0.82 the
+   same text has 4.5:1, and over the dark page the pill looks as it did. */
+.land-header__brand,
+.land-header__nav,
+.land-header__locale,
+.land-header__link--solo,
+.land-header__burger {
+  background: rgba(19, 14, 25, 0.82);
+}
 /* A link standing alone is a pill of its own, on the same glass as the
    language switch beside it. It has to name the fill and the border itself:
    `.land-header__link` above clears both, and being scoped it wins over the
@@ -375,7 +428,7 @@ onBeforeUnmount(() => {
   height: 3.25rem;
   padding: 0 1.2rem;
   color: var(--land-text);
-  background: var(--land-glass);
+  background: rgba(19, 14, 25, 0.82);
   border: 1px solid var(--land-border);
 }
 .land-header__cta {

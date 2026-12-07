@@ -1,56 +1,3 @@
-<template>
-  <!-- Decorative only: the scene the hero sits in. Hidden from AT. -->
-  <div class="land-atmo" aria-hidden="true">
-    <picture class="land-atmo__picture">
-      <source
-        media="(max-width: 767px)"
-        srcset="/landing/hero-mobile-720.webp 720w, /landing/hero-mobile-1080.webp 1080w"
-        sizes="100vw"
-        type="image/webp"
-      />
-      <img
-        ref="imgEl"
-        class="land-atmo__img"
-        src="/landing/hero-desktop-1600.webp"
-        srcset="/landing/hero-desktop-1600.webp 1600w, /landing/hero-desktop-2560.webp 2560w"
-        sizes="100vw"
-        alt=""
-        decoding="async"
-        fetchpriority="high"
-        width="1600"
-        height="900"
-      />
-    </picture>
-    <!-- The same scene, alive: a 7 s loop laid over the still. It loads after
-         the page has, only on wide screens, and fades in once it plays, so the
-         still stays the first paint and the fallback. -->
-    <video
-      v-if="videoOn"
-      ref="videoEl"
-      class="land-atmo__video"
-      :class="videoPlaying && 'land-atmo__video--on'"
-      muted
-      loop
-      playsinline
-      disablepictureinpicture
-      preload="auto"
-      tabindex="-1"
-      @playing="videoPlaying = true"
-    >
-      <!-- 1440 for screens that would show more than ~1700 device pixels across
-           (1920 at 1x, 1024 at 2x), 1080 otherwise; chosen once, when the
-           video mounts after load. -->
-      <source :src="`/landing/hero-loop-${hd ? 1440 : 1080}.webm`" type='video/webm; codecs="av01.0.08M.10"' />
-      <source :src="`/landing/hero-loop-${hd ? 1440 : 1080}.mp4`" type="video/mp4" />
-    </video>
-    <div class="land-atmo__veil" />
-    <div class="land-atmo__vignette" />
-    <div class="land-atmo__glow" />
-    <div class="land-atmo__noise" />
-    <div class="land-atmo__fade" />
-  </div>
-</template>
-
 <script setup lang="ts">
 /**
  * Almost-invisible parallax: the scene moves at 8% of scroll speed. Pure
@@ -140,6 +87,59 @@ onBeforeUnmount(() => {
   observer?.disconnect();
 });
 </script>
+
+<template>
+  <!-- Decorative only: the scene the hero sits in. Hidden from AT. -->
+  <div class="land-atmo" aria-hidden="true">
+    <picture class="land-atmo__picture">
+      <source
+        media="(max-width: 767px)"
+        srcset="/landing/hero-mobile-720.webp 720w, /landing/hero-mobile-1080.webp 1080w"
+        sizes="100vw"
+        type="image/webp"
+      />
+      <img
+        ref="imgEl"
+        class="land-atmo__img"
+        src="/landing/hero-desktop-1600.webp"
+        srcset="/landing/hero-desktop-1600.webp 1600w, /landing/hero-desktop-2560.webp 2560w"
+        sizes="100vw"
+        alt=""
+        decoding="async"
+        fetchpriority="high"
+        width="1600"
+        height="900"
+      />
+    </picture>
+    <!-- The same scene, alive: a 7 s loop laid over the still. It loads after
+         the page has, only on wide screens, and fades in once it plays, so the
+         still stays the first paint and the fallback. -->
+    <video
+      v-if="videoOn"
+      ref="videoEl"
+      class="land-atmo__video"
+      :class="videoPlaying && 'land-atmo__video--on'"
+      muted
+      loop
+      playsinline
+      disablepictureinpicture
+      preload="auto"
+      tabindex="-1"
+      @playing="videoPlaying = true"
+    >
+      <!-- 1440 for screens that would show more than ~1700 device pixels across
+           (1920 at 1x, 1024 at 2x), 1080 otherwise; chosen once, when the
+           video mounts after load. -->
+      <source :src="`/landing/hero-loop-${hd ? 1440 : 1080}.webm`" type='video/webm; codecs="av01.0.08M.10"' />
+      <source :src="`/landing/hero-loop-${hd ? 1440 : 1080}.mp4`" type="video/mp4" />
+    </video>
+    <div class="land-atmo__veil" />
+    <div class="land-atmo__vignette" />
+    <div class="land-atmo__glow" />
+    <div class="land-atmo__noise" />
+    <div class="land-atmo__fade" />
+  </div>
+</template>
 
 <style scoped>
 .land-atmo {

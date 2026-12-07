@@ -1,3 +1,33 @@
+<script setup lang="ts">
+import {
+  DEPLOY_GUIDE_URL,
+  REPO_URL,
+  localAddresses,
+} from '#common/utils/installSetup';
+
+const addresses = localAddresses();
+const adminUrl = addresses.find((a) => a.key === 'admin')!.url;
+const consoleUrl = addresses.find((a) => a.key === 'console')!.url;
+
+/**
+ * The admin panel's "New agent" page, template and model key chosen. The admin
+ * panel is English only, so one picture serves every language. Set this to null
+ * and the step shows its four sub-steps as a list instead.
+ */
+interface IShotFile {
+  pattern: string;
+  locales: string[];
+  width: number;
+  height: number;
+}
+const ADMIN_SHOT = {
+  pattern: '/landing/install/admin-new-agent.{locale}.webp',
+  locales: ['en'],
+  width: 2160,
+  height: 1350,
+} as IShotFile | null;
+</script>
+
 <template>
   <div class="land-inst">
     <!-- Intro, with step 01 beside it: the command is the first thing to copy -->
@@ -136,36 +166,6 @@
     </section>
   </div>
 </template>
-
-<script setup lang="ts">
-import {
-  DEPLOY_GUIDE_URL,
-  REPO_URL,
-  localAddresses,
-} from '#common/utils/installSetup';
-
-const addresses = localAddresses();
-const adminUrl = addresses.find((a) => a.key === 'admin')!.url;
-const consoleUrl = addresses.find((a) => a.key === 'console')!.url;
-
-/**
- * The admin panel's "New agent" page, template and model key chosen. The admin
- * panel is English only, so one picture serves every language. Set this to null
- * and the step shows its four sub-steps as a list instead.
- */
-interface IShotFile {
-  pattern: string;
-  locales: string[];
-  width: number;
-  height: number;
-}
-const ADMIN_SHOT = {
-  pattern: '/landing/install/admin-new-agent.{locale}.webp',
-  locales: ['en'],
-  width: 2160,
-  height: 1350,
-} as IShotFile | null;
-</script>
 
 <style scoped>
 .land-inst {

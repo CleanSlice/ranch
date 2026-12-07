@@ -1,3 +1,65 @@
+<script setup lang="ts">
+import type { IAgentData } from '#agent/stores/agent';
+import { repoLink } from '#common/utils/githubStars';
+
+const agentStore = useAgentStore();
+const authStore = useAuthStore();
+
+// The beam's loops hold while the stage is off screen or the tab is hidden.
+// Registered before the first await: lifecycle hooks need the instance.
+const stageWrapEl = ref<HTMLElement | null>(null);
+useFxPause(stageWrapEl);
+
+// Only the hero image is worth preloading; everything below the fold lazy-loads.
+useHead({
+  link: [
+    {
+      rel: 'preload',
+      as: 'image',
+      href: '/landing/hero-desktop-1600.webp',
+      imagesrcset: '/landing/hero-desktop-1600.webp 1600w, /landing/hero-desktop-2560.webp 2560w',
+      imagesizes: '100vw',
+      media: '(min-width: 768px)',
+    },
+    {
+      rel: 'preload',
+      as: 'image',
+      href: '/landing/hero-mobile-720.webp',
+      imagesrcset: '/landing/hero-mobile-720.webp 720w, /landing/hero-mobile-1080.webp 1080w',
+      imagesizes: '100vw',
+      media: '(max-width: 767px)',
+    },
+  ],
+});
+
+await useAsyncData('landing-agents', () => agentStore.fetchPublic());
+
+/** The page's own origin, the same on the server and in the browser. */
+const origin = useRequestURL().origin;
+
+/**
+ * Only the agents the hub would actually let an anonymous visitor talk to
+ * from this page: public, and this origin on their allowed list. Previewing
+ * any other agent ends in ORIGIN_NOT_ALLOWED in the middle of the landing
+ * page, and a made-up demo card is not an honest substitute (CLEAN-179).
+ */
+const available = computed<IAgentData[]>(() =>
+  agentStore.publicAgents.filter((a) => a.allowedOrigins.includes(origin)),
+);
+const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
+
+const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
+
+function scrollTo(id: string, event: MouseEvent) {
+  const target = document.getElementById(id);
+  if (!target) return;
+  event.preventDefault();
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  history.replaceState(null, '', `#${id}`);
+}
+</script>
+
 <template>
   <section class="land-hero" :aria-label="$t('hero.region')">
     <LandingHeroAtmosphere />
@@ -96,68 +158,6 @@
     </div>
   </section>
 </template>
-
-<script setup lang="ts">
-import type { IAgentData } from '#agent/stores/agent';
-import { repoLink } from '#common/utils/githubStars';
-
-const agentStore = useAgentStore();
-const authStore = useAuthStore();
-
-// The beam's loops hold while the stage is off screen or the tab is hidden.
-// Registered before the first await: lifecycle hooks need the instance.
-const stageWrapEl = ref<HTMLElement | null>(null);
-useFxPause(stageWrapEl);
-
-// Only the hero image is worth preloading; everything below the fold lazy-loads.
-useHead({
-  link: [
-    {
-      rel: 'preload',
-      as: 'image',
-      href: '/landing/hero-desktop-1600.webp',
-      imagesrcset: '/landing/hero-desktop-1600.webp 1600w, /landing/hero-desktop-2560.webp 2560w',
-      imagesizes: '100vw',
-      media: '(min-width: 768px)',
-    },
-    {
-      rel: 'preload',
-      as: 'image',
-      href: '/landing/hero-mobile-720.webp',
-      imagesrcset: '/landing/hero-mobile-720.webp 720w, /landing/hero-mobile-1080.webp 1080w',
-      imagesizes: '100vw',
-      media: '(max-width: 767px)',
-    },
-  ],
-});
-
-await useAsyncData('landing-agents', () => agentStore.fetchPublic());
-
-/** The page's own origin, the same on the server and in the browser. */
-const origin = useRequestURL().origin;
-
-/**
- * Only the agents the hub would actually let an anonymous visitor talk to
- * from this page: public, and this origin on their allowed list. Previewing
- * any other agent ends in ORIGIN_NOT_ALLOWED in the middle of the landing
- * page, and a made-up demo card is not an honest substitute (CLEAN-179).
- */
-const available = computed<IAgentData[]>(() =>
-  agentStore.publicAgents.filter((a) => a.allowedOrigins.includes(origin)),
-);
-const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
-
-const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
-
-function scrollTo(id: string, event: MouseEvent) {
-  const target = document.getElementById(id);
-  if (!target) return;
-  event.preventDefault();
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-  history.replaceState(null, '', `#${id}`);
-}
-</script>
 
 <style scoped>
 .land-hero {

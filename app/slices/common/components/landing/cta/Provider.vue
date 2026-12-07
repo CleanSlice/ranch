@@ -1,3 +1,23 @@
+<script setup lang="ts">
+import { NuxtLink } from '#components';
+
+// Effect settings from the landing tokens; the meteors hold while the section
+// is off screen or the tab is hidden.
+const fx = useFxTokens();
+const fxRoot = ref<HTMLElement | null>(null);
+// 30 %, not the default 5 %: the technology row sits right above, and the
+// meteors should not start while that loop is still the one in view.
+useFxPause(fxRoot, { threshold: 0.3 });
+const authStore = useAuthStore();
+const { variant: brand } = useBrandVariant();
+const { enabled: registrationEnabled, refresh: refreshRegistration } =
+  useRegistrationEnabled();
+if (!authStore.isAuthenticated) {
+  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
+}
+const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
+</script>
+
 <template>
   <section ref="fxRoot" class="land-cta" :aria-label="$t('final.region')">
     <div class="land-cta__scene" aria-hidden="true">
@@ -56,26 +76,6 @@
     </div>
   </section>
 </template>
-
-<script setup lang="ts">
-import { NuxtLink } from '#components';
-
-// Effect settings from the landing tokens; the meteors hold while the section
-// is off screen or the tab is hidden.
-const fx = useFxTokens();
-const fxRoot = ref<HTMLElement | null>(null);
-// 30 %, not the default 5 %: the technology row sits right above, and the
-// meteors should not start while that loop is still the one in view.
-useFxPause(fxRoot, { threshold: 0.3 });
-const authStore = useAuthStore();
-const { variant: brand } = useBrandVariant();
-const { enabled: registrationEnabled, refresh: refreshRegistration } =
-  useRegistrationEnabled();
-if (!authStore.isAuthenticated) {
-  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
-}
-const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
-</script>
 
 <style scoped>
 .land-cta {

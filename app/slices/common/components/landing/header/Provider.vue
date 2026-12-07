@@ -1,3 +1,137 @@
+<script setup lang="ts">
+import { DOCS_URL, repoLink } from '#common/utils/githubStars';
+import { sectionAtLine } from '#common/utils/landingSection';
+
+const route = useRoute();
+const authStore = useAuthStore();
+const { locale, locales, setLocale } = useI18n();
+
+/**
+ * In-page sections the pill scrolls to; the ids are set by the page. In the
+ * order the page has them (RANCH-41): with any other order the lit link
+ * jumps back and forth while a reader simply scrolls down.
+ */
+const sections = [
+  { id: 'how', key: 'landing_nav.how' },
+  { id: 'platform', key: 'landing_nav.platform' },
+  { id: 'infrastructure', key: 'landing_nav.infrastructure' },
+];
+
+const menuOpen = ref(false);
+const menuEl = ref<HTMLElement | null>(null);
+const scrolled = ref(false);
+const activeSection = ref<string | null>(null);
+
+// The sections live on the landing page; from any other page (/install)
+// their links lead back to it instead of to a hash that is not there.
+function sectionHref(id: string) {
+  return route.path === '/' ? `#${id}` : `/#${id}`;
+}
+
+function onSectionClick(id: string, event: MouseEvent) {
+  const target = document.getElementById(id);
+  if (!target) {
+    // Another page (/install): go to the landing through the router, which
+    // scrolls to the section once the page is there.
+    event.preventDefault();
+    menuOpen.value = false;
+    navigateTo({ path: '/', hash: `#${id}` });
+    return;
+  }
+  event.preventDefault();
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  // The link pressed is lit at once and stays lit while the page travels:
+  // the sections it passes on the way are not what the reader asked for.
+  activeSection.value = id;
+  travellingTo = id;
+  if (travelTimer) clearTimeout(travelTimer);
+  travelTimer = setTimeout(endTravel, TRAVEL_MS);
+  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+  history.replaceState(null, '', `#${id}`);
+  menuOpen.value = false;
+}
+
+/**
+ * The longest a press on a link holds its own highlight. Browsers finish a
+ * smooth scroll well inside a second and say so (`scrollend`); this is for
+ * the ones that do not say, and for a scroll that never starts because the
+ * page is already there.
+ */
+const TRAVEL_MS = 1200;
+let travellingTo: string | null = null;
+let travelTimer: ReturnType<typeof setTimeout> | null = null;
+function endTravel() {
+  if (travelTimer) clearTimeout(travelTimer);
+  travelTimer = null;
+  travellingTo = null;
+  readSection();
+}
+
+/** Light the link of the section under the reader's eyes, or none. */
+function readSection() {
+  if (travellingTo) return;
+  const boxes = [];
+  for (const { id } of sections) {
+    const el = document.getElementById(id);
+    if (!el) continue;
+    const rect = el.getBoundingClientRect();
+    boxes.push({ id, top: rect.top, bottom: rect.bottom });
+  }
+  activeSection.value = sectionAtLine(boxes, window.innerHeight);
+}
+
+async function onLogout() {
+  menuOpen.value = false;
+  authStore.logout();
+  await navigateTo('/');
+}
+
+// Close on navigation, Escape, and click outside.
+watch(() => route.fullPath, () => (menuOpen.value = false));
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && menuOpen.value) menuOpen.value = false;
+}
+function onPointerDown(event: PointerEvent) {
+  if (!menuOpen.value) return;
+  const target = event.target as Node;
+  if (menuEl.value?.contains(target)) return;
+  if ((target as HTMLElement).closest?.('.land-header__burger')) return;
+  menuOpen.value = false;
+}
+// One reading of the page per frame, however many scroll events the frame
+// brought: the header's state and the section the reader is in.
+let frame = 0;
+function onScroll() {
+  if (frame) return;
+  frame = requestAnimationFrame(() => {
+    frame = 0;
+    scrolled.value = window.scrollY > 24;
+    readSection();
+  });
+}
+
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown);
+  window.addEventListener('pointerdown', onPointerDown);
+  window.addEventListener('scroll', onScroll, { passive: true });
+  // A window made taller or shorter moves the reading line.
+  window.addEventListener('resize', onScroll, { passive: true });
+  window.addEventListener('scrollend', endTravel);
+  scrolled.value = window.scrollY > 24;
+  readSection();
+});
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown);
+  window.removeEventListener('pointerdown', onPointerDown);
+  window.removeEventListener('scroll', onScroll);
+  window.removeEventListener('resize', onScroll);
+  window.removeEventListener('scrollend', endTravel);
+  if (frame) cancelAnimationFrame(frame);
+  if (travelTimer) clearTimeout(travelTimer);
+});
+</script>
+
 <template>
   <header class="land-header" :class="{ 'is-scrolled': scrolled }">
     <div class="land-header__row land-wrap">
@@ -172,140 +306,6 @@
     </Transition>
   </header>
 </template>
-
-<script setup lang="ts">
-import { DOCS_URL, repoLink } from '#common/utils/githubStars';
-import { sectionAtLine } from '#common/utils/landingSection';
-
-const route = useRoute();
-const authStore = useAuthStore();
-const { locale, locales, setLocale } = useI18n();
-
-/**
- * In-page sections the pill scrolls to; the ids are set by the page. In the
- * order the page has them (RANCH-41): with any other order the lit link
- * jumps back and forth while a reader simply scrolls down.
- */
-const sections = [
-  { id: 'how', key: 'landing_nav.how' },
-  { id: 'platform', key: 'landing_nav.platform' },
-  { id: 'infrastructure', key: 'landing_nav.infrastructure' },
-];
-
-const menuOpen = ref(false);
-const menuEl = ref<HTMLElement | null>(null);
-const scrolled = ref(false);
-const activeSection = ref<string | null>(null);
-
-// The sections live on the landing page; from any other page (/install)
-// their links lead back to it instead of to a hash that is not there.
-function sectionHref(id: string) {
-  return route.path === '/' ? `#${id}` : `/#${id}`;
-}
-
-function onSectionClick(id: string, event: MouseEvent) {
-  const target = document.getElementById(id);
-  if (!target) {
-    // Another page (/install): go to the landing through the router, which
-    // scrolls to the section once the page is there.
-    event.preventDefault();
-    menuOpen.value = false;
-    navigateTo({ path: '/', hash: `#${id}` });
-    return;
-  }
-  event.preventDefault();
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // The link pressed is lit at once and stays lit while the page travels:
-  // the sections it passes on the way are not what the reader asked for.
-  activeSection.value = id;
-  travellingTo = id;
-  if (travelTimer) clearTimeout(travelTimer);
-  travelTimer = setTimeout(endTravel, TRAVEL_MS);
-  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-  history.replaceState(null, '', `#${id}`);
-  menuOpen.value = false;
-}
-
-/**
- * The longest a press on a link holds its own highlight. Browsers finish a
- * smooth scroll well inside a second and say so (`scrollend`); this is for
- * the ones that do not say, and for a scroll that never starts because the
- * page is already there.
- */
-const TRAVEL_MS = 1200;
-let travellingTo: string | null = null;
-let travelTimer: ReturnType<typeof setTimeout> | null = null;
-function endTravel() {
-  if (travelTimer) clearTimeout(travelTimer);
-  travelTimer = null;
-  travellingTo = null;
-  readSection();
-}
-
-/** Light the link of the section under the reader's eyes, or none. */
-function readSection() {
-  if (travellingTo) return;
-  const boxes = [];
-  for (const { id } of sections) {
-    const el = document.getElementById(id);
-    if (!el) continue;
-    const rect = el.getBoundingClientRect();
-    boxes.push({ id, top: rect.top, bottom: rect.bottom });
-  }
-  activeSection.value = sectionAtLine(boxes, window.innerHeight);
-}
-
-async function onLogout() {
-  menuOpen.value = false;
-  authStore.logout();
-  await navigateTo('/');
-}
-
-// Close on navigation, Escape, and click outside.
-watch(() => route.fullPath, () => (menuOpen.value = false));
-
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && menuOpen.value) menuOpen.value = false;
-}
-function onPointerDown(event: PointerEvent) {
-  if (!menuOpen.value) return;
-  const target = event.target as Node;
-  if (menuEl.value?.contains(target)) return;
-  if ((target as HTMLElement).closest?.('.land-header__burger')) return;
-  menuOpen.value = false;
-}
-// One reading of the page per frame, however many scroll events the frame
-// brought: the header's state and the section the reader is in.
-let frame = 0;
-function onScroll() {
-  if (frame) return;
-  frame = requestAnimationFrame(() => {
-    frame = 0;
-    scrolled.value = window.scrollY > 24;
-    readSection();
-  });
-}
-
-onMounted(() => {
-  window.addEventListener('keydown', onKeydown);
-  window.addEventListener('pointerdown', onPointerDown);
-  window.addEventListener('scroll', onScroll, { passive: true });
-  // A window made taller or shorter moves the reading line.
-  window.addEventListener('resize', onScroll, { passive: true });
-  window.addEventListener('scrollend', endTravel);
-  scrolled.value = window.scrollY > 24;
-  readSection();
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown);
-  window.removeEventListener('pointerdown', onPointerDown);
-  window.removeEventListener('scroll', onScroll);
-  window.removeEventListener('resize', onScroll);
-  window.removeEventListener('scrollend', endTravel);
-  if (frame) cancelAnimationFrame(frame);
-  if (travelTimer) clearTimeout(travelTimer);
-});
-</script>
 
 <style scoped>
 .land-header {

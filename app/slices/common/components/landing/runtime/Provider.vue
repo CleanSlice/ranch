@@ -1,3 +1,143 @@
+<script setup lang="ts">
+const { t: translate } = useI18n();
+
+const stations = [
+  { key: 'config', icon: 'sliders-horizontal', chips: ['image:tag', 'cpu / memory', 'isPublic'] },
+  { key: 'argo', icon: 'workflow', chips: ['Workflow', 'Pending → Running', 'Succeeded'] },
+  { key: 'k8s', icon: 'boxes', chips: ['k3s', 'Pod', 'ContainerCreating'] },
+  { key: 'agent', icon: 'message-square', chips: ['Bridle hub', 'socket.io', 'JWT'] },
+];
+const COUNT = stations.length;
+
+const rootEl = ref<HTMLElement | null>(null);
+const trackEl = ref<HTMLElement | null>(null);
+const pinEl = ref<HTMLElement | null>(null);
+useFxPause(rootEl);
+
+// `flat` is the unpinned layout: narrow screens, and the moment before mount.
+// `step` is the station the scroll position is on; `sub` is how far through
+// that station's share of the track it is, in fortieths so a scroll frame
+// re-renders the scene only when something visible changes.
+const flat = ref(true);
+const step = ref(0);
+const sub = ref(0);
+
+// A screen finishes playing at 72 % of its share and holds for the rest, so
+// the finished state can be read before the next one takes over.
+const PLAY = 0.72;
+function localOf(i: number) {
+  if (flat.value || step.value > i) return 1;
+  if (step.value < i) return 0;
+  return Math.min(1, sub.value / PLAY);
+}
+
+// ── Screens ───────────────────────────────────────────────────────────
+const record = computed(() => [
+  { label: translate('steps.ui_template'), value: 'ranch/agent-base' },
+  { label: translate('runtime.ui_tag'), value: ':1.4' },
+  { label: 'CPU', value: '500m' },
+  { label: translate('stage.memory'), value: '1Gi' },
+  { label: translate('runtime.ui_visibility'), value: translate('runtime.ui_private') },
+]);
+const recordRows = computed(() => 1 + Math.round(localOf(0) * (record.value.length - 1)));
+
+const flow = ['stage.flow_submit', 'stage.flow_schedule', 'stage.flow_pull', 'stage.flow_start'];
+const argoDone = computed(() => Math.min(flow.length, Math.floor(localOf(1) * (flow.length + 0.999))));
+// Phase names are the ones Argo and Kubernetes report, so they stay as they
+// are in every language; `tone` picks the pill's colour.
+const argoPhase = computed(() => {
+  if (argoDone.value >= flow.length) return { label: 'Succeeded', tone: 'ok' };
+  return localOf(1) < 0.06 ? { label: 'Pending', tone: 'idle' } : { label: 'Running', tone: 'busy' };
+});
+
+const podLog = [
+  '[k3s] pod scheduled',
+  '[kubelet] pulling ranch/agent-base:1.4',
+  '[kubelet] container started',
+  '[agent] memory restored from s3',
+  '[agent] ready · listening',
+];
+const podLines = computed(() => Math.round(localOf(2) * podLog.length));
+const podPhase = computed(() => {
+  const at = localOf(2);
+  if (at < 0.3) return { label: 'Pending', tone: 'idle' };
+  return at < 0.62 ? { label: 'ContainerCreating', tone: 'busy' } : { label: 'Running', tone: 'ok' };
+});
+
+const reply = computed(() => translate('runtime.chat_agent').split(' '));
+const chatWords = computed(() => {
+  const at = localOf(3);
+  if (at < 0.34) return 0;
+  return Math.min(reply.value.length, Math.ceil(((at - 0.34) / 0.6) * reply.value.length));
+});
+
+// ── Scroll ────────────────────────────────────────────────────────────
+let wide: MediaQueryList | null = null;
+let frame = 0;
+let stickyTop = 0;
+
+function geometry() {
+  const track = trackEl.value;
+  const pin = pinEl.value;
+  if (!track || !pin) return null;
+  const rect = track.getBoundingClientRect();
+  return { rect, travel: rect.height - pin.offsetHeight };
+}
+
+function measure() {
+  frame = 0;
+  if (flat.value) return;
+  const g = geometry();
+  if (!g) return;
+  const raw = g.travel > 0 ? Math.min(1, Math.max(0, (stickyTop - g.rect.top) / g.travel)) : 0;
+  trackEl.value!.style.setProperty('--p', raw.toFixed(4));
+  const at = raw * COUNT;
+  const index = Math.min(COUNT - 1, Math.floor(at));
+  step.value = index;
+  sub.value = Math.round(Math.min(1, at - index) * 40) / 40;
+}
+
+function schedule() {
+  if (!frame) frame = requestAnimationFrame(measure);
+}
+
+function layout() {
+  flat.value = !wide?.matches;
+  // The pin's `top` is read after the class has reached the DOM.
+  nextTick(() => {
+    stickyTop = pinEl.value ? Number.parseFloat(getComputedStyle(pinEl.value).top) || 0 : 0;
+    if (flat.value) trackEl.value?.style.removeProperty('--p');
+    schedule();
+  });
+}
+
+// A station's title is a button on wide screens: it scrolls to the middle of
+// that station's share of the track.
+function goTo(i: number) {
+  if (flat.value) return;
+  const g = geometry();
+  if (!g) return;
+  const top = window.scrollY + g.rect.top - stickyTop + (g.travel * (i + 0.5)) / COUNT;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top, behavior: calm ? 'auto' : 'smooth' });
+}
+
+onMounted(() => {
+  wide = window.matchMedia('(min-width: 1024px)');
+  wide.addEventListener('change', layout);
+  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('resize', layout, { passive: true });
+  layout();
+});
+
+onBeforeUnmount(() => {
+  wide?.removeEventListener('change', layout);
+  window.removeEventListener('scroll', schedule);
+  window.removeEventListener('resize', layout);
+  if (frame) cancelAnimationFrame(frame);
+});
+</script>
+
 <template>
   <section id="infrastructure" ref="rootEl" class="land-rt" :class="{ 'is-flat': flat }">
     <div class="land-wrap">
@@ -156,146 +296,6 @@
     </div>
   </section>
 </template>
-
-<script setup lang="ts">
-const { t: translate } = useI18n();
-
-const stations = [
-  { key: 'config', icon: 'sliders-horizontal', chips: ['image:tag', 'cpu / memory', 'isPublic'] },
-  { key: 'argo', icon: 'workflow', chips: ['Workflow', 'Pending → Running', 'Succeeded'] },
-  { key: 'k8s', icon: 'boxes', chips: ['k3s', 'Pod', 'ContainerCreating'] },
-  { key: 'agent', icon: 'message-square', chips: ['Bridle hub', 'socket.io', 'JWT'] },
-];
-const COUNT = stations.length;
-
-const rootEl = ref<HTMLElement | null>(null);
-const trackEl = ref<HTMLElement | null>(null);
-const pinEl = ref<HTMLElement | null>(null);
-useFxPause(rootEl);
-
-// `flat` is the unpinned layout: narrow screens, and the moment before mount.
-// `step` is the station the scroll position is on; `sub` is how far through
-// that station's share of the track it is, in fortieths so a scroll frame
-// re-renders the scene only when something visible changes.
-const flat = ref(true);
-const step = ref(0);
-const sub = ref(0);
-
-// A screen finishes playing at 72 % of its share and holds for the rest, so
-// the finished state can be read before the next one takes over.
-const PLAY = 0.72;
-function localOf(i: number) {
-  if (flat.value || step.value > i) return 1;
-  if (step.value < i) return 0;
-  return Math.min(1, sub.value / PLAY);
-}
-
-// ── Screens ───────────────────────────────────────────────────────────
-const record = computed(() => [
-  { label: translate('steps.ui_template'), value: 'ranch/agent-base' },
-  { label: translate('runtime.ui_tag'), value: ':1.4' },
-  { label: 'CPU', value: '500m' },
-  { label: translate('stage.memory'), value: '1Gi' },
-  { label: translate('runtime.ui_visibility'), value: translate('runtime.ui_private') },
-]);
-const recordRows = computed(() => 1 + Math.round(localOf(0) * (record.value.length - 1)));
-
-const flow = ['stage.flow_submit', 'stage.flow_schedule', 'stage.flow_pull', 'stage.flow_start'];
-const argoDone = computed(() => Math.min(flow.length, Math.floor(localOf(1) * (flow.length + 0.999))));
-// Phase names are the ones Argo and Kubernetes report, so they stay as they
-// are in every language; `tone` picks the pill's colour.
-const argoPhase = computed(() => {
-  if (argoDone.value >= flow.length) return { label: 'Succeeded', tone: 'ok' };
-  return localOf(1) < 0.06 ? { label: 'Pending', tone: 'idle' } : { label: 'Running', tone: 'busy' };
-});
-
-const podLog = [
-  '[k3s] pod scheduled',
-  '[kubelet] pulling ranch/agent-base:1.4',
-  '[kubelet] container started',
-  '[agent] memory restored from s3',
-  '[agent] ready · listening',
-];
-const podLines = computed(() => Math.round(localOf(2) * podLog.length));
-const podPhase = computed(() => {
-  const at = localOf(2);
-  if (at < 0.3) return { label: 'Pending', tone: 'idle' };
-  return at < 0.62 ? { label: 'ContainerCreating', tone: 'busy' } : { label: 'Running', tone: 'ok' };
-});
-
-const reply = computed(() => translate('runtime.chat_agent').split(' '));
-const chatWords = computed(() => {
-  const at = localOf(3);
-  if (at < 0.34) return 0;
-  return Math.min(reply.value.length, Math.ceil(((at - 0.34) / 0.6) * reply.value.length));
-});
-
-// ── Scroll ────────────────────────────────────────────────────────────
-let wide: MediaQueryList | null = null;
-let frame = 0;
-let stickyTop = 0;
-
-function geometry() {
-  const track = trackEl.value;
-  const pin = pinEl.value;
-  if (!track || !pin) return null;
-  const rect = track.getBoundingClientRect();
-  return { rect, travel: rect.height - pin.offsetHeight };
-}
-
-function measure() {
-  frame = 0;
-  if (flat.value) return;
-  const g = geometry();
-  if (!g) return;
-  const raw = g.travel > 0 ? Math.min(1, Math.max(0, (stickyTop - g.rect.top) / g.travel)) : 0;
-  trackEl.value!.style.setProperty('--p', raw.toFixed(4));
-  const at = raw * COUNT;
-  const index = Math.min(COUNT - 1, Math.floor(at));
-  step.value = index;
-  sub.value = Math.round(Math.min(1, at - index) * 40) / 40;
-}
-
-function schedule() {
-  if (!frame) frame = requestAnimationFrame(measure);
-}
-
-function layout() {
-  flat.value = !wide?.matches;
-  // The pin's `top` is read after the class has reached the DOM.
-  nextTick(() => {
-    stickyTop = pinEl.value ? Number.parseFloat(getComputedStyle(pinEl.value).top) || 0 : 0;
-    if (flat.value) trackEl.value?.style.removeProperty('--p');
-    schedule();
-  });
-}
-
-// A station's title is a button on wide screens: it scrolls to the middle of
-// that station's share of the track.
-function goTo(i: number) {
-  if (flat.value) return;
-  const g = geometry();
-  if (!g) return;
-  const top = window.scrollY + g.rect.top - stickyTop + (g.travel * (i + 0.5)) / COUNT;
-  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  window.scrollTo({ top, behavior: calm ? 'auto' : 'smooth' });
-}
-
-onMounted(() => {
-  wide = window.matchMedia('(min-width: 1024px)');
-  wide.addEventListener('change', layout);
-  window.addEventListener('scroll', schedule, { passive: true });
-  window.addEventListener('resize', layout, { passive: true });
-  layout();
-});
-
-onBeforeUnmount(() => {
-  wide?.removeEventListener('change', layout);
-  window.removeEventListener('scroll', schedule);
-  window.removeEventListener('resize', layout);
-  if (frame) cancelAnimationFrame(frame);
-});
-</script>
 
 <style scoped>
 .land-rt {

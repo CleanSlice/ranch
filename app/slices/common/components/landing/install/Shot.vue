@@ -1,17 +1,3 @@
-<template>
-  <!-- One screenshot with the question it answers above it. The image is
-       picked by language when a localized copy exists. -->
-  <figure class="land-shot">
-    <figcaption class="land-shot__q">
-      <span class="land-shot__dot" aria-hidden="true" />{{ question }}
-    </figcaption>
-    <a :href="src" target="_blank" rel="noopener" class="land-shot__frame land-card" :aria-label="openLabel">
-      <img :src="src" :alt="alt" :width="width" :height="height" loading="lazy" decoding="async">
-    </a>
-    <p v-if="note" class="land-shot__note">{{ note }}</p>
-  </figure>
-</template>
-
 <script setup lang="ts">
 const props = defineProps<{
   /** Path under /public with `{locale}` where the language goes, e.g. `/landing/install/console.{locale}.webp`. */
@@ -32,6 +18,20 @@ const src = computed(() => {
 });
 const openLabel = computed(() => `${props.alt}. ${t('install.open_full')}`);
 </script>
+
+<template>
+  <!-- One screenshot with the question it answers above it. The image is
+       picked by language when a localized copy exists. -->
+  <figure class="land-shot">
+    <figcaption class="land-shot__q">
+      <span class="land-shot__dot" aria-hidden="true" />{{ question }}
+    </figcaption>
+    <a :href="src" target="_blank" rel="noopener" class="land-shot__frame land-card" :aria-label="openLabel">
+      <img :src="src" :alt="alt" :width="width" :height="height" loading="lazy" decoding="async">
+    </a>
+    <p v-if="note" class="land-shot__note">{{ note }}</p>
+  </figure>
+</template>
 
 <style scoped>
 .land-shot {

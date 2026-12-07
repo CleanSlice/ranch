@@ -1,3 +1,15 @@
+<script setup lang="ts">
+// The beams need the track and the three markers as elements; the section root
+// is what useFxPause watches so the light only runs while the steps are on screen.
+const fx = useFxTokens();
+const fxRoot = ref<HTMLElement | null>(null);
+const trackEl = ref<HTMLElement | null>(null);
+const m1 = ref<HTMLElement | null>(null);
+const m2 = ref<HTMLElement | null>(null);
+const m3 = ref<HTMLElement | null>(null);
+useFxPause(fxRoot);
+</script>
+
 <template>
   <section id="how" ref="fxRoot" class="land-steps">
     <div class="land-wrap">
@@ -83,18 +95,6 @@
     </div>
   </section>
 </template>
-
-<script setup lang="ts">
-// The beams need the track and the three markers as elements; the section root
-// is what useFxPause watches so the light only runs while the steps are on screen.
-const fx = useFxTokens();
-const fxRoot = ref<HTMLElement | null>(null);
-const trackEl = ref<HTMLElement | null>(null);
-const m1 = ref<HTMLElement | null>(null);
-const m2 = ref<HTMLElement | null>(null);
-const m3 = ref<HTMLElement | null>(null);
-useFxPause(fxRoot);
-</script>
 
 <style scoped>
 .land-steps {

@@ -39,9 +39,9 @@
   "hero": {
     "region": "Introduction",
     "eyebrow": "Open source · Self-hosted",
-    "title_line1": "Run a team of AI agents",
-    "title_line2": "on your own Kubernetes.",
-    "lede": "Support bots, internal assistants and doc experts — each in its own pod, with its own tools, files and knowledge. Chat with all of them from one console. Your servers, your data.",
+    "title_line1": "Teach an AI agent your product.",
+    "title_line2": "Keep its work under control.",
+    "lede": "Ranch gives an agent your product's knowledge, its tools and a model of your choice. And gives you tests of its answers, a record of what it did and the cost of each agent. All on your own servers.",
     "cta_star": "Star on GitHub",
     "cta_demo": "Try the live demo",
     "cta_console": "Open console",

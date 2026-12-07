@@ -231,6 +231,12 @@ function scrollTo(id: string, event: MouseEvent) {
 .land-hero__line {
   display: block;
 }
+/* Russian runs about a third longer than English for the same sentence, and
+   each line of the headline has to stay one row on a desktop (FR-007). The
+   page sets `lang` on <html>, so the smaller size follows the language. */
+.land-hero__title:lang(ru) {
+  font-size: clamp(1.7rem, 0.55rem + 2.9vw, 2.75rem);
+}
 .land-hero__lede {
   text-align: center;
   max-width: 38rem;

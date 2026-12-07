@@ -63,7 +63,11 @@ async function onRemove() {
 
     <section class="flex flex-col gap-3" :data-load-state="part.state">
       <h2 class="text-lg font-medium">Your sessions</h2>
-      <p v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</p>
+      <LoadingTable
+        v-if="part.state === 'loading'"
+        :columns="['Service', 'Account', 'Status', 'Updated', 'Actions']"
+        :rows="3"
+      />
       <SessionList
         v-else
         :items="items"

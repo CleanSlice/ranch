@@ -237,13 +237,7 @@ provide('knowledge-refresh', refresh);
       ← Back to Knowledges
     </NuxtLink>
 
-    <div
-      v-if="part.state === 'loading'"
-      class="text-sm text-muted-foreground"
-      data-load-state="loading"
-    >
-      Loading…
-    </div>
+    <LoadingRecord v-if="part.state === 'loading'" :cards="0" />
     <div v-else-if="current" class="flex items-start justify-between gap-4">
       <div class="min-w-0 flex-1">
         <h1 class="text-2xl font-semibold truncate">{{ current.name }}</h1>

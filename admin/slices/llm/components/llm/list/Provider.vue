@@ -56,7 +56,10 @@ const {
       </Button>
     </div>
 
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Provider', 'Model', 'Label', 'API key', 'Status', 'Health', 'Actions']"
+    />
 
     <div v-else-if="items?.length">
       <Table>

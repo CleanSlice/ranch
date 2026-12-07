@@ -18,7 +18,7 @@ The root element of each data part carries `data-load-state` with one of
 
 | `data-load-state` | Must show | Must not show |
 |---|---|---|
-| `loading` | the part's placeholder (a skeleton where the page has one, "Loading…" where it has that) | an empty state, "not found", a call to create the first item, an error |
+| `loading` | a skeleton in the shape of what is coming: `LoadingTable` with the real column headings, `LoadingRows`, `LoadingForm` or `LoadingRecord` (`admin/slices/common/components/loading`), sized so the page does not jump when the data lands | the word "Loading…" on its own, an empty state, "not found", a call to create the first item, an error |
 | `shown` | the content from the store | a placeholder over or instead of the content |
 | `empty` | the part's existing empty state, or "… not found" for a single record | anything while the request is open |
 | `failed` | that the part could not be loaded, and a "Try again" button that asks again | an empty state, a call to create the first item |

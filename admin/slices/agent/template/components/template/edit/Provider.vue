@@ -55,7 +55,7 @@ function onCancel(): void {
   <div class="flex flex-col gap-6" :data-load-state="part.state">
     <PageBreadcrumbs :items="[{ label: 'Templates', to: '/templates' }, { label: template?.name ?? '…', to: `/templates/${id}` }, { label: 'Edit' }]" />
 
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingForm v-if="part.state === 'loading'" :fields="5" />
 
     <template v-else-if="part.state === 'shown' && template">
       <div>

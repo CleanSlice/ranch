@@ -89,7 +89,19 @@ defineExpose({ refresh, pending });
 
 <template>
   <div class="flex flex-col gap-4">
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground" data-load-state="loading">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="[
+        'Status',
+        ...(showAgent ? ['Agent'] : []),
+        ...(showTemplate ? ['Template'] : []),
+        'Pass rate',
+        'Scenarios',
+        'Started',
+        'Finished',
+        '',
+      ]"
+    />
 
     <div v-else-if="evaluations?.length">
       <Table>

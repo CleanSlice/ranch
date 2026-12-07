@@ -53,7 +53,10 @@ async function onRemove() {
       </Button>
     </div>
 
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading users…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'Role', 'Status', 'Joined', 'Actions']"
+    />
 
     <div v-else-if="users.length">
       <Table>

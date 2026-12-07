@@ -64,7 +64,10 @@ async function onRemove() {
       <Button @click="createOpen = true">New API key</Button>
     </div>
 
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground" data-load-state="loading">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'Key', 'Scopes', 'Last used', 'Expires', 'Created', 'Actions']"
+    />
 
     <ApiKeyList
       v-else

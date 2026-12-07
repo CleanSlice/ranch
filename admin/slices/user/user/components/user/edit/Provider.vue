@@ -64,7 +64,7 @@ function onCancel() {
   <div class="flex flex-col gap-6">
     <PageBreadcrumbs :items="[{ label: 'Users', to: '/users' }, { label: user?.name ?? '…', to: `/users/${id}` }, { label: 'Edit' }]" />
 
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground" data-load-state="loading">Loading…</div>
+    <LoadingForm v-if="part.state === 'loading'" :fields="4" />
 
     <template v-else-if="part.state === 'shown' && user">
       <div>

@@ -458,13 +458,7 @@ const elapsedLabel = computed(() => {
 </script>
 
 <template>
-  <div
-    v-if="part.state === 'loading'"
-    class="py-16 text-center text-sm text-muted-foreground"
-    data-load-state="loading"
-  >
-    Loading…
-  </div>
+  <LoadingRecord v-if="part.state === 'loading'" :cards="2" />
 
   <div
     v-else-if="part.state === 'failed'"

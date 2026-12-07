@@ -34,7 +34,7 @@ async function onRemove() {
   <div class="flex flex-col gap-6" :data-load-state="part.state">
     <PageBreadcrumbs :items="[{ label: 'Users', to: '/users' }, { label: user?.name ?? '…' }]" />
 
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingRecord v-if="part.state === 'loading'" avatar :cards="2" />
 
     <template v-else-if="user">
       <div class="flex items-start justify-between gap-4">

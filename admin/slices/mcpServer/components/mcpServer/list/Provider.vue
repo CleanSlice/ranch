@@ -57,13 +57,11 @@ async function onRemove() {
       </Button>
     </div>
 
-    <div v-if="part.state === 'loading'" class="rounded-md border bg-card p-2" data-load-state="loading">
-      <div v-for="i in 3" :key="i" class="flex items-center gap-4 px-2 py-3 border-b last:border-b-0">
-        <Skeleton class="h-4 w-40" />
-        <Skeleton class="h-4 w-24" />
-        <Skeleton class="h-5 w-16 rounded-full" />
-      </div>
-    </div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'URL', 'Transport', 'Enabled', 'Templates', 'Actions']"
+      :rows="3"
+    />
 
     <div v-else-if="items?.length">
       <Table>

@@ -46,7 +46,7 @@ function onCancel() {
       <p class="text-sm text-muted-foreground">Spawn a new runtime instance.</p>
     </div>
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingForm v-if="pending" :title="false" :fields="5" />
 
     <AgentItemForm
       v-else

@@ -131,6 +131,11 @@ components (RANCH-40). So, in `admin`:
   with a placeholder), `empty` only after the server has answered, `failed`
   when the request failed with nothing to show. The part's root carries it as
   `data-load-state`, which is what the browser check reads;
+- `loading` is drawn as the shape of what is coming, never as the word
+  "Loading…": `LoadingTable` (the real table with its real headings and grey
+  cells), `LoadingRows` (rows in a card), `LoadingForm`, `LoadingRecord`, in
+  `common/components/loading`. The page does not jump when the data lands,
+  and the operator sees whether a table, a list or a form is on its way;
 - a form takes its values from a record once, and never over what has been
   typed (`#common/utils/formSeed`). An edit form is shown only once the
   request for its record has answered, not on a record the list left in the

@@ -168,7 +168,20 @@ async function onRateSource(messageId: string, n: number, rating: 1 | -1 | null)
     data-load-state="loading"
   >
     <PageBreadcrumbs :items="[{ label: 'Chats', to: '/chats' }, { label: 'Chat' }]" class="min-w-0" />
-    <div class="py-16 text-center text-sm text-muted-foreground">Loading…</div>
+    <!-- The shape of what is coming: a header line and a few turns. -->
+    <div role="status" aria-busy="true" class="flex flex-col gap-4">
+      <span class="sr-only">Loading</span>
+      <div class="flex items-center gap-3 border-b pb-3" aria-hidden="true">
+        <Skeleton class="h-5 w-20 rounded-full" />
+        <Skeleton class="h-4 w-40" />
+      </div>
+      <div class="flex flex-col gap-4" aria-hidden="true">
+        <Skeleton class="ml-auto h-10 w-1/3 rounded-2xl" />
+        <Skeleton class="h-24 w-3/4 rounded-2xl" />
+        <Skeleton class="ml-auto h-10 w-1/4 rounded-2xl" />
+        <Skeleton class="h-16 w-2/3 rounded-2xl" />
+      </div>
+    </div>
   </div>
 
   <PageNotAvailable

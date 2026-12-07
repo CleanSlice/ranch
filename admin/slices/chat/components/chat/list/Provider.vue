@@ -284,7 +284,7 @@ const userIcon: Partial<Record<string, Component>> = {
     </AccessNote>
 
     <!-- Rows, a group per day -->
-    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingRows v-if="part.state === 'loading'" heading />
 
     <Card v-else-if="rows.length" class="gap-0 overflow-hidden py-0">
       <template v-for="g in groups" :key="g.key">

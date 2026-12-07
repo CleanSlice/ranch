@@ -60,7 +60,6 @@
           <span class="land-hero__beam-core" />
           <span v-for="i in 2" :key="i" class="land-hero__beam-spark" :style="{ '--i': i - 1 }" />
           <span class="land-hero__beam-pool" />
-          <span class="land-hero__beam-edge" />
         </span>
         <LandingHeroStage :agent="featured" :origin="origin" />
       </div>
@@ -317,6 +316,9 @@ function scrollTo(id: string, event: MouseEvent) {
   animation-delay: calc(var(--i) * 1.2s);
 }
 /* Where the beam lands, the light spreads along the panel's top edge. */
+/* A soft glow and nothing sharper: the bright line that used to mark the
+   panel's top edge was as wide as the old panel and stuck out past the
+   chat's sides (RANCH-38). */
 .land-hero__beam-pool {
   left: 50%;
   bottom: -0.75rem;
@@ -331,22 +333,6 @@ function scrollTo(id: string, event: MouseEvent) {
     rgba(201, 161, 228, 0) 72%
   );
   animation: land-beam-pool 1.2s ease-out infinite;
-}
-.land-hero__beam-edge {
-  left: 50%;
-  bottom: 0;
-  width: 130%;
-  height: 2px;
-  transform: translateX(-50%);
-  background: linear-gradient(
-    90deg,
-    rgba(245, 161, 107, 0) 0%,
-    rgba(245, 161, 107, 0.75) 26%,
-    #ffffff 50%,
-    rgba(245, 161, 107, 0.75) 74%,
-    rgba(245, 161, 107, 0) 100%
-  );
-  filter: blur(0.4px);
 }
 @keyframes land-beam-breathe {
   0%,
@@ -391,9 +377,6 @@ function scrollTo(id: string, event: MouseEvent) {
   .land-hero__beam-pool {
     width: 110%;
     height: 7rem;
-  }
-  .land-hero__beam-edge {
-    width: 100%;
   }
 }
 .land-hero__strip {

@@ -366,10 +366,17 @@ onBeforeUnmount(() => {
   color: var(--land-text);
   background: rgba(255, 255, 255, 0.08);
 }
+/* A link standing alone is a pill of its own, on the same glass as the
+   language switch beside it. It has to name the fill and the border itself:
+   `.land-header__link` above clears both, and being scoped it wins over the
+   shared `.land-glass`, which left "Sign in" as bare light text that
+   vanished over a light part of the page. */
 .land-header__link--solo {
   height: 3.25rem;
   padding: 0 1.2rem;
   color: var(--land-text);
+  background: var(--land-glass);
+  border: 1px solid var(--land-border);
 }
 .land-header__cta {
   height: 3.25rem;

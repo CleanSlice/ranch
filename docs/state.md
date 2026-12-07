@@ -111,6 +111,47 @@ console — through one function, so two screens cannot disagree about what
 
 ## The first frame
 
+**No page component waits for its data.** Both consoles are client-rendered: a
+component that awaits a request at the top of its setup is not put on screen
+until the server has answered, so the previous page stays there with nothing
+but the bar at the top moving, and two awaits in a row wait for the sum of
+both. The admin console took 3 to 5 seconds per page change that way, on 31
+components (RANCH-40). So, in `admin`:
+
+- there is no `await` at the top level of a `<script setup>`. A request is
+  made with `useAsyncData(key, fn, { lazy: true })` and is never awaited:
+  not directly, not through `Promise.all`, not as a promise a composable
+  hands back. Requests declared side by side then go out together. A page
+  that only redirects may `await navigateTo(...)`;
+- the page draws from the store in its first frame, so a page seen before
+  shows what is known and is refreshed behind it;
+- what a part of the page shows comes from `partState`
+  (`#common/utils/partState`): `loading` while there is nothing to show and
+  no answer, `shown` whenever there is content (a refresh never replaces it
+  with a placeholder), `empty` only after the server has answered, `failed`
+  when the request failed with nothing to show. The part's root carries it as
+  `data-load-state`, which is what the browser check reads;
+- `loading` is drawn as the shape of what is coming, never as the word
+  "Loading…": `LoadingTable` (the real table with its real headings and grey
+  cells), `LoadingRows` (rows in a card), `LoadingForm`, `LoadingRecord`, in
+  `common/components/loading`. The page does not jump when the data lands,
+  and the operator sees whether a table, a list or a form is on its way;
+- a form takes its values from a record once, and never over what has been
+  typed (`#common/utils/formSeed`). An edit form is shown only once the
+  request for its record has answered, not on a record the list left in the
+  store. A settings form cannot be saved before the saved values are known:
+  what a save sends is worked out against them.
+
+`scripts/async-data-check.ts` fails on a top-level `await` in a component of
+either console; it runs with `bun run test:scripts`. `app` still has such
+components, listed in `scripts/async-data-check.allow.json` with the task
+that removes them; an entry for a file that no longer waits fails the check,
+so the list only shrinks. `specs/045-admin-fast-navigation/e2e/transitions.mjs` holds
+every answer for 3 seconds and times every page change.
+
+The rest of this section is the same rule where it was first written down,
+for one component of `app`.
+
 A component that is mounted again for every entity (the app's chat under the
 sheet is keyed by agent id) must draw from the store in its first frame. A
 `useAsyncData` awaited at the top of its setup draws nothing until the request

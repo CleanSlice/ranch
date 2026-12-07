@@ -2,6 +2,7 @@
 import DOMPurify from 'dompurify';
 import { marked } from 'marked';
 import { toast } from 'vue-sonner';
+import { partState } from '#common/utils/partState';
 import {
   IconChevronDown,
   IconChevronRight,
@@ -65,7 +66,21 @@ async function toggleLiveScenario(id: string) {
 const liveScenarioFor = (id: string): IPaddockScenario | null =>
   liveScenarioCache.value[id] ?? null;
 
-const evaluation = ref(await store.fetchById(props.evaluationId));
+// Not waited for (RANCH-40): the page is on screen at once, and says "not
+// available" only once the API has answered that. The watchers below start
+// their polling when the evaluation arrives.
+const evaluation = ref<Awaited<ReturnType<typeof store.fetchById>> | null>(null);
+const { status: loadStatus } = useAsyncData(
+  `paddock-evaluation-${props.evaluationId}`,
+  async () => {
+    evaluation.value = await store.fetchById(props.evaluationId);
+    return true;
+  },
+  { lazy: true },
+);
+const part = computed(() =>
+  partState({ status: loadStatus.value, hasContent: !!evaluation.value }),
+);
 const reportError = ref<string | null>(null);
 const report = ref<{ md: string; json: object } | null>(null);
 const polling = ref<ReturnType<typeof setInterval> | null>(null);
@@ -443,12 +458,24 @@ const elapsedLabel = computed(() => {
 </script>
 
 <template>
+  <LoadingRecord v-if="part.state === 'loading'" :cards="2" />
+
+  <div
+    v-else-if="part.state === 'failed'"
+    class="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground"
+    data-load-state="failed"
+  >
+    This evaluation could not be loaded.
+    <Button size="sm" variant="outline" @click="refresh">Try again</Button>
+  </div>
+
   <PageNotAvailable
-    v-if="!evaluation"
+    v-else-if="!evaluation"
     what="evaluation"
     :hint="notAvailableHint"
     back-to="/paddock"
     back-label="Evaluations"
+    data-load-state="empty"
   />
 
   <div v-else class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(280px,420px)]">

@@ -47,7 +47,7 @@ function onCancel() {
   <div class="flex flex-col gap-6">
     <PageBreadcrumbs :items="[{ label: 'MCP servers', to: '/mcps' }, { label: mcp?.name ?? '…' }]" />
 
-    <div v-if="pending && !mcp" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingForm v-if="pending && !mcp" :fields="4" />
 
     <template v-else-if="mcp">
       <div>

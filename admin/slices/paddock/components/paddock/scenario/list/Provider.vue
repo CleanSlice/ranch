@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { IconTrash, IconEdit } from '@tabler/icons-vue';
 import type { IPaddockScenario } from '#paddock/stores/paddockScenario';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{
   templateId?: string;
@@ -14,9 +15,14 @@ const emit = defineEmits<{
 
 const store = usePaddockScenarioStore();
 
-const { data: scenarios, pending, refresh } = await useAsyncData(
+// Not waited for (RANCH-40): the list is on screen at once.
+const { data: scenarios, status, refresh } = useAsyncData(
   `paddock-scenarios-${props.templateId ?? 'all'}-${props.agentId ?? 'all'}`,
   () => store.fetchAll({ templateId: props.templateId, agentId: props.agentId }),
+  { lazy: true },
+);
+const part = computed(() =>
+  partState({ status: status.value, hasContent: (scenarios.value?.length ?? 0) > 0 }),
 );
 
 const removeError = ref<string | null>(null);
@@ -54,7 +60,11 @@ defineExpose({ refresh });
       {{ removeError }}
     </div>
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'Category', 'Difficulty', 'Messages', 'Actions']"
+      :rows="3"
+    />
 
     <div v-else-if="scenarios?.length">
       <Table>

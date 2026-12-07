@@ -2,6 +2,7 @@
 import { formatClockSeconds } from '#common/utils/format';
 import type { SetupStepId } from '#rancher/utils/setupSteps';
 import { formChanges, formKey } from '#setting/utils/formChanges';
+import { createFormSeed, seedValues } from '#common/utils/formSeed';
 import {
   APPROVED_SETTINGS_TEXT,
   keptFromAssistant,
@@ -53,7 +54,14 @@ const keptBack = computed(() =>
 const loadKey = `admin-settings-${props.fields
   .map((f) => `${f.group}.${f.name}`)
   .join(',')}`;
-await useAsyncData(loadKey, () => settingStore.fetchAll());
+// Not waited for (RANCH-40): the form is on screen at once. The fields take
+// the saved values when the answer arrives, see below.
+const { status } = useAsyncData(loadKey, () => settingStore.fetchAll(), { lazy: true });
+// The saved values are known once the request has answered, or when the store
+// already holds settings from another page of this session.
+const loaded = computed(
+  () => status.value === 'success' || settingStore.settings.length > 0,
+);
 
 const keyOf = formKey;
 
@@ -66,25 +74,52 @@ function isSecret(f: IFieldDef): boolean {
   return f.type === 'password' || settingStore.get(f.group, f.name)?.secret === true;
 }
 
-const values = reactive<Record<string, string>>({});
-let anyStored = false;
-for (const f of props.fields) {
-  const existing = settingStore.get(f.group, f.name);
-  if (isSecret(f)) {
-    values[keyOf(f.group, f.name)] = '';
-    if (existing?.set) anyStored = true;
-    continue;
+/** What the fields show for what is stored now, and whether anything is. */
+function readStored(): { values: Record<string, string>; anyStored: boolean } {
+  const read: Record<string, string> = {};
+  let any = false;
+  for (const f of props.fields) {
+    const existing = settingStore.get(f.group, f.name);
+    if (isSecret(f)) {
+      read[keyOf(f.group, f.name)] = '';
+      if (existing?.set) any = true;
+      continue;
+    }
+    const stored = typeof existing?.value === 'string' ? existing.value : '';
+    read[keyOf(f.group, f.name)] = stored;
+    if (stored) any = true;
   }
-  const stored = typeof existing?.value === 'string' ? existing.value : '';
-  values[keyOf(f.group, f.name)] = stored;
-  if (stored) anyStored = true;
+  return { values: read, anyStored: any };
 }
+
+// The fields are drawn from what the store holds now, which may be nothing
+// yet. When the answer arrives each field still as it was drawn takes the
+// saved value, and a field the operator has already changed is left alone
+// (`seedValues`). Once per form: a later refresh does not touch the fields.
+const first = readStored();
+let drawn = first.values;
+const values = reactive<Record<string, string>>({ ...first.values });
+const anyStored = ref(first.anyStored);
+const seed = createFormSeed<string>();
+watch(
+  status,
+  (now) => {
+    if (now !== 'success' || !seed.shouldSeed(loadKey)) return;
+    const fresh = readStored();
+    Object.assign(values, seedValues(values, drawn, fresh.values));
+    drawn = fresh.values;
+    anyStored.value = fresh.anyStored;
+    seed.markSeeded(loadKey);
+  },
+  { immediate: true },
+);
 
 // Show the "Use localhost values" banner only on a fresh install — if any
 // field already has a saved value we assume the operator knows what they're
-// doing (likely AWS or a custom MinIO) and the banner becomes noise.
+// doing (likely AWS or a custom MinIO) and the banner becomes noise. Not
+// before the saved values are known: until then nothing is "fresh".
 const showLocalHint = computed(
-  () => !anyStored && props.fields.some((f) => f.default !== undefined),
+  () => loaded.value && !anyStored.value && props.fields.some((f) => f.default !== undefined),
 );
 
 function resetToDefaults() {
@@ -194,7 +229,7 @@ async function onSaveAndContinue() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="loaded ? 'shown' : 'loading'">
     <div
       v-if="setupOpen"
       class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-primary/40 bg-primary/5 px-4 py-3 text-sm"
@@ -332,9 +367,11 @@ async function onSaveAndContinue() {
     </AccessNote>
 
     <div class="flex flex-wrap items-center gap-3">
+      <!-- No save before the saved values are known (RANCH-40): what would be
+           sent is worked out against them. -->
       <Button
         v-if="setupOpen"
-        :disabled="saving || !dirty"
+        :disabled="saving || !dirty || !loaded"
         data-action="save-and-continue"
         @click="onSaveAndContinue"
       >
@@ -342,13 +379,16 @@ async function onSaveAndContinue() {
       </Button>
       <Button
         :variant="setupOpen ? 'outline' : 'default'"
-        :disabled="saving || !dirty"
+        :disabled="saving || !dirty || !loaded"
         data-action="save-settings"
         @click="onSave"
       >
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
-      <span v-if="savedAt" class="text-xs text-muted-foreground" data-saved-at>
+      <span v-if="!loaded" class="text-xs text-muted-foreground" data-settings-loading>
+        Loading saved values…
+      </span>
+      <span v-else-if="savedAt" class="text-xs text-muted-foreground" data-saved-at>
         Saved at {{ savedAt }}
       </span>
       <span v-else-if="!dirty && !errorMessage" class="text-xs text-muted-foreground">

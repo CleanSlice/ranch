@@ -2,15 +2,20 @@
 import { UserStatusTypes, UserRoleTypes, type IUserData } from '#user/domain/user.types';
 import { pages } from '#user/pages';
 import { accessBadges } from '#agentAccess/utils/outcome';
+import { partState } from '#common/utils/partState';
 
 const userStore = useUserStore();
 
 // Loading state from the request, rows from the store (docs/state.md): a
 // save in the access editor moves the badge of the same record.
 const { users } = storeToRefs(userStore);
-const { pending, refresh } = await useAsyncData(
-  'admin-users',
-  () => userStore.fetchAll(),
+// The request is not waited for (RANCH-40): the page is on screen at once,
+// and rows already in the store are shown while it refreshes them.
+const { status, refresh } = useAsyncData('admin-users', () => userStore.fetchAll(), {
+  lazy: true,
+});
+const part = computed(() =>
+  partState({ status: status.value, hasContent: users.value.length > 0 }),
 );
 
 const statusVariant: Record<UserStatusTypes, 'default' | 'secondary' | 'outline' | 'destructive'> = {
@@ -37,7 +42,7 @@ async function onRemove() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="part.state">
     <div class="flex items-center justify-between">
       <div>
         <h1 class="text-2xl font-semibold">Users</h1>
@@ -48,7 +53,10 @@ async function onRemove() {
       </Button>
     </div>
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading users…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'Role', 'Status', 'Joined', 'Actions']"
+    />
 
     <div v-else-if="users.length">
       <Table>

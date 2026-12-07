@@ -4,16 +4,26 @@ import {
   type ICreateUserData,
   type IUpdateUserData,
 } from '#user/domain/user.types';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{ id: string }>();
 const userStore = useUserStore();
 
 // Loading state from the request, content from the store (docs/state.md).
-const { pending } = await useAsyncData(
+// The request is not waited for (RANCH-40). The form takes its values when it
+// mounts, so it is shown only once this request has answered.
+const { status } = useAsyncData(
   `admin-user-edit-${props.id}`,
   () => userStore.fetchById(props.id),
+  { lazy: true },
 );
 const user = computed(() => userStore.byId(props.id));
+const part = computed(() =>
+  partState({
+    status: status.value,
+    hasContent: status.value === 'success' && !!user.value,
+  }),
+);
 
 const roleLocked = computed(() => user.value?.role === UserRoleTypes.Owner);
 
@@ -54,9 +64,9 @@ function onCancel() {
   <div class="flex flex-col gap-6">
     <PageBreadcrumbs :items="[{ label: 'Users', to: '/users' }, { label: user?.name ?? '…', to: `/users/${id}` }, { label: 'Edit' }]" />
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingForm v-if="part.state === 'loading'" :fields="4" />
 
-    <template v-else-if="user">
+    <template v-else-if="part.state === 'shown' && user">
       <div>
         <h1 class="text-2xl font-semibold">Edit {{ user.name }}</h1>
         <p class="text-sm text-muted-foreground">Update profile and role. The Owner role cannot be changed.</p>

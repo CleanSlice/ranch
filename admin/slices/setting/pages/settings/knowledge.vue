@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { ILlmCredentialData } from '#llm/stores/llm';
+import { createFormSeed } from '#common/utils/formSeed';
 import {
   APPROVED_SETTINGS_TEXT,
   keptFromAssistant,
@@ -49,10 +50,17 @@ const TEXT_FIELDS: ITextField[] = [
 const settingStore = useSettingStore();
 const llmStore = useLlmStore();
 
-await Promise.all([
-  useAsyncData('admin-settings-knowledge', () => settingStore.fetchAll()),
-  useAsyncData('admin-settings-knowledge-llms', () => llmStore.fetchAll()),
-]);
+// Neither request is waited for (RANCH-40): the page is on screen at once,
+// and the fields take the saved values when the answer arrives, see below.
+const { status } = useAsyncData('admin-settings-knowledge', () => settingStore.fetchAll(), {
+  lazy: true,
+});
+useAsyncData('admin-settings-knowledge-llms', () => llmStore.fetchAll(), { lazy: true });
+// The saved values are known once the request has answered, or when the store
+// already holds settings from another page of this session.
+const loaded = computed(
+  () => status.value === 'success' || settingStore.settings.length > 0,
+);
 
 function readEnabled(): boolean {
   const v = settingStore.get(SETTING_GROUP, 'enabled')?.value;
@@ -97,6 +105,59 @@ for (const f of TEXT_FIELDS) {
 }
 const chatCredentialId = ref<string>(readString('chat_credential_id'));
 const embeddingCredentialId = ref<string>(readString('embedding_credential_id'));
+
+// The form is drawn from what the store holds now, which may be nothing yet.
+// When the answer arrives the form takes the saved values, once, and only if
+// the operator has not changed anything meanwhile: this page has switches,
+// numbers and selects that depend on each other, so it is all or nothing.
+interface IFormState {
+  enabled: boolean;
+  ocrEnabled: boolean;
+  ocrMaxPages: number;
+  values: Record<string, string>;
+  chat: string;
+  embedding: string;
+}
+function readStored(): IFormState {
+  const text: Record<string, string> = {};
+  for (const f of TEXT_FIELDS) text[f.name] = isSecret(f) ? '' : readString(f.name);
+  return {
+    enabled: readEnabled(),
+    ocrEnabled: readOcrEnabled(),
+    ocrMaxPages: readOcrMaxPages(),
+    values: text,
+    chat: readString('chat_credential_id'),
+    embedding: readString('embedding_credential_id'),
+  };
+}
+function shownNow(): IFormState {
+  return {
+    enabled: enabled.value,
+    ocrEnabled: ocrEnabled.value,
+    ocrMaxPages: ocrMaxPages.value,
+    values: { ...values },
+    chat: chatCredentialId.value,
+    embedding: embeddingCredentialId.value,
+  };
+}
+const drawn = JSON.stringify(shownNow());
+const seed = createFormSeed<string>();
+watch(
+  status,
+  (now) => {
+    if (now !== 'success' || !seed.shouldSeed('knowledge')) return;
+    seed.markSeeded('knowledge');
+    if (JSON.stringify(shownNow()) !== drawn) return;
+    const fresh = readStored();
+    enabled.value = fresh.enabled;
+    ocrEnabled.value = fresh.ocrEnabled;
+    ocrMaxPages.value = fresh.ocrMaxPages;
+    Object.assign(values, fresh.values);
+    chatCredentialId.value = fresh.chat;
+    embeddingCredentialId.value = fresh.embedding;
+  },
+  { immediate: true },
+);
 
 const chatCredentials = computed<ILlmCredentialData[]>(() =>
   llmStore.items.filter((c) => c.supportsChat && c.status === 'active'),
@@ -244,7 +305,7 @@ async function onSave(): Promise<void> {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="loaded ? 'shown' : 'loading'">
     <Card>
       <CardHeader>
         <CardTitle>Knowledge service</CardTitle>
@@ -468,9 +529,12 @@ async function onSave(): Promise<void> {
     </AccessNote>
 
     <div class="flex items-center gap-3">
-      <Button :disabled="saving" @click="onSave">
+      <!-- No save before the saved values are known (RANCH-40): what is sent
+           is worked out against them. -->
+      <Button :disabled="saving || !loaded" @click="onSave">
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
+      <span v-if="!loaded" class="text-xs text-muted-foreground">Loading saved values…</span>
       <span v-if="savedAt" class="text-xs text-muted-foreground">
         Saved at {{ savedAt }}
       </span>

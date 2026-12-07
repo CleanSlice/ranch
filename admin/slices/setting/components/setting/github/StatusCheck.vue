@@ -8,8 +8,15 @@ const settingStore = useSettingStore();
 // Fetch settings once so the button knows whether a PAT is stored. If the
 // form was just edited but not saved, the user has to Save first — we
 // don't reach into the form's local refs from here.
-await useAsyncData('admin-settings-github-check', () =>
-  settingStore.fetchAll(),
+// Not waited for (RANCH-40). Whether a PAT is stored is known once this has
+// answered, or when the store already holds settings from this session.
+const { status } = useAsyncData(
+  'admin-settings-github-check',
+  () => settingStore.fetchAll(),
+  { lazy: true },
+);
+const loaded = computed(
+  () => status.value === 'success' || settingStore.settings.length > 0,
 );
 
 // The PAT is write-only (CLEAN-275): this page knows only whether one is
@@ -79,11 +86,11 @@ async function runCheck() {
     </CardHeader>
     <CardContent class="flex flex-col gap-4">
       <div class="flex items-center gap-3">
-        <Button :disabled="checking" @click="runCheck">
+        <Button :disabled="checking || !loaded" @click="runCheck">
           <IconRefresh class="size-4" :class="checking ? 'animate-spin' : ''" />
           {{ checking ? 'Checking…' : 'Check GitHub status' }}
         </Button>
-        <span v-if="!patSet" class="text-xs text-muted-foreground">
+        <span v-if="loaded && !patSet" class="text-xs text-muted-foreground">
           Save a PAT above first.
         </span>
       </div>

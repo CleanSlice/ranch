@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ILlmCredentialInput } from '#llm/stores/llm';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{ id: string }>();
 
@@ -8,10 +9,14 @@ const llmStore = useLlmStore();
 const submitting = ref(false);
 const errorMessage = ref<string | null>(null);
 
-const { data: credential, pending } = await useAsyncData(
+// Not waited for (RANCH-40): the page is on screen at once. The form below is
+// mounted when the credential has arrived and takes its values then.
+const { data: credential, status } = useAsyncData(
   `admin-llm-${props.id}-edit`,
   () => llmStore.fetchById(props.id),
+  { lazy: true },
 );
+const part = computed(() => partState({ status: status.value, hasContent: !!credential.value }));
 
 // The credential the Ranch assistant runs on is the Owner's to change
 // (CLEAN-271): its model, its key and whether it is active are what the
@@ -41,7 +46,7 @@ function onCancel() {
   <div class="flex flex-col gap-6">
     <PageBreadcrumbs :items="[{ label: 'LLMs', to: '/llms' }, { label: credential ? `${credential.provider} · ${credential.model}` : '…' }]" />
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingForm v-if="part.state === 'loading'" :fields="6" />
 
     <template v-else-if="credential">
       <div>

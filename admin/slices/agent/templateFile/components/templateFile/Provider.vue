@@ -7,6 +7,7 @@ import {
 import { until } from '@vueuse/core';
 import AgentFileTree from '#agentFile/components/agentFile/Tree.vue';
 import AgentFileViewer from './Viewer.vue';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{
   id: string;
@@ -158,14 +159,26 @@ async function onFolderPicked(event: Event) {
   }
 }
 
-await useAsyncData(`admin-template-files-${props.id}`, async () => {
-  await refreshList();
-  return true;
-});
+// Not waited for (RANCH-40): the tab is on screen at once and the list fills
+// in. `refreshList` keeps its own error, so the state is read from its flags.
+const { status: listStatus } = useAsyncData(
+  `admin-template-files-${props.id}`,
+  async () => {
+    await refreshList();
+    return true;
+  },
+  { lazy: true },
+);
+const part = computed(() =>
+  partState({
+    status: listError.value ? 'error' : listLoading.value ? 'pending' : listStatus.value,
+    hasContent: store.nodes.length > 0,
+  }),
+);
 </script>
 
 <template>
-  <div class="flex flex-col gap-3">
+  <div class="flex flex-col gap-3" :data-load-state="part.state">
     <div class="flex items-center justify-between gap-2 flex-wrap">
       <div class="flex items-center gap-2">
         <Sheet v-model:open="sheetOpen">

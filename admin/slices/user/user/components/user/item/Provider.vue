@@ -1,17 +1,19 @@
 <script setup lang="ts">
 import { UserStatusTypes, UserRoleTypes } from '#user/domain/user.types';
 import { formatDate } from '#common/utils/format';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{ id: string }>();
 const userStore = useUserStore();
 
 // Loading state from the request, content from the store (docs/state.md):
 // the access editor below writes the mark into this same record.
-const { pending } = await useAsyncData(
-  `admin-user-${props.id}`,
-  () => userStore.fetchById(props.id),
-);
+// Not waited for (RANCH-40): a user already in the store is shown at once.
+const { status } = useAsyncData(`admin-user-${props.id}`, () => userStore.fetchById(props.id), {
+  lazy: true,
+});
 const user = computed(() => userStore.byId(props.id));
+const part = computed(() => partState({ status: status.value, hasContent: !!user.value }));
 
 const statusVariant: Record<UserStatusTypes, 'default' | 'secondary' | 'outline' | 'destructive'> = {
   [UserStatusTypes.Active]: 'default',
@@ -29,10 +31,10 @@ async function onRemove() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="part.state">
     <PageBreadcrumbs :items="[{ label: 'Users', to: '/users' }, { label: user?.name ?? '…' }]" />
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingRecord v-if="part.state === 'loading'" avatar :cards="2" />
 
     <template v-else-if="user">
       <div class="flex items-start justify-between gap-4">

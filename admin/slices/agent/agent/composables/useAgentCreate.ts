@@ -14,8 +14,9 @@ import { defaultLlm } from '#agent/utils/defaultLlm';
  *  - the submit, which always lets go of the button. It used to have no
  *    `catch`: a refused create left the button saying "Saving…" for good.
  *
- * Call it synchronously in `setup` and `await ready`: every `useAsyncData`
- * is registered before the first await.
+ * Call it synchronously in `setup`. Nothing is waited for (RANCH-40): the
+ * page is on screen at once, `pending` is true until all four loads have
+ * answered, and the form is mounted then.
  */
 export function useAgentCreate(keyPrefix: string) {
   const agentStore = useAgentStore();
@@ -24,15 +25,20 @@ export function useAgentCreate(keyPrefix: string) {
   const knowledgeStore = useKnowledgeStore();
   const rancherStore = useRancherStore();
 
+  const lazy = { lazy: true } as const;
   const loads = [
-    useAsyncData(`${keyPrefix}-templates`, () => templateStore.fetchAll()),
-    useAsyncData(`${keyPrefix}-llms`, () => llmStore.fetchAll()),
-    useAsyncData(`${keyPrefix}-knowledges`, () => knowledgeStore.fetchAll()),
-    useAsyncData(`${keyPrefix}-knowledge-status`, () => knowledgeStore.fetchStatus()),
+    useAsyncData(`${keyPrefix}-templates`, () => templateStore.fetchAll(), lazy),
+    useAsyncData(`${keyPrefix}-llms`, () => llmStore.fetchAll(), lazy),
+    useAsyncData(`${keyPrefix}-knowledges`, () => knowledgeStore.fetchAll(), lazy),
+    useAsyncData(`${keyPrefix}-knowledge-status`, () => knowledgeStore.fetchStatus(), lazy),
   ] as const;
   const templates = loads[0].data;
   const knowledges = loads[2].data;
-  const pending = computed(() => loads.some((load) => load.pending.value));
+  // `idle` as well as `pending`: a load that does not block starts just before
+  // the first render, and the form must not be mounted on nothing meanwhile.
+  const pending = computed(() =>
+    loads.some((load) => load.status.value === 'idle' || load.status.value === 'pending'),
+  );
 
   // The setup status says whether storage is there and which model the
   // Rancher uses. It never holds the form back: until it answers, and when
@@ -76,7 +82,6 @@ export function useAgentCreate(keyPrefix: string) {
   }
 
   return {
-    ready: Promise.all(loads),
     pending,
     templates,
     knowledges,

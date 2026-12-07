@@ -2,15 +2,21 @@
 import type { IMcpServerData } from '#mcpServer/stores/mcpServer';
 import { IconDotsVertical, IconShield, IconTrash } from '@tabler/icons-vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 const mcpServerStore = useMcpServerStore();
 // A server the Ranch assistant is handed is the Owner's to change
 // (CLEAN-271): for anybody else the row opens it to look at, with no Delete.
 const { lockedFor } = useBuiltFrom();
 
-const { data: items, pending } = await useAsyncData(
-  'admin-mcp-servers',
-  () => mcpServerStore.fetchAll(),
+// Rows from the store, loading state from the request (docs/state.md), and
+// the request is not waited for (RANCH-40).
+const { items } = storeToRefs(mcpServerStore);
+const { status } = useAsyncData('admin-mcp-servers', () => mcpServerStore.fetchAll(), {
+  lazy: true,
+});
+const part = computed(() =>
+  partState({ status: status.value, hasContent: items.value.length > 0 }),
 );
 
 const pendingRemoval = ref<IMcpServerData | null>(null);
@@ -51,13 +57,11 @@ async function onRemove() {
       </Button>
     </div>
 
-    <div v-if="pending && !items" class="rounded-md border bg-card p-2">
-      <div v-for="i in 3" :key="i" class="flex items-center gap-4 px-2 py-3 border-b last:border-b-0">
-        <Skeleton class="h-4 w-40" />
-        <Skeleton class="h-4 w-24" />
-        <Skeleton class="h-5 w-16 rounded-full" />
-      </div>
-    </div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'URL', 'Transport', 'Enabled', 'Templates', 'Actions']"
+      :rows="3"
+    />
 
     <div v-else-if="items?.length">
       <Table>

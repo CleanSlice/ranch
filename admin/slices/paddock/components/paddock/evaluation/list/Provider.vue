@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ownerOnlyAssistant, ownerOnlyLeftOutText } from '#agent/utils/agentAccess';
 import { formatDateTime } from '#common/utils/format';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{
   agentId?: string;
@@ -20,7 +21,9 @@ const authStore = useAuthStore();
 
 const cacheKey = `paddock-evaluations-${props.agentId ?? 'all'}-${props.templateId ?? 'all'}`;
 
-const { data: evaluations, pending, refresh } = await useAsyncData(
+// None of the three requests is waited for (RANCH-40): the list is on screen
+// at once and they go out together, not one after another.
+const { data: evaluations, pending, status, refresh } = useAsyncData(
   cacheKey,
   () =>
     store.fetchAll({
@@ -28,6 +31,10 @@ const { data: evaluations, pending, refresh } = await useAsyncData(
       templateId: props.templateId,
       limit: props.limit ?? 50,
     }),
+  { lazy: true },
+);
+const part = computed(() =>
+  partState({ status: status.value, hasContent: (evaluations.value?.length ?? 0) > 0 }),
 );
 
 // Prefetch agents + templates only when not already scoped — used to render
@@ -35,11 +42,13 @@ const { data: evaluations, pending, refresh } = await useAsyncData(
 const showAgent = computed(() => !props.hideAgent && !props.agentId);
 const showTemplate = computed(() => !props.templateId && !props.agentId);
 
-await useAsyncData('paddock-list-agents', () => agentStore.fetchAll(), {
+useAsyncData('paddock-list-agents', () => agentStore.fetchAll(), {
   immediate: showAgent.value || showTemplate.value,
+  lazy: true,
 });
-await useAsyncData('paddock-list-templates', () => templateStore.fetchAll(), {
+useAsyncData('paddock-list-templates', () => templateStore.fetchAll(), {
   immediate: showTemplate.value,
+  lazy: true,
 });
 
 // The Ranch assistant's evaluations are the Owner's to read (CLEAN-268): a
@@ -80,7 +89,19 @@ defineExpose({ refresh, pending });
 
 <template>
   <div class="flex flex-col gap-4">
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="[
+        'Status',
+        ...(showAgent ? ['Agent'] : []),
+        ...(showTemplate ? ['Template'] : []),
+        'Pass rate',
+        'Scenarios',
+        'Started',
+        'Finished',
+        '',
+      ]"
+    />
 
     <div v-else-if="evaluations?.length">
       <Table>
@@ -145,7 +166,7 @@ defineExpose({ refresh, pending });
       No evaluations yet.
     </div>
 
-    <AccessNote v-if="leftOutText && !pending" data-evaluations-left-out>
+    <AccessNote v-if="leftOutText && part.state !== 'loading'" data-evaluations-left-out>
       {{ leftOutText }}
     </AccessNote>
   </div>

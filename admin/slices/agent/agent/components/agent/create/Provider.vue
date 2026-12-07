@@ -16,7 +16,6 @@ const {
   submitting,
   errorMessage,
 } = create;
-await create.ready;
 
 // "Spawn agent" on a template page lands here with `?templateId=` (CLEAN-130):
 // that template is preselected and its resource defaults fill the form, the
@@ -47,7 +46,7 @@ function onCancel() {
       <p class="text-sm text-muted-foreground">Spawn a new runtime instance.</p>
     </div>
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingForm v-if="pending" :title="false" :fields="5" />
 
     <AgentItemForm
       v-else

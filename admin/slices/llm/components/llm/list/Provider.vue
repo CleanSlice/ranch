@@ -3,15 +3,25 @@ import type { ILlmCredentialData } from '#llm/stores/llm';
 import { CheckCircle2, XCircle, Loader2, HelpCircle } from 'lucide-vue-next';
 import { IconDotsVertical, IconTrash } from '@tabler/icons-vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 const llmStore = useLlmStore();
 // The credential the Ranch assistant runs on is the Owner's to change
 // (CLEAN-271): for anybody else the row opens it to look at, with no Delete.
 const { lockedFor } = useBuiltFrom();
 
-const { data: items, pending, refresh } = await useAsyncData(
-  'admin-llms',
-  () => llmStore.fetchAll(),
+// Rows from the store, loading state from the request (docs/state.md), and
+// the request is not waited for (RANCH-40): credentials already loaded are on
+// screen at once. `fetchAll` keeps its own error, so that is read too.
+const { items } = storeToRefs(llmStore);
+const { status, refresh } = useAsyncData('admin-llms', () => llmStore.fetchAll(), {
+  lazy: true,
+});
+const part = computed(() =>
+  partState({
+    status: llmStore.error ? 'error' : status.value,
+    hasContent: items.value.length > 0,
+  }),
 );
 
 const pendingRemoval = ref<ILlmCredentialData | null>(null);
@@ -39,14 +49,17 @@ const {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="part.state">
     <div class="flex items-center justify-end">
       <Button as-child>
         <NuxtLink to="/llms/create">New credential</NuxtLink>
       </Button>
     </div>
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Provider', 'Model', 'Label', 'API key', 'Status', 'Health', 'Actions']"
+    />
 
     <div v-else-if="items?.length">
       <Table>

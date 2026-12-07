@@ -23,9 +23,7 @@ const { pending, error } = useAsyncData(
 
 <template>
   <div class="flex flex-col gap-6">
-    <p v-if="pending && !store.destination" class="text-sm text-muted-foreground">
-      Loading…
-    </p>
+    <LoadingForm v-if="pending && !store.destination" :title="false" :fields="2" />
     <div
       v-else-if="error && !store.destination"
       class="rounded-md border border-destructive/50 bg-destructive/10 px-4 py-3 text-sm text-destructive"

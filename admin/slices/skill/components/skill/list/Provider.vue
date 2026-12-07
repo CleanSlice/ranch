@@ -19,7 +19,10 @@ import type { SkillListState } from './States.vue';
 const skillStore = useSkillStore();
 const confirmStore = useConfirmStore();
 
-const { pending, refresh } = await useAsyncData('admin-skills', () => skillStore.fetchAll());
+// Not waited for (RANCH-40): the page is on screen at once.
+const { status, refresh } = useAsyncData('admin-skills', () => skillStore.fetchAll(), {
+  lazy: true,
+});
 
 // One clock for every row's green dot and the summary's "last … ago":
 // a minute is the finest grain the relative text shows.
@@ -63,11 +66,20 @@ watch(
 
 const state = computed<SkillListState | null>(() => {
   if (skillStore.items.length === 0) {
-    if (pending.value || skillStore.loading) return 'loading';
-    if (skillStore.error) return 'error';
+    // `idle` too: the request starts just before the first render, and
+    // "empty" is said only after the server has answered.
+    if (status.value === 'idle' || status.value === 'pending' || skillStore.loading) {
+      return 'loading';
+    }
+    if (skillStore.error || status.value === 'error') return 'error';
     return 'empty';
   }
   return visible.value.length === 0 ? 'no-match' : null;
+});
+const loadStateAttr = computed(() => {
+  if (state.value === 'loading') return 'loading';
+  if (state.value === 'error') return 'failed';
+  return state.value === 'empty' ? 'empty' : 'shown';
 });
 
 // ------------------------------------------------------------ reordering
@@ -180,7 +192,7 @@ async function onDelete(skill: ISkillData) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6 overflow-x-hidden">
+  <div class="flex flex-col gap-6 overflow-x-hidden" :data-load-state="loadStateAttr">
     <div class="flex flex-wrap items-start justify-between gap-4">
       <div class="min-w-0">
         <h1 class="text-2xl font-semibold">Skills</h1>

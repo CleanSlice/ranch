@@ -93,9 +93,13 @@ export const useSkillStore = defineStore('skill', () => {
     loading.value = true;
     error.value = null;
     try {
+      // The two do not depend on each other, so they go out together
+      // (RANCH-40): the page used to wait for one, then the other. The
+      // skills are still stored when the order cannot be read.
+      const order = getService().fetchOrder();
+      order.catch(() => undefined);
       items.value = await getService().findAll();
-      const fresh = await getService().fetchOrder();
-      applyOrder(fresh);
+      applyOrder(await order);
     } catch (err) {
       error.value = (err as Error).message;
     } finally {

@@ -2,6 +2,7 @@
 import type { IKnowledge } from '#reins/stores/knowledge';
 import { formatDateTime } from '#common/utils/format';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 const store = useKnowledgeStore();
 // A base the Ranch assistant retrieves from is the Owner's to delete
@@ -14,14 +15,17 @@ const page = ref(1);
 
 // Server-side search and paging: the list never renders every base in the
 // installation at once, and finding one never requires scanning (FR-009).
-const [{ data: result, pending, refresh }] = await Promise.all([
-  useAsyncData(
-    'admin-reins-knowledges',
-    () => store.fetchPage(search.value.trim() || undefined, page.value),
-    { watch: [page] },
-  ),
-  useAsyncData('admin-reins-status', () => store.fetchStatus()),
-]);
+// Neither request is waited for (RANCH-40): the page is on screen at once,
+// and a page change keeps the current rows until the next ones arrive.
+const { data: result, status, refresh } = useAsyncData(
+  'admin-reins-knowledges',
+  () => store.fetchPage(search.value.trim() || undefined, page.value),
+  { watch: [page], lazy: true },
+);
+useAsyncData('admin-reins-status', () => store.fetchStatus(), { lazy: true });
+const part = computed(() =>
+  partState({ status: status.value, hasContent: (result.value?.items.length ?? 0) > 0 }),
+);
 
 let searchTimer: ReturnType<typeof setTimeout> | null = null;
 watch(search, () => {
@@ -95,7 +99,10 @@ async function onRemove(item: IKnowledge) {
       class="max-w-sm"
     />
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <LoadingTable
+      v-if="part.state === 'loading'"
+      :columns="['Name', 'Sources', 'Size', 'Status', 'Updated', 'Actions']"
+    />
 
     <div v-else-if="items.length">
       <Table>

@@ -10,6 +10,7 @@ import {
 } from '#template/utils/templateList';
 import TemplateListCard from './Card.vue';
 import TemplateListRow from './Row.vue';
+import { partState } from '#common/utils/partState';
 
 /**
  * The templates list (CLEAN-130): search, a memory-size filter, Newest/Name
@@ -25,12 +26,18 @@ const { templates } = storeToRefs(templateStore);
 const { agents } = storeToRefs(agentStore);
 const { status: rancherStatus } = storeToRefs(rancherStore);
 
-const { pending, refresh } = await useAsyncData('admin-templates', () =>
-  templateStore.fetchAll(),
-);
-const { refresh: refreshRancher } = await useAsyncData(
+// Neither request is waited for (RANCH-40): the page is on screen at once and
+// the two go out together, not one after the other.
+const { status, refresh } = useAsyncData('admin-templates', () => templateStore.fetchAll(), {
+  lazy: true,
+});
+const { refresh: refreshRancher } = useAsyncData(
   'admin-rancher-status',
   () => rancherStore.fetchStatus(),
+  { lazy: true },
+);
+const part = computed(() =>
+  partState({ status: status.value, hasContent: templates.value.length > 0 }),
 );
 // Lazy: the list is useful before the agent counts arrive.
 useAsyncData('admin-templates-agents', () => agentStore.fetchAll(), { lazy: true });
@@ -132,7 +139,7 @@ async function onRestartAgents() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-5">
+  <div class="flex flex-col gap-5" :data-load-state="part.state">
     <div class="flex flex-wrap items-end gap-4">
       <div class="flex min-w-0 flex-col gap-1.5">
         <div class="flex items-baseline gap-2.5">
@@ -206,7 +213,7 @@ async function onRestartAgents() {
       </Button>
     </div>
 
-    <div v-if="pending && !templates.length" class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
+    <div v-if="part.state === 'loading'" class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
       <Skeleton v-for="i in 6" :key="i" class="h-[200px] rounded-[14px]" />
     </div>
 

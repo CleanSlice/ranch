@@ -147,7 +147,7 @@ const available = computed<IAgentData[]>(() =>
 );
 const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
 
-const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_interact'];
+const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
 
 function scrollTo(id: string, event: MouseEvent) {
   const target = document.getElementById(id);

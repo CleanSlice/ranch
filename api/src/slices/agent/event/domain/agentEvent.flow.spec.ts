@@ -1847,7 +1847,7 @@ describe('the environment label (CLEAN-167)', () => {
 
   it('labels the root and its rewrites, never the thread', async () => {
     const h = harness();
-    h.setEnvironment('dev-mazda');
+    h.setEnvironment('dev-client-1');
     h.addAgent('a1', 'running', 'Agent a1');
     await h.gateway.saveDestination(BOT);
     await h.incidents.attachFailure(failure('a1', T0, 'ranch'));
@@ -1859,10 +1859,10 @@ describe('the environment label (CLEAN-167)', () => {
     const roots = posts.filter((c) => !c.threadTs);
     const replies = posts.filter((c) => c.threadTs);
     const updates = h.botCalls.filter((c) => c.method === 'update');
-    expect(roots[0].body).toContain('*[dev-mazda] Agent a1 — incident #1');
-    expect(roots[0].text).toBe('[dev-mazda] Agent a1 — incident #1');
-    for (const u of updates) expect(u.body).toContain('[dev-mazda] Agent a1');
-    for (const r of replies) expect(r.body).not.toContain('[dev-mazda]');
+    expect(roots[0].body).toContain('*[dev-client-1] Agent a1 — incident #1');
+    expect(roots[0].text).toBe('[dev-client-1] Agent a1 — incident #1');
+    for (const u of updates) expect(u.body).toContain('[dev-client-1] Agent a1');
+    for (const r of replies) expect(r.body).not.toContain('[dev-client-1]');
   });
 
   it('labels the webhook messages the same way, and nothing when unset', async () => {

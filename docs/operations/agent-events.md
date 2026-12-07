@@ -211,9 +211,9 @@ installation's short name — `dev`, `staging`, `prod-eu` — and every
 channel-level message starts with it in brackets:
 
 ```text
-🔴 @channel [dev-mazda] Test Chatbot — incident #12 · down since 4:04 PM · OOMKilled
-🔴 [dev-mazda] Agent failed: Test Chatbot
-✅ [dev-mazda] Test notification from Ranch
+🔴 @channel [dev-client-1] Test Chatbot — incident #12 · down since 4:04 PM · OOMKilled
+🔴 [dev-client-1] Agent failed: Test Chatbot
+✅ [dev-client-1] Test notification from Ranch
 ```
 
 Thread replies carry no label; they live inside the root. Unset, nothing is

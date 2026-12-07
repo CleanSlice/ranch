@@ -44,7 +44,7 @@ describe('agentStatusMeta', () => {
 describe('agentInitials', () => {
   test('one word gives one letter, two or more give the first two', () => {
     expect(agentInitials('Rancher', 'id')).toBe('R');
-    expect(agentInitials('OneMazda Intra', 'id')).toBe('OI');
+    expect(agentInitials('OneClient Intra', 'id')).toBe('OI');
     expect(agentInitials('Village Dental Manager', 'id')).toBe('VD');
   });
 

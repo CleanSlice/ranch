@@ -128,8 +128,8 @@ describe('InfraConfigGateway.getEnvironment', () => {
     });
     expect(await both.gateway.getEnvironment()).toBe('staging');
 
-    const envOnly = makeHarness({ env: { RANCH_ENVIRONMENT: ' dev-mazda ' } });
-    expect(await envOnly.gateway.getEnvironment()).toBe('dev-mazda');
+    const envOnly = makeHarness({ env: { RANCH_ENVIRONMENT: ' dev-client-1 ' } });
+    expect(await envOnly.gateway.getEnvironment()).toBe('dev-client-1');
   });
 
   it('is null when neither is set — no label, nothing changes for an old install', async () => {

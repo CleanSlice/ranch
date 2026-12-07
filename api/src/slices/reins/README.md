@@ -21,7 +21,7 @@ Consequences, all of them live today:
   from base B's documents, with no error and nothing visible in the admin.
 - Deleting "all documents" deletes them for every base at once.
 - Citations come back naming documents the base does not contain. Measured on
-  dev: a base holding three CX-3 files was asked about a CX-70 and answered,
+  dev: a base holding three DX-3 files was asked about a DX-70 and answered,
   with all thirteen references drawn from the other base on that instance.
 - Access control by base is fiction. The only way to keep a document out of an
   agent's answer is not to upload it.
@@ -53,7 +53,7 @@ predates the route) and receives the matched chunks **verbatim**, each
 bound to its Source row, plus the `sources` list the chat cites from. The
 agent composes the answer itself; no refusal from another model can reach
 it any more — one such refusal, read as evidence, is what produced a wrong
-hedged answer on a Mazda base while the right table sat in the same result
+hedged answer on a Client-1 base while the right table sat in the same result
 set.
 
 The result is kept under 12 000 characters of compact JSON per call
@@ -63,7 +63,7 @@ would land mid-JSON. Chunks on the reference base run ~4 600 characters,
 so the best match travels whole and the rest as excerpts around the query
 terms, with `truncated` and `omitted_passages` saying what was left out.
 Mode `naive` by measurement: `mix` took twenty seconds on a hub question
-over the Mazda graph where `naive` took under one, and no mode retrieved
+over the Client-1 graph where `naive` took under one, and no mode retrieved
 more of the right document — the numbers and the alternatives are in
 `specs/023-knowledge-context-retrieval/research.md`.
 
@@ -76,14 +76,14 @@ errors to the visitor (CLEAN-198). `list_knowledge_documents`
 (`knowledge/knowledgeDocuments.tool.ts`) is the agent's view of the source
 list: names only, bound bases only, with a `coverage` summary read off the
 names — documents per year (`2026`, `26MY`, `my26`) and per product code
-(`CX-5`, `Mazda3`), the first year in a name winning over the dates that
+(`DX-5`, `Marlo3`), the first year in a name winning over the dates that
 trail it. The operator keeps `list_knowledge_sources`, which takes any
 base and shows ids and index state.
 
 The two tools meet in `query_knowledge`'s `document` parameter (CLEAN-203).
 A "which trim has X" answer lives in one row of a spec deck's "Equipment &
 Features" sheet, and that row has to out-rank every other deck in the base
-to be retrieved at all: on the Mazda base a search in the visitor's words
+to be retrieved at all: on the Client-1 base a search in the visitor's words
 brought back older order guides, a search in the document's title words
 brought back nothing, and the agent spent eight searches (the
 `tools.callsPerTurn` cap, CLEAN-202) before answering with a caveat. With
@@ -95,7 +95,7 @@ whatever comes back from any other document is dropped anyway
 cannot pass another deck's rows off as the named one's. A name no bound
 base knows is an error that names the listing, never an empty answer.
 
-Two things the filter still met on the Mazda base. The id a Source stores
+Two things the filter still met on the Client-1 base. The id a Source stores
 is LightRAG's *track* id (`upload_…`, `insert_…`); the `ids` filter wants
 the document id behind it, which `/documents/track_status` resolves — the
 client does that before filtering, and a track id that resolves to
@@ -150,8 +150,8 @@ the new one - which is the likeliest explanation, though it was not confirmed
 against the running image. Setting both names is the version-agnostic fix.
 
 Either way, trust `GET /health` over the manifest: it reports the values in
-force. The manifest itself is not in this repo - the Mazda cluster's LightRAG is
-an ArgoCD app (`ranch-lightrag`) from `connectsolutions/mazda-ai-gitops`, path
+force. The manifest itself is not in this repo - the Client-1 cluster's LightRAG is
+an ArgoCD app (`ranch-lightrag`) from `partner-1/client-1-gitops`, path
 `helm/ranch-lightrag`.
 
 ## A failure that passes on its own is retried on its own
@@ -191,7 +191,7 @@ reached yet", any other timestamp is a new failure.
 
 ## LightRAG can be up and answer nothing
 
-On 2026-09-18 LightRAG's Postgres pod was moved to another node on the Mazda
+On 2026-09-18 LightRAG's Postgres pod was moved to another node on the Client-1
 dev cluster. The data survived (PVC) and Postgres was back within a minute, but
 LightRAG kept its pool of connections to the pod that was gone: `/health` and
 `/documents/pipeline_status` answered in half a second, everything that touches

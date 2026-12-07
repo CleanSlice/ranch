@@ -16,7 +16,7 @@ guard, and already has the guard pattern: `scripts/chat-md-twin.test.ts`, run by
 it declares the few event fields it touches itself, rather than importing SDK
 types from a package none of the three projects depends on directly — so the
 same text compiles under NestJS and under Nuxt. Nothing changes in the
-three Dockerfiles, in `turbo.json`, or in the Mazda fork's build.
+three Dockerfiles, in `turbo.json`, or in the Client-1 fork's build.
 
 **Alternatives considered**:
 
@@ -186,7 +186,7 @@ already exists in both consoles and is unused.
 
 **Rationale**: All five manifests are in the repository, so they reference a
 secret key with `optional: true` rather than carry a value: a cluster without
-the secret starts normally and reports nothing, which is the Mazda case. One
+the secret starts normally and reports nothing, which is the Client-1 case. One
 secret with three keys is one command for the operator. The hostname is a free
 installation label; the release reuses what exists.
 

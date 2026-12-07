@@ -1,6 +1,6 @@
 /**
  * A table's rows say nothing about which document they belong to
- * (CLEAN-195). On the reference base the 26MY Mazda3 spec deck's
+ * (CLEAN-195). On the reference base the 26MY Marlo3 spec deck's
  * "Specifications.csv" holds "Weights and Capacities,Fuel Tank Capacity
  * (gallons),,FWD 13.2 / AWD 12.7": no model, no year — those live only in
  * the file name — so a question that names them never lands on the chunk,

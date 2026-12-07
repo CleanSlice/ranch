@@ -41,7 +41,7 @@ configured), bounded by `CONTEXT_TIMEOUT_MS = 30_000` (reason: research D7).
 
 Reasons for the numbers are in research D3 and sit beside the constants in
 code. The mode constant carries the T002 measurement as its reason
-(research D2, F11); the route exists on the Mazda instance (`v1.4.16`,
+(research D2, F11); the route exists on the Client-1 instance (`v1.4.16`,
 research F10).
 
 Response read:

@@ -34,13 +34,13 @@ function source(knowledgeId: string, name: string): ISourceData {
 // Names as the reference base spells them: hyphens come and go, "OM" is an
 // Owner's Manual, a year is written out or as an MY code.
 const K1_DOCS = [
-  source('k1', '2026 CX-5 Spec Deck.md'),
-  source('k1', '25MY CX-5 Order Form.md'),
-  source('k1', '2021 Mazda6 Order Guide 2020-11-16.md'),
+  source('k1', '2026 DX-5 Spec Deck.md'),
+  source('k1', '25MY DX-5 Order Form.md'),
+  source('k1', '2021 Marlo6 Order Guide 2020-11-16.md'),
   source('k1', 'Audio_Settings_Guide.md'),
-  source('k1', '2026_CX5_OM.md'),
-  source('k1', '2026 CX-50 Spec Deck.md'),
-  source('k1', '2025-cx-5-owners-manual-2.md'),
+  source('k1', '2026_DX5_OM.md'),
+  source('k1', '2026 DX-50 Spec Deck.md'),
+  source('k1', '2025-dx-5-owners-manual-2.md'),
 ];
 const K2_DOCS = [source('k2', 'Grangemouth override codes.md')];
 
@@ -70,7 +70,7 @@ function makeHarness(boundIds: string[], failWith?: Error): Harness {
   } as unknown as ITemplateGateway;
   const knowledgeGateway = {
     findExistingByIds: jest.fn(async (ids: string[]) =>
-      ids.map((id) => ({ id, name: id === 'k1' ? 'Mazda' : 'Other' })),
+      ids.map((id) => ({ id, name: id === 'k1' ? 'Client-1' : 'Other' })),
     ),
   } as unknown as IKnowledgeGateway;
 
@@ -120,7 +120,7 @@ describe('list_knowledge_documents — what it lists', () => {
 
     expect(result).toEqual({
       knowledge_id: 'k1',
-      knowledge_name: 'Mazda',
+      knowledge_name: 'Client-1',
       documents: K1_DOCS.map((s) => ({ name: s.name, type: 'file' })),
       total: 7,
       page: 1,
@@ -129,9 +129,9 @@ describe('list_knowledge_documents — what it lists', () => {
         documents: 7,
         years: { '2021': 1, '2025': 2, '2026': 3 },
         subjects: [
-          { subject: 'CX-5', documents: 4, years: { '2025': 2, '2026': 2 } },
-          { subject: 'Mazda6', documents: 1, years: { '2021': 1 } },
-          { subject: 'CX-50', documents: 1, years: { '2026': 1 } },
+          { subject: 'DX-5', documents: 4, years: { '2025': 2, '2026': 2 } },
+          { subject: 'Marlo6', documents: 1, years: { '2021': 1 } },
+          { subject: 'DX-50', documents: 1, years: { '2026': 1 } },
         ],
         undated: 1,
       },
@@ -140,15 +140,15 @@ describe('list_knowledge_documents — what it lists', () => {
     expect(JSON.stringify(result)).not.toContain('src-');
   });
 
-  // Production, 2026-11-02: "CX-5 owner" found nothing because the manual is
-  // named "2026_CX5_OM.md", and the agent told the person it had no 2026
-  // CX-5 Owner's Manual. A model-and-year search must surface it.
+  // Production, 2026-11-02: "DX-5 owner" found nothing because the manual is
+  // named "2026_DX5_OM.md", and the agent told the person it had no 2026
+  // DX-5 Owner's Manual. A model-and-year search must surface it.
   it('finds documents by model and year however the name spells them', async () => {
     const { tool } = makeHarness(['k1']);
 
     const result = parse(
       await tool.list(
-        { search: '2026 CX-5' },
+        { search: '2026 DX-5' },
         undefined,
         agentRequest('agent-1'),
       ),
@@ -156,7 +156,7 @@ describe('list_knowledge_documents — what it lists', () => {
 
     expect(
       (result.documents as Array<{ name: string }>).map((d) => d.name),
-    ).toEqual(['2026 CX-5 Spec Deck.md', '2026_CX5_OM.md']);
+    ).toEqual(['2026 DX-5 Spec Deck.md', '2026_DX5_OM.md']);
     expect(result).toMatchObject({ total: 2 });
   });
 
@@ -165,16 +165,16 @@ describe('list_knowledge_documents — what it lists', () => {
 
     const result = parse(
       await tool.list(
-        { search: 'cx-5', page: 2, per_page: 2 },
+        { search: 'dx-5', page: 2, per_page: 2 },
         undefined,
         agentRequest('agent-1'),
       ),
     );
 
-    // Four CX-5 documents (the CX-50 one is not among them); page 2 of 2.
+    // Four DX-5 documents (the DX-50 one is not among them); page 2 of 2.
     expect(result.documents).toEqual([
-      { name: '2026_CX5_OM.md', type: 'file' },
-      { name: '2025-cx-5-owners-manual-2.md', type: 'file' },
+      { name: '2026_DX5_OM.md', type: 'file' },
+      { name: '2025-dx-5-owners-manual-2.md', type: 'file' },
     ]);
     expect(result).toMatchObject({ total: 4, page: 2, per_page: 2 });
     expect((result.coverage as { documents: number }).documents).toBe(7);
@@ -200,8 +200,8 @@ describe('list_knowledge_documents — what it lists', () => {
 
     expect(result).toEqual({
       knowledge_id: 'k1',
-      knowledge_name: 'Mazda',
-      error: 'Knowledge base Mazda could not be listed: db away',
+      knowledge_name: 'Client-1',
+      error: 'Knowledge base Client-1 could not be listed: db away',
     });
   });
 });

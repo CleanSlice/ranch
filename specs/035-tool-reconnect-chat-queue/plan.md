@@ -26,13 +26,13 @@ Nothing here changes what an agent may do; no new agent status, no new table.
 
 **Testing**: `cd api && bun run test` (jest); `bun test slices` in `admin` and `app`; `bun test` in the runtime; `bun run typecheck`, `bun run locale:check`, `bun run i18n:check`, `bun run test:scripts` at the root.
 
-**Target Platform**: Kubernetes (Hetzner for CleanSlice, EKS for the Mazda fork); evergreen browsers.
+**Target Platform**: Kubernetes (Hetzner for CleanSlice, EKS for the Client-1 fork); evergreen browsers.
 
 **Project Type**: Web application — one API, two consoles — plus the agent runtime in its own repository.
 
 **Performance Goals**: tools back within 60 s of the server answering (SC-001); pre-turn attempt adds ≤ 3 s to an answer (FR-002); composer usable within 2 s of opening a chat (SC-005).
 
-**Constraints**: an old runtime against the new API and a new runtime against an old API must both behave exactly as today (Mazda runs API 0.3.79 with runtime 0.34.1). Server names, addresses and error text never reach a User or a visitor (FR-012). The public status stream stays free of anything sensitive.
+**Constraints**: an old runtime against the new API and a new runtime against an old API must both behave exactly as today (Client-1 runs API 0.3.79 with runtime 0.34.1). Server names, addresses and error text never reach a User or a visitor (FR-012). The public status stream stays free of anything sensitive.
 
 **Scale/Scope**: tens of agents per Ranch, 1–5 tool servers each; a queue of ≤ 3 messages per conversation per browser.
 
@@ -142,7 +142,7 @@ docs/
 1. **Runtime 0.40.0** — reconnect, report, prompt block. Safe against today's API: the hub ignores an event it has no handler for.
 2. **API** — hub handler, summary on `agent_status` and the status frame, `GET /agents/:id/tool-state`, incident, tool. Safe against old runtimes: no report means `toolState` is `null` and every console shows what it shows today.
 3. **Consoles** — status line and limited mark (needs 2), then the queue (needs nothing from 1–2 beyond a `tools` field it treats as optional).
-4. One Ranch release for 2–3; agents are restarted to pick up the runtime; the Mazda replay from [quickstart.md](./quickstart.md) is run on the local cluster before the release and the status checks after it.
+4. One Ranch release for 2–3; agents are restarted to pick up the runtime; the Client-1 replay from [quickstart.md](./quickstart.md) is run on the local cluster before the release and the status checks after it.
 
 ## Complexity Tracking
 

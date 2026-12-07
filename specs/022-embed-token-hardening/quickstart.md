@@ -68,7 +68,7 @@ done
   `admin`), open the Chats list and a visitor's conversation. All as before.
 - App: log in as a plain user, open an agent chat, reload (history returns),
   "New chat" (archive succeeds). As before.
-- Widget: run the Augeo demo (`node serve.mjs` in the task folder, ranch mode
+- Widget: run the Client-2 demo (`node serve.mjs` in the task folder, ranch mode
   with a freshly minted key) and confirm "Check it as the hub would" still
   reports the WSLID, the chat keeps its history on reload, and "New chat"
   works. Then the handoff's section 8 script for R1, R3 and R5 passes.

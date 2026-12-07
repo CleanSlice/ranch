@@ -21,15 +21,15 @@ adopting it.
 
 ## Симптом (реальный кейс из прода)
 
-Агент с базой знаний Mazda (26MY Mazda3 Spec Deck) на вопрос
-«For the Mazda3 hatchback what trim levels come with adaptive headlights?»
+Агент с базой знаний Client-1 (26MY Marlo3 Spec Deck) на вопрос
+«For the Marlo3 hatchback what trim levels come with adaptive headlights?»
 ответил, что точной разбивки по комплектациям у него нет, и посоветовал свериться со спек-шитом.
 Правильный ответ есть в документе: AFS стандартно стоит на **2.5 S Premium** и **2.5 Turbo Premium Plus**,
 на 2.5 S, Select Sport, Preferred и Carbon Edition его нет.
 
 Агент сделал три параллельных вызова `query_knowledge` с перефразированным вопросом.
 Два ответа содержали правильную таблицу. Третий вернул:
-«I do not have sufficient information in the provided knowledge base to generate a comprehensive list of 2026 Mazda3 Hatchback trim levels…».
+«I do not have sufficient information in the provided knowledge base to generate a comprehensive list of 2026 Marlo3 Hatchback trim levels…».
 Агент принял этот частичный отказ за свидетельство источника и ушёл в осторожный ответ.
 
 ## Корневая причина (проверено по коду)
@@ -89,10 +89,10 @@ adopting it.
 ```json
 {
   "knowledge_id": "...",
-  "knowledge_name": "Mazda",
+  "knowledge_name": "Client-1",
   "complete": true,
   "passages": [
-    { "source": "26MY Mazda3 Spec Deck.pdf", "source_id": "...", "text": "…точный текст чанка…" }
+    { "source": "26MY Marlo3 Spec Deck.pdf", "source_id": "...", "text": "…точный текст чанка…" }
   ],
   "facts": [ "AFS — Adaptive Front-lighting System: …" ]
 }
@@ -136,7 +136,7 @@ adopting it.
    - результат не превышает бюджет; при переполнении есть `truncated: true` и это валидный JSON;
    - пустая база → `no_relevant_content`, LightRAG не вызывается;
    - ошибки/таймауты одной базы не роняют остальные (как сейчас);
-   - **регрессия Mazda**: мок LightRAG возвращает чанк с таблицей AFS → в выходе инструмента есть «2.5 S Premium» и «2.5 Turbo Premium Plus».
+   - **регрессия Client-1**: мок LightRAG возвращает чанк с таблицей AFS → в выходе инструмента есть «2.5 S Premium» и «2.5 Turbo Premium Plus».
 3. `knowledge.isolation.spec.ts`: изоляция баз сохраняется на новом пути (агент не получает чанки чужой базы).
 4. Консольный `POST /knowledge/:id/query` по-прежнему возвращает сгенерированный `answer` — тест, что его не задело.
 
@@ -144,9 +144,9 @@ adopting it.
 
 ## Ручная проверка (Definition of Done)
 
-1. Задеплоить на стейдж или локально поднять с реальным LightRAG-инстансом базы Mazda.
-2. Спросить агента: «For the Mazda3 hatchback what trim levels come with adaptive headlights?»
-   Ожидание: прямой ответ «2.5 S Premium и 2.5 Turbo Premium Plus», без оговорок, со ссылкой на 26MY Mazda3 Spec Deck.
+1. Задеплоить на стейдж или локально поднять с реальным LightRAG-инстансом базы Client-1.
+2. Спросить агента: «For the Marlo3 hatchback what trim levels come with adaptive headlights?»
+   Ожидание: прямой ответ «2.5 S Premium и 2.5 Turbo Premium Plus», без оговорок, со ссылкой на 26MY Marlo3 Spec Deck.
 3. Повторить 5 раз. Ответ должен быть стабильным (раньше зависел от того, какой из параллельных запросов «отказал»).
 4. Ещё 3–4 вопроса по спек-деку, где ответ — таблица или список (цены, двигатели, комплектации): проверить, что в результате инструмента
    есть нужные фрагменты и он не превышает бюджет.

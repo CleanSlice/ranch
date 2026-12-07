@@ -167,7 +167,7 @@ One ticket, three PRs into `main`, each shippable alone and in this order:
 
 Each PR bumps the root version (no bump, no release), names the commands it ran, states the twin check in words, and carries a Playwright pass at 1440 px and 390 px. After each merge the `Release Platform` run and its tag are checked and the ticket gets a line. The ticket goes to Done after the third has shipped.
 
-The Mazda fork takes all of it with its next catch-up merge. The fork has a global JWT guard that upstream lacks; the personal socket authenticates at its own handshake, so it does not depend on either.
+The Client-1 fork takes all of it with its next catch-up merge. The fork has a global JWT guard that upstream lacks; the personal socket authenticates at its own handshake, so it does not depend on either.
 
 ## Risks
 

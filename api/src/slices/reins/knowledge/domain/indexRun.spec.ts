@@ -14,7 +14,7 @@ import { IKnowledgeConfigGateway } from '../../config/domain/knowledgeConfig.gat
 function record(overrides: Partial<IKnowledgeRecord> = {}): IKnowledgeRecord {
   return {
     id: 'k1',
-    name: 'Mazda',
+    name: 'Client-1',
     description: null,
     workspace: 'k1',
     indexStatus: 'indexing',

@@ -23,7 +23,7 @@ describe('templateInitials', () => {
   });
 
   test('skips words that do not start with a letter', () => {
-    expect(templateInitials('42 things — Bonsite')).toBe('TB');
+    expect(templateInitials('42 things — Bakery')).toBe('TB');
   });
 
   test('empty name falls back to a placeholder', () => {

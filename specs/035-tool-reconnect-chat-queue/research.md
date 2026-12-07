@@ -139,7 +139,7 @@ Neither console has a sortable library; `admin` has one hand-written composable 
 | new | old | hub ignores `tool_state`; reconnect still works; consoles unchanged |
 | new | new | everything |
 
-The Mazda fork gets the API and console parts through its usual catch-up merge and the reconnect only when its template image moves off 0.34.1 — a jump across the acting-party releases that has to be checked on its dev cluster first. Not part of this plan.
+The Client-1 fork gets the API and console parts through its usual catch-up merge and the reconnect only when its template image moves off 0.34.1 — a jump across the acting-party releases that has to be checked on its dev cluster first. Not part of this plan.
 
 ## R14. What the model is told
 

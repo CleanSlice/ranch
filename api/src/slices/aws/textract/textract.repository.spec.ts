@@ -61,7 +61,7 @@ describe('TextractRepository', () => {
         $metadata: {},
         Blocks: [
           { BlockType: 'PAGE', Page: 1 },
-          line(1, 'CX-5 Order Form'),
+          line(1, 'DX-5 Order Form'),
           { BlockType: 'WORD', Page: 1, Text: 'ignored' },
           line(1, 'Effective 04/02/2023'),
         ],
@@ -72,7 +72,7 @@ describe('TextractRepository', () => {
     const doc = await repo.detectSinglePage(Buffer.from('pdf'));
 
     expect(doc).toEqual({
-      pages: [{ page: 1, lines: ['CX-5 Order Form', 'Effective 04/02/2023'] }],
+      pages: [{ page: 1, lines: ['DX-5 Order Form', 'Effective 04/02/2023'] }],
     });
     expect(client.sent[0]).toBeInstanceOf(DetectDocumentTextCommand);
   });

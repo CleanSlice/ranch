@@ -10,7 +10,7 @@
 
 **Ticket**: [CLEAN-204](https://dreamvention.atlassian.net/browse/CLEAN-204)
 
-**Input**: User description: "посмотри плиз уязвимости и как мы можем поправить" — a per-service table of the Bun and Node versions found in the cluster pods, a five-point remediation proposal (pin `runtime` off the Bun 1.3 line, rebuild `api` and the consoles, a Traefik middleware as a stop-gap, restart the pods), a walk-through of how `build-images.yaml`, `release-platform.yaml`, `publish-runtime.yml` and `ops-restart-agents.yaml` get an image into production, an offer to edit the four Dockerfiles while the team keeps the tags and the agent restart, and "после ranch по планам перенести в mazda-ai-ranch, но там инфра mazda-ai-gitops, нужно тоже изучить все".
+**Input**: User description: "посмотри плиз уязвимости и как мы можем поправить" — a per-service table of the Bun and Node versions found in the cluster pods, a five-point remediation proposal (pin `runtime` off the Bun 1.3 line, rebuild `api` and the consoles, a Traefik middleware as a stop-gap, restart the pods), a walk-through of how `build-images.yaml`, `release-platform.yaml`, `publish-runtime.yml` and `ops-restart-agents.yaml` get an image into production, an offer to edit the four Dockerfiles while the team keeps the tags and the agent restart, and "после ranch по планам перенести в client-1-ranch, но там инфра client-1-gitops, нужно тоже изучить все".
 
 ---
 
@@ -22,7 +22,7 @@ The fixed releases are **Node 22.23.4 / 24.22.1 / 26.12.1** and **Bun 1.4.4**. B
 
 Anything that decompresses Brotli data it did not author is in reach, in both directions: a request body an attacker sends us, and a response an attacker's server sends back to a call we made.
 
-Every runtime image this platform ships still resolves its base through a floating tag, so the version that ends up in production is whichever one the tag pointed at on the day CI happened to build. Two installations consume these images through pipelines that share almost nothing: the upstream cluster rolls `:latest` on a version tag, and Mazda pins immutable timestamp tags in a GitOps repository. The work is therefore one small set of edits and two different rollout orders.
+Every runtime image this platform ships still resolves its base through a floating tag, so the version that ends up in production is whichever one the tag pointed at on the day CI happened to build. Two installations consume these images through pipelines that share almost nothing: the upstream cluster rolls `:latest` on a version tag, and Client-1 pins immutable timestamp tags in a GitOps repository. The work is therefore one small set of edits and two different rollout orders.
 
 ### Surfaces, as measured
 
@@ -45,17 +45,17 @@ The report's account of the pipelines is accurate except on three points, each o
 
 1. **`runtime` does not need a `v*` tag.** `publish-runtime.yml` tags `:latest` on pushes to `main` as well — `type=raw,value=latest,enable={{is_default_branch}}` — and its own comment states that "main and tag pushes both update `latest`". Merging the pin is enough to publish it.
 2. **Agent pods do not need re-creating.** `ops-restart-agents.yaml` sends SIGTERM to `bun` and lets the kubelet restart the container in place; `imagePullPolicy: Always` re-resolves the tag on every container start. Its own guard still bites, though: pods created before 2026-07-31 (`f7eefe4`) lack `restartPolicy: Always`, a clean exit would park them in `Succeeded` forever, and the workflow skips them with a warning. Those agents have to be redeployed from the admin instead.
-3. **On Mazda there is no `--pull` to add.** CodeBuild builds with `--platform`, `-f`, `-t` and `--build-arg` and nothing else (`buildspec.yml.tftpl:260`). "Rebuild with `--pull`" is not an option on that path, which makes the explicit pin the only lever there rather than merely the safer one.
+3. **On Client-1 there is no `--pull` to add.** CodeBuild builds with `--platform`, `-f`, `-t` and `--build-arg` and nothing else (`buildspec.yml.tftpl:260`). "Rebuild with `--pull`" is not an option on that path, which makes the explicit pin the only lever there rather than merely the safer one.
 
-### Mazda is a different pipeline end to end
+### Client-1 is a different pipeline end to end
 
-Studied in `connectsolutions/mazda-ai-gitops`, since the `k8s/` and `terraform/` trees inside `ranch` describe the self-hosted deployment and have drifted from Mazda:
+Studied in `partner-1/client-1-gitops`, since the `k8s/` and `terraform/` trees inside `ranch` describe the self-hosted deployment and have drifted from Client-1:
 
-- Images live in **ECR** (`mazda-ai-dev` / `mazda-ai-prod`, and `mazda-ai-agents-dev` / `-prod`) on **immutable timestamp tags** such as `api-20261023-160054`, with `pullPolicy: IfNotPresent`. For api, admin, app and browser-pool there is no `:latest` to restart into — the tag in the values file *is* the deployed version.
+- Images live in **ECR** (`client-1-ai-dev` / `client-1-ai-prod`, and `client-1-ai-agents-dev` / `-prod`) on **immutable timestamp tags** such as `api-20261023-160054`, with `pullPolicy: IfNotPresent`. For api, admin, app and browser-pool there is no `:latest` to restart into — the tag in the values file *is* the deployed version.
 - **AWS CodeBuild** builds five images, then rewrites `tag:` in `helm/*/values.<env>.yaml` and pushes that to the GitOps repository; **ArgoCD** rolls it out. dev builds the fork's `dev` branch, prod its `main`.
-- The agent image is built from **`CleanSlice/runtime@main`**, not from the fork. The upstream `runtime` pin is therefore also the Mazda agent fix, and no fork-side change can substitute for it.
+- The agent image is built from **`CleanSlice/runtime@main`**, not from the fork. The upstream `runtime` pin is therefore also the Client-1 agent fix, and no fork-side change can substitute for it.
 - The agent image has no values file. The buildspec says so outright: images without one "are referenced from the Ranch database and by their `latest` tag". `push_latest = true`, and because ECR repositories are immutable, `move_latest` **deletes** the existing `latest` tag before re-tagging — a build that dies between those two steps leaves the agents with no `latest` at all.
-- Ingress is **AWS ALB** (`alb.ingress.kubernetes.io/*`), not Traefik. The proposed middleware has nothing to attach to there; an edge filter on Mazda would have to be AWS WAF. The upstream cluster does use Traefik (`k8s/platform/*/ingress.yaml`), so the stop-gap exists on one installation and not the other.
+- Ingress is **AWS ALB** (`alb.ingress.kubernetes.io/*`), not Traefik. The proposed middleware has nothing to attach to there; an edge filter on Client-1 would have to be AWS WAF. The upstream cluster does use Traefik (`k8s/platform/*/ingress.yaml`), so the stop-gap exists on one installation and not the other.
 - Agents in the fork have been **StatefulSets** since PR #49, merged 2026-10-26, with `imagePullPolicy: Always`. Deleting a pod there is safe, because the controller recreates it — the opposite of the bare pods upstream, where a delete is permanent.
 - The fork's `api`, `admin`, `app` and `browser-pool` Dockerfiles are currently identical to upstream (dev is at catch-up 25), so the pins travel by the normal catch-up and need no fork-local edit.
 
@@ -111,9 +111,9 @@ An operator needs `ranch-admin` and `ranch-app` on a Node that carries the fix, 
 
 ---
 
-### User Story 4 - The same fix reaches Mazda through Mazda's own pipeline (Priority: P4)
+### User Story 4 - The same fix reaches Client-1 through Client-1's own pipeline (Priority: P4)
 
-An operator responsible for the Mazda installation needs the pins to arrive there without hand-editing the fork, and needs to know what to run, because nothing about the upstream rollout applies: no `:latest`, no `rollout restart`, no Traefik, and a build system that cannot be told to re-pull.
+An operator responsible for the Client-1 installation needs the pins to arrive there without hand-editing the fork, and needs to know what to run, because nothing about the upstream rollout applies: no `:latest`, no `rollout restart`, no Traefik, and a build system that cannot be told to re-pull.
 
 **Why this priority**: It is the second of the two installations and it carries real customer traffic, but it is strictly downstream — it cannot start until the upstream pins exist.
 
@@ -147,9 +147,9 @@ An operator needs an explicit answer on `browser-pool` and on bridle's CI, so ne
 
 - **The frozen install breaks on the new base.** The exact trap CLEAN-174 was filed for: a floating Bun tag rolled 1.4.3 to 1.4.4 and three workflows died on `lockfile had changes, but lockfile is frozen`. The evidence says `runtime` is safe — its own CI ran `bun install --frozen-lockfile` under an unpinned `setup-bun` (so 1.4.4) and passed on 2026-11-02 — but the image build adds `--production`, which CI does not exercise.
 - **A pod predating `restartPolicy: Always`** is skipped by the restart workflow and keeps running the old image indefinitely while reporting healthy.
-- **Mazda's `latest` tag disappears mid-build.** `move_latest` deletes before it pushes, because ECR repositories are immutable. An agent pod that restarts inside that window finds no image.
-- **A catch-up triggers an unplanned Mazda build.** The dev pipeline watches pushes to the fork's `dev`, so the catch-up that carries the pins may start a build and a deploy before anyone asks for one.
-- **`browser-pool`'s base is a floating third-party `:latest`.** Rebuilding to collect a Node fix also collects whatever else browserless changed, and the Node path inside it moves on every base bump — which is why Mazda's CodeBuild rewrites that path to a glob in a throwaway context rather than trusting the committed value. Upstream has no such patch, so an upstream rebuild of this image fails until the committed paths stop naming a version.
+- **Client-1's `latest` tag disappears mid-build.** `move_latest` deletes before it pushes, because ECR repositories are immutable. An agent pod that restarts inside that window finds no image.
+- **A catch-up triggers an unplanned Client-1 build.** The dev pipeline watches pushes to the fork's `dev`, so the catch-up that carries the pins may start a build and a deploy before anyone asks for one.
+- **`browser-pool`'s base is a floating third-party `:latest`.** Rebuilding to collect a Node fix also collects whatever else browserless changed, and the Node path inside it moves on every base bump — which is why Client-1's CodeBuild rewrites that path to a glob in a throwaway context rather than trusting the committed value. Upstream has no such patch, so an upstream rebuild of this image fails until the committed paths stop naming a version.
 - **The upstream `:latest` race.** `build-images.yaml` documents it: a parallel main-branch build would overwrite the tag-run's `:latest` with a `0.0.0-<sha>` image, which is why `:latest` and the deploy are reserved for `v*` tags.
 - **Interim mitigation rejects legitimate traffic.** Refusing `Content-Encoding` at the edge, or disabling body-parser inflation, also refuses gzip and deflate request bodies with 415. Nothing in the consoles is known to send one, but the SDKs and any customer integration would have to be checked first.
 - **CI is not production, and is still unpinned.** `runtime`'s workflows use `oven-sh/setup-bun@v2` with no version, and the commit pinning `bun-version: 1.4.4` across ranch's own workflows is still local-only — the ranch PAT has no `workflow` scope, so it has never been pushed.
@@ -166,19 +166,19 @@ An operator needs an explicit answer on `browser-pool` and on bridle's CI, so ne
 - **FR-004**: Each pinned image MUST still build end to end, with its frozen dependency install intact, before the change is proposed for merge.
 - **FR-005**: The change MUST be accompanied by a written rollout order per installation, stating for each what makes a built image become a running process, and what the team has to trigger.
 - **FR-006**: The rollout order MUST name the pods that cannot be restarted in place and the alternative for them, rather than assuming a fleet-wide restart covers everything.
-- **FR-007**: The pins MUST reach the Mazda fork through its normal catch-up route with no fork-local divergence in the four Dockerfiles.
-- **FR-008**: The Mazda rollout MUST end with a recorded image tag in the GitOps values for api, admin, app and browser-pool, and a re-pointed `latest` for the agent image, for dev and prod separately.
+- **FR-007**: The pins MUST reach the Client-1 fork through its normal catch-up route with no fork-local divergence in the four Dockerfiles.
+- **FR-008**: The Client-1 rollout MUST end with a recorded image tag in the GitOps values for api, admin, app and browser-pool, and a re-pointed `latest` for the agent image, for dev and prod separately.
 - **FR-009**: The two surfaces whose runtime version is chosen by someone else — browser-pool's base and bridle's CI — MUST each end with a recorded decision and a named owner.
 - **FR-010**: Any interim mitigation adopted ahead of the rebuilds MUST be stated as temporary, with the condition for removing it, and MUST be verified not to reject request bodies that real clients send.
 - **FR-011**: Rebuilding, tagging, deploying and restarting agents remain with the team; this work delivers the pinned files, the verification evidence and the rollout order, and MUST NOT trigger a production rollout on its own.
-- **FR-012**: The interim mitigation ahead of the rebuilds is [NEEDS CLARIFICATION: adopt the one-line application-level change that closes the API surface on both installations immediately, or wait for the rebuilt images and ship no stop-gap? The Traefik middleware from the report only covers the upstream cluster, since Mazda runs ALB.]
-- **FR-013**: `browser-pool` MUST be rebuildable without a vendor dependency. Measured 2026-11-03: its base already carries Node 24.22.2, so the remediation is a plain rebuild — but the repo hardcodes the base's old Node path in three places (`k8s/browser-pool-image/Dockerfile:29`, `start.sh:41`, `start.sh:44`, all `v24.15.0`), and that version no longer exists in the base, so a rebuild would fail at the `npm install` layer and, if it got past that, at container start. Those paths MUST stop naming a version, the way Mazda's CodeBuild already rewrites them at build time.
+- **FR-012**: The interim mitigation ahead of the rebuilds is [NEEDS CLARIFICATION: adopt the one-line application-level change that closes the API surface on both installations immediately, or wait for the rebuilt images and ship no stop-gap? The Traefik middleware from the report only covers the upstream cluster, since Client-1 runs ALB.]
+- **FR-013**: `browser-pool` MUST be rebuildable without a vendor dependency. Measured 2026-11-03: its base already carries Node 24.22.2, so the remediation is a plain rebuild — but the repo hardcodes the base's old Node path in three places (`k8s/browser-pool-image/Dockerfile:29`, `start.sh:41`, `start.sh:44`, all `v24.15.0`), and that version no longer exists in the base, so a rebuild would fail at the `npm install` layer and, if it got past that, at container start. Those paths MUST stop naming a version, the way Client-1's CodeBuild already rewrites them at build time.
 
 ### Key Entities
 
 - **Runtime image**: a built artifact that becomes a running process. Six exist across the two installations; each carries exactly one language runtime whose version is decided by one `FROM` line at build time.
-- **Rollout path**: the chain from a merged commit to a restarted process. There are two, and they share no step: upstream (version bump → `v*` tag → `:latest` → `rollout restart`) and Mazda (CodeBuild → immutable ECR tag → GitOps values commit → ArgoCD sync).
-- **Agent workload**: the thing that runs the runtime image. A bare Pod upstream, where a delete is permanent; a StatefulSet on Mazda since PR #49, where a delete is recoverable. The image reference lives in the Ranch database, not in a manifest.
+- **Rollout path**: the chain from a merged commit to a restarted process. There are two, and they share no step: upstream (version bump → `v*` tag → `:latest` → `rollout restart`) and Client-1 (CodeBuild → immutable ECR tag → GitOps values commit → ArgoCD sync).
+- **Agent workload**: the thing that runs the runtime image. A bare Pod upstream, where a delete is permanent; a StatefulSet on Client-1 since PR #49, where a delete is recoverable. The image reference lives in the Ranch database, not in a manifest.
 
 ---
 
@@ -190,7 +190,7 @@ An operator needs an explicit answer on `browser-pool` and on bridle's CI, so ne
 - **SC-002**: The public API answers a Brotli-encoded request body normally, with no process restart and no replica loss, for every such request in a one-hour observation window after the rollout.
 - **SC-003**: Every `FROM` line in the images we build names an exact version; a search for floating base tags across them returns nothing.
 - **SC-004**: All agents report the digest of the newly published image after the restart, and any pod that could not be restarted in place is listed by name with its follow-up.
-- **SC-005**: Both Mazda environments show a GitOps values commit whose tag matches the image CodeBuild pushed, synced by ArgoCD, for dev and for prod separately.
+- **SC-005**: Both Client-1 environments show a GitOps values commit whose tag matches the image CodeBuild pushed, synced by ArgoCD, for dev and for prod separately.
 - **SC-006**: Both installations are fully patched within two working days of the pins landing on `main`, and the remaining exposure at any moment during that window is a single named surface rather than an unknown.
 - **SC-007**: Every surface in the measured table ends in one of three states — patched, decided with an owner, or accepted with a written reason. None is left unaccounted for.
 
@@ -204,5 +204,5 @@ An operator needs an explicit answer on `browser-pool` and on bridle's CI, so ne
 - `browser-pool`'s base is no longer an open question, and the remediation is a rebuild. It is worth knowing how fast that base moves: on 2026-11-03 it read `NODE_VERSION=v24.22.2` (built 07:33) and `v26.13.0` (built 11:58) four hours apart, having been `v24.15.0` when this repo last recorded the path. Both readings are above their lines' fixes, but a rebuild also carries the major Node jump from 24 to 26 — the auth-proxy is a single file and expected to be fine, though that is the one thing about this surface still taken on trust rather than measured.
 - The bridle finding comes from a local checkout dated 2026-06-01; fetching that remote hangs on an SSH passphrase in this environment, so it has not been confirmed against the current default branch.
 - No production client sends a compressed request body to the API. This has not been verified and gates FR-010; if it is wrong, an interim mitigation would break those clients.
-- The prod rollout for Mazda follows the same sequence as dev and is not assumed to be automatic, since prod builds from the fork's `main` while dev builds from `dev`.
+- The prod rollout for Client-1 follows the same sequence as dev and is not assumed to be automatic, since prod builds from the fork's `main` while dev builds from `dev`.
 - CI runner versions are out of scope here. Pinning ranch's own workflows is CLEAN-174's unpushed commit, blocked on a PAT without `workflow` scope; `runtime`'s unpinned `setup-bun` is noted but not changed by this work.

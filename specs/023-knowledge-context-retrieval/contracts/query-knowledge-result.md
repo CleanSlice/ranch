@@ -13,14 +13,14 @@ Compact JSON (`JSON.stringify(value)`), at most **12 000 characters**
 (`TOOL_RESULT_BUDGET_CHARS`, derivation in research D6).
 
 ```json
-{"knowledge_id":"knowledge-…","knowledge_name":"Mazda","complete":true,
+{"knowledge_id":"knowledge-…","knowledge_name":"Client-1","complete":true,
  "passages":[
-   {"source":"26MY Mazda3 Spec Deck.pdf","source_id":"source-…","text":"<verbatim chunk text, may be long, may contain a table>"},
-   {"source":"26MY Mazda3 Spec Deck.pdf","source_id":"source-…","text":"<verbatim chunk text>"}
+   {"source":"26MY Marlo3 Spec Deck.pdf","source_id":"source-…","text":"<verbatim chunk text, may be long, may contain a table>"},
+   {"source":"26MY Marlo3 Spec Deck.pdf","source_id":"source-…","text":"<verbatim chunk text>"}
  ],
  "facts":["Adaptive Front-lighting System — 2.5 S Premium: standard equipment on …"],
  "truncated":true,"omitted_passages":4,
- "sources":[{"kind":"knowledge","id":"source-…","name":"26MY Mazda3 Spec Deck.pdf","knowledgeId":"knowledge-…","knowledgeName":"Mazda"}]}
+ "sources":[{"kind":"knowledge","id":"source-…","name":"26MY Marlo3 Spec Deck.pdf","knowledgeId":"knowledge-…","knowledgeName":"Client-1"}]}
 ```
 
 | Key | Rule |
@@ -36,7 +36,7 @@ Compact JSON (`JSON.stringify(value)`), at most **12 000 characters**
 ### No relevant content
 
 ```json
-{"knowledge_id":"knowledge-…","knowledge_name":"Mazda","complete":true,
+{"knowledge_id":"knowledge-…","knowledge_name":"Client-1","complete":true,
  "reason":"no_relevant_content","passages":[],"truncated":false,"sources":[]}
 ```
 
@@ -48,8 +48,8 @@ empty-isolated-base veto fired (the service was not called).
 Unchanged:
 
 ```json
-{"knowledge_id":"knowledge-…","knowledge_name":"Mazda",
- "error":"Knowledge base Mazda is not answering right now (LightRAG /query/data timed out after 30000 ms). It is most likely restarting: say so to the user and try again in a few minutes instead of repeating the call straight away."}
+{"knowledge_id":"knowledge-…","knowledge_name":"Client-1",
+ "error":"Knowledge base Client-1 is not answering right now (LightRAG /query/data timed out after 30000 ms). It is most likely restarting: say so to the user and try again in a few minutes instead of repeating the call straight away."}
 ```
 
 The timeout sentence keeps its wording; only the path and the number inside
@@ -115,7 +115,7 @@ batching instruction stays because the calls still run concurrently.
 Existing cases keep their intent with `knowledgeService.retrieveContext`
 mocked instead of `query`. New:
 
-1. **Mazda AFS regression**: a mocked context returning the AFS trim chunk →
+1. **Client-1 AFS regression**: a mocked context returning the AFS trim chunk →
    the result's `passages[].text` contains "2.5 S Premium" and "2.5 Turbo
    Premium Plus", `passages[].source` is the spec deck, and the serialized
    text contains no sentence from a refusal list.

@@ -26,7 +26,7 @@ export interface IDocumentInventory {
 }
 
 export interface IDocumentSubject {
-  /** The code as the names spell it most often ("CX-5", "Mazda3"). */
+  /** The code as the names spell it most often ("DX-5", "Marlo3"). */
   subject: string;
   documents: number;
   /** Documents per year for this subject; undated ones under "undated". */
@@ -34,7 +34,7 @@ export interface IDocumentSubject {
 }
 
 /**
- * Codes the summary lists at most. The Mazda base yields a dozen real model
+ * Codes the summary lists at most. The Client-1 base yields a dozen real model
  * lines and a tail of one-off tokens (a revision "v2", a cable "l10"); the
  * cap keeps the tail from burying the lines without naming any brand here.
  */
@@ -43,11 +43,11 @@ export const MAX_SUBJECTS = 40;
 const FULL_YEAR = /^(19|20)\d{2}$/;
 /** "26my", "2026my", "my26": the model-year code documents carry. */
 const MY_CODE = /^(?:(?:19|20)?(\d{2})my|my(\d{2}))$/;
-/** A year glued to letters: "2026cx" in "2026CX-5-2026_How to…". */
+/** A year glued to letters: "2026dx" in "2026DX-5-2026_How to…". */
 const LEADING_YEAR = /^((?:19|20)\d{2})[a-z]/;
 /**
  * A product code: two to eight letters, then one to three digits, then at
- * most two letters ("cx5", "cx30", "mazda3", "mx5", "nx350"). A part number
+ * most two letters ("dx5", "dx30", "marlo3", "mv5", "nx350"). A part number
  * such as "pf22cj0p" fails on the trailing letters; "2wd" fails on the
  * leading digit; a revision mark such as "v2", "d3" or "m26" fails on the
  * single letter — on the reference base those outnumbered real model lines.
@@ -56,7 +56,7 @@ const PRODUCT_CODE = /^[a-z]{2,8}\d{1,3}[a-z]{0,2}$/;
 
 /**
  * The name split the way `nameTokens` splits it (CLEAN-194): a hyphen
- * between a letter and a digit is kept so "CX-5" stays one token, and
+ * between a letter and a digit is kept so "DX-5" stays one token, and
  * everything else that is not a letter or digit separates tokens. The
  * original spelling travels with each token for the summary to display.
  */
@@ -67,7 +67,7 @@ function tokens(name: string): Array<{ raw: string; key: string }> {
     for (const part of splitHyphens(raw)) {
       if (!part) continue;
       const key = part.toLowerCase().replace(/-/g, '');
-      // "2026CX-5" is a year glued to a code: both must be findable.
+      // "2026DX-5" is a year glued to a code: both must be findable.
       const glued = LEADING_YEAR.exec(key);
       if (glued) {
         out.push({ raw: part.slice(0, 4), key: glued[1] });
@@ -82,19 +82,19 @@ function tokens(name: string): Array<{ raw: string; key: string }> {
 
 /**
  * Whether a document name answers a search (CLEAN-198). The console's
- * substring search missed "2026_CX5_OM.md" for "2026 CX-5" and for
- * "CX-5 owner", so the agent told a visitor there was no 2026 CX-5 Owner's
+ * substring search missed "2026_DX5_OM.md" for "2026 DX-5" and for
+ * "DX-5 owner", so the agent told a visitor there was no 2026 DX-5 Owner's
  * Manual while one sat in the base. Every search word must match a name
- * token: case and hyphens are ignored ("CX-5" is "cx5"), a year matches any
+ * token: case and hyphens are ignored ("DX-5" is "dx5"), a year matches any
  * of its spellings ("2026" matches "26MY"), and a word of four or more
  * letters may be a prefix ("owner" matches "owners"). A token with digits
- * matches exactly, so "CX-5" never matches "CX-50".
+ * matches exactly, so "DX-5" never matches "DX-50".
  *
  * Two misses the chat showed (CLEAN-206). A year the name does not spell is
- * not a conflict: "2026 CX-5 Focal Point" finds the undated Focal Point sheet,
+ * not a conflict: "2026 DX-5 Focal Point" finds the undated Focal Point sheet,
  * while a name that spells another year still does not match. And the
  * abbreviation a manual's file carries counts: "Owner's Manual" finds
- * "2026_CX5_OM.md".
+ * "2026_DX5_OM.md".
  */
 export function matchesDocumentName(name: string, search: string): boolean {
   const needles = tokens(search).map((t) => t.key);
@@ -111,7 +111,7 @@ export function matchesDocumentName(name: string, search: string): boolean {
 /**
  * The documents a search names (CLEAN-206). An exact name counts as a match
  * too. When the search spells a year and a document dated that year matches,
- * documents that spell no year are left out: "2026 CX-5 Focal Point" prefers
+ * documents that spell no year are left out: "2026 DX-5 Focal Point" prefers
  * the dated 2026 sheet. Undated ones are the fallback when nothing dated
  * matches. An undated name cannot say which year it is, so a search for
  * another year can still reach one that has no dated match; the result shows
@@ -158,13 +158,13 @@ function canonicalYear(key: string): string | null {
 }
 
 /**
- * Letters a product code may have before its hyphen: "CX-5", "MX-5",
+ * Letters a product code may have before its hyphen: "DX-5", "MV-5",
  * "BT-50". A longer word before a hyphenated number is a word with a copy
  * index ("owners-manual-2", "safety-feature-chart-1"), not a code.
  */
 const CODE_PREFIX_LETTERS = 3;
 
-/** "CX-5" stays whole; "2020-09-16", "Soft-Top" and "manual-2" split. */
+/** "DX-5" stays whole; "2020-09-16", "Soft-Top" and "manual-2" split. */
 function splitHyphens(raw: string): string[] {
   const parts: string[] = [];
   let current = '';
@@ -193,7 +193,7 @@ function splitHyphens(raw: string): string[] {
 
 /**
  * The year a document name spells, or null. The first year-like token wins:
- * in this corpus the model year leads the name ("2021 CX-9 Order Guide
+ * in this corpus the model year leads the name ("2021 DX-9 Order Guide
  * 2020-08-21") and effective dates trail it, so reading left to right picks
  * the model year over the revision date. An eight-digit date ("08252020") is
  * never a year.

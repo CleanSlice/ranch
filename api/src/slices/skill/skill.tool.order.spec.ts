@@ -32,7 +32,7 @@ function harness() {
   const order = {
     reorderByNames: jest.fn().mockResolvedValue({
       order: [
-        { name: 'mazda-year', position: 1 },
+        { name: 'client-1-year', position: 1 },
         { name: 'alm-api', position: 2 },
       ],
       unknown: [],
@@ -61,11 +61,11 @@ describe('reorder_skills', () => {
   it('hands the names to the same order service the console uses', async () => {
     const { tool, order } = harness();
     const text = textOf(
-      await tool.reorderSkills({ names: ['mazda-year'] }, null, operator()),
+      await tool.reorderSkills({ names: ['client-1-year'] }, null, operator()),
     );
-    expect(order.reorderByNames).toHaveBeenCalledWith(['mazda-year']);
+    expect(order.reorderByNames).toHaveBeenCalledWith(['client-1-year']);
     expect(text).toContain('"position": 1');
-    expect(text).toContain('mazda-year');
+    expect(text).toContain('client-1-year');
   });
 
   it('tells the model to retry when the console saved in between', async () => {

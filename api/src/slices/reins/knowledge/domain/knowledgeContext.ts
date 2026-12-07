@@ -133,8 +133,8 @@ export function queryTerms(query: string): string[] {
 }
 
 /**
- * A model year is spelled two ways in document names — "26my-mazda3-spec-deck"
- * where the person says "2026 Mazda3" — so a year token in the question
+ * A model year is spelled two ways in document names — "26my-marlo3-spec-deck"
+ * where the person says "2026 Marlo3" — so a year token in the question
  * counts in both spellings. Only the question side is expanded: expanding
  * both would count one match twice.
  */
@@ -148,7 +148,7 @@ function yearSpellings(token: string): string[] {
 
 /**
  * The tokens of a text as document names spell them: lower-cased, a hyphen
- * between a letter and a digit dropped ("CX-30" → "cx30", "MX-5" → "mx5"),
+ * between a letter and a digit dropped ("DX-30" → "dx30", "MV-5" → "mv5"),
  * split on everything else, three or more characters, no stopwords.
  */
 export function nameTokens(text: string, expandYears = false): Set<string> {
@@ -163,9 +163,9 @@ export function nameTokens(text: string, expandYears = false): Set<string> {
 
 /**
  * How many of the question's tokens the source name carries (CLEAN-194).
- * On the reference base a retrieval for "2026 Mazda3 fuel tank" came back
+ * On the reference base a retrieval for "2026 Marlo3 fuel tank" came back
  * led by a 2023 order guide and a test-results file while the
- * "26my-mazda3-spec-deck … Specifications.csv" chunk sat among the passages
+ * "26my-marlo3-spec-deck … Specifications.csv" chunk sat among the passages
  * the budget dropped. The name that spells the model and the year the
  * person asked about goes first; nothing is excluded, and a question that
  * names no model or year leaves the retrieval order as it was.

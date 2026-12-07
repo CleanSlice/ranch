@@ -28,7 +28,7 @@ const list = [
   t('coder', 'Coder', '2Gi', '2026-06-01T00:00:00Z', 'Coding agent'),
   t('default', 'Default', '512Mi', '2026-05-07T00:00:00Z', 'Basic agent'),
   t('jira', 'Jira Manager', '1Gi', '2026-07-28T00:00:00Z'),
-  t('bonsite', 'bonsite', '2Gi', '2026-08-07T00:00:00Z', 'Answers visitors'),
+  t('bakery', 'bakery', '2Gi', '2026-08-07T00:00:00Z', 'Answers visitors'),
 ];
 
 describe('inSizeBucket', () => {
@@ -51,7 +51,7 @@ describe('inSizeBucket', () => {
 describe('selectTemplates', () => {
   test('newest first by default', () => {
     expect(selectTemplates(list, { query: '', size: 'all', sort: 'recent' }).map((x) => x.id)).toEqual([
-      'bonsite',
+      'bakery',
       'jira',
       'coder',
       'default',
@@ -60,7 +60,7 @@ describe('selectTemplates', () => {
 
   test('by name ignores case', () => {
     expect(selectTemplates(list, { query: '', size: 'all', sort: 'name' }).map((x) => x.id)).toEqual([
-      'bonsite',
+      'bakery',
       'coder',
       'default',
       'jira',
@@ -73,7 +73,7 @@ describe('selectTemplates', () => {
       'default',
     ]);
     expect(selectTemplates(list, { query: '  visitors ', size: 'all', sort: 'name' }).map((x) => x.id)).toEqual([
-      'bonsite',
+      'bakery',
     ]);
   });
 

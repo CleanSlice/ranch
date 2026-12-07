@@ -47,4 +47,4 @@ The token is mounted for one `RUN` step in the builder stage. It is not an
 - A DSN containing `example.com` is treated as empty.
 - Local development reports nothing whatever is set.
 - The repository's manifests enable reporting only where the referenced secret
-  exists; the Mazda fork's gitops has no such secret and no such reference.
+  exists; the Client-1 fork's gitops has no such secret and no such reference.

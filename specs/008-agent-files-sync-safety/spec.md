@@ -12,7 +12,7 @@
 
 ## Background
 
-An agent's files exist as two copies: a shared copy (shown in the admin Files tab) and the running agent's own working copy (taken from the shared copy when the agent boots, sent back only when an operator triggers Sync). A Mazda dev-installation user edited SOUL.md through the admin agent and could not tell why the Files tab did not reflect the change — the model is technically correct but invisible to the operator.
+An agent's files exist as two copies: a shared copy (shown in the admin Files tab) and the running agent's own working copy (taken from the shared copy when the agent boots, sent back only when an operator triggers Sync). A Client-1 dev-installation user edited SOUL.md through the admin agent and could not tell why the Files tab did not reflect the change — the model is technically correct but invisible to the operator.
 
 **Verified Sync behavior** (research, 2026-08-31): Sync sends back only a *delta*, not all files — the running agent tracks each file's local modification time and size from the moment it booted, and sends only files that changed locally since then. It also *removes* shared files that were deleted in the working copy (with an existing safeguard against removing everything at once). Crucially, it never checks whether the shared copy changed in the meantime. Consequences:
 

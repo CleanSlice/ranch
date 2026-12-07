@@ -133,7 +133,7 @@ One PR into `main`, built in this order so each step can be checked alone:
 
 The app and the API ship in the same release. The API change is additive; the app sends the new parameters only after both are deployed from the same tag.
 
-After the merge, the Mazda fork takes it with its next `chore/catch-up-upstream-N` merge; nothing in this feature is fork-specific.
+After the merge, the Client-1 fork takes it with its next `chore/catch-up-upstream-N` merge; nothing in this feature is fork-specific.
 
 ## Complexity Tracking
 

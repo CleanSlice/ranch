@@ -90,7 +90,7 @@ request path — capture is not awaited. The API process stays up.
 Run sections 3 and 4 with no DSN set.
 
 Expected: starts with no warning; zero requests to any tracker. This is the
-state the Mazda fork is in after a catch-up merge.
+state the Client-1 fork is in after a catch-up merge.
 
 ## 8. Readable traces (SC-008, US6)
 

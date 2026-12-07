@@ -69,4 +69,4 @@ Set the template image to 0.39.0 and restart. Expected: no tool state anywhere, 
 ## After release
 
 - Production: restart the assistant; `GET /agents/:id/tool-state` as Owner returns `ready`-equivalent (`null` summary); queue three messages in the Owner chat during the restart and see them answered in order.
-- The Mazda fork gets the status and the queue on its next catch-up; the reconnect waits for its template image to move.
+- The Client-1 fork gets the status and the queue on its next catch-up; the reconnect waits for its template image to move.

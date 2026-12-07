@@ -490,8 +490,8 @@ describe('renderReply', () => {
 
 describe('the environment label (CLEAN-167)', () => {
   it('opens every channel-level message when an environment is set, escaped', () => {
-    const env = 'dev <mazda> & co';
-    const shown = '[dev &lt;mazda&gt; &amp; co] ';
+    const env = 'dev <client-1> & co';
+    const shown = '[dev &lt;client-1&gt; &amp; co] ';
 
     expect(bodyOf(renderOpened(opened(), CONSOLE, env)).split('\n')[0]).toBe(
       `🔴 <!channel> *${shown}Agent failed: Support Bot*`,

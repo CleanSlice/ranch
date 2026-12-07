@@ -14,7 +14,7 @@ import * as path from 'path';
  * moves when someone edits this file is what keeps that from happening twice.
  *
  * Adding an exemption is a deliberate act: update the number here and say in
- * the PR why the caller cannot hold a token. The same file exists in the Mazda
+ * the PR why the caller cannot hold a token. The same file exists in the Client-1
  * fork; keep the two lists in step so a catch-up merge carries no surprise.
  */
 const EXPECTED_PUBLIC_ROUTES: Record<string, number> = {

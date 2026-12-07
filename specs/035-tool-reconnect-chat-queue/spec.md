@@ -12,7 +12,7 @@
 
 ## Background
 
-On 20 November the Mazda cluster recreated all four agent pods at the same second, about ninety seconds before the Ranch API was answering again. Each agent tried its tool servers once, got an error page, and went on without them. For three days the agents were shown as running while every question ended in "I can't reach the Mazda documents right now — please try again in a few minutes". One visitor took a whole product quiz against an agent that could not open a single document. Nothing in the console said so, and "a few minutes" was never going to help: only a manual restart did.
+On 20 November the Client-1 cluster recreated all four agent pods at the same second, about ninety seconds before the Ranch API was answering again. Each agent tried its tool servers once, got an error page, and went on without them. For three days the agents were shown as running while every question ended in "I can't reach the Client-1 documents right now — please try again in a few minutes". One visitor took a whole product quiz against an agent that could not open a single document. Nothing in the console said so, and "a few minutes" was never going to help: only a manual restart did.
 
 Two things were missing. An agent that loses a tool server has no way back to it, and nobody — not the person chatting, not the Admin — is told that the agent is working with less than it was given.
 
@@ -180,5 +180,5 @@ Before a queued message goes out the person can move it up or down, take it out,
 - The queue lives on the person's device. A queue started on a laptop is not waiting on a phone. Three messages and a day's lifetime make that acceptable.
 - The embedded widget shipped from the separate Bridle SDK repository gets the same queue as a sub-task of this ticket, [CLEAN-246](https://dreamvention.atlassian.net/browse/CLEAN-246): same rules as User Stories 3 and 4, its own release. This feature is complete for the consoles and the share page without it; until CLEAN-246 ships the widget keeps its current input behaviour.
 - Stopping an answer in progress to send another message (the reference's "Now") is left out on purpose and would be its own ticket.
-- Agents get the reconnecting behaviour when they run a runtime version that has it. Agents pinned to an older version (Mazda is on 0.34.1) keep today's behaviour until their template is moved; the status and the queue degrade to today's single "Starting…" for them rather than showing something untrue.
+- Agents get the reconnecting behaviour when they run a runtime version that has it. Agents pinned to an older version (Client-1 is on 0.34.1) keep today's behaviour until their template is moved; the status and the queue degrade to today's single "Starting…" for them rather than showing something untrue.
 - Why the pods were recreated on 20 November, and making the API start before agents, belong to the cluster's operators and are not part of this feature.

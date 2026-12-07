@@ -128,7 +128,7 @@ description: "Task list for error tracking in api, admin and app"
 
 ## Phase 7: User Story 5 - Only the Ranch production reports (Priority: P2)
 
-**Goal**: Destinations live in cluster secrets; a build that sets nothing, the Mazda fork included, sends nothing.
+**Goal**: Destinations live in cluster secrets; a build that sets nothing, the Client-1 fork included, sends nothing.
 
 **Independent Test**: [quickstart.md](./quickstart.md) §7 — no DSN set: clean start, zero requests to any tracker.
 
@@ -136,7 +136,7 @@ description: "Task list for error tracking in api, admin and app"
 - [X] T037 [P] [US5] Add the same to `k8s/platform/app/deployment.yaml` with `key: APP_SENTRY_DSN`
 - [X] T038 [P] [US5] Add `NUXT_PUBLIC_SENTRY_DSN=` with a one-line comment to `admin/.env.example` and `app/.env.example`
 - [X] T039 [US5] Extend `scripts/sentry-twin.test.ts`: no tracked file contains a real DSN — a 32-hex key followed by `@` and a host — outside `node_modules`; the only allowed match is a placeholder on `example.com` (SC-009)
-- [X] T040 [US5] Write `docs/operations/error-tracking.md`: what is and is not reported (link the rules contract), the variables and where their values live (from [contracts/configuration.md](./contracts/configuration.md)), how to create `ranch-console-env` and add `SENTRY_DSN` to `ranch-api-env`, how to verify, that no dev or stage exists, and that the Mazda fork stays off because its gitops has neither the secret nor the reference
+- [X] T040 [US5] Write `docs/operations/error-tracking.md`: what is and is not reported (link the rules contract), the variables and where their values live (from [contracts/configuration.md](./contracts/configuration.md)), how to create `ranch-console-env` and add `SENTRY_DSN` to `ranch-api-env`, how to verify, that no dev or stage exists, and that the Client-1 fork stays off because its gitops has neither the secret nor the reference
 - [X] T041 [US5] Run [quickstart.md](./quickstart.md) §7 for all three projects
 
 ---

@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { buildShareUrl, resolveAppOrigin } from './shareOrigin';
 
-const OWN = 'https://dev-mazda-ai.mycoso.cloud';
-const PUBLISHED = 'https://ranch.dev-mazda-ai.mycoso.cloud';
+const OWN = 'https://dev-client-1.example.com';
+const PUBLISHED = 'https://ranch.dev-client-1.example.com';
 
 describe('resolveAppOrigin', () => {
   test('falls back to the address bar, which is right almost everywhere', () => {
@@ -12,7 +12,7 @@ describe('resolveAppOrigin', () => {
   });
 
   test('a configured address wins over the address bar', () => {
-    // The Mazda case: the console answers on one host and is published under
+    // The Client-1 case: the console answers on one host and is published under
     // another, so the bar is not the address to hand out (CLEAN-110).
     expect(resolveAppOrigin(PUBLISHED, OWN)).toBe(PUBLISHED);
   });

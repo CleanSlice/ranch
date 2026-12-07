@@ -13,7 +13,7 @@
 #   command on someone's laptop is how you end up five months stale. This makes it a
 #   button.
 #
-# Scope: upstream only. Mazda builds its own browser-pool image through CodeBuild
+# Scope: upstream only. Client-1 builds its own browser-pool image through CodeBuild
 # (terragrunt/.../codebuild/ranch-images), pushes it to ECR under an immutable
 # timestamp tag and rolls it out by rewriting the Helm values that ArgoCD watches —
 # none of which this workflow touches.

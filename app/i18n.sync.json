@@ -430,8 +430,6 @@
       "install.cta_repo": "11506c59ef23",
       "install.eyebrow": "569ca49f4aaf",
       "install.lede": "35b8f824effe",
-      "install.meta_description": "e3987a695092",
-      "install.meta_title": "228486980f70",
       "install.needs_label": "e17c85cc990b",
       "install.needs_models": "8dac89f084ad",
       "install.open_full": "506c1e993554",
@@ -831,6 +829,14 @@
       "stats.weekday.thu": "fc2662062ffd",
       "stats.weekday.tue": "7d8af1de1262",
       "stats.weekday.wed": "c0a6cc829cd0"
+    },
+    "seo:ru": {
+      "seo.home_description": "075336b5938c",
+      "seo.home_title": "b57d1ef2bf1e",
+      "seo.image_alt": "90dada86f4d3",
+      "seo.install_crumb": "569ca49f4aaf",
+      "seo.install_description": "e3987a695092",
+      "seo.install_title": "84ca48e41f0c"
     },
     "share:ru": {
       "share.info.attachments": "634de1147750",

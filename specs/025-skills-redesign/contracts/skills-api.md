@@ -9,8 +9,8 @@ Base: `/skills`, tag `skills`, JWT as today. Responses are the standard envelope
 ```jsonc
 {
   "id": "skill-…",
-  "name": "mazda-year-resolution",
-  "title": "Mazda Year Resolution",
+  "name": "client-1-year-resolution",
+  "title": "Client-1 Year Resolution",
   "description": "…",
   "body": "# …",
   "files": [{ "path": "references/x.md", "content": "…" }],

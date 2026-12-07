@@ -1,7 +1,7 @@
 # Research: CLEAN-175 embed token hardening
 
 All findings re-verified on 2026-10-26 against upstream `main` (b54c7e7a), the
-Mazda fork (`E:/code/coso/mazda-ai-ranch`, `fix/CLEAN-173-bun-lockfile-frozen`
+Client-1 fork (`partner-1/client-1-ranch`, `fix/CLEAN-173-bun-lockfile-frozen`
 = b0a2cb69, which carries the global guard) and the Bridle SDK clone
 (`E:/code/dream/cleanslice/bridle`, v0.13.3).
 
@@ -141,7 +141,7 @@ Mazda fork (`E:/code/coso/mazda-ai-ranch`, `fix/CLEAN-173-bun-lockfile-frozen`
   prefixes are the three channel namespaces the hub mints itself. The user-id
   check is one indexed lookup per mint.
 - **Alternatives considered**: forcing a mandatory prefix on every embed `sub`
-  (rejected: breaks the Augeo contract already written into `chat.html` and
+  (rejected: breaks the Client-2 contract already written into `chat.html` and
   every existing integrator); skipping the user-id check (rejected: cheap, and
   the only thing between a key holder's typo and a console user's history).
 
@@ -168,5 +168,5 @@ Mazda fork (`E:/code/coso/mazda-ai-ranch`, `fix/CLEAN-173-bun-lockfile-frozen`
 - SDK token refresh on reconnect: unchanged, one-hour TTL remains the advice.
 - Fork follow-up: a2a and OAuth `start`/`status` exemptions (R0), plus the
   catch-up merge itself.
-- Operational: revoke the dev demo key, issue per-environment keys to Augeo
+- Operational: revoke the dev demo key, issue per-environment keys to Client-2
   only after this lands on their environments.

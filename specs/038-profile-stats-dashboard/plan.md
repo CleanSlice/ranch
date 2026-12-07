@@ -245,7 +245,7 @@ where they are on. PR 3 adds the fields and removes that one condition.
   cap of 25 per run, so model spend per run does not rise; it continues for
   longer. On an installation with 10 000 summarised conversations in 180 days
   that is about four days at the 900 s interval.
-- The Mazda fork takes each PR with its next `chore/catch-up-upstream-N`
+- The Client-1 fork takes each PR with its next `chore/catch-up-upstream-N`
   merge. Nothing here is fork-specific. The fork's CI is dormant, so the
   gates are run locally there.
 

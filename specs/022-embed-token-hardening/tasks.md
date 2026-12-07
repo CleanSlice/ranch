@@ -135,7 +135,7 @@ changes (twin-console check recorded in quickstart.md).
 - [X] T033 [US3] Add `ChannelForbidden = 'CHANNEL_FORBIDDEN'` to the bridle error codes (next to the share codes the controller already throws, in `api/src/slices/bridle/domain/` or the shareLink codes file the controller imports; pick the one `requireChannelAccess` already uses and keep it exported)
 - [X] T034 [US3] Rewrite `requireChannelAccess` in `api/src/slices/bridle/bridle.controller.ts`: keep the `share-` branch verbatim; return early for `anon-` and `http-` prefixes with a comment citing specs/010 R8 and FR-007; otherwise `resolveRequester` and allow `kind === 'jwt' && (clientId === channel || clientId === 'admin')`; else `throw new ForbiddenException({ code: ChannelForbidden })`. Update the doc comment above it and the three `@ApiOperation` descriptions (GET at ~775, DELETE at ~885, archive at ~950) to say a JWT-named channel is owner-or-admin only
 - [X] T035 [US3] Run `cd api && npx jest src/slices/bridle` and `bun run build`
-- [X] T036 [US3] Manual check per quickstart.md step 4, then the admin console (chat transcript, reset, Chats list, a visitor conversation) and the app console (reload keeps history, "New chat" archives) as logged-in users; then the Augeo demo in ranch mode: history survives reload, "New chat" works
+- [X] T036 [US3] Manual check per quickstart.md step 4, then the admin console (chat transcript, reset, Chats list, a visitor conversation) and the app console (reload keeps history, "New chat" archives) as logged-in users; then the Client-2 demo in ranch mode: history survives reload, "New chat" works
 
 **Checkpoint**: commit as `fix(bridle): transcript read, delete and archive only for the channel owner or an admin (CLEAN-175)`.
 
@@ -147,7 +147,7 @@ changes (twin-console check recorded in quickstart.md).
 - [X] T038 [P] Add a short "Authentication surface" note to `README.md` (or the API section of it): credential required by default, `@Public()` + `publicRoutes.spec.ts`, embed tokens are chat-only, transcript ownership rule; link CLEAN-175
 - [X] T039 Re-run the full gate: `cd api && npx jest` and `bun run build`; `git status` clean of generated console files
 - [X] T040 Open the PR into `main` titled `fix(api): embed tokens open only the chat, credential required by default, transcripts for their owner (CLEAN-175)`; body lists the commands run, the twin-console statement from quickstart.md, the two fork follow-ups (A2A and OAuth `start`/`status` exemptions), and links CLEAN-141 and CLEAN-176; put the PR URL on CLEAN-175 and move it to In Review
-- [ ] T041 After deploy to dev-mazda through the fork catch-up: run the handoff's section 8 script (R1, R3, R5 parts) and record the result on CLEAN-175; then revoke the demo `embed:mint` key and mint a new one for the demo
+- [ ] T041 After deploy to dev-client-1 through the fork catch-up: run the handoff's section 8 script (R1, R3, R5 parts) and record the result on CLEAN-175; then revoke the demo `embed:mint` key and mint a new one for the demo
 
 ---
 

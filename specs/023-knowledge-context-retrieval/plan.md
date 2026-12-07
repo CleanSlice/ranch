@@ -47,7 +47,7 @@ enum value on an existing DTO, so the admin SDK is regenerated.
 
 **Testing**: `jest` in `api`, run directly (`NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/reins`); `bun run build` is the `api` typecheck; `npx nuxt typecheck` in `admin`; `bun run generate:swagger` + `bun run build:api` regenerate the SDK. Quickstart lists the gates.
 
-**Target Platform**: the API on Node. Where it matters — the Mazda installation — the API is the fork `mazda-ai-ranch` (`dev` → `mai-dev`, `main` → `mai-prod`) against one shared LightRAG **v1.4.16** on Bedrock Haiku 4.5 with isolation off (research F10); `/query/data` exists there. This repository's own deployments run v1.5.6 per base and `:latest` on the pool; the fallback covers them.
+**Target Platform**: the API on Node. Where it matters — the Client-1 installation — the API is the fork `client-1-ranch` (`dev` → `client-1-dev`, `main` → `client-1-prod`) against one shared LightRAG **v1.4.16** on Bedrock Haiku 4.5 with isolation off (research F10); `/query/data` exists there. This repository's own deployments run v1.5.6 per base and `:latest` on the pool; the fallback covers them.
 
 **Project Type**: web service (`api`) with a one-line console change (`admin`).
 
@@ -55,7 +55,7 @@ enum value on an existing DTO, so the admin SDK is regenerated.
 
 **Constraints**: each tool result ≤ 12 000 characters of serialized text and always valid JSON (FR-005; derivation research D6); the runtime's 16 000 cap is not raised (FR-013); no model call on the API side; the console path keeps generating.
 
-**Scale/Scope**: one slice (`api/reins`) across three layers plus one tool; ~6 source files, ~3 spec files; one admin component line and a regenerated SDK; the Mazda base (756 sources, 216 MB) is the reference load.
+**Scale/Scope**: one slice (`api/reins`) across three layers plus one tool; ~6 source files, ~3 spec files; one admin component line and a regenerated SDK; the Client-1 base (756 sources, 216 MB) is the reference load.
 
 ## Constitution Check
 
@@ -134,7 +134,7 @@ api/src/slices/reins/
 │   │   └── knowledge.gateway.ts     # + retrieveKnowledgeContext → lightrag.retrieveContext
 │   ├── dtos/knowledgeRecord.dto.ts  # reason enum widens
 │   ├── knowledge.tool.ts            # query() → retrieveContext; compact serialization; budget; BASE_DESCRIPTION rewritten; log line
-│   ├── knowledge.tool.spec.ts       # + Mazda AFS regression, budget, cut, fan-out budget, dedup, facts yield, empty, unresolved
+│   ├── knowledge.tool.spec.ts       # + Client-1 AFS regression, budget, cut, fan-out budget, dedup, facts yield, empty, unresolved
 │   ├── knowledge.isolation.spec.ts  # fake serves /query/data; isolation on the new path; partial-refusal detection cases
 │   └── README.md                    # + paragraph: agent path returns passages, console path generates
 api/swagger-spec.json                # regenerated (gitignored locally; CI regenerates)
@@ -160,7 +160,7 @@ because it is the defect, the console flag last because it is separable:
    service, `knowledgeContext.ts` with the fitting function and constants,
    isolation spec moved to `/query/data`. Gate: `jest src/slices/reins`.
 3. **Tool**: new result, compact serialization, budget, description,
-   log line, README paragraph, tool spec incl. the Mazda regression. Gate:
+   log line, README paragraph, tool spec incl. the Client-1 regression. Gate:
    tool spec + build. Checkpoint comment on CLEAN-184.
 4. **Console flag**: `isPartialRefusal`, `reason` widening, swagger + admin
    SDK regen, Query tab copy, detection cases. Gate: build, regen diff
@@ -168,9 +168,9 @@ because it is the defect, the console flag last because it is separable:
 
 Then the staging run (quickstart steps 1–15), the time tables, and the PR.
 
-**Reaching Mazda** (research D13): after this PR merges to `main`, the
-change is merged into `mazda-ai-ranch` `dev` as the fork takes every
-upstream change, built by `mai-dev-ranch-images`, verified on `mai-dev`,
+**Reaching Client-1** (research D13): after this PR merges to `main`, the
+change is merged into `client-1-ranch` `dev` as the fork takes every
+upstream change, built by `client-1-dev-ranch-images`, verified on `client-1-dev`,
 then promoted to the fork's `main`. The change deliberately leaves the
 fork's `mode: 'global'` lines alone so that merge is clean.
 

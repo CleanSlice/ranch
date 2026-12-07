@@ -31,7 +31,7 @@ function harness(current: ISkillOrderItem[]) {
       .fn()
       .mockResolvedValue([
         skillOf('a', 'alm-api'),
-        skillOf('b', 'mazda-year'),
+        skillOf('b', 'client-1-year'),
         skillOf('c', 'runtime-tools'),
       ]),
   };
@@ -177,7 +177,7 @@ describe('SkillOrderService.reorderByNames', () => {
 
   it('moves the named skills to the front and keeps the rest in order', async () => {
     const { service, skills } = harness(current);
-    const result = await service.reorderByNames(['mazda-year']);
+    const result = await service.reorderByNames(['client-1-year']);
     expect(skills.writeOrder).toHaveBeenCalledWith(
       items([
         ['b', 1],
@@ -187,7 +187,7 @@ describe('SkillOrderService.reorderByNames', () => {
       expect.any(Function),
     );
     expect(result.order.map((o) => o.name)).toEqual([
-      'mazda-year',
+      'client-1-year',
       'alm-api',
       'runtime-tools',
     ]);

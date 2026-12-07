@@ -21,15 +21,15 @@ Matches, case-insensitively, anywhere in the text:
 
 - `I do not have sufficient information`
 - `do not have enough information`
-- `do not have complete information` (production, CX-30 trims, 2026-10-28)
+- `do not have complete information` (production, DX-30 trims, 2026-10-28)
 - `does not contain enough information`
 - `not able to provide a complete`
 - `insufficient information in the provided knowledge base`
-- `sufficient information in the provided context` (production, CX-30
+- `sufficient information in the provided context` (production, DX-30
   pricing, 2026-10-28 — the model's wording when it names "the provided
   context")
 - `don't have access to` / `do not have access to` (production, 2025
-  CX-30: "I don't have access to the 2025 Mazda CX-30 specification
+  DX-30: "I don't have access to the 2025 Client-1 DX-30 specification
   document.", 2026-10-28)
 - `does not provide a complete` (the ticket's root-cause note)
 

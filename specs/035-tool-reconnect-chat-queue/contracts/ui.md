@@ -34,7 +34,7 @@ Directly above the composer, same width, only when the queue is not empty.
 ┌──────────────────────────────────────────────────────────────┐
 │ Queued · 2                                                 ⌄ │
 ├──────────────────────────────────────────────────────────────┤
-│ ⠿  check the CX-90 towing capacity                 ✎   🗑   ⋯ │
+│ ⠿  check the DX-90 towing capacity                 ✎   🗑   ⋯ │
 │ ⠿  and compare it with the 2024 model  📎 1        ✎   🗑   ⋯ │
 └──────────────────────────────────────────────────────────────┘
 ```

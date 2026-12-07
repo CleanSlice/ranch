@@ -2,7 +2,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 
 /**
  * Proxies between the client and this API whose `X-Forwarded-For` entry we
- * trust. Mazda's deployment has one: the AWS load balancer. Change it with
+ * trust. Client-1's deployment has one: the AWS load balancer. Change it with
  * TRUSTED_PROXY_HOPS when the ingress in front of the API changes; 0 means
  * the API is reached directly.
  */

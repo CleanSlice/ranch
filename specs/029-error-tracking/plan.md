@@ -19,7 +19,7 @@ CI test. Around it, each project has a thin adapter that owns the SDK
 (`@sentry/bun` in the API, `@sentry/vue` in the consoles) and the few places
 where errors are caught. Every event, however it was captured, passes through
 the rules in `beforeSend`. Destinations come from cluster secrets, never from
-the repository, so the Mazda fork inherits the code and stays silent.
+the repository, so the Client-1 fork inherits the code and stays silent.
 
 ## Technical Context
 
@@ -190,7 +190,7 @@ Names, sources and guarantees are in the
 new cluster secret by hand at rollout, `ranch-error-tracking`, with a key per
 project. All five manifests reference their key as optional. The API counts as
 deployed when it runs from a built image, not by `NODE_ENV`
-([R10](./research.md)). The Mazda fork's gitops has
+([R10](./research.md)). The Client-1 fork's gitops has
 neither the reference nor the secret, so a catch-up merge changes nothing there
 (SC-011).
 

@@ -11,7 +11,7 @@ const s = (name: string, title: string, description: string | null, group: Skill
 
 const library = [
   s('alm-api', 'alm-api', 'Adobe Learning Manager Prime API v2', 'api'),
-  s('mazda-intent-router', 'Intent router', 'routes queries to ALM or Reporting', 'routing'),
+  s('client-1-intent-router', 'Intent router', 'routes queries to ALM or Reporting', 'routing'),
   s('skill-creator', 'Skill creator', null, null),
 ];
 
@@ -19,7 +19,7 @@ describe('matchesQuery', () => {
   test('ignores case and searches slug, title and description', () => {
     expect(matchesQuery(library[0]!, 'ADOBE')).toBe(true);
     expect(matchesQuery(library[1]!, 'intent')).toBe(true);
-    expect(matchesQuery(library[1]!, 'mazda-intent')).toBe(true);
+    expect(matchesQuery(library[1]!, 'client-1-intent')).toBe(true);
     expect(matchesQuery(library[2]!, 'adobe')).toBe(false);
   });
 
@@ -32,10 +32,10 @@ describe('filterSkills', () => {
   test('group and query combine', () => {
     expect(filterSkills(library, { q: 'alm', group: 'all' }).map((x) => x.name)).toEqual([
       'alm-api',
-      'mazda-intent-router',
+      'client-1-intent-router',
     ]);
     expect(filterSkills(library, { q: 'alm', group: 'routing' }).map((x) => x.name)).toEqual([
-      'mazda-intent-router',
+      'client-1-intent-router',
     ]);
     expect(filterSkills(library, { q: '', group: 'none' }).map((x) => x.name)).toEqual(['skill-creator']);
   });

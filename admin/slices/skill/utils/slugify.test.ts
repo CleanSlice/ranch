@@ -4,7 +4,7 @@ import { skillFolder, slugError, slugify } from './slugify';
 describe('slugify', () => {
   test('lowercase, non-alphanumerics to dashes, collapsed, trimmed', () => {
     expect(slugify('DevOps Engineer!')).toBe('devops-engineer');
-    expect(slugify('  Mazda — Year  Resolution ')).toBe('mazda-year-resolution');
+    expect(slugify('  Client-1 — Year  Resolution ')).toBe('client-1-year-resolution');
     expect(slugify('PDF/parsing v2')).toBe('pdf-parsing-v2');
   });
 

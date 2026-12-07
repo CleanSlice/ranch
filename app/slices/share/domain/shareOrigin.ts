@@ -6,9 +6,9 @@
  * its own (`admin/slices/share/utils/shareUrl.ts`).
  *
  * The address bar is still only a default. A deployment can answer on more
- * than one hostname, and the link has to carry the published one: Mazda's
- * console is reachable at `dev-mazda-ai.mycoso.cloud` while it is published
- * under `ranch.dev-mazda-ai.mycoso.cloud`, so links built from the address bar
+ * than one hostname, and the link has to carry the published one: Client-1's
+ * console is reachable at `dev-client-1.example.com` while it is published
+ * under `ranch.dev-client-1.example.com`, so links built from the address bar
  * went out a label short (CLEAN-110).
  *
  * `NUXT_PUBLIC_APP_URL` settles it. Deliberately the same variable the admin

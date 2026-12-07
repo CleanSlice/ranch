@@ -1,10 +1,10 @@
 {
   "seo": {
-    "home_title": "Ranch: AI agents on Kubernetes, from deployment to dialogue",
-    "home_description": "Ranch runs AI agents as pods on Kubernetes. Describe an agent once as a template, start as many as you need and talk to them in real time from one console.",
+    "home_title": "Ranch: run a team of AI agents on your own Kubernetes",
+    "home_description": "Open-source platform that runs AI agents as pods on your own Kubernetes. Each agent has its own tools, files and knowledge; talk to them all from one console.",
     "install_title": "Install Ranch on your machine: the CLI and ranch dev",
     "install_description": "Install the Ranch CLI, run ranch dev and get the admin panel, the console and the API on your own machine. Agents run as real pods in a local k3d cluster.",
     "install_crumb": "Install",
-    "image_alt": "Ranch: AI agents. From deployment to dialogue."
+    "image_alt": "Ranch: run a team of AI agents on your own Kubernetes."
   }
 }

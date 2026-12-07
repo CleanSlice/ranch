@@ -1,3 +1,19 @@
+<script setup lang="ts">
+// Product and project names: not copy, so they stay as written.
+const stack = [
+  { name: 'Kubernetes', icon: 'boxes' },
+  { name: 'Argo Workflows', icon: 'workflow' },
+  { name: 'Docker', icon: 'container' },
+  { name: 'Socket.IO', icon: 'radio' },
+  { name: 'Bridle', icon: 'bot' },
+];
+
+// The marquee is a loop: it holds while the row is off screen or the tab is
+// hidden (useFxPause), and under the pointer (pauseOnHover).
+const fxRoot = ref<HTMLElement | null>(null);
+useFxPause(fxRoot);
+</script>
+
 <template>
   <!-- What RANCH is built on, as a slow monochrome row before the closing call
        to action. Only real foundations, never customers (FR-013); the marks
@@ -14,22 +30,6 @@
     </div>
   </section>
 </template>
-
-<script setup lang="ts">
-// Product and project names: not copy, so they stay as written.
-const stack = [
-  { name: 'Kubernetes', icon: 'boxes' },
-  { name: 'Argo Workflows', icon: 'workflow' },
-  { name: 'Docker', icon: 'container' },
-  { name: 'Socket.IO', icon: 'radio' },
-  { name: 'Bridle', icon: 'bot' },
-];
-
-// The marquee is a loop: it holds while the row is off screen or the tab is
-// hidden (useFxPause), and under the pointer (pauseOnHover).
-const fxRoot = ref<HTMLElement | null>(null);
-useFxPause(fxRoot);
-</script>
 
 <style scoped>
 .land-stack {

@@ -1,164 +1,5 @@
-<template>
-  <header class="land-header" :class="{ 'is-scrolled': scrolled }">
-    <div class="land-header__row land-wrap">
-      <!-- Brand -->
-      <NuxtLink
-        to="/"
-        class="land-header__brand land-glass land-enter land-enter--down"
-        :aria-label="$t('app_name')"
-        style="--enter-dur: 650ms"
-      >
-        <LandingBrandLogo variant="mark" :size="32" :label="null" />
-        <span class="land-header__brand-word">
-          <LandingBrandLogo variant="wordmark" :size="12" :label="null" />
-        </span>
-      </NuxtLink>
-
-      <!-- Desktop: section pill -->
-      <nav
-        class="land-header__nav land-glass land-enter land-enter--down"
-        :aria-label="$t('landing_nav.sections')"
-        style="--enter-dur: 650ms; --enter-delay: 40ms"
-      >
-        <a
-          v-for="item in sections"
-          :key="item.id"
-          :href="sectionHref(item.id)"
-          class="land-header__link"
-          :class="{ 'is-active': activeSection === item.id }"
-          @click="onSectionClick(item.id, $event)"
-        >
-          {{ $t(item.key) }}
-        </a>
-        <NuxtLink to="/install" class="land-header__link" active-class="is-active">
-          {{ $t('landing_nav.install') }}
-        </NuxtLink>
-        <NuxtLink to="/agents" class="land-header__link">
-          {{ $t('nav.agents') }}
-        </NuxtLink>
-      </nav>
-
-      <!-- Desktop: actions -->
-      <div
-        class="land-header__actions land-enter land-enter--down"
-        style="--enter-dur: 650ms; --enter-delay: 80ms"
-      >
-        <div
-          class="land-header__locale land-glass"
-          role="group"
-          :aria-label="$t('locale.label')"
-        >
-          <button
-            v-for="option in locales"
-            :key="option.code"
-            type="button"
-            class="land-header__locale-btn"
-            :class="{ 'is-active': option.code === locale }"
-            :aria-pressed="option.code === locale"
-            @click="setLocale(option.code)"
-          >
-            {{ option.code.toUpperCase() }}
-          </button>
-        </div>
-
-        <template v-if="authStore.isAuthenticated">
-          <button
-            type="button"
-            class="land-header__link land-header__link--solo land-glass"
-            @click="onLogout"
-          >
-            {{ $t('auth.sign_out') }}
-          </button>
-          <NuxtLink to="/agents" class="land-btn land-btn--primary land-header__cta">
-            {{ $t('landing_nav.open_console') }}
-          </NuxtLink>
-        </template>
-        <template v-else>
-          <NuxtLink to="/login" class="land-header__link land-header__link--solo land-glass">
-            {{ $t('auth.sign_in') }}
-          </NuxtLink>
-          <NuxtLink :to="startRoute" class="land-btn land-btn--primary land-header__cta">
-            {{ $t('landing_nav.start') }}
-          </NuxtLink>
-        </template>
-      </div>
-
-      <!-- Mobile: menu button -->
-      <button
-        type="button"
-        class="land-header__burger land-glass land-enter land-enter--down"
-        :aria-expanded="menuOpen"
-        aria-controls="land-mobile-menu"
-        :aria-label="menuOpen ? $t('landing_nav.close_menu') : $t('landing_nav.open_menu')"
-        style="--enter-dur: 650ms"
-        @click="menuOpen = !menuOpen"
-      >
-        <Icon :name="menuOpen ? 'x' : 'menu'" :size="18" />
-      </button>
-    </div>
-
-    <!-- Mobile: floating panel -->
-    <Transition name="land-menu">
-      <div
-        v-if="menuOpen"
-        id="land-mobile-menu"
-        ref="menuEl"
-        class="land-header__menu land-glass"
-      >
-        <nav :aria-label="$t('landing_nav.sections')" class="land-header__menu-nav">
-          <a
-            v-for="item in sections"
-            :key="item.id"
-            :href="sectionHref(item.id)"
-            class="land-header__menu-link"
-            @click="onSectionClick(item.id, $event)"
-          >
-            {{ $t(item.key) }}
-          </a>
-          <NuxtLink to="/install" class="land-header__menu-link">
-            {{ $t('landing_nav.install') }}
-          </NuxtLink>
-          <NuxtLink to="/agents" class="land-header__menu-link">
-            {{ $t('nav.agents') }}
-          </NuxtLink>
-        </nav>
-        <div class="land-header__menu-foot">
-          <div class="land-header__locale" role="group" :aria-label="$t('locale.label')">
-            <button
-              v-for="option in locales"
-              :key="option.code"
-              type="button"
-              class="land-header__locale-btn"
-              :class="{ 'is-active': option.code === locale }"
-              :aria-pressed="option.code === locale"
-              @click="setLocale(option.code)"
-            >
-              {{ option.code.toUpperCase() }}
-            </button>
-          </div>
-          <template v-if="authStore.isAuthenticated">
-            <button type="button" class="land-btn land-btn--ghost" @click="onLogout">
-              {{ $t('auth.sign_out') }}
-            </button>
-            <NuxtLink to="/agents" class="land-btn land-btn--primary">
-              {{ $t('landing_nav.open_console') }}
-            </NuxtLink>
-          </template>
-          <template v-else>
-            <NuxtLink to="/login" class="land-btn land-btn--ghost">
-              {{ $t('auth.sign_in') }}
-            </NuxtLink>
-            <NuxtLink :to="startRoute" class="land-btn land-btn--primary">
-              {{ $t('landing_nav.start') }}
-            </NuxtLink>
-          </template>
-        </div>
-      </div>
-    </Transition>
-  </header>
-</template>
-
 <script setup lang="ts">
+import { DOCS_URL, repoLink } from '#common/utils/githubStars';
 import { sectionAtLine } from '#common/utils/landingSection';
 
 const route = useRoute();
@@ -175,15 +16,6 @@ const sections = [
   { id: 'platform', key: 'landing_nav.platform' },
   { id: 'infrastructure', key: 'landing_nav.infrastructure' },
 ];
-
-// "Start" goes to self-service registration only when the admin has it open;
-// otherwise the honest route is sign-in (same rule as the old header).
-const { enabled: registrationEnabled, refresh: refreshRegistration } =
-  useRegistrationEnabled();
-if (!authStore.isAuthenticated) {
-  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
-}
-const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
 
 const menuOpen = ref(false);
 const menuEl = ref<HTMLElement | null>(null);
@@ -299,6 +131,181 @@ onBeforeUnmount(() => {
   if (travelTimer) clearTimeout(travelTimer);
 });
 </script>
+
+<template>
+  <header class="land-header" :class="{ 'is-scrolled': scrolled }">
+    <div class="land-header__row land-wrap">
+      <!-- Brand -->
+      <NuxtLink
+        to="/"
+        class="land-header__brand land-glass land-enter land-enter--down"
+        :aria-label="$t('app_name')"
+        style="--enter-dur: 650ms"
+      >
+        <LandingBrandLogo variant="mark" :size="32" :label="null" />
+        <span class="land-header__brand-word">
+          <LandingBrandLogo variant="wordmark" :size="12" :label="null" />
+        </span>
+      </NuxtLink>
+
+      <!-- Desktop: section pill -->
+      <nav
+        class="land-header__nav land-glass land-enter land-enter--down"
+        :aria-label="$t('landing_nav.sections')"
+        style="--enter-dur: 650ms; --enter-delay: 40ms"
+      >
+        <a
+          v-for="item in sections"
+          :key="item.id"
+          :href="sectionHref(item.id)"
+          class="land-header__link"
+          :class="{ 'is-active': activeSection === item.id }"
+          @click="onSectionClick(item.id, $event)"
+        >
+          {{ $t(item.key) }}
+        </a>
+        <NuxtLink to="/install" class="land-header__link" active-class="is-active">
+          {{ $t('landing_nav.install') }}
+        </NuxtLink>
+        <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__link">
+          {{ $t('landing_nav.docs') }}
+        </a>
+        <NuxtLink to="/agents" class="land-header__link">
+          {{ $t('nav.agents') }}
+        </NuxtLink>
+      </nav>
+
+      <!-- Desktop: actions -->
+      <div
+        class="land-header__actions land-enter land-enter--down"
+        style="--enter-dur: 650ms; --enter-delay: 80ms"
+      >
+        <div
+          class="land-header__locale land-glass"
+          role="group"
+          :aria-label="$t('locale.label')"
+        >
+          <button
+            v-for="option in locales"
+            :key="option.code"
+            type="button"
+            class="land-header__locale-btn"
+            :class="{ 'is-active': option.code === locale }"
+            :aria-pressed="option.code === locale"
+            @click="setLocale(option.code)"
+          >
+            {{ option.code.toUpperCase() }}
+          </button>
+        </div>
+
+        <template v-if="authStore.isAuthenticated">
+          <button
+            type="button"
+            class="land-header__link land-header__link--solo land-glass"
+            @click="onLogout"
+          >
+            {{ $t('auth.sign_out') }}
+          </button>
+          <NuxtLink to="/agents" class="land-btn land-btn--primary land-header__cta">
+            {{ $t('landing_nav.open_console') }}
+          </NuxtLink>
+        </template>
+        <template v-else>
+          <NuxtLink to="/login" class="land-header__link land-header__link--solo land-glass">
+            {{ $t('auth.sign_in') }}
+          </NuxtLink>
+          <a
+            :href="repoLink('header')"
+            target="_blank"
+            rel="noopener"
+            class="land-btn land-btn--primary land-header__cta"
+          >
+            <Icon name="github" :size="16" />
+            {{ $t('landing_nav.github') }}
+            <LandingGithubCount />
+          </a>
+        </template>
+      </div>
+
+      <!-- Mobile: menu button -->
+      <button
+        type="button"
+        class="land-header__burger land-glass land-enter land-enter--down"
+        :aria-expanded="menuOpen"
+        aria-controls="land-mobile-menu"
+        :aria-label="menuOpen ? $t('landing_nav.close_menu') : $t('landing_nav.open_menu')"
+        style="--enter-dur: 650ms"
+        @click="menuOpen = !menuOpen"
+      >
+        <Icon :name="menuOpen ? 'x' : 'menu'" :size="18" />
+      </button>
+    </div>
+
+    <!-- Mobile: floating panel -->
+    <Transition name="land-menu">
+      <div
+        v-if="menuOpen"
+        id="land-mobile-menu"
+        ref="menuEl"
+        class="land-header__menu land-glass"
+      >
+        <nav :aria-label="$t('landing_nav.sections')" class="land-header__menu-nav">
+          <a
+            v-for="item in sections"
+            :key="item.id"
+            :href="sectionHref(item.id)"
+            class="land-header__menu-link"
+            @click="onSectionClick(item.id, $event)"
+          >
+            {{ $t(item.key) }}
+          </a>
+          <NuxtLink to="/install" class="land-header__menu-link">
+            {{ $t('landing_nav.install') }}
+          </NuxtLink>
+          <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__menu-link">
+            {{ $t('landing_nav.docs') }}
+          </a>
+          <NuxtLink to="/agents" class="land-header__menu-link">
+            {{ $t('nav.agents') }}
+          </NuxtLink>
+        </nav>
+        <div class="land-header__menu-foot">
+          <div class="land-header__locale" role="group" :aria-label="$t('locale.label')">
+            <button
+              v-for="option in locales"
+              :key="option.code"
+              type="button"
+              class="land-header__locale-btn"
+              :class="{ 'is-active': option.code === locale }"
+              :aria-pressed="option.code === locale"
+              @click="setLocale(option.code)"
+            >
+              {{ option.code.toUpperCase() }}
+            </button>
+          </div>
+          <template v-if="authStore.isAuthenticated">
+            <button type="button" class="land-btn land-btn--ghost" @click="onLogout">
+              {{ $t('auth.sign_out') }}
+            </button>
+            <NuxtLink to="/agents" class="land-btn land-btn--primary">
+              {{ $t('landing_nav.open_console') }}
+            </NuxtLink>
+          </template>
+          <template v-else>
+            <NuxtLink to="/login" class="land-btn land-btn--ghost">
+              {{ $t('auth.sign_in') }}
+            </NuxtLink>
+            <a :href="repoLink('menu')" target="_blank" rel="noopener" class="land-btn land-btn--primary">
+              <Icon name="github" :size="16" />
+              {{ $t('landing_nav.github') }}
+              <LandingGithubCount />
+            </a>
+          </template>
+        </div>
+      </div>
+    </Transition>
+  </header>
+</template>
 
 <style scoped>
 .land-header {

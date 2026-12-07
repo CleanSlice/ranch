@@ -1,3 +1,9 @@
+<script setup lang="ts">
+const authStore = useAuthStore();
+const year = new Date().getFullYear();
+const version = useRuntimeConfig().public.ranchVersion;
+</script>
+
 <template>
   <footer class="land-footer">
     <div class="land-wrap land-footer__row">
@@ -17,12 +23,6 @@
     </div>
   </footer>
 </template>
-
-<script setup lang="ts">
-const authStore = useAuthStore();
-const year = new Date().getFullYear();
-const version = useRuntimeConfig().public.ranchVersion;
-</script>
 
 <style scoped>
 .land-footer {

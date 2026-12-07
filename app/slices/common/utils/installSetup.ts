@@ -30,6 +30,14 @@ export function installCommand(pm: PackageManager): string {
   return pm === 'bun' ? `bun add -g ${CLI_PACKAGE}` : `npm install -g ${CLI_PACKAGE}`;
 }
 
+/**
+ * Install and start in one line, for the landing's first screen, for the
+ * package manager the visitor picked.
+ */
+export function quickStartCommand(pm: PackageManager): string {
+  return `${installCommand(pm)} && ranch dev`;
+}
+
 export interface ILocalAddress {
   key: 'admin' | 'console' | 'api';
   url: string;

@@ -143,9 +143,10 @@ components (RANCH-40). So, in `admin`:
   what a save sends is worked out against them.
 
 `scripts/async-data-check.ts` fails on a top-level `await` in a component of
-either console; it runs with `bun run test:scripts`. `app` still has eleven
-such components, listed in `scripts/async-data-check.allow.json` with the task
-that removes them. `specs/045-admin-fast-navigation/e2e/transitions.mjs` holds
+either console; it runs with `bun run test:scripts`. `app` still has such
+components, listed in `scripts/async-data-check.allow.json` with the task
+that removes them; an entry for a file that no longer waits fails the check,
+so the list only shrinks. `specs/045-admin-fast-navigation/e2e/transitions.mjs` holds
 every answer for 3 seconds and times every page change.
 
 The rest of this section is the same rule where it was first written down,

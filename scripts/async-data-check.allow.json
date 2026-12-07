@@ -25,11 +25,6 @@
     "task": "RANCH-42"
   },
   {
-    "file": "app/slices/common/components/landing/header/Provider.vue",
-    "reason": "Waits for the registration setting, which decides whether the button says Register or Log in; what a visitor sees before it has answered is undecided.",
-    "task": "RANCH-42"
-  },
-  {
     "file": "app/slices/common/components/landing/hero/Provider.vue",
     "reason": "Waits for the public agents and for the registration setting, which decides whether the button says Register or Log in.",
     "task": "RANCH-42"

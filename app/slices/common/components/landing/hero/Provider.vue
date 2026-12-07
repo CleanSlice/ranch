@@ -237,7 +237,7 @@ function scrollTo(id: string, event: MouseEvent) {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1120px;
+  max-width: 820px;
 }
 
 /* ── The beam ────────────────────────────────────────────────────────

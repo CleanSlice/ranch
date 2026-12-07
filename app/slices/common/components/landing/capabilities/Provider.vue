@@ -103,7 +103,7 @@
               class="land-cap__node"
               :class="{ 'is-hot': dagStep === i, 'is-done': dagStep > i }"
             >
-              <span class="land-cap__node-dot"><Icon name="check" :size="10" /></span>
+              <span class="land-cap__node-dot"><Icon name="check" :size="12" /></span>
               {{ node }}
             </span>
           </div>
@@ -788,10 +788,16 @@ const fleet = ['A', 'B', 'C'];
 .land-cap__node.is-done {
   color: var(--land-text-2);
 }
+/* A finished step is a solid disc with a dark tick (RANCH-35). The fill used
+   to be a sixth of lavender over the card: the wire showed through it and
+   the tick, lavender on that, was hard to make out. */
 .land-cap__node.is-done .land-cap__node-dot {
-  border-color: rgba(201, 161, 228, 0.6);
-  background: rgba(201, 161, 228, 0.16);
-  color: var(--land-lavender);
+  border-color: var(--land-lavender);
+  background: var(--land-lavender);
+  color: #1a1421;
+}
+.land-cap__node-dot :deep(svg) {
+  stroke-width: 3;
 }
 .land-cap__motif--fleet {
   margin-top: auto;

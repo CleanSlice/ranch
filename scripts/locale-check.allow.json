@@ -39,24 +39,6 @@
     "reason": "CPU is a unit abbreviation, the same in every language; the number beside it is formatted by the server."
   },
   {
-    "file": "app/slices/common/components/landing/hero/Stage.vue",
-    "rule": "L5",
-    "match": "CPU",
-    "reason": "CPU is a unit abbreviation, the same in every language; the number beside it is formatted by the server."
-  },
-  {
-    "file": "app/slices/common/components/landing/hero/Stage.vue",
-    "rule": "L5",
-    "match": "socket.io · jwt · streaming",
-    "reason": "A technology name in a decorative mono label (aria-hidden mock UI of the landing); product names are not translated."
-  },
-  {
-    "file": "app/slices/common/components/landing/hero/Stage.vue",
-    "rule": "L5",
-    "match": "k3s · argo workflows",
-    "reason": "A technology name in a decorative mono label (aria-hidden mock UI of the landing); product names are not translated."
-  },
-  {
     "file": "app/slices/user/auth/layouts/auth.vue",
     "rule": "L5",
     "match": "jwt · socket.io",

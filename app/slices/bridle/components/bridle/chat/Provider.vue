@@ -531,9 +531,12 @@ onBeforeUnmount(() => {
           <!-- The conversation is on its way: where its messages will stand. -->
           <BridleChatPlaceholder v-if="feedState === 'loading'" />
 
-          <!-- Conversation starter when no messages yet -->
+          <!-- Conversation starter when no messages yet. A host may put its
+               own in the `empty` slot (RANCH-35: the landing greets the
+               visitor and offers questions); `send` is what the message box
+               calls, so a question picked there is sent like a typed one. -->
+          <slot v-else-if="feedState === 'empty'" name="empty" :send="onSubmit">
           <div
-            v-else-if="feedState === 'empty'"
             class="mt-8 flex flex-col items-center text-center"
           >
             <div
@@ -548,6 +551,7 @@ onBeforeUnmount(() => {
               {{ $t('chat.starter_hint') }}
             </p>
           </div>
+          </slot>
 
           <template v-for="item in chatFlow" :key="item.key">
             <BridleChatMessage

@@ -49,11 +49,24 @@ export default defineNuxtConfig({
       // The admin console is English-only. Without this a browser set to
       // another language offers to translate the page.
       htmlAttrs: { lang: 'en', translate: 'no' },
+      // The admin console has no public page: all of it sits behind the
+      // login, so none of it belongs in search, on any install (RANCH-37).
+      // In the static head, not set by a component: this is an SPA, and a
+      // crawler reads the HTML the server sends. No setting, unlike the app
+      // console, where the landing is indexable once the install is told its
+      // public address (docs/operations/seo.md).
+      meta: [{ name: 'robots', content: 'noindex, nofollow' }],
       link: [{ rel: 'icon', type: 'image/png', href: '/favicon.png' }],
     },
   },
   routeRules: {
-    '/**': { headers: { 'Cache-Control': 'no-cache' } },
+    // The same answer as a header, for what is not an HTML page.
+    '/**': {
+      headers: {
+        'Cache-Control': 'no-cache',
+        'X-Robots-Tag': 'noindex, nofollow',
+      },
+    },
     '/_nuxt/**': {
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
     },

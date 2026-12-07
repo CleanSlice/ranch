@@ -16,6 +16,11 @@ exist. A shared link carries a token, so it is kept out by `noindex` and not
 by `robots.txt`: a crawler that may not fetch a page never sees its `noindex`,
 and the address alone could still be listed.
 
+The `admin` console has no public page at all. It answers every address with
+`noindex, nofollow`, as a tag in the head and as an `X-Robots-Tag` header, and
+its `robots.txt` is `Disallow: /`. That is fixed in `admin/nuxt.config.ts` and
+`admin/public/robots.txt`, with no setting: it holds on every install.
+
 ## Which install is indexed
 
 Every install runs the same landing. Only one of them is the public site, and

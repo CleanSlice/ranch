@@ -33,6 +33,9 @@
         <NuxtLink to="/install" class="land-header__link" active-class="is-active">
           {{ $t('landing_nav.install') }}
         </NuxtLink>
+        <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__link">
+          {{ $t('landing_nav.docs') }}
+        </a>
         <NuxtLink to="/agents" class="land-header__link">
           {{ $t('nav.agents') }}
         </NuxtLink>
@@ -77,9 +80,16 @@
           <NuxtLink to="/login" class="land-header__link land-header__link--solo land-glass">
             {{ $t('auth.sign_in') }}
           </NuxtLink>
-          <NuxtLink :to="startRoute" class="land-btn land-btn--primary land-header__cta">
-            {{ $t('landing_nav.start') }}
-          </NuxtLink>
+          <a
+            :href="repoLink('header')"
+            target="_blank"
+            rel="noopener"
+            class="land-btn land-btn--primary land-header__cta"
+          >
+            <Icon name="github" :size="16" />
+            {{ $t('landing_nav.github') }}
+            <LandingGithubCount />
+          </a>
         </template>
       </div>
 
@@ -118,6 +128,9 @@
           <NuxtLink to="/install" class="land-header__menu-link">
             {{ $t('landing_nav.install') }}
           </NuxtLink>
+          <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__menu-link">
+            {{ $t('landing_nav.docs') }}
+          </a>
           <NuxtLink to="/agents" class="land-header__menu-link">
             {{ $t('nav.agents') }}
           </NuxtLink>
@@ -148,9 +161,11 @@
             <NuxtLink to="/login" class="land-btn land-btn--ghost">
               {{ $t('auth.sign_in') }}
             </NuxtLink>
-            <NuxtLink :to="startRoute" class="land-btn land-btn--primary">
-              {{ $t('landing_nav.start') }}
-            </NuxtLink>
+            <a :href="repoLink('menu')" target="_blank" rel="noopener" class="land-btn land-btn--primary">
+              <Icon name="github" :size="16" />
+              {{ $t('landing_nav.github') }}
+              <LandingGithubCount />
+            </a>
           </template>
         </div>
       </div>
@@ -159,6 +174,8 @@
 </template>
 
 <script setup lang="ts">
+import { DOCS_URL, repoLink } from '#common/utils/githubStars';
+
 const route = useRoute();
 const authStore = useAuthStore();
 const { locale, locales, setLocale } = useI18n();
@@ -169,15 +186,6 @@ const sections = [
   { id: 'how', key: 'landing_nav.how' },
   { id: 'infrastructure', key: 'landing_nav.infrastructure' },
 ];
-
-// "Start" goes to self-service registration only when the admin has it open;
-// otherwise the honest route is sign-in (same rule as the old header).
-const { enabled: registrationEnabled, refresh: refreshRegistration } =
-  useRegistrationEnabled();
-if (!authStore.isAuthenticated) {
-  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
-}
-const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
 
 const menuOpen = ref(false);
 const menuEl = ref<HTMLElement | null>(null);

@@ -37,19 +37,42 @@
             {{ $t('hero.cta_console') }}
             <Icon name="arrow-right" :size="16" class="land-arrow" />
           </NuxtLink>
-          <!-- A faint light sweeps the rim of the primary pill every few seconds;
-               it stays a NuxtLink with the same classes (effects #6). -->
-          <ShimmerButton v-else :as="NuxtLink" :to="startRoute" class="land-btn land-btn--primary" background="var(--land-text)">
-            {{ $t('hero.cta_start') }}
-            <Icon name="arrow-right" :size="16" class="land-arrow" />
+          <!-- For a visitor the first action is the repository: a star is what
+               the page is for (RANCH-14). A faint light sweeps the rim of the
+               pill every few seconds, as it did on the button it replaces. -->
+          <ShimmerButton
+            v-else
+            as="a"
+            :href="repoLink('hero')"
+            target="_blank"
+            rel="noopener"
+            class="land-btn land-btn--primary"
+            background="var(--land-text)"
+          >
+            <Icon name="star" :size="16" />
+            {{ $t('hero.cta_star') }}
+            <LandingGithubCount />
           </ShimmerButton>
-          <a href="#platform" class="land-btn land-btn--ghost" @click="scrollTo('platform', $event)">
-            {{ $t('hero.cta_platform') }}
+          <a
+            v-if="authStore.isAuthenticated"
+            :href="repoLink('hero')"
+            target="_blank"
+            rel="noopener"
+            class="land-btn land-btn--ghost"
+          >
+            <Icon name="star" :size="16" />
+            {{ $t('hero.cta_star') }}
+            <LandingGithubCount />
+          </a>
+          <a v-else href="#demo" class="land-btn land-btn--ghost" @click="scrollTo('demo', $event)">
+            {{ $t('hero.cta_demo') }}
           </a>
         </div>
+
+        <LandingHeroCommand class="land-enter" style="--enter-delay: 560ms" />
       </div>
 
-      <div ref="stageWrapEl" class="land-hero__stage land-enter land-enter--stage" style="--enter-delay: 620ms; --enter-dur: 1000ms">
+      <div id="demo" ref="stageWrapEl" class="land-hero__stage land-enter land-enter--stage" style="--enter-delay: 620ms; --enter-dur: 1000ms">
         <!-- A beam of light falls from above the headline into the demo panel
              and pools along its top edge; short sparks run down its last
              stretch, one landing every 1.2 s. It sits behind the copy and the panel, holds
@@ -76,7 +99,7 @@
 
 <script setup lang="ts">
 import type { IAgentData } from '#agent/stores/agent';
-import { NuxtLink } from '#components';
+import { repoLink } from '#common/utils/githubStars';
 
 const agentStore = useAgentStore();
 const authStore = useAuthStore();
@@ -124,13 +147,6 @@ const available = computed<IAgentData[]>(() =>
 );
 const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
 
-const { enabled: registrationEnabled, refresh: refreshRegistration } =
-  useRegistrationEnabled();
-if (!authStore.isAuthenticated) {
-  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
-}
-const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
-
 const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_interact'];
 
 function scrollTo(id: string, event: MouseEvent) {
@@ -170,6 +186,9 @@ function scrollTo(id: string, event: MouseEvent) {
   align-items: center;
   text-align: center;
   gap: 1.5rem;
+  /* A definite width: the install command below the buttons does not wrap,
+     and without it the column grew to that line and past a phone screen. */
+  width: 100%;
   max-width: 74rem;
 }
 .land-hero__eyebrow {
@@ -232,7 +251,10 @@ function scrollTo(id: string, event: MouseEvent) {
     width: 100%;
   }
 }
+/* The demo panel is a scroll target ("Try the live demo"): leave room for
+   the floating header above it. */
 .land-hero__stage {
+  scroll-margin-top: 6rem;
   position: relative;
   z-index: 1;
   width: 100%;

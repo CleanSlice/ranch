@@ -1,0 +1,159 @@
+import { describe, expect, test } from 'bun:test';
+import commonMessages from '../../common/i18n/locales/en.json';
+import seoMessages from '../i18n/locales/en.json';
+import {
+  buildRobotsTxt,
+  buildSeoHead,
+  buildSitemapXml,
+  createTranslator,
+  normalizeSiteUrl,
+  renderSeoHead,
+} from './seoHead';
+import { SEO_PAGES, findSeoPage, normalizePath } from './seoPages';
+import type { ISeoHead } from './seo.types';
+
+const t = createTranslator({ ...commonMessages, ...seoMessages });
+const SITE = 'https://ranch.example.com';
+
+function metaContent(head: ISeoHead, key: string): string | null {
+  const tag = head.meta.find((m) => m.name === key || m.property === key);
+  return tag ? tag.content! : null;
+}
+
+describe('seoPages', () => {
+  test('a query, a hash and a trailing slash do not make another page', () => {
+    expect(normalizePath('/install/?brand=orbit#top')).toBe('/install');
+    expect(normalizePath('/')).toBe('/');
+    expect(normalizePath('')).toBe('/');
+    expect(findSeoPage('/install/')!.path).toBe('/install');
+    expect(findSeoPage('/?brand=orbit')!.path).toBe('/');
+  });
+
+  test('only the listed pages are public', () => {
+    for (const path of ['/login', '/register', '/share', '/agents', '/agents/1', '/installer']) {
+      expect(findSeoPage(path)).toBe(null);
+    }
+  });
+
+  test('every public page has its strings in en.json, within the lengths a result shows', () => {
+    for (const page of SEO_PAGES) {
+      const title = t(page.titleKey);
+      const description = t(page.descriptionKey);
+      expect(title === page.titleKey).toBe(false);
+      expect(description === page.descriptionKey).toBe(false);
+      expect(title.length >= 30 && title.length <= 60).toBe(true);
+      expect(description.length >= 120 && description.length <= 160).toBe(true);
+    }
+  });
+});
+
+describe('normalizeSiteUrl', () => {
+  test('keeps the origin and drops the rest', () => {
+    expect(normalizeSiteUrl('https://ranch.example.com/')).toBe(SITE);
+    expect(normalizeSiteUrl('  https://ranch.example.com/landing?x=1 ')).toBe(SITE);
+  });
+
+  test('anything that is not an http(s) address is no address', () => {
+    for (const value of ['', 'ranch.example.com', 'javascript:alert(1)', undefined, null, 42]) {
+      expect(normalizeSiteUrl(value)).toBe('');
+    }
+  });
+});
+
+describe('buildSeoHead', () => {
+  test('a private route is noindex and says nothing else', () => {
+    const head = buildSeoHead({ path: '/share?token=abc', siteUrl: SITE, t });
+    expect(head.title).toBe(undefined);
+    expect(head.meta).toEqual([{ name: 'robots', content: 'noindex, nofollow' }]);
+    expect(head.link).toEqual([]);
+    expect(head.jsonLd).toEqual([]);
+  });
+
+  test('an install with no published address is not advertised', () => {
+    const head = buildSeoHead({ path: '/', siteUrl: '', t });
+    expect(head.title).toBe(t('seo.home_title'));
+    expect(metaContent(head, 'description')).toBe(t('seo.home_description'));
+    expect(metaContent(head, 'robots')).toBe('noindex, nofollow');
+    expect(metaContent(head, 'og:image')).toBe(null);
+    expect(head.link).toEqual([]);
+    expect(head.jsonLd).toEqual([]);
+  });
+
+  test('the home page of a published install carries absolute addresses', () => {
+    const head = buildSeoHead({ path: '/', siteUrl: `${SITE}/`, t });
+    expect(metaContent(head, 'robots')).toBe('index, follow, max-image-preview:large');
+    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/` }]);
+    expect(metaContent(head, 'og:url')).toBe(`${SITE}/`);
+    expect(metaContent(head, 'og:image')).toBe(`${SITE}/og-image.jpg`);
+    expect(metaContent(head, 'twitter:image')).toBe(`${SITE}/og-image.jpg`);
+    expect(metaContent(head, 'twitter:card')).toBe('summary_large_image');
+    expect(metaContent(head, 'og:title')).toBe(t('seo.home_title'));
+
+    const graph = (head.jsonLd[0] as { '@graph': { '@type': string }[] })['@graph'];
+    expect(graph.map((node) => node['@type'])).toEqual([
+      'Organization',
+      'WebSite',
+      'SoftwareApplication',
+    ]);
+  });
+
+  test('the product schema claims no price and no rating', () => {
+    const head = buildSeoHead({ path: '/', siteUrl: SITE, t });
+    const json = JSON.stringify(head.jsonLd);
+    expect(json.includes('offers')).toBe(false);
+    expect(json.includes('aggregateRating')).toBe(false);
+  });
+
+  test('the install page is its own canonical with a breadcrumb back home', () => {
+    const head = buildSeoHead({ path: '/install/', siteUrl: SITE, t });
+    expect(head.title).toBe(t('seo.install_title'));
+    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/install` }]);
+    const crumbs = (head.jsonLd[0] as { itemListElement: { name: string; item: string }[] })
+      .itemListElement;
+    expect(crumbs.map((c) => c.item)).toEqual([`${SITE}/`, `${SITE}/install`]);
+    expect(crumbs.map((c) => c.name)).toEqual(['Ranch', 'Install']);
+  });
+});
+
+describe('renderSeoHead', () => {
+  test('escapes what a string could break out with', () => {
+    const html = renderSeoHead({
+      title: 'A & B <b>',
+      meta: [{ name: 'description', content: 'say "hi" <now>' }],
+      link: [],
+      jsonLd: [{ name: '</script><script>alert(1)</script>' }],
+    });
+    expect(html.includes('<title>A &amp; B &lt;b&gt;</title>')).toBe(true);
+    expect(html.includes('content="say &quot;hi&quot; &lt;now&gt;"')).toBe(true);
+    expect(html.split('</script>').length).toBe(2);
+    expect(html.includes('\\u003c/script>')).toBe(true);
+  });
+
+  test('writes each kind of tag once, in a stable order', () => {
+    const html = renderSeoHead(buildSeoHead({ path: '/', siteUrl: SITE, t }));
+    expect(html.split('<title>').length).toBe(2);
+    expect(html.split('rel="canonical"').length).toBe(2);
+    expect(html.split('name="description"').length).toBe(2);
+    expect(html.split('application/ld+json').length).toBe(2);
+    expect(html.startsWith('<title>')).toBe(true);
+  });
+});
+
+describe('robots.txt and sitemap.xml', () => {
+  test('a published install lets crawlers in and names the sitemap', () => {
+    expect(buildRobotsTxt(SITE)).toBe(
+      `User-agent: *\nAllow: /\n\nSitemap: ${SITE}/sitemap.xml\n`,
+    );
+  });
+
+  test('an install with no published address keeps crawlers out', () => {
+    expect(buildRobotsTxt('')).toBe('User-agent: *\nDisallow: /\n');
+    expect(buildSitemapXml('')).toBe(null);
+  });
+
+  test('the sitemap lists exactly the public pages', () => {
+    const xml = buildSitemapXml(SITE)!;
+    const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
+    expect(locs).toEqual([`${SITE}/`, `${SITE}/install`]);
+  });
+});

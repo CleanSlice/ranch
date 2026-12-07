@@ -1,0 +1,95 @@
+# Search and link previews
+
+What a search engine and a messenger see of the `app` console, which install
+is allowed into search, and how to add a public page. Introduced in RANCH-33;
+the code is the `seo` slice, `app/slices/seo/`.
+
+## What is public
+
+Two pages: the landing (`/`) and the install guide (`/install`). They are
+listed in `app/slices/seo/domain/seoPages.ts`, and that list is the only
+definition: the head, the sitemap and the tab title read it.
+
+Everything else is answered with `noindex, nofollow`: the sign-in forms, a
+shared chat, the console behind the login, and any address that does not
+exist. A shared link carries a token, so it is kept out by `noindex` and not
+by `robots.txt`: a crawler that may not fetch a page never sees its `noindex`,
+and the address alone could still be listed.
+
+## Which install is indexed
+
+Every install runs the same landing. Only one of them is the public site, and
+the others must not show up in search next to it. So indexing is off until an
+install is told its public address:
+
+| `siteUrl` | Public pages | `robots.txt` | `sitemap.xml` |
+|---|---|---|---|
+| empty (default) | title and description, `noindex` | `Disallow: /` | 404 |
+| set | canonical, link preview, structured data, `index` | `Allow: /` and the sitemap | the public pages |
+
+Set it in one of two ways:
+
+- at build time: the `SITE_URL` build argument of `app/Dockerfile`. The image
+  workflow passes the repository variable `SITE_URL`
+  (`.github/workflows/build-images.yaml`);
+- at run time: the `NUXT_PUBLIC_SITE_URL` environment variable of the app
+  container, which wins over the build value.
+
+The value is the origin, with the scheme: `https://ranch.example.com`. A path
+or a trailing slash is dropped; a value that is not an http(s) address counts
+as empty. Local `ranch dev` leaves it empty, so a development machine is never
+indexable.
+
+After a release, check what a crawler gets, without a browser:
+
+```bash
+curl -s https://<site>/ | grep -o '<title>[^<]*</title>\|<meta name="robots"[^>]*>\|<link rel="canonical"[^>]*>'
+curl -s https://<site>/robots.txt
+curl -s https://<site>/login | grep -o '<meta name="robots"[^>]*>'
+```
+
+## Why the server writes the head
+
+The console is an SPA: the HTML the server sends has no content, and the page
+is drawn by JavaScript. Search engines run it; the crawlers that build a link
+preview in a messenger do not. So the title, the description, the preview and
+the structured data are written by the server into that HTML, by a Nitro
+plugin on the `render:html` hook (`app/slices/seo/server/plugins/seoHead.ts`).
+
+It is written on each request and not prerendered at build time. The same HTML
+carries the settings the app reads at run time (the API address, the
+error-tracking destination), and a page baked at build would freeze them for
+the two public pages.
+
+The server writes English, whatever the visitor's language: the page has one
+address for both languages, and a crawler sends none. Once the app is up, the
+tab title and `<html lang>` follow the visitor
+(`app/slices/seo/plugins/seoTitle.ts`). The rest of the head is left as the
+server wrote it.
+
+The body of the public pages is still drawn in the browser. A crawler that
+runs no JavaScript reads the head and nothing else.
+
+## Adding a public page
+
+1. Add the page to `SEO_PAGES` in `seoPages.ts`.
+2. Add its title and description to `app/slices/seo/i18n/locales/en.json` and
+   run `bun run i18n:sync`. A title is 30 to 60 characters, a description 120
+   to 160; the slice's test fails outside those lengths.
+3. Do not call `useHead` for the title or the description in the page: there
+   would be two of each.
+
+## Images
+
+All in `app/public/`:
+
+| File | For |
+|---|---|
+| `og-image.jpg` (1200x630) | the link preview, `og:image` and `twitter:image` |
+| `logo-512.png` | the logo in the structured data |
+| `favicon.ico`, `favicon-48.png`, `favicon-96.png` | the browser tab and the icon in search results |
+| `apple-touch-icon.png` (180x180, opaque) | the iOS home screen |
+| `icon-192.png`, `icon-512.png`, `icon-maskable-512.png` | `site.webmanifest` |
+
+The preview image carries English copy and the public site's address. A change
+to the hero headline means a new image.

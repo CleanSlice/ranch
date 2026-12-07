@@ -64,9 +64,8 @@ export default defineNuxtConfig({
         { name: 'color-scheme', content: 'dark' },
         { name: 'theme-color', content: '#0c0910' },
       ],
-      // The orbit mark as a .ico (owner's file, CLEAN-215); one 256px entry,
-      // which every browser scales down itself.
-      link: [{ rel: 'icon', type: 'image/x-icon', href: '/favicon.ico' }],
+      // The icons, the manifest and the rest of what a crawler reads live in
+      // the `seo` slice.
     },
   },
   routeRules: {

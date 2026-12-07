@@ -14,6 +14,11 @@ name: Build, push & deploy
 #
 # Required repo variables (Settings → Variables):
 #   API_URL           — e.g. https://api.ranch.cleanslice.org (baked into admin + app Nuxt build)
+#
+# Optional repo variables:
+#   SITE_URL          — the address the landing is published under, e.g. https://ranch.cleanslice.org
+#                       (baked into the app build). Unset, the install is kept out of search:
+#                       every page is noindex. See docs/operations/seo.md.
 
 on:
   push:
@@ -220,6 +225,7 @@ jobs:
           push: true
           build-args: |
             API_URL=${{ vars.API_URL }}
+            SITE_URL=${{ vars.SITE_URL }}
             RANCH_VERSION=${{ needs.changes.outputs.version }}
           tags: |
             ${{ env.IMAGE_PREFIX }}-app:${{ needs.changes.outputs.tag }}

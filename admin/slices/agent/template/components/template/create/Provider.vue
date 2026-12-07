@@ -5,12 +5,16 @@ const templateStore = useTemplateStore();
 const knowledgeStore = useKnowledgeStore();
 const submitting = ref(false);
 
-const [{ data: knowledges }] = await Promise.all([
-  useAsyncData('template-create-knowledges', () => knowledgeStore.fetchAll()),
-  useAsyncData('template-create-knowledge-status', () =>
-    knowledgeStore.fetchStatus(),
-  ),
-]);
+// Not waited for (RANCH-40): the form is on screen at once and the list of
+// knowledge bases fills in.
+const { data: knowledges } = useAsyncData(
+  'template-create-knowledges',
+  () => knowledgeStore.fetchAll(),
+  { lazy: true },
+);
+useAsyncData('template-create-knowledge-status', () => knowledgeStore.fetchStatus(), {
+  lazy: true,
+});
 
 async function onSubmit(values: ICreateTemplateData): Promise<void> {
   submitting.value = true;

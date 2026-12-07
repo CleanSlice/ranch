@@ -159,7 +159,9 @@ async function load(): Promise<void> {
   }
 }
 
-await load();
+// Not waited for (RANCH-40): the page is on screen at once. `loading` is true
+// from this call on, so "no sources" is not said before the answer.
+void load();
 
 watch(filter, () => {
   void load();
@@ -266,7 +268,8 @@ async function reloadImports() {
   }
 }
 
-await reloadImports();
+// Not waited for (RANCH-40): progress fills in when it arrives.
+void reloadImports();
 
 const importRunning = computed(() =>
   imports.value.some((j) => j.status === 'running'),

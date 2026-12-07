@@ -17,6 +17,7 @@ import TemplateItemOverview from './Overview.vue';
 import TemplateItemUnsavedBar from './UnsavedBar.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
 import { BUILT_FROM_SCENARIOS_TEXT } from '#agent/utils/agentAccess';
+import { partState } from '#common/utils/partState';
 
 /**
  * A template's page (CLEAN-130): header with the tile and the actions, a tab
@@ -40,12 +41,16 @@ const templateFileStore = useTemplateFileStore();
 const paddockScenarioStore = usePaddockScenarioStore();
 const confirmStore = useConfirmStore();
 
-// The record is read from the store (docs/state.md); the fetch is awaited
-// for its loading state only.
+// The record is read from the store (docs/state.md); the request carries the
+// loading state and is not waited for (RANCH-40), so a template the store
+// already holds is on screen at once.
 const template = computed(() => templateStore.byId(props.id));
-const { pending } = await useAsyncData(`admin-template-${props.id}`, () =>
-  templateStore.fetchById(props.id),
+const { status } = useAsyncData(
+  `admin-template-${props.id}`,
+  () => templateStore.fetchById(props.id),
+  { lazy: true },
 );
+const part = computed(() => partState({ status: status.value, hasContent: !!template.value }));
 
 const { agents } = storeToRefs(agentStore);
 const { status: rancherStatus } = storeToRefs(rancherStore);
@@ -71,10 +76,14 @@ const { status: evalsStatus } = useAsyncData(
   () => paddockScenarioStore.fetchAll({ templateId: props.id }),
   { lazy: true },
 );
-const [{ data: knowledges }] = await Promise.all([
-  useAsyncData(`template-${props.id}-knowledges`, () => knowledgeStore.fetchAll()),
-  useAsyncData(`template-${props.id}-knowledge-status`, () => knowledgeStore.fetchStatus()),
-]);
+const { data: knowledges } = useAsyncData(
+  `template-${props.id}-knowledges`,
+  () => knowledgeStore.fetchAll(),
+  { lazy: true },
+);
+useAsyncData(`template-${props.id}-knowledge-status`, () => knowledgeStore.fetchStatus(), {
+  lazy: true,
+});
 
 const templateAgents = computed(() =>
   agents.value.filter((a) => a.templateId === props.id),
@@ -353,12 +362,12 @@ async function onRemove() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6 pb-24">
+  <div class="flex flex-col gap-6 pb-24" :data-load-state="part.state">
     <PageBreadcrumbs
       :items="[{ label: 'Templates', to: '/templates' }, ...(template ? [{ label: template.name }] : [])]"
     />
 
-    <div v-if="pending && !template" class="flex flex-col gap-4">
+    <div v-if="part.state === 'loading'" class="flex flex-col gap-4">
       <Skeleton class="h-14 w-2/3 rounded-xl" />
       <Skeleton class="h-10 w-full" />
       <Skeleton class="h-64 w-full rounded-[14px]" />

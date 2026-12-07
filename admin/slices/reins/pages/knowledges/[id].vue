@@ -3,6 +3,7 @@ import { useIntervalFn } from '@vueuse/core';
 import { Button } from '#theme/components/ui/button';
 import type { IKnowledge } from '#reins/stores/knowledge';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 const route = useRoute();
 const store = useKnowledgeStore();
@@ -21,7 +22,19 @@ async function refresh() {
   current.value = await store.fetchById(knowledgeId.value);
 }
 
-await refresh();
+// Not waited for (RANCH-40): the page is on screen at once and the header
+// below appears when the base has arrived.
+const { status: loadStatus } = useAsyncData(
+  `admin-knowledge-${knowledgeId.value}`,
+  async () => {
+    await refresh();
+    return true;
+  },
+  { lazy: true },
+);
+const part = computed(() =>
+  partState({ status: loadStatus.value, hasContent: !!current.value }),
+);
 
 const POLL_RUNNING_MS = 3000;
 // Reconciliation is a background drip, not a live run: a large document sits in
@@ -224,7 +237,14 @@ provide('knowledge-refresh', refresh);
       ← Back to Knowledges
     </NuxtLink>
 
-    <div v-if="current" class="flex items-start justify-between gap-4">
+    <div
+      v-if="part.state === 'loading'"
+      class="text-sm text-muted-foreground"
+      data-load-state="loading"
+    >
+      Loading…
+    </div>
+    <div v-else-if="current" class="flex items-start justify-between gap-4">
       <div class="min-w-0 flex-1">
         <h1 class="text-2xl font-semibold truncate">{{ current.name }}</h1>
         <div class="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">

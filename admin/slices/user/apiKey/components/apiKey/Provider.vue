@@ -8,12 +8,21 @@ import {
 import ApiKeyList from './List.vue';
 import ApiKeyCreateDialog from './CreateDialog.vue';
 import ApiKeyCreatedKeyDisplay from './CreatedKeyDisplay.vue';
+import { partState } from '#common/utils/partState';
 
 const store = useApiKeyStore();
 
-const { data: items, pending, refresh } = await useAsyncData(
-  'admin-api-keys',
-  () => store.fetchAll(),
+// Rows from the store, loading state from the request (docs/state.md), and
+// the request is not waited for (RANCH-40). `fetchAll` keeps its own error.
+const { items } = storeToRefs(store);
+const { status, refresh } = useAsyncData('admin-api-keys', () => store.fetchAll(), {
+  lazy: true,
+});
+const part = computed(() =>
+  partState({
+    status: store.error ? 'error' : status.value,
+    hasContent: items.value.length > 0,
+  }),
 );
 
 const createOpen = ref(false);
@@ -55,11 +64,12 @@ async function onRemove() {
       <Button @click="createOpen = true">New API key</Button>
     </div>
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground" data-load-state="loading">Loading…</div>
 
     <ApiKeyList
       v-else
-      :items="items ?? []"
+      :data-load-state="part.state"
+      :items="items"
       @remove="(item) => (pendingRemoval = item)"
     />
 

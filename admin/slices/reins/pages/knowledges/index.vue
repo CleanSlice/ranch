@@ -1,6 +1,16 @@
 <script setup lang="ts">
+import { partState } from '#common/utils/partState';
+
 const store = useKnowledgeStore();
-await useAsyncData('knowledges-status', () => store.fetchStatus());
+// Not waited for (RANCH-40). The page chooses between the setup wizard and
+// the list on the strength of this answer, so until it is known the page
+// shows a placeholder, never the wizard for an install that is set up.
+const { status } = useAsyncData('knowledges-status', () => store.fetchStatus(), {
+  lazy: true,
+});
+const part = computed(() =>
+  partState({ status: status.value, hasContent: store.statusChecked }),
+);
 
 const allReady = computed(
   () =>
@@ -15,9 +25,13 @@ const allReady = computed(
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="part.state">
+    <div v-if="part.state === 'loading'" class="flex flex-col gap-3">
+      <Skeleton class="h-8 w-48" />
+      <Skeleton class="h-64 w-full rounded-lg" />
+    </div>
     <KnowledgeSetupWizard
-      v-if="!allReady"
+      v-else-if="!allReady"
       :setup="store.setup"
       :enabled="store.enabled"
     />

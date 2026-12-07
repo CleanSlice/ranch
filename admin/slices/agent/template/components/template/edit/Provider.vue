@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ICreateTemplateData } from '#template/stores/template';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 const props = defineProps<{ id: string }>();
 
@@ -8,17 +9,31 @@ const templateStore = useTemplateStore();
 const knowledgeStore = useKnowledgeStore();
 const submitting = ref(false);
 
-const [{ data: template, pending }, { data: knowledges }] = await Promise.all([
-  useAsyncData(`admin-template-${props.id}-edit`, () =>
-    templateStore.fetchById(props.id),
-  ),
-  useAsyncData(`template-edit-knowledges-${props.id}`, () =>
-    knowledgeStore.fetchAll(),
-  ),
-  useAsyncData(`template-edit-knowledge-status-${props.id}`, () =>
-    knowledgeStore.fetchStatus(),
-  ),
-]);
+// The record is read from the store (docs/state.md); none of the requests is
+// waited for (RANCH-40). The form below is mounted once the template is
+// there, and takes its values then.
+const template = computed(() => templateStore.byId(props.id));
+const { status } = useAsyncData(
+  `admin-template-${props.id}-edit`,
+  () => templateStore.fetchById(props.id),
+  { lazy: true },
+);
+const { data: knowledges } = useAsyncData(
+  `template-edit-knowledges-${props.id}`,
+  () => knowledgeStore.fetchAll(),
+  { lazy: true },
+);
+useAsyncData(`template-edit-knowledge-status-${props.id}`, () => knowledgeStore.fetchStatus(), {
+  lazy: true,
+});
+// Shown only once this request has answered: a template left in the store by
+// the list is not what an edit should start from.
+const part = computed(() =>
+  partState({
+    status: status.value,
+    hasContent: status.value === 'success' && !!template.value,
+  }),
+);
 
 // Reached by its address by somebody who is not the Owner, the template the
 // Ranch assistant is built from is shown, not edited (CLEAN-271).
@@ -37,12 +52,12 @@ function onCancel(): void {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="part.state">
     <PageBreadcrumbs :items="[{ label: 'Templates', to: '/templates' }, { label: template?.name ?? '…', to: `/templates/${id}` }, { label: 'Edit' }]" />
 
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</div>
 
-    <template v-else-if="template">
+    <template v-else-if="part.state === 'shown' && template">
       <div>
         <h1 class="text-2xl font-semibold">{{ locked ? 'Template' : 'Edit template' }}</h1>
         <p class="text-sm text-muted-foreground">{{ template.name }}</p>

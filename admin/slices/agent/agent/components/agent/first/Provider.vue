@@ -17,7 +17,6 @@ const {
   submitting,
   errorMessage,
 } = create;
-await create.ready;
 </script>
 
 <template>

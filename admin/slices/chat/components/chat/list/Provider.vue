@@ -19,6 +19,7 @@ import { ownerOnlyAssistant, ownerOnlyLeftOutText } from '#agent/utils/agentAcce
 import type { ChatChannel, IChatSession } from '#chat/stores/chat';
 import { chatCountLabel, chatUser, groupByDay, isConversation } from '#chat/utils/chatList';
 import { formatClock } from '#common/utils/format';
+import { partState } from '#common/utils/partState';
 
 // When `agentId` is set, the list is scoped to that agent (used inside the
 // agent-detail "Chats" tab): the agent filter and the agent name are hidden.
@@ -106,7 +107,11 @@ function listOwn(size: number, at = 1) {
   });
 }
 
-const { data, pending, refresh } = await useAsyncData(
+// None of the three requests below is waited for (RANCH-40). They used to run
+// one after another, six requests before the page was allowed on screen; now
+// the page is there at once, they go out together, and the rows, the counts
+// and the agent filter each fill in when their own answer arrives.
+const { data, status, refresh } = useAsyncData(
   `chat-list-${props.agentId ?? 'all'}`,
   () => {
     if (!ownOnly.value) return store.list(query.value);
@@ -115,12 +120,16 @@ const { data, pending, refresh } = await useAsyncData(
     }
     return listOwn(perPage, page.value);
   },
-  { watch: [query] },
+  { watch: [query], lazy: true },
+);
+// Rows already on screen stay there while another filter or page loads.
+const part = computed(() =>
+  partState({ status: status.value, hasContent: (data.value?.items.length ?? 0) > 0 }),
 );
 
 // One count per segment: a page of one row is the cheapest way to ask the
 // server for a total under the same filters.
-const { data: counts } = await useAsyncData(
+const { data: counts } = useAsyncData(
   `chat-list-counts-${props.agentId ?? 'all'}`,
   async () => {
     if (ownOnly.value) {
@@ -137,12 +146,13 @@ const { data: counts } = await useAsyncData(
       number
     >;
   },
-  { watch: [baseQuery] },
+  { watch: [baseQuery], lazy: true },
 );
 
 // Agents are only needed to render the filter options and the agent name.
-await useAsyncData('chat-list-agents', () => agentStore.fetchAll(), {
+useAsyncData('chat-list-agents', () => agentStore.fetchAll(), {
   immediate: showAgent.value,
+  lazy: true,
 });
 
 // Any filter change resets to the first page.
@@ -198,7 +208,7 @@ const userIcon: Partial<Record<string, Component>> = {
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
+  <div class="flex flex-col gap-4" :data-load-state="part.state">
     <!-- Filters -->
     <div class="flex flex-wrap items-center gap-2.5">
       <label class="relative flex min-w-0 flex-[1_1_240px] items-center md:max-w-sm">
@@ -274,7 +284,7 @@ const userIcon: Partial<Record<string, Component>> = {
     </AccessNote>
 
     <!-- Rows, a group per day -->
-    <div v-if="pending" class="text-sm text-muted-foreground">Loading…</div>
+    <div v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</div>
 
     <Card v-else-if="rows.length" class="gap-0 overflow-hidden py-0">
       <template v-for="g in groups" :key="g.key">
@@ -371,7 +381,7 @@ const userIcon: Partial<Record<string, Component>> = {
 
     <!-- Every agent's conversations, less the assistant's: said, so that the
          list is not read as all there is (CLEAN-269). -->
-    <AccessNote v-if="assistantLeftOut && !pending" data-chats-left-out>
+    <AccessNote v-if="assistantLeftOut && part.state !== 'loading'" data-chats-left-out>
       {{ leftOutText }} Pick {{ assistant?.name }} in the agent filter for your own.
     </AccessNote>
 

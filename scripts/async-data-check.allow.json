@@ -1,0 +1,57 @@
+[
+  {
+    "file": "app/slices/agent/pages/agents/index.vue",
+    "reason": "The app console still waits for the agents list before the page is shown; found while fixing the same in admin.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/agent/components/agent/Provider.vue",
+    "reason": "The app console still waits for the agent before its page is shown.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/template/components/template/list/Provider.vue",
+    "reason": "The app console still waits for the templates list, and draws what the request returned rather than the store.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/template/components/template/Provider.vue",
+    "reason": "The app console still waits for the template, and draws what the request returned rather than the store.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/common/components/landing/cta/Provider.vue",
+    "reason": "Waits for the registration setting, which decides whether the button says Register or Log in; what a visitor sees before it has answered is undecided.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/common/components/landing/header/Provider.vue",
+    "reason": "Waits for the registration setting, which decides whether the button says Register or Log in; what a visitor sees before it has answered is undecided.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/common/components/landing/hero/Provider.vue",
+    "reason": "Waits for the public agents and for the registration setting, which decides whether the button says Register or Log in.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/common/components/layout/Provider.vue",
+    "reason": "Waits for the registration setting, which decides whether the layout offers Register or Log in.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/profile/pages/profile.vue",
+    "reason": "The profile page waits for the agent fleet's first answer, through a promise its composable hands back.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/user/auth/components/auth/login/Provider.vue",
+    "reason": "Waits for the registration setting, which decides whether the login form links to Register.",
+    "task": "RANCH-42"
+  },
+  {
+    "file": "app/slices/user/auth/components/auth/register/Provider.vue",
+    "reason": "Waits for the registration setting, which decides whether the register form is offered at all.",
+    "task": "RANCH-42"
+  }
+]

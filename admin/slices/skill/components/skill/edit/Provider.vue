@@ -3,6 +3,7 @@ import { useEventListener } from '@vueuse/core';
 import type { ISkillInput } from '#skill/domain';
 import { useSkillLayout } from '#skill/composables/useSkillLayout';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { partState } from '#common/utils/partState';
 
 /**
  * Edit skill (CLEAN-205): the same form as New skill with "Save changes",
@@ -18,10 +19,22 @@ const confirmStore = useConfirmStore();
 const { isPhone } = useSkillLayout();
 
 // Loading state from the request, the record from the store (docs/state.md).
-const { pending } = await useAsyncData(`admin-skill-${props.id}-edit`, () =>
-  skillStore.fetchById(props.id),
+// The request is not waited for (RANCH-40), so the page is on screen at once.
+// The form takes its values when it mounts, so it is shown only once this
+// request has answered: a record left in the store by the list is not what
+// an edit should start from.
+const { status } = useAsyncData(
+  `admin-skill-${props.id}-edit`,
+  () => skillStore.fetchById(props.id),
+  { lazy: true },
 );
 const skill = computed(() => skillStore.byId(props.id));
+const part = computed(() =>
+  partState({
+    status: status.value,
+    hasContent: status.value === 'success' && !!skill.value,
+  }),
+);
 
 // A skill the Ranch assistant ships is the Owner's to change (CLEAN-271).
 // For anybody else this page is where it is read: the same form with every
@@ -95,9 +108,9 @@ useEventListener(
   <div class="flex flex-col gap-6" :class="isPhone && 'pb-24'">
     <PageBreadcrumbs :items="[{ label: 'Skills', to: '/skills' }, { label: skill?.title ?? '…' }]" />
 
-    <Skeleton v-if="pending && !skill" class="h-96" />
+    <Skeleton v-if="part.state === 'loading'" class="h-96" data-load-state="loading" />
 
-    <template v-else-if="skill">
+    <template v-else-if="part.state === 'shown' && skill">
       <div class="flex flex-wrap items-start justify-between gap-4">
         <div class="min-w-0">
           <h1 class="text-2xl font-semibold">{{ locked ? 'Skill' : 'Edit skill' }}</h1>

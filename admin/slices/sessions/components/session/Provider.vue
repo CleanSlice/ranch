@@ -3,14 +3,22 @@ import type { ISessionData } from '#sessions/stores/session';
 import SessionInstallPanel from './InstallPanel.vue';
 import SessionList from './List.vue';
 import SessionDetail from './Detail.vue';
+import { partState } from '#common/utils/partState';
 
 const store = useSessionStore();
 
-const {
-  data: items,
-  pending,
-  refresh,
-} = await useAsyncData('admin-sessions-list', () => store.fetchAll());
+// Rows from the store, loading state from the request (docs/state.md), and
+// the request is not waited for (RANCH-40). `fetchAll` keeps its own error.
+const { items } = storeToRefs(store);
+const { status, refresh } = useAsyncData('admin-sessions-list', () => store.fetchAll(), {
+  lazy: true,
+});
+const part = computed(() =>
+  partState({
+    status: store.error ? 'error' : status.value,
+    hasContent: items.value.length > 0,
+  }),
+);
 
 // Light polling so a session shows up shortly after the extension pushes
 // cookies, without the user reloading the page.
@@ -51,14 +59,14 @@ async function onRemove() {
       </p>
     </div>
 
-    <SessionInstallPanel :has-sessions="(items ?? []).length > 0" />
+    <SessionInstallPanel :has-sessions="items.length > 0" />
 
-    <section class="flex flex-col gap-3">
+    <section class="flex flex-col gap-3" :data-load-state="part.state">
       <h2 class="text-lg font-medium">Your sessions</h2>
-      <p v-if="pending" class="text-sm text-muted-foreground">Loading…</p>
+      <p v-if="part.state === 'loading'" class="text-sm text-muted-foreground">Loading…</p>
       <SessionList
         v-else
-        :items="items ?? []"
+        :items="items"
         @view="(item) => (viewTarget = item)"
         @remove="(item) => (pendingRemoval = item)"
       />

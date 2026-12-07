@@ -4,6 +4,7 @@ import { patchSourceRating } from '#bridle/stores/bridle';
 import { openCitedSource, setCitedSourceRating } from '#bridle/utils/citedSource';
 import { describeCitedSourceError } from '#bridle/utils/citedSourceFile';
 import type { ChatScope } from '#chat/stores/chat';
+import { partState } from '#common/utils/partState';
 import {
   groupTranscript,
   snippet,
@@ -35,17 +36,24 @@ const scopes: ChatScope[] = ownHinted
     ? ['supervised']
     : ['supervised', 'own'];
 
+// Not waited for (RANCH-40): the page is on screen at once, and says "not
+// available" only once the API has answered that, never while it is asked.
 const {
   data: session,
-  error: loadError,
+  status,
   refresh: reload,
-} = await useAsyncData(`chat-detail-${props.id}`, async () => {
-  for (const scope of scopes) {
-    const found = await store.getById(props.id, scope);
-    if (found) return found;
-  }
-  return null;
-});
+} = useAsyncData(
+  `chat-detail-${props.id}`,
+  async () => {
+    for (const scope of scopes) {
+      const found = await store.getById(props.id, scope);
+      if (found) return found;
+    }
+    return null;
+  },
+  { lazy: true },
+);
+const part = computed(() => partState({ status: status.value, hasContent: !!session.value }));
 
 const reading = {
   readable: () => !!session.value,
@@ -64,6 +72,16 @@ const {
   loadOlder,
 } = useChatTranscript(props.id, reading);
 const { feedbackByMsg, rate, load: loadFeedback } = useChatFeedback(props.id, reading);
+
+// Both composables load when the page mounts, and ask nothing about a chat
+// that is not known to be readable. The chat is no longer known by then, so
+// they are asked again the moment it is.
+watch(
+  () => !!session.value,
+  (known, was) => {
+    if (known && !was) void Promise.all([loadLatest(), loadFeedback()]);
+  },
+);
 
 /** The first read failed for a reason other than "not found": ask again. */
 async function onRetry() {
@@ -144,15 +162,30 @@ async function onRateSource(messageId: string, n: number, rating: 1 | -1 | null)
 <template>
   <!-- The API said "not found": not an empty conversation, and nothing of
        it is drawn (CLEAN-269). -->
+  <div
+    v-if="part.state === 'loading'"
+    class="flex w-full flex-col gap-4"
+    data-load-state="loading"
+  >
+    <PageBreadcrumbs :items="[{ label: 'Chats', to: '/chats' }, { label: 'Chat' }]" class="min-w-0" />
+    <div class="py-16 text-center text-sm text-muted-foreground">Loading…</div>
+  </div>
+
   <PageNotAvailable
-    v-if="!session && !loadError"
+    v-else-if="part.state === 'empty'"
     what="chat"
     :hint="notAvailableHint"
     back-to="/chats"
     back-label="Chats"
+    data-load-state="empty"
   />
 
-  <div v-else-if="!session" class="flex w-full flex-col gap-4" data-chat-load-failed>
+  <div
+    v-else-if="part.state === 'failed'"
+    class="flex w-full flex-col gap-4"
+    data-chat-load-failed
+    data-load-state="failed"
+  >
     <PageBreadcrumbs :items="[{ label: 'Chats', to: '/chats' }, { label: 'Chat' }]" class="min-w-0" />
     <div class="flex flex-col items-center gap-3 py-16 text-center text-sm text-muted-foreground">
       This chat could not be loaded.
@@ -160,7 +193,7 @@ async function onRateSource(messageId: string, n: number, rating: 1 | -1 | null)
     </div>
   </div>
 
-  <div v-else class="flex w-full flex-col gap-4">
+  <div v-else class="flex w-full flex-col gap-4" data-load-state="shown">
     <!-- Slim header -->
     <div class="flex items-center gap-3 border-b pb-3">
       <PageBreadcrumbs :items="[{ label: 'Chats', to: '/chats' }, { label: who }]" class="min-w-0" />

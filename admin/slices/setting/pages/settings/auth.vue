@@ -10,9 +10,19 @@ import {
   CardTitle,
 } from '#theme/components/ui/card';
 import { formatClockSeconds } from '#common/utils/format';
+import { createFormSeed } from '#common/utils/formSeed';
 
 const settingStore = useSettingStore();
-await useAsyncData('admin-settings-auth', () => settingStore.fetchAll());
+// Not waited for (RANCH-40): the page is on screen at once, and the switch
+// takes the saved value when the answer arrives, see below.
+const { status } = useAsyncData('admin-settings-auth', () => settingStore.fetchAll(), {
+  lazy: true,
+});
+// The saved value is known once the request has answered, or when the store
+// already holds settings from another page of this session.
+const loaded = computed(
+  () => status.value === 'success' || settingStore.settings.length > 0,
+);
 
 const SETTING_GROUP = 'auth';
 const SETTING_KEY = 'registration_enabled';
@@ -23,6 +33,20 @@ function loadInitial(): boolean {
 }
 
 const registrationEnabled = ref<boolean>(loadInitial());
+// The switch is drawn from what the store holds now, which may be nothing
+// yet. When the answer arrives it takes the saved value, once, unless the
+// operator has already moved it.
+const drawn = registrationEnabled.value;
+const seed = createFormSeed<string>();
+watch(
+  status,
+  (now) => {
+    if (now !== 'success' || !seed.shouldSeed('auth')) return;
+    if (registrationEnabled.value === drawn) registrationEnabled.value = loadInitial();
+    seed.markSeeded('auth');
+  },
+  { immediate: true },
+);
 const saving = ref(false);
 const savedAt = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
@@ -48,7 +72,7 @@ async function onSave() {
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
+  <div class="flex flex-col gap-6" :data-load-state="loaded ? 'shown' : 'loading'">
     <Card>
       <CardHeader>
         <CardTitle>Authentication</CardTitle>
@@ -80,9 +104,12 @@ async function onSave() {
     </Card>
 
     <div class="flex items-center gap-3">
-      <Button :disabled="saving" @click="onSave">
+      <!-- No save before the saved value is known (RANCH-40): it would write
+           the switch as drawn over whatever is stored. -->
+      <Button :disabled="saving || !loaded" @click="onSave">
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
+      <span v-if="!loaded" class="text-xs text-muted-foreground">Loading saved value…</span>
       <span v-if="savedAt" class="text-xs text-muted-foreground">
         Saved at {{ savedAt }}
       </span>

@@ -2,6 +2,7 @@ import { SettingsService } from '#api/data';
 import type { UpsertSettingDto } from '#api/data/repositories/api/types.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ISettingGateway } from '../domain/setting.gateway';
 import type {
   IGithubTokenCheck,
@@ -16,6 +17,7 @@ export class SettingGateway extends BaseGateway implements ISettingGateway {
   list(): Promise<ISettingData[]> {
     return this.execute(async () => {
       const res = await SettingsService.settingControllerFindAll();
+      throwIfReadFailed(res, 'Settings');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }

@@ -1,6 +1,7 @@
 import { ApiKeysService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { IApiKeyGateway } from '../domain/apiKey.gateway';
 import type {
   IApiKeyData,
@@ -15,6 +16,7 @@ export class ApiKeyGateway extends BaseGateway implements IApiKeyGateway {
   findAll(): Promise<IApiKeyData[]> {
     return this.execute(async () => {
       const res = await ApiKeysService.apiKeyControllerFindAll();
+      throwIfReadFailed(res, 'API keys');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }

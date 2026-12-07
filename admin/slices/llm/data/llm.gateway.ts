@@ -1,6 +1,7 @@
 import { LlmsService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ILlmGateway } from '../domain/llm.gateway';
 import type {
   ILlmCredentialData,
@@ -15,6 +16,7 @@ export class LlmGateway extends BaseGateway implements ILlmGateway {
   findAll(): Promise<ILlmCredentialData[]> {
     return this.execute(async () => {
       const res = await LlmsService.llmControllerFindAll();
+      throwIfReadFailed(res, 'Model credentials');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }
@@ -22,6 +24,7 @@ export class LlmGateway extends BaseGateway implements ILlmGateway {
   findById(id: string): Promise<ILlmCredentialData | null> {
     return this.execute(async () => {
       const res = await LlmsService.llmControllerFindById({ path: { id } });
+      throwIfReadFailed(res, 'This credential', { allowNotFound: true });
       return this.mapper.toEntity(unwrapEnvelope(res.data));
     });
   }

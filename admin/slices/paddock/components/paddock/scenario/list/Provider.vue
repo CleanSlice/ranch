@@ -66,6 +66,8 @@ defineExpose({ refresh });
       :rows="3"
     />
 
+    <LoadingFailed v-else-if="part.state === 'failed'" what="Scenarios" @retry="refresh()" />
+
     <div v-else-if="scenarios?.length">
       <Table>
         <TableHeader>

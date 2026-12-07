@@ -53,10 +53,19 @@ async function onRemove() {
       </Button>
     </div>
 
+    <LoadingFailed
+      v-if="part.refreshFailed"
+      quiet
+      :busy="status === 'pending'"
+      @retry="refresh()"
+    />
+
     <LoadingTable
       v-if="part.state === 'loading'"
       :columns="['Name', 'Role', 'Status', 'Joined', 'Actions']"
     />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="Users" @retry="refresh()" />
 
     <div v-else-if="users.length">
       <Table>

@@ -70,7 +70,7 @@ const liveScenarioFor = (id: string): IPaddockScenario | null =>
 // available" only once the API has answered that. The watchers below start
 // their polling when the evaluation arrives.
 const evaluation = ref<Awaited<ReturnType<typeof store.fetchById>> | null>(null);
-const { status: loadStatus } = useAsyncData(
+const { status: loadStatus, refresh: reload } = useAsyncData(
   `paddock-evaluation-${props.evaluationId}`,
   async () => {
     evaluation.value = await store.fetchById(props.evaluationId);
@@ -89,10 +89,15 @@ const traces = ref<Record<string, object | null>>({});
 
 const refreshing = ref(false);
 
+// Called by hand and every two seconds while a run is going. A poll that
+// fails keeps what is shown (RANCH-40): a failed read used to come back as
+// "nothing", which turned a running evaluation into "not available".
 async function refresh() {
   refreshing.value = true;
   try {
     evaluation.value = await store.fetchById(props.evaluationId);
+  } catch (err) {
+    console.warn('[paddock] refresh failed', err);
   } finally {
     refreshing.value = false;
   }
@@ -466,7 +471,7 @@ const elapsedLabel = computed(() => {
     data-load-state="failed"
   >
     This evaluation could not be loaded.
-    <Button size="sm" variant="outline" @click="refresh">Try again</Button>
+    <Button size="sm" variant="outline" @click="reload()">Try again</Button>
   </div>
 
   <PageNotAvailable

@@ -104,6 +104,12 @@ async function onRemove(item: IKnowledge) {
       :columns="['Name', 'Sources', 'Size', 'Status', 'Updated', 'Actions']"
     />
 
+    <LoadingFailed
+      v-else-if="part.state === 'failed'"
+      what="Knowledge bases"
+      @retry="refresh()"
+    />
+
     <div v-else-if="items.length">
       <Table>
         <TableHeader>

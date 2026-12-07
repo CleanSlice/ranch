@@ -1,6 +1,7 @@
 import { AgentsService, TemplatesService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ITemplateGateway } from '../domain/template.gateway';
 import type {
   ICreateTemplateData,
@@ -22,6 +23,7 @@ export class TemplateGateway extends BaseGateway implements ITemplateGateway {
   findAll(): Promise<ITemplateData[]> {
     return this.execute(async () => {
       const res = await TemplatesService.templateControllerFindAll();
+      throwIfReadFailed(res, 'Templates');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }
@@ -31,6 +33,7 @@ export class TemplateGateway extends BaseGateway implements ITemplateGateway {
       const res = await TemplatesService.templateControllerFindById({
         path: { id },
       });
+      throwIfReadFailed(res, 'This template', { allowNotFound: true });
       return this.mapper.toEntity(unwrapEnvelope(res.data));
     });
   }

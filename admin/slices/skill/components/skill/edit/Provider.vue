@@ -23,7 +23,7 @@ const { isPhone } = useSkillLayout();
 // The form takes its values when it mounts, so it is shown only once this
 // request has answered: a record left in the store by the list is not what
 // an edit should start from.
-const { status } = useAsyncData(
+const { status, refresh: reload } = useAsyncData(
   `admin-skill-${props.id}-edit`,
   () => skillStore.fetchById(props.id),
   { lazy: true },
@@ -109,6 +109,8 @@ useEventListener(
     <PageBreadcrumbs :items="[{ label: 'Skills', to: '/skills' }, { label: skill?.title ?? '…' }]" />
 
     <Skeleton v-if="part.state === 'loading'" class="h-96" data-load-state="loading" />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="This skill" @retry="reload()" />
 
     <template v-else-if="part.state === 'shown' && skill">
       <div class="flex flex-wrap items-start justify-between gap-4">

@@ -103,6 +103,8 @@ defineExpose({ refresh, pending });
       ]"
     />
 
+    <LoadingFailed v-else-if="part.state === 'failed'" what="Evaluations" @retry="refresh()" />
+
     <div v-else-if="evaluations?.length">
       <Table>
         <TableHeader>

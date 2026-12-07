@@ -12,7 +12,7 @@ const userStore = useUserStore();
 // Loading state from the request, content from the store (docs/state.md).
 // The request is not waited for (RANCH-40). The form takes its values when it
 // mounts, so it is shown only once this request has answered.
-const { status } = useAsyncData(
+const { status, refresh: reload } = useAsyncData(
   `admin-user-edit-${props.id}`,
   () => userStore.fetchById(props.id),
   { lazy: true },
@@ -65,6 +65,8 @@ function onCancel() {
     <PageBreadcrumbs :items="[{ label: 'Users', to: '/users' }, { label: user?.name ?? '…', to: `/users/${id}` }, { label: 'Edit' }]" />
 
     <LoadingForm v-if="part.state === 'loading'" :fields="4" />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="This user" @retry="reload()" />
 
     <template v-else-if="part.state === 'shown' && user">
       <div>

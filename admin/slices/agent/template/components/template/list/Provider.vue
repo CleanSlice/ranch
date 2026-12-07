@@ -217,7 +217,15 @@ async function onRestartAgents() {
       <Skeleton v-for="i in 6" :key="i" class="h-[200px] rounded-[14px]" />
     </div>
 
+    <LoadingFailed v-else-if="part.state === 'failed'" what="Templates" @retry="refresh()" />
+
     <template v-else>
+      <LoadingFailed
+        v-if="part.refreshFailed"
+        quiet
+        :busy="status === 'pending'"
+        @retry="refresh()"
+      />
       <div v-if="view === 'cards'" class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         <NuxtLink
           to="/templates/create"

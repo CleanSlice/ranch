@@ -1,6 +1,7 @@
 import { PaddockScenariosService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { IPaddockScenarioGateway } from '../domain/paddockScenario.gateway';
 import type {
   ICreatePaddockScenario,
@@ -24,6 +25,7 @@ export class PaddockScenarioGateway
       const res = await PaddockScenariosService.paddockScenarioControllerFindAll(
         { query: filter },
       );
+      throwIfReadFailed(res, 'Scenarios');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }
@@ -34,6 +36,7 @@ export class PaddockScenarioGateway
         await PaddockScenariosService.paddockScenarioControllerFindById({
           path: { id },
         });
+      throwIfReadFailed(res, 'This scenario', { allowNotFound: true });
       return this.mapper.toScenario(unwrapEnvelope(res.data));
     });
   }

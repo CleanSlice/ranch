@@ -13,7 +13,7 @@ const submitting = ref(false);
 // waited for (RANCH-40). The form below is mounted once the template is
 // there, and takes its values then.
 const template = computed(() => templateStore.byId(props.id));
-const { status } = useAsyncData(
+const { status, refresh: reload } = useAsyncData(
   `admin-template-${props.id}-edit`,
   () => templateStore.fetchById(props.id),
   { lazy: true },
@@ -56,6 +56,8 @@ function onCancel(): void {
     <PageBreadcrumbs :items="[{ label: 'Templates', to: '/templates' }, { label: template?.name ?? '…', to: `/templates/${id}` }, { label: 'Edit' }]" />
 
     <LoadingForm v-if="part.state === 'loading'" :fields="5" />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="This template" @retry="reload()" />
 
     <template v-else-if="part.state === 'shown' && template">
       <div>

@@ -11,7 +11,7 @@ const id = route.params.id as string;
 
 const mcpServerStore = useMcpServerStore();
 
-const { data: mcp, pending } = useAsyncData(
+const { data: mcp, pending, error, refresh: reload } = useAsyncData(
   `admin-mcp-${id}`,
   () => mcpServerStore.fetchById(id),
   { lazy: true },
@@ -48,6 +48,9 @@ function onCancel() {
     <PageBreadcrumbs :items="[{ label: 'MCP servers', to: '/mcps' }, { label: mcp?.name ?? '…' }]" />
 
     <LoadingForm v-if="pending && !mcp" :fields="4" />
+
+    <!-- A request that failed is not a server that does not exist (RANCH-40). -->
+    <LoadingFailed v-else-if="error && !mcp" what="This MCP server" @retry="reload()" />
 
     <template v-else-if="mcp">
       <div>

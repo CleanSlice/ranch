@@ -15,7 +15,7 @@ import { createFormSeed } from '#common/utils/formSeed';
 const settingStore = useSettingStore();
 // Not waited for (RANCH-40): the page is on screen at once, and the switch
 // takes the saved value when the answer arrives, see below.
-const { status } = useAsyncData('admin-settings-auth', () => settingStore.fetchAll(), {
+const { status, refresh: reload } = useAsyncData('admin-settings-auth', () => settingStore.fetchAll(), {
   lazy: true,
 });
 // The saved value is known once the request has answered, or when the store
@@ -109,7 +109,18 @@ async function onSave() {
       <Button :disabled="saving || !loaded" @click="onSave">
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
-      <span v-if="!loaded" class="text-xs text-muted-foreground">Loading saved value…</span>
+      <span
+        v-if="!loaded && status === 'error'"
+        role="alert"
+        class="flex items-center gap-2 text-xs text-destructive"
+        data-load-state="failed"
+      >
+        The saved value could not be loaded.
+        <button type="button" class="font-medium underline underline-offset-2" @click="reload()">
+          Try again
+        </button>
+      </span>
+      <span v-else-if="!loaded" class="text-xs text-muted-foreground">Loading saved value…</span>
       <span v-if="savedAt" class="text-xs text-muted-foreground">
         Saved at {{ savedAt }}
       </span>

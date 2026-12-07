@@ -1,6 +1,7 @@
 import { UsersService } from '#api/data';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { IUserGateway } from '../domain/user.gateway';
 import type {
   ICreateUserData,
@@ -16,6 +17,7 @@ export class UserGateway extends BaseGateway implements IUserGateway {
   findAll(): Promise<IUserData[]> {
     return this.execute(async () => {
       const res = await UsersService.userControllerFindAll();
+      throwIfReadFailed(res, 'Users');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }
@@ -23,6 +25,7 @@ export class UserGateway extends BaseGateway implements IUserGateway {
   findById(id: string): Promise<IUserData | null> {
     return this.execute(async () => {
       const res = await UsersService.userControllerFindById({ path: { id } });
+      throwIfReadFailed(res, 'This user', { allowNotFound: true });
       return this.mapper.toEntity(unwrapEnvelope(res.data));
     });
   }

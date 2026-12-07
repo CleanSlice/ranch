@@ -9,9 +9,11 @@ const userStore = useUserStore();
 // Loading state from the request, content from the store (docs/state.md):
 // the access editor below writes the mark into this same record.
 // Not waited for (RANCH-40): a user already in the store is shown at once.
-const { status } = useAsyncData(`admin-user-${props.id}`, () => userStore.fetchById(props.id), {
-  lazy: true,
-});
+const { status, refresh: reload } = useAsyncData(
+  `admin-user-${props.id}`,
+  () => userStore.fetchById(props.id),
+  { lazy: true },
+);
 const user = computed(() => userStore.byId(props.id));
 const part = computed(() => partState({ status: status.value, hasContent: !!user.value }));
 
@@ -35,6 +37,8 @@ async function onRemove() {
     <PageBreadcrumbs :items="[{ label: 'Users', to: '/users' }, { label: user?.name ?? '…' }]" />
 
     <LoadingRecord v-if="part.state === 'loading'" avatar :cards="2" />
+
+    <LoadingFailed v-else-if="part.state === 'failed'" what="This user" @retry="reload()" />
 
     <template v-else-if="user">
       <div class="flex items-start justify-between gap-4">

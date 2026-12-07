@@ -1,6 +1,7 @@
 import { client } from '#api/data/repositories/api/client.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { ISessionGateway } from '../domain/session.gateway';
 import type { ISessionData } from '../domain/session.types';
 import { SessionMapper } from './session.mapper';
@@ -15,6 +16,7 @@ export class SessionGateway extends BaseGateway implements ISessionGateway {
   list(): Promise<ISessionData[]> {
     return this.execute(async () => {
       const res = await client.get({ url: '/integrations/accounts' });
+      throwIfReadFailed(res, 'Sessions');
       return this.mapper.toList(unwrapEnvelope(res.data));
     });
   }

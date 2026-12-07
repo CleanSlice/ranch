@@ -39,7 +39,7 @@
   "hero": {
     "region": "Introduction",
     "eyebrow": "Open source · Self-hosted",
-    "title_line1": "Teach an AI agent your product.",
+    "title_line1": "Set up an AI agent for your product.",
     "title_line2": "Keep its work under control.",
     "lede": "Ranch gives an agent your product's knowledge, its tools and a model of your choice. And gives you tests of its answers, a record of what it did and the cost of each agent. All on your own servers.",
     "cta_star": "Star on GitHub",

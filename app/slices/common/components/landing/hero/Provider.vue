@@ -221,7 +221,7 @@ function scrollTo(id: string, event: MouseEvent) {
   /* Unbounded is about a third wider than Geist, so the size comes down to
      keep the second line on one row at 1440 (FR-007). */
   font-family: var(--land-display);
-  font-size: clamp(1.9rem, 0.75rem + 3.5vw, 3.3rem);
+  font-size: clamp(1.85rem, 0.6rem + 3.2vw, 3.3rem);
   line-height: 1.04;
   letter-spacing: -0.025em;
   font-weight: 700;

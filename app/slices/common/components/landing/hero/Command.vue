@@ -1,3 +1,28 @@
+<script setup lang="ts">
+import { quickStartCommand, type PackageManager } from '#common/utils/installSetup';
+
+const managers: PackageManager[] = ['bun', 'npm'];
+const pm = ref<PackageManager>('bun');
+const command = computed(() => quickStartCommand(pm.value));
+
+const copied = ref(false);
+let timer: ReturnType<typeof setTimeout> | null = null;
+async function copy() {
+  try {
+    await navigator.clipboard.writeText(command.value);
+  } catch {
+    // No clipboard (insecure origin, denied permission): the line stays selectable.
+    return;
+  }
+  copied.value = true;
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => (copied.value = false), 2000);
+}
+onBeforeUnmount(() => {
+  if (timer) clearTimeout(timer);
+});
+</script>
+
 <template>
   <!-- The one line that installs and starts Ranch, under the hero's buttons:
        a visitor who came to try it can copy it without leaving the first
@@ -29,31 +54,6 @@
     <span class="land-hero-cmd__sr" aria-live="polite">{{ copied ? $t('install.copied') : '' }}</span>
   </div>
 </template>
-
-<script setup lang="ts">
-import { quickStartCommand, type PackageManager } from '#common/utils/installSetup';
-
-const managers: PackageManager[] = ['bun', 'npm'];
-const pm = ref<PackageManager>('bun');
-const command = computed(() => quickStartCommand(pm.value));
-
-const copied = ref(false);
-let timer: ReturnType<typeof setTimeout> | null = null;
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(command.value);
-  } catch {
-    // No clipboard (insecure origin, denied permission): the line stays selectable.
-    return;
-  }
-  copied.value = true;
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => (copied.value = false), 2000);
-}
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer);
-});
-</script>
 
 <style scoped>
 .land-hero-cmd {

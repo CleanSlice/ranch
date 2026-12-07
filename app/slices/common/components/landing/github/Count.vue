@@ -1,3 +1,9 @@
+<script setup lang="ts">
+const { stars } = useGithubStars();
+const format = useFormat();
+const label = computed(() => format.compact(stars.value));
+</script>
+
 <template>
   <!-- The star count beside a GitHub button. Nothing at all until the number
        is known: the button reads fine without it. -->
@@ -5,12 +11,6 @@
     <span aria-hidden="true">{{ label }}</span>
   </span>
 </template>
-
-<script setup lang="ts">
-const { stars } = useGithubStars();
-const format = useFormat();
-const label = computed(() => format.compact(stars.value));
-</script>
 
 <style scoped>
 .land-gh-count {

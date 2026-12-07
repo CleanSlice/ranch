@@ -101,6 +101,35 @@ opens a transcript. A new figure is one definition in
 `api/src/slices/stats/domain/figures/`, and its interval, cap or retention
 carries the reason where it is defined.
 
+**Names (public repository):** a real name never goes into this repository as
+text: not a client, a partner, their product, domain, repository or
+installation, and not the name of a real agent, template or knowledge base made
+for one. This holds for code, comments, tests and fixtures, docs, specs, commit
+messages and pull requests. Write the abstraction instead:
+
+- a client or a partner in prose is a numbered placeholder: `Client-1`,
+  `Partner-1`. "The bug showed on Client-1's knowledge base", never whose;
+- a domain is a host under `example.com`; a repository or an installation
+  takes the placeholder (`partner-1/client-1-gitops`, `client-1-prod`);
+- a product name, a code or a document name in test data becomes a made-up one
+  of the same shape, so the code is still tested on the form real names take:
+  letters stay letters, digits stay digits, separators stay where they were;
+- an agent, a template or a knowledge base gets a plain made-up name that says
+  what it does: `Docs Helper`, `Bakery`, not the client's.
+
+Real data never becomes a fixture as it is: convert it first. If a person
+gives you a real name in a task, use it to understand the task and keep it out
+of what you write. The team keeps the table of who is behind each placeholder
+with its delivery rules, outside the repository: look a name up there, and add
+a row there first for a client that has none. There is no automatic check,
+because a list of forbidden names would publish them; the reviewer holds the
+rule. Why: `docs/adr/no-real-names.md`.
+
+**Decision records:** a decision that outlives its pull request is written
+down as an ADR: about one slice, in that slice as `ADR.md`; about the whole
+repository, in `docs/adr/` (`docs/adr/README.md` says how). The rule itself
+goes into this file.
+
 **Licence boundary (`ee/`):** the core is Apache-2.0, and `ee/` is the only
 place for code under the commercial licence (`ee/README.md`). Nothing outside
 `ee/` imports from it, and the core builds, starts and passes its tests with
@@ -108,7 +137,7 @@ that folder removed. Do not move code from the core into `ee/`, or the other
 way, as part of other work: that is a decision by CleanSlice, made in a pull
 request of its own. A new dependency whose licence is not permissive (GPL,
 AGPL, SSPL, a source-available licence) is not added to the core without the
-same kind of decision.
+same kind of decision. Why: `docs/adr/open-core-licence.md`.
 
 **Plans (`SpecKit`):** `.specify/memory/constitution.md` holds the principles a
 plan is checked against at its Constitution Check gate — slice boundaries, twin

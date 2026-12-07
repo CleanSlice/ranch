@@ -101,6 +101,15 @@ opens a transcript. A new figure is one definition in
 `api/src/slices/stats/domain/figures/`, and its interval, cap or retention
 carries the reason where it is defined.
 
+**Licence boundary (`ee/`):** the core is Apache-2.0, and `ee/` is the only
+place for code under the commercial licence (`ee/README.md`). Nothing outside
+`ee/` imports from it, and the core builds, starts and passes its tests with
+that folder removed. Do not move code from the core into `ee/`, or the other
+way, as part of other work: that is a decision by CleanSlice, made in a pull
+request of its own. A new dependency whose licence is not permissive (GPL,
+AGPL, SSPL, a source-available licence) is not added to the core without the
+same kind of decision.
+
 **Plans (`SpecKit`):** `.specify/memory/constitution.md` holds the principles a
 plan is checked against at its Constitution Check gate — slice boundaries, twin
 consoles, secrets behind `api/`, one entity per store, an agent tool per console

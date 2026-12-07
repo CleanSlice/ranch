@@ -164,4 +164,4 @@ MIT — see [`LICENSE`](LICENSE).
 That covers this package and nothing else. The CLI is a launcher: it clones the
 Ranch repository, drives `docker`, `k3d` and `bun`, and the bundle published
 here contains no code from the Ranch platform itself. The rest of the
-`CleanSlice/ranch` repository is proprietary to CleanSlice.
+`CleanSlice/ranch` repository is under the Apache License 2.0, apart from `ee/`.

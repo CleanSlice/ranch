@@ -1,0 +1,14 @@
+Ranch Enterprise Edition
+
+Copyright 2026 CleanSlice. All rights reserved.
+
+The files in this directory (`ee/`) and its subdirectories are not part of the
+Apache-2.0 licensed Ranch core, and the Apache License does not apply to them.
+
+No permission is granted to use, copy, modify, merge, publish, distribute,
+sublicense or sell these files, in source or in any other form, except under a
+separate written commercial agreement with CleanSlice.
+
+Everything in this repository outside `ee/` is licensed as the NOTICE file at
+the repository root says: the core under the Apache License, Version 2.0, and
+`cli/` under the MIT licence.

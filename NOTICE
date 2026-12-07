@@ -1,0 +1,10 @@
+Ranch
+Copyright 2026 CleanSlice
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE),
+with two exceptions that carry their own licence:
+
+  cli/  the `ranch` command, published to npm as @cleanslice/ranch,
+        under the MIT licence (see cli/LICENSE)
+  ee/   Ranch Enterprise Edition, under a commercial licence
+        (see ee/LICENSE)

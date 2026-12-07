@@ -145,6 +145,7 @@ The API is the only thing people and other systems talk to. It keeps agents, tem
 | `k8s/` | Kubernetes manifests: Argo CD apps, workflow templates, platform deployments |
 | `terraform/` | Hetzner Cloud infrastructure |
 | `extension/` | A Chrome extension that hands an agent your logged-in browser session |
+| `ee/` | Reserved for paid features, under their own licence; empty today |
 | `specs/` | The specification behind each feature |
 
 Code is organised in slices, following [CleanSlice](https://github.com/CleanSlice): each feature keeps its API, data and UI together.
@@ -177,6 +178,13 @@ The remaining steps (snapshots, platform services, DNS, secrets) are in [`docs/g
 
 ## License
 
-Proprietary to CleanSlice. No permission is granted to use, copy, modify or redistribute this code. The repository is public because npm refuses to verify build provenance for a package built from a private repository — readable is not the same as licensed.
+Ranch is open core. The core is licensed under the [Apache License 2.0](LICENSE): you may run it on your own infrastructure, change it and redistribute it, for any purpose, under the terms of that licence. Copyright 2026 CleanSlice; see [`NOTICE`](NOTICE).
 
-The one exception is `cli/`, published to npm as `@cleanslice/ranch` under the MIT licence. It carries its own [`LICENSE`](cli/LICENSE), and the bundle it publishes contains no platform code.
+Two folders carry their own licence:
+
+| Folder | Licence |
+|---|---|
+| `cli/` | MIT. The `ranch` command, published to npm as `@cleanslice/ranch`; see [`cli/LICENSE`](cli/LICENSE) |
+| `ee/` | Commercial. Reserved for paid features of Ranch and empty today; see [`ee/README.md`](ee/README.md) |
+
+The name Ranch and its logos are not licensed with the code: the Apache licence grants no trademark rights.

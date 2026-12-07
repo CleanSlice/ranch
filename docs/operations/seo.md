@@ -20,7 +20,9 @@ and the address alone could still be listed.
 
 Every install runs the same landing. Only one of them is the public site, and
 the others must not show up in search next to it. So indexing is off until an
-install is told its public address:
+install is told its public address. The decision and what it means for an
+install that is upgraded without the address are in the slice's ADR,
+`app/slices/seo/ADR.md`.
 
 | `siteUrl` | Public pages | `robots.txt` | `sitemap.xml` |
 |---|---|---|---|

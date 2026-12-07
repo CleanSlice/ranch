@@ -107,6 +107,11 @@ replaced. The tracker itself, time tracking, and the merge and rollout order are
 the team's delivery rules, which are not kept in this public repository: the
 project card at `.cursor/rules/project.mdc` says where a team member finds them.
 
+**No real names.** The repository is public and licensed for redistribution. A
+plan, a spec and the code they lead to name no client, partner, or real agent:
+they use the abstractions `CLAUDE.md` lists under Names. A plan that needs real
+data for a test says how it is converted first.
+
 **Surface marking is honest.** A ticket is `[ADMIN]`, `[APP]`, `[ADMIN][APP]`,
 or `[API]` according to what it actually changes. Repo tooling that changes no
 surface carries no surface prefix rather than a convenient one.

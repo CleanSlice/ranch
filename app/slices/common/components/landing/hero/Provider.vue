@@ -97,14 +97,14 @@ function scrollTo(id: string, event: MouseEvent) {
         </p>
 
         <div class="land-hero__cta land-enter" style="--enter-delay: 500ms">
-          <NuxtLink
+          <NuxtLinkLocale
             v-if="signedIn"
             to="/agents"
             class="land-btn land-btn--primary"
           >
             {{ $t('hero.cta_console') }}
             <Icon name="arrow-right" :size="16" class="land-arrow" />
-          </NuxtLink>
+          </NuxtLinkLocale>
           <!-- For a visitor the first action is the repository: a star is what
                the page is for (RANCH-14). A faint light sweeps the rim of the
                pill every few seconds, as it did on the button it replaces. -->

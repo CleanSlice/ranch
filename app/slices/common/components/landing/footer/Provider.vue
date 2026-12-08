@@ -9,14 +9,14 @@ const version = useRuntimeConfig().public.ranchVersion;
 <template>
   <footer class="land-footer">
     <div class="land-wrap land-footer__row">
-      <NuxtLink to="/" class="land-footer__brand" :aria-label="$t('app_name')">
+      <NuxtLinkLocale to="/" class="land-footer__brand" :aria-label="$t('app_name')">
         <LandingBrandLogo variant="full" :size="28" mono :label="null" />
-      </NuxtLink>
+      </NuxtLinkLocale>
       <nav class="land-footer__nav" :aria-label="$t('landing_nav.footer')">
-        <NuxtLink to="/install">{{ $t('landing_nav.install') }}</NuxtLink>
-        <NuxtLink to="/agents">{{ $t('nav.agents') }}</NuxtLink>
-        <NuxtLink to="/templates">{{ $t('nav.templates') }}</NuxtLink>
-        <NuxtLink v-if="!signedIn" to="/login">{{ $t('auth.sign_in') }}</NuxtLink>
+        <NuxtLinkLocale to="/install">{{ $t('landing_nav.install') }}</NuxtLinkLocale>
+        <NuxtLinkLocale to="/agents">{{ $t('nav.agents') }}</NuxtLinkLocale>
+        <NuxtLinkLocale to="/templates">{{ $t('nav.templates') }}</NuxtLinkLocale>
+        <NuxtLinkLocale v-if="!signedIn" to="/login">{{ $t('auth.sign_in') }}</NuxtLinkLocale>
       </nav>
       <div class="land-footer__meta">
         <span>{{ $t('footer.note', { year }) }}</span>

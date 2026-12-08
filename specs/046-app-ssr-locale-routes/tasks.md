@@ -85,18 +85,18 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 
 ### Tests for User Story 2
 
-- [ ] T021 [P] [US2] Write `scripts/route-check.test.ts` modelled on `scripts/locale-check.test.ts`: one positive and one negative fixture per rule R1–R4 of contracts/route-check.md, an allowlist entry with a reason that suppresses a finding, and a stale allowlist entry reported as `allowlist`.
+- [X] T021 [P] [US2] Write `scripts/route-check.test.ts` modelled on `scripts/locale-check.test.ts`: one positive and one negative fixture per rule R1–R4 of contracts/route-check.md, an allowlist entry with a reason that suppresses a finding, and a stale allowlist entry reported as `allowlist`.
 
 ### Implementation for User Story 2
 
-- [ ] T022 [US2] Implement `scripts/route-check.ts` per contracts/route-check.md (parse `.vue` with `@vue/compiler-sfc`/`@vue/compiler-dom` like `scripts/locale-check.ts`; exclude generated SDK, tests and `server/`), create `scripts/route-check.allow.json` (`[]`), and add `"route:check": "bun scripts/route-check.ts"` to the root `package.json`. Makes T021 pass; run it to list the work for T023–T026.
-- [ ] T023 [P] [US2] Route the console links through the locale helpers (`useLocalePath()` around `navigateTo`/`router.push`/`router.replace` targets, `<NuxtLinkLocale>` for literal `to`): `app/slices/agent/components/agent/workspace/Provider.vue`, `app/slices/agent/components/agent/workspace/Rail.vue`, `app/slices/agent/composables/useAgentGone.ts`, `app/slices/agent/composables/useAgentPanelView.ts`, `app/slices/agent/pages/agents/create.vue`, `app/slices/agent/pages/agents/index.vue`, `app/slices/bridle/components/bridle/chat/Input.vue`, `app/slices/chat/pages/chats/[id].vue`, `app/slices/chat/pages/chats/index.vue`.
-- [ ] T024 [P] [US2] Same for `app/slices/profile/components/profile/Session.vue`, `app/slices/profile/components/profile/stats/Empty.vue`, `app/slices/profile/components/profile/stats/OpenQuestions.vue`, `app/slices/profile/components/profile/stats/Provider.vue`, `app/slices/profile/pages/profile.vue`, `app/slices/setup/api/plugins/api.ts`, `app/slices/setup/error/domain/error.service.ts`.
-- [ ] T025 [P] [US2] Same for the landing and the layouts: `app/slices/common/components/landing/cta/Provider.vue`, `app/slices/common/components/landing/footer/Provider.vue`, `app/slices/common/components/landing/hero/Command.vue`, `app/slices/common/components/landing/hero/Provider.vue`, `app/slices/common/layouts/default.vue`, `app/slices/common/layouts/landing.vue`; in-page fragment links (`/#section`) become `{ path: localePath('/'), hash: '#section' }`.
-- [ ] T026 [US2] Rework both language switchers to change the address (FR-008) and route the header's own links: `app/slices/common/components/landing/header/Provider.vue` (both menus, plus its internal links) and `app/slices/common/components/layout/Provider.vue` navigate to `useSwitchLocalePath()(code)` keeping query and hash, then `setLocale(code)` to write the cookie; update the comment in the layout that says the browser language decides the first render.
-- [ ] T027 [US2] Run `bun run route:check` until clean; every remaining entry in `scripts/route-check.allow.json` carries a reason.
-- [ ] T028 [US2] Add a `route:check` step next to `locale:check` in `.github/workflows/ci.yaml` and `.github/workflows/build-images.yaml`.
-- [ ] T029 [US2] Checkpoint: `bun test scripts/route-check.test.ts`, `bun run route:check`, `cd app && npx nuxt typecheck`; quickstart steps 5.1–5.2 in Playwright at 390 px and 1440 px.
+- [X] T022 [US2] Implement `scripts/route-check.ts` per contracts/route-check.md (parse `.vue` with `@vue/compiler-sfc`/`@vue/compiler-dom` like `scripts/locale-check.ts`; exclude generated SDK, tests and `server/`), create `scripts/route-check.allow.json` (`[]`), and add `"route:check": "bun scripts/route-check.ts"` to the root `package.json`. Makes T021 pass; run it to list the work for T023–T026.
+- [X] T023 [P] [US2] Route the console links through the locale helpers (`useLocalePath()` around `navigateTo`/`router.push`/`router.replace` targets, `<NuxtLinkLocale>` for literal `to`): `app/slices/agent/components/agent/workspace/Provider.vue`, `app/slices/agent/components/agent/workspace/Rail.vue`, `app/slices/agent/composables/useAgentGone.ts`, `app/slices/agent/composables/useAgentPanelView.ts`, `app/slices/agent/pages/agents/create.vue`, `app/slices/agent/pages/agents/index.vue`, `app/slices/bridle/components/bridle/chat/Input.vue`, `app/slices/chat/pages/chats/[id].vue`, `app/slices/chat/pages/chats/index.vue`.
+- [X] T024 [P] [US2] Same for `app/slices/profile/components/profile/Session.vue`, `app/slices/profile/components/profile/stats/Empty.vue`, `app/slices/profile/components/profile/stats/OpenQuestions.vue`, `app/slices/profile/components/profile/stats/Provider.vue`, `app/slices/profile/pages/profile.vue`, `app/slices/setup/api/plugins/api.ts`, `app/slices/setup/error/domain/error.service.ts`.
+- [X] T025 [P] [US2] Same for the landing and the layouts: `app/slices/common/components/landing/cta/Provider.vue`, `app/slices/common/components/landing/footer/Provider.vue`, `app/slices/common/components/landing/hero/Command.vue`, `app/slices/common/components/landing/hero/Provider.vue`, `app/slices/common/layouts/default.vue`, `app/slices/common/layouts/landing.vue`; in-page fragment links (`/#section`) become `{ path: localePath('/'), hash: '#section' }`.
+- [X] T026 [US2] Rework both language switchers to change the address (FR-008) and route the header's own links: `app/slices/common/components/landing/header/Provider.vue` (both menus, plus its internal links) and `app/slices/common/components/layout/Provider.vue` navigate to `useSwitchLocalePath()(code)` keeping query and hash, then `setLocale(code)` to write the cookie; update the comment in the layout that says the browser language decides the first render.
+- [X] T027 [US2] Run `bun run route:check` until clean; every remaining entry in `scripts/route-check.allow.json` carries a reason.
+- [X] T028 [US2] Add a `route:check` step next to `locale:check` in `.github/workflows/ci.yaml` and `.github/workflows/build-images.yaml`.
+- [X] T029 [US2] Checkpoint: `bun test scripts/route-check.test.ts`, `bun run route:check`, `cd app && npx nuxt typecheck`; quickstart steps 5.1–5.2 in Playwright at 390 px and 1440 px.
 
 **Checkpoint**: language follows the address everywhere in the console.
 
@@ -108,7 +108,7 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 
 **Independent Test**: quickstart step 4.
 
-- [ ] T030 [US3] Run quickstart step 4 against a build and compare with T002's baseline; for any row that differs from contracts/addresses.md, add the case to `app/slices/setup/i18n/domain/address.test.ts` first, then fix `app/slices/setup/i18n/domain/address.ts` or `app/slices/setup/i18n/server/middleware/address.ts`.
+- [X] T030 [US3] Run quickstart step 4 against a build and compare with T002's baseline; for any row that differs from contracts/addresses.md, add the case to `app/slices/setup/i18n/domain/address.test.ts` first, then fix `app/slices/setup/i18n/domain/address.ts` or `app/slices/setup/i18n/server/middleware/address.ts`.
 - [X] T031 [US3] Run quickstart step 3 (root): if the second and third requests answer `200` (detection in the browser only), apply research R2's fallback: decide the root in `app/slices/setup/i18n/server/middleware/address.ts` with a pure `rootLanguage(cookie, acceptLanguage)` in `app/slices/setup/i18n/domain/address.ts`, tested in `address.test.ts`, and set `detectBrowserLanguage.redirectOn` so the module does not decide again.
 - [ ] T032 [US3] Confirm the 404 page renders in Russian for `/ru/no-such-page` and in English for `/de/install` (T011) at 390 px and 1440 px.
 
@@ -122,12 +122,12 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 
 **Independent Test**: T002's baseline list answers the same; quickstart steps 5.3 and 5.5.
 
-- [ ] T033 [P] [US4] Write `app/slices/user/auth/domain/sessionRoutes.test.ts` (extend if present): `restoresSession('/share')` and `restoresSession('/ru/share')` are false; `/agents`, `/ru/agents`, `/` are true.
-- [ ] T034 [US4] In `app/slices/user/auth/domain/sessionRoutes.ts`, decide by the manifest's `access === 'visitor'` after `stripLocale` (research R9). Makes T033 pass. Update its comment.
-- [ ] T035 [US4] In `app/slices/user/auth/middleware/auth.global.ts`, replace `PROTECTED_PREFIXES`/`AUTH_PAGES` with the manifest's `access` after `stripLocale`; redirect a signed-out person to `localePath('/login')` with `redirect: to.fullPath`, and a signed-in person on a sign-in page to `localePath('/agents')`.
-- [ ] T036 [P] [US4] In `app/slices/user/auth/components/auth/login/Provider.vue`, `app/slices/user/auth/components/auth/register/Provider.vue`, `app/slices/user/auth/components/auth/common/Form.vue` and `app/slices/user/auth/layouts/auth.vue`: the return address keeps today's rule (starts with `/`, not `//`) and is used as it came; every other target through `localePath`; the registration-flag fetch becomes `{ server: false }` (research R7); audit for browser-only code as in T019.
-- [ ] T037 [US4] In `app/slices/user/auth/plugins/accountScope.client.ts` and `app/slices/user/auth/plugins/auth.ts`: any path comparison goes through `stripLocale` (`auth.ts` reads `window.location.pathname` for `restoresSession`).
-- [ ] T038 [US4] Checkpoint: `cd app && bun test slices/user/auth`; re-run T002's list on a build: every address of today answers 200 as before (SC-003); quickstart steps 5.3 and 5.5 in Playwright.
+- [X] T033 [P] [US4] Write `app/slices/user/auth/domain/sessionRoutes.test.ts` (extend if present): `restoresSession('/share')` and `restoresSession('/ru/share')` are false; `/agents`, `/ru/agents`, `/` are true.
+- [X] T034 [US4] In `app/slices/user/auth/domain/sessionRoutes.ts`, decide by the manifest's `access === 'visitor'` after `stripLocale` (research R9). Makes T033 pass. Update its comment.
+- [X] T035 [US4] In `app/slices/user/auth/middleware/auth.global.ts`, replace `PROTECTED_PREFIXES`/`AUTH_PAGES` with the manifest's `access` after `stripLocale`; redirect a signed-out person to `localePath('/login')` with `redirect: to.fullPath`, and a signed-in person on a sign-in page to `localePath('/agents')`.
+- [X] T036 [P] [US4] In `app/slices/user/auth/components/auth/login/Provider.vue`, `app/slices/user/auth/components/auth/register/Provider.vue`, `app/slices/user/auth/components/auth/common/Form.vue` and `app/slices/user/auth/layouts/auth.vue`: the return address keeps today's rule (starts with `/`, not `//`) and is used as it came; every other target through `localePath`; the registration-flag fetch becomes `{ server: false }` (research R7); audit for browser-only code as in T019.
+- [X] T037 [US4] In `app/slices/user/auth/plugins/accountScope.client.ts` and `app/slices/user/auth/plugins/auth.ts`: any path comparison goes through `stripLocale` (`auth.ts` reads `window.location.pathname` for `restoresSession`).
+- [X] T038 [US4] Checkpoint: `cd app && bun test slices/user/auth`; re-run T002's list on a build: every address of today answers 200 as before (SC-003); quickstart steps 5.3 and 5.5 in Playwright.
 
 **Checkpoint**: nothing that worked before the change stops working.
 
@@ -139,7 +139,7 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 
 **Independent Test**: quickstart steps 5.4, 5.6 and 6.
 
-- [ ] T039 [US5] Confirm on a build that `/agents`, `/ru/agents`, `/chats/<id>`, `/ru/chats/<id>`, `/profile`, `/share`, `/ru/share` are served as client-rendered shells (no page markup from the server, `routeRules` from T010 applied to both prefixes), with the `seo` head (`noindex`, title) in the right language.
+- [X] T039 [US5] Confirm on a build that `/agents`, `/ru/agents`, `/chats/<id>`, `/ru/chats/<id>`, `/profile`, `/share`, `/ru/share` are served as client-rendered shells (no page markup from the server, `routeRules` from T010 applied to both prefixes), with the `seo` head (`noindex`, title) in the right language.
 - [ ] T040 [US5] Quickstart step 5.4: sign in, open an agent and a chat, share it, refresh on `/ru/chats/<id>`: same chat, signed in, Russian, no flash of the sign-in view; at 390 px and 1440 px.
 - [ ] T041 [US5] Quickstart step 6: signed in, save the page source of `/`, `/ru`, `/install`, `/login` and search for the account's name, e-mail and an agent's name: no match (FR-003, SC-010). Check the Pinia payload in the source as well.
 

@@ -21,7 +21,8 @@ if (!authStore.isAuthenticated) {
     server: false,
   });
 }
-const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
+const localePath = useLocalePath();
+const startRoute = computed(() => localePath(registrationEnabled.value ? '/register' : '/login'));
 </script>
 
 <template>
@@ -67,17 +68,17 @@ const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/l
       <h2 class="land-h2 land-cta__title land-reveal--blur" data-reveal style="--reveal-delay: 80ms">{{ $t('final.title') }}</h2>
       <p class="land-lede land-cta__lede" data-reveal style="--reveal-delay: 160ms">{{ $t('final.lede') }}</p>
       <div class="land-cta__actions" data-reveal style="--reveal-delay: 240ms">
-        <NuxtLink v-if="signedIn" to="/agents" class="land-btn land-btn--accent land-cta__btn">
+        <NuxtLinkLocale v-if="signedIn" to="/agents" class="land-btn land-btn--accent land-cta__btn">
           {{ $t('final.cta_console') }}
           <Icon name="arrow-right" :size="18" class="land-arrow" />
-        </NuxtLink>
+        </NuxtLinkLocale>
         <ShimmerButton v-else :as="NuxtLink" :to="startRoute" class="land-btn land-btn--accent land-cta__btn" background="var(--land-orange)" shimmer-color="rgba(255, 255, 255, 0.45)">
           {{ $t('final.cta_start') }}
           <Icon name="arrow-right" :size="18" class="land-arrow" />
         </ShimmerButton>
-        <NuxtLink to="/agents" class="land-btn land-btn--ghost land-cta__btn">
+        <NuxtLinkLocale to="/agents" class="land-btn land-btn--ghost land-cta__btn">
           {{ $t('final.cta_agents') }}
-        </NuxtLink>
+        </NuxtLinkLocale>
       </div>
     </div>
   </section>

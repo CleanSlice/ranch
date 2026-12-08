@@ -79,25 +79,31 @@ curl -s https://<site>/login | grep -o '<meta name="robots"[^>]*>'
 
 ## Why the server writes the head
 
-The console is an SPA: the HTML the server sends has no content, and the page
-is drawn by JavaScript. Search engines run it; the crawlers that build a link
-preview in a messenger do not. So the title, the description, the preview and
-the structured data are written by the server into that HTML, by a Nitro
-plugin on the `render:html` hook (`app/slices/seo/server/plugins/seoHead.ts`).
+The public pages (the landing, the install guide) and the sign-in pages are
+rendered on the server (RANCH-46): a crawler that runs no JavaScript, a
+messenger building a link preview included, reads their text. The console
+behind the sign-in and the share page are still drawn in the browser; their
+HTML has no content. Which page renders where is the route manifest
+(`app/slices/setup/i18n/domain/routes.ts`, ADR in `app/slices/setup/i18n/ADR.md`).
+
+Either way the title, the description, the canonical, the language versions,
+the preview and the structured data are written by one Nitro plugin on the
+`render:html` hook (`app/slices/seo/server/plugins/seoHead.ts`), the only
+writer of those tags. It writes `<html lang>` and the title only where the page
+has none yet, so a server-rendered page never carries two.
 
 It is written on each request and not prerendered at build time. The same HTML
 carries the settings the app reads at run time (the API address, the
 error-tracking destination), and a page baked at build would freeze them for
-the two public pages.
+the public pages.
 
-The server writes English, whatever the visitor's language: the page has one
-address for both languages, and a crawler sends none. Once the app is up, the
-tab title and `<html lang>` follow the visitor
-(`app/slices/seo/plugins/seoTitle.ts`). The rest of the head is left as the
-server wrote it.
-
-The body of the public pages is still drawn in the browser. A crawler that
-runs no JavaScript reads the head and nothing else.
+The head is in the language of the address: English without a prefix
+(`/install`), Russian under `/ru` (`/ru/install`). Each public page names
+itself as canonical and lists its versions with `hreflang` (`en`, `ru`, and
+`x-default` for English); the sitemap lists every page in every language with
+the same alternates. In the browser, the tab title and `<html lang>` follow the
+language as the person moves and switches
+(`app/slices/seo/plugins/seoTitle.client.ts`).
 
 ## Adding a public page
 
@@ -107,6 +113,9 @@ runs no JavaScript reads the head and nothing else.
    to 160; the slice's test fails outside those lengths.
 3. Do not call `useHead` for the title or the description in the page: there
    would be two of each.
+4. Give the page `render: 'server'` in the route manifest
+   (`app/slices/setup/i18n/domain/routes.ts`); `routes.test.ts` fails for a
+   public page that is not rendered on the server.
 
 ## Images
 

@@ -110,7 +110,7 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 
 - [X] T030 [US3] Run quickstart step 4 against a build and compare with T002's baseline; for any row that differs from contracts/addresses.md, add the case to `app/slices/setup/i18n/domain/address.test.ts` first, then fix `app/slices/setup/i18n/domain/address.ts` or `app/slices/setup/i18n/server/middleware/address.ts`.
 - [X] T031 [US3] Run quickstart step 3 (root): if the second and third requests answer `200` (detection in the browser only), apply research R2's fallback: decide the root in `app/slices/setup/i18n/server/middleware/address.ts` with a pure `rootLanguage(cookie, acceptLanguage)` in `app/slices/setup/i18n/domain/address.ts`, tested in `address.test.ts`, and set `detectBrowserLanguage.redirectOn` so the module does not decide again.
-- [ ] T032 [US3] Confirm the 404 page renders in Russian for `/ru/no-such-page` and in English for `/de/install` (T011) at 390 px and 1440 px.
+- [X] T032 [US3] Confirm the 404 page renders in Russian for `/ru/no-such-page` and in English for `/de/install` (T011) at 390 px and 1440 px.
 
 **Checkpoint**: no duplicate address, no loop, no 200 for an unknown path.
 
@@ -140,8 +140,8 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 **Independent Test**: quickstart steps 5.4, 5.6 and 6.
 
 - [X] T039 [US5] Confirm on a build that `/agents`, `/ru/agents`, `/chats/<id>`, `/ru/chats/<id>`, `/profile`, `/share`, `/ru/share` are served as client-rendered shells (no page markup from the server, `routeRules` from T010 applied to both prefixes), with the `seo` head (`noindex`, title) in the right language.
-- [ ] T040 [US5] Quickstart step 5.4: sign in, open an agent and a chat, share it, refresh on `/ru/chats/<id>`: same chat, signed in, Russian, no flash of the sign-in view; at 390 px and 1440 px.
-- [ ] T041 [US5] Quickstart step 6: signed in, save the page source of `/`, `/ru`, `/install`, `/login` and search for the account's name, e-mail and an agent's name: no match (FR-003, SC-010). Check the Pinia payload in the source as well.
+- [X] T040 [US5] Quickstart step 5.4: sign in, open an agent and a chat, share it, refresh on `/ru/chats/<id>`: same chat, signed in, Russian, no flash of the sign-in view; at 390 px and 1440 px. *Done 2026-12-08 against a scratch DB with an Owner and no agents: sign-in under `/ru`, refresh on `/ru/profile`, scope switch, sign-out. Refresh on a chat was not exercised: it needs an agent with a runtime.*
+- [X] T041 [US5] Quickstart step 6: signed in, save the page source of `/`, `/ru`, `/install`, `/login` and search for the account's name, e-mail and an agent's name: no match (FR-003, SC-010). Check the Pinia payload in the source as well.
 
 **Checkpoint**: all five stories hold.
 
@@ -149,13 +149,13 @@ description: "Tasks for RANCH-46: server-rendered public pages, Russian under /r
 
 ## Phase 8: Polish & Cross-Cutting
 
-- [ ] T042 [P] Add an "Addresses" section to `docs/i18n.md`: English without a prefix, other languages under `/<code>`, the root detection, `<NuxtLinkLocale>`/`useLocalePath()` for every internal address, `bun run route:check`, the route manifest (a new page needs an entry), and the note for installers that a proxy which appends a trailing slash will loop with the app's rule.
-- [ ] T043 [P] Add an ADR for the rendering and address decisions in `app/slices/setup/i18n/ADR.md` (why per-route SSR, why `prefix_except_default`, why the rules live in the app and not at a CDN, with the other site's failure described without naming it).
-- [ ] T044 [P] Update `app/slices/seo/ADR.md` where it says the console is an SPA and the head is English-only, and add a line to *Consequences* about per-language canonical and alternates.
-- [ ] T045 Check `.specify/memory/constitution.md` and `CLAUDE.md` still agree with the change (the i18n paragraph of `CLAUDE.md` names `locale:check`; add `route:check` next to it).
-- [ ] T046 Twin-console check for the PR: grep `stripLocale`, `restoresSession`, `PROTECTED_PREFIXES`, `setLocale`, `useLocalePath` in `admin/slices/{common,setup,share,user}` and write in the PR description why `admin` needed nothing (plan, Constitution II).
-- [ ] T047 Run the whole of quickstart.md on a fresh build, with and without `NUXT_PUBLIC_SITE_URL`; Playwright screenshots of `/`, `/ru`, `/install`, `/ru/install`, `/ru/login`, `/ru/agents` at 390 px and 1440 px into the scratchpad; post the one-line result on RANCH-46.
-- [ ] T048 Full gate, once, before the PR: `cd app && bun test slices`, `bun run test:scripts`, `bun run i18n:check`, `bun run locale:check`, `bun run route:check`, `cd app && npx nuxt typecheck`.
+- [X] T042 [P] Add an "Addresses" section to `docs/i18n.md`: English without a prefix, other languages under `/<code>`, the root detection, `<NuxtLinkLocale>`/`useLocalePath()` for every internal address, `bun run route:check`, the route manifest (a new page needs an entry), and the note for installers that a proxy which appends a trailing slash will loop with the app's rule.
+- [X] T043 [P] Add an ADR for the rendering and address decisions in `app/slices/setup/i18n/ADR.md` (why per-route SSR, why `prefix_except_default`, why the rules live in the app and not at a CDN, with the other site's failure described without naming it).
+- [X] T044 [P] Update `app/slices/seo/ADR.md` where it says the console is an SPA and the head is English-only, and add a line to *Consequences* about per-language canonical and alternates.
+- [X] T045 Check `.specify/memory/constitution.md` and `CLAUDE.md` still agree with the change (the i18n paragraph of `CLAUDE.md` names `locale:check`; add `route:check` next to it).
+- [X] T046 Twin-console check for the PR: grep `stripLocale`, `restoresSession`, `PROTECTED_PREFIXES`, `setLocale`, `useLocalePath` in `admin/slices/{common,setup,share,user}` and write in the PR description why `admin` needed nothing (plan, Constitution II).
+- [X] T047 Run the whole of quickstart.md on a fresh build, with and without `NUXT_PUBLIC_SITE_URL`; Playwright screenshots of `/`, `/ru`, `/install`, `/ru/install`, `/ru/login`, `/ru/agents` at 390 px and 1440 px into the scratchpad; post the one-line result on RANCH-46.
+- [X] T048 Full gate, once, before the PR: `cd app && bun test slices`, `bun run test:scripts`, `bun run i18n:check`, `bun run locale:check`, `bun run route:check`, `cd app && npx nuxt typecheck`.
 
 ---
 

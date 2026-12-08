@@ -1,14 +1,9 @@
 <script setup lang="ts">
 import { DOCS_URL, repoLink } from '#common/utils/githubStars';
 import { sectionAtLine } from '#common/utils/landingSection';
-import { stripLocale } from '#locale/domain';
-const localePath = useLocalePath();
 
 const route = useRoute();
 const authStore = useAuthStore();
-// Signed-out on the server and in the first browser render, so the two agree
-// (RANCH-46): `useSignedInView`.
-const signedIn = useSignedInView();
 const { locale, locales, setLocale } = useI18n();
 
 /**
@@ -30,7 +25,7 @@ const activeSection = ref<string | null>(null);
 // The sections live on the landing page; from any other page (/install)
 // their links lead back to it instead of to a hash that is not there.
 function sectionHref(id: string) {
-  return stripLocale(route.path).path === '/' ? `#${id}` : `${localePath('/')}#${id}`;
+  return route.path === '/' ? `#${id}` : `/#${id}`;
 }
 
 function onSectionClick(id: string, event: MouseEvent) {
@@ -40,7 +35,7 @@ function onSectionClick(id: string, event: MouseEvent) {
     // scrolls to the section once the page is there.
     event.preventDefault();
     menuOpen.value = false;
-    navigateTo({ path: localePath('/'), hash: `#${id}` });
+    navigateTo({ path: '/', hash: `#${id}` });
     return;
   }
   event.preventDefault();
@@ -88,7 +83,7 @@ function readSection() {
 async function onLogout() {
   menuOpen.value = false;
   authStore.logout();
-  await navigateTo(localePath('/'));
+  await navigateTo('/');
 }
 
 // Close on navigation, Escape, and click outside.
@@ -141,7 +136,7 @@ onBeforeUnmount(() => {
   <header class="land-header" :class="{ 'is-scrolled': scrolled }">
     <div class="land-header__row land-wrap">
       <!-- Brand -->
-      <NuxtLinkLocale
+      <NuxtLink
         to="/"
         class="land-header__brand land-glass land-enter land-enter--down"
         :aria-label="$t('app_name')"
@@ -151,7 +146,7 @@ onBeforeUnmount(() => {
         <span class="land-header__brand-word">
           <LandingBrandLogo variant="wordmark" :size="12" :label="null" />
         </span>
-      </NuxtLinkLocale>
+      </NuxtLink>
 
       <!-- Desktop: section pill -->
       <nav
@@ -169,15 +164,15 @@ onBeforeUnmount(() => {
         >
           {{ $t(item.key) }}
         </a>
-        <NuxtLinkLocale to="/install" class="land-header__link" active-class="is-active">
+        <NuxtLink to="/install" class="land-header__link" active-class="is-active">
           {{ $t('landing_nav.install') }}
-        </NuxtLinkLocale>
+        </NuxtLink>
         <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__link">
           {{ $t('landing_nav.docs') }}
         </a>
-        <NuxtLinkLocale to="/agents" class="land-header__link">
+        <NuxtLink to="/agents" class="land-header__link">
           {{ $t('nav.agents') }}
-        </NuxtLinkLocale>
+        </NuxtLink>
       </nav>
 
       <!-- Desktop: actions -->
@@ -203,7 +198,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <template v-if="signedIn">
+        <template v-if="authStore.isAuthenticated">
           <button
             type="button"
             class="land-header__link land-header__link--solo land-glass"
@@ -211,14 +206,14 @@ onBeforeUnmount(() => {
           >
             {{ $t('auth.sign_out') }}
           </button>
-          <NuxtLinkLocale to="/agents" class="land-btn land-btn--primary land-header__cta">
+          <NuxtLink to="/agents" class="land-btn land-btn--primary land-header__cta">
             {{ $t('landing_nav.open_console') }}
-          </NuxtLinkLocale>
+          </NuxtLink>
         </template>
         <template v-else>
-          <NuxtLinkLocale to="/login" class="land-header__link land-header__link--solo land-glass">
+          <NuxtLink to="/login" class="land-header__link land-header__link--solo land-glass">
             {{ $t('auth.sign_in') }}
-          </NuxtLinkLocale>
+          </NuxtLink>
           <a
             :href="repoLink('header')"
             target="_blank"
@@ -264,15 +259,15 @@ onBeforeUnmount(() => {
           >
             {{ $t(item.key) }}
           </a>
-          <NuxtLinkLocale to="/install" class="land-header__menu-link">
+          <NuxtLink to="/install" class="land-header__menu-link">
             {{ $t('landing_nav.install') }}
-          </NuxtLinkLocale>
+          </NuxtLink>
           <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__menu-link">
             {{ $t('landing_nav.docs') }}
           </a>
-          <NuxtLinkLocale to="/agents" class="land-header__menu-link">
+          <NuxtLink to="/agents" class="land-header__menu-link">
             {{ $t('nav.agents') }}
-          </NuxtLinkLocale>
+          </NuxtLink>
         </nav>
         <div class="land-header__menu-foot">
           <div class="land-header__locale" role="group" :aria-label="$t('locale.label')">
@@ -288,18 +283,18 @@ onBeforeUnmount(() => {
               {{ option.code.toUpperCase() }}
             </button>
           </div>
-          <template v-if="signedIn">
+          <template v-if="authStore.isAuthenticated">
             <button type="button" class="land-btn land-btn--ghost" @click="onLogout">
               {{ $t('auth.sign_out') }}
             </button>
-            <NuxtLinkLocale to="/agents" class="land-btn land-btn--primary">
+            <NuxtLink to="/agents" class="land-btn land-btn--primary">
               {{ $t('landing_nav.open_console') }}
-            </NuxtLinkLocale>
+            </NuxtLink>
           </template>
           <template v-else>
-            <NuxtLinkLocale to="/login" class="land-btn land-btn--ghost">
+            <NuxtLink to="/login" class="land-btn land-btn--ghost">
               {{ $t('auth.sign_in') }}
-            </NuxtLinkLocale>
+            </NuxtLink>
             <a :href="repoLink('menu')" target="_blank" rel="noopener" class="land-btn land-btn--primary">
               <Icon name="github" :size="16" />
               {{ $t('landing_nav.github') }}

@@ -55,9 +55,6 @@ Dates, numbers and name order go through the console's format module
 `Intl.*` in a component: admin is English whatever the browser says, app follows
 its active language. Logs and anything else the server sent are shown as
 received, never translated or reformatted. `bun run locale:check` enforces it.
-The language is in the address (`/ru/…`, English without a prefix): every
-internal link goes through `NuxtLinkLocale` or `useLocalePath()`, and
-`bun run route:check` enforces it (`docs/i18n.md`, *Addresses*).
 
 **Client state (`admin` + `app`):** read `docs/state.md` before adding a store,
 a fetch or a live feed. An entity lives once in its Pinia store: fetches upsert,

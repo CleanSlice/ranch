@@ -3,15 +3,15 @@
     <LandingHeroAtmosphere />
 
     <header class="gate__bar land-wrap">
-      <NuxtLinkLocale
+      <NuxtLink
         to="/"
         class="gate__brand land-glass land-enter land-enter--down"
         :aria-label="$t('app_name')"
         style="--enter-dur: 650ms"
       >
         <LandingBrandLogo variant="full" :size="30" :label="null" />
-      </NuxtLinkLocale>
-      <NuxtLinkLocale
+      </NuxtLink>
+      <NuxtLink
         to="/"
         class="gate__back land-glass land-enter land-enter--down"
         style="--enter-dur: 650ms; --enter-delay: 60ms"
@@ -19,7 +19,7 @@
       >
         <Icon name="arrow-left" :size="14" />
         <span class="gate__back-text">{{ $t('gate.back') }}</span>
-      </NuxtLinkLocale>
+      </NuxtLink>
     </header>
 
     <main class="gate__grid land-wrap">
@@ -52,12 +52,12 @@
           </div>
 
           <nav class="gate__switch" :aria-label="$t('gate.switch_label')">
-            <NuxtLinkLocale to="/login" class="gate__switch-item" :class="{ 'is-active': !isRegister }">
+            <NuxtLink to="/login" class="gate__switch-item" :class="{ 'is-active': !isRegister }">
               {{ $t('account.sign_in') }}
-            </NuxtLinkLocale>
-            <NuxtLinkLocale to="/register" class="gate__switch-item" :class="{ 'is-active': isRegister }">
+            </NuxtLink>
+            <NuxtLink to="/register" class="gate__switch-item" :class="{ 'is-active': isRegister }">
               {{ $t('account.create_account') }}
-            </NuxtLinkLocale>
+            </NuxtLink>
           </nav>
 
           <slot />
@@ -73,12 +73,11 @@
 
 <script setup lang="ts">
 import { provideGateStage } from '#auth/composables/useGateStage';
-import { stripLocale } from '#locale/domain';
 
 useLandingChrome();
 
 const route = useRoute();
-const isRegister = computed(() => stripLocale(route.path).path.startsWith('/register'));
+const isRegister = computed(() => route.path.startsWith('/register'));
 const year = new Date().getFullYear();
 
 // The route visualization follows the form (see useGateStage).

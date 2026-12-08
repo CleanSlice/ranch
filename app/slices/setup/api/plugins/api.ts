@@ -1,5 +1,4 @@
 import type { InternalAxiosRequestConfig } from 'axios';
-import { stripLocale } from '../../i18n/domain/address';
 import { client } from '../data/repositories/api/client.gen';
 import { RANCH_CONSOLE, RANCH_CONSOLE_HEADER } from '../console';
 
@@ -67,14 +66,6 @@ export default defineNuxtPlugin({
       ],
     });
 
-    // The interceptors belong to the browser (RANCH-46). Since the public
-    // pages render on the server, this plugin also runs there, once per
-    // request, while `client.instance` is one object for the whole server
-    // process: interceptors added there would pile up with every page view
-    // and read a store outside any request. The server-rendered pages ask the
-    // API nothing, so the server needs none.
-    if (!import.meta.client) return;
-
     const nuxtApp = useNuxtApp();
 
     // Request: attach the in-memory bearer on every attempt, so a retried
@@ -114,10 +105,9 @@ export default defineNuxtPlugin({
         // consult it two lines below. Both spellings are matched: Nuxt's
         // `trailingSlash` config (and a link pasted as `/share/?token=…`)
         // decides which one the router reports, and a visitor must not be
-        // redirected to /login because of a slash. In every language: the
-        // Russian share page is `/ru/share` (RANCH-46).
+        // redirected to /login because of a slash.
         const onSharePage = () => {
-          const { path } = stripLocale(nuxtApp.$router.currentRoute.value.path);
+          const path = nuxtApp.$router.currentRoute.value.path;
           return path === '/share' || path === '/share/';
         };
         if (
@@ -151,9 +141,8 @@ export default defineNuxtPlugin({
         if (!useAuthStore().user) return Promise.reject(error);
         await nuxtApp.runWithContext(() => {
           void useAuthStore().logout();
-          const { path } = stripLocale(nuxtApp.$router.currentRoute.value.path);
-          if (path !== '/login') {
-            return navigateTo(useLocalePath()('/login'));
+          if (nuxtApp.$router.currentRoute.value.path !== '/login') {
+            return navigateTo('/login');
           }
         });
         return Promise.reject(error);

@@ -1,7 +1,5 @@
 <script setup lang="ts">
-// Signed-out on the server and in the first browser render, so the two agree
-// (RANCH-46): `useSignedInView`.
-const signedIn = useSignedInView();
+const authStore = useAuthStore();
 const year = new Date().getFullYear();
 const version = useRuntimeConfig().public.ranchVersion;
 </script>
@@ -9,14 +7,14 @@ const version = useRuntimeConfig().public.ranchVersion;
 <template>
   <footer class="land-footer">
     <div class="land-wrap land-footer__row">
-      <NuxtLinkLocale to="/" class="land-footer__brand" :aria-label="$t('app_name')">
+      <NuxtLink to="/" class="land-footer__brand" :aria-label="$t('app_name')">
         <LandingBrandLogo variant="full" :size="28" mono :label="null" />
-      </NuxtLinkLocale>
+      </NuxtLink>
       <nav class="land-footer__nav" :aria-label="$t('landing_nav.footer')">
-        <NuxtLinkLocale to="/install">{{ $t('landing_nav.install') }}</NuxtLinkLocale>
-        <NuxtLinkLocale to="/agents">{{ $t('nav.agents') }}</NuxtLinkLocale>
-        <NuxtLinkLocale to="/templates">{{ $t('nav.templates') }}</NuxtLinkLocale>
-        <NuxtLinkLocale v-if="!signedIn" to="/login">{{ $t('auth.sign_in') }}</NuxtLinkLocale>
+        <NuxtLink to="/install">{{ $t('landing_nav.install') }}</NuxtLink>
+        <NuxtLink to="/agents">{{ $t('nav.agents') }}</NuxtLink>
+        <NuxtLink to="/templates">{{ $t('nav.templates') }}</NuxtLink>
+        <NuxtLink v-if="!authStore.isAuthenticated" to="/login">{{ $t('auth.sign_in') }}</NuxtLink>
       </nav>
       <div class="land-footer__meta">
         <span>{{ $t('footer.note', { year }) }}</span>

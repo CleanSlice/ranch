@@ -23,19 +23,3 @@ export const LOCALES = [
 
 /** The locale translations are written in; every other locale is derived from it. */
 export const SOURCE_LOCALE = 'en';
-
-export type LanguageCode = (typeof LOCALES)[number]['code'];
-
-/** Every shipped language, the source one first. */
-export const LANGUAGE_CODES: readonly LanguageCode[] = LOCALES.map((l) => l.code);
-
-/**
- * Where a language lives in the address (RANCH-46). The source language is
- * the default and has no prefix, so every address that existed before the
- * console had prefixes stays its English address; every other language lives
- * under its code: `/ru/install`. The same scheme as the team's other public
- * site, `prefix_except_default` in `@nuxtjs/i18n` terms.
- */
-export function localePrefix(code: LanguageCode): string {
-  return code === SOURCE_LOCALE ? '' : `/${code}`;
-}

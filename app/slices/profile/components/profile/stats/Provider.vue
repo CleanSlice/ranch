@@ -231,10 +231,10 @@ const PLACEHOLDERS: Record<StatsScope, readonly { block: string; height: number 
           </div>
           <h2 class="stats-empty__title">{{ $t('stats.installation.forbidden_title') }}</h2>
           <p class="stats-empty__text">{{ $t('stats.installation.forbidden_text') }}</p>
-          <NuxtLinkLocale :to="mineLocation" class="stats-go" data-stats-to-mine>
+          <NuxtLink :to="mineLocation" class="stats-go" data-stats-to-mine>
             <Icon name="chart-column" :size="14" aria-hidden="true" />
             {{ $t('stats.scope.mine') }}
-          </NuxtLinkLocale>
+          </NuxtLink>
         </div>
       </section>
 

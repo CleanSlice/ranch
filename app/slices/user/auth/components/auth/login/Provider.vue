@@ -1,16 +1,11 @@
 <script setup lang="ts">
 const route = useRoute();
 const authStore = useAuthStore();
-const localePath = useLocalePath();
 const { enabled: registrationEnabled, refresh: refreshRegistration } =
   useRegistrationEnabled();
 
-// In the browser only (RANCH-46): the sign-in page renders on the server,
-// which asks the API nothing.
-await useAsyncData(
-  'app-auth-login-registration-enabled',
-  () => refreshRegistration(),
-  { server: false },
+await useAsyncData('app-auth-login-registration-enabled', () =>
+  refreshRegistration(),
 );
 
 const submitting = ref(false);
@@ -26,11 +21,9 @@ async function onSubmit(values: { email: string; password: string }) {
   try {
     await authStore.login(values.email, values.password);
     const target =
-      typeof route.query.redirect === 'string' &&
-      route.query.redirect.startsWith('/') &&
-      !route.query.redirect.startsWith('//')
+      typeof route.query.redirect === 'string' && route.query.redirect.startsWith('/')
         ? route.query.redirect
-        : localePath('/agents');
+        : '/agents';
     await navigateTo(target);
   } catch (err: unknown) {
     // The gateway maps every failure to an AuthError: what the API said, as

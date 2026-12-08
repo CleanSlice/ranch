@@ -986,15 +986,6 @@
       "seo.install_description": "e3987a695092",
       "seo.install_title": "84ca48e41f0c"
     },
-    "setup/error:ru": {
-      "failed.home": "adceddedfd59",
-      "failed.lede": "f9e685704603",
-      "failed.title": "ab827e3fe17d",
-      "not_found.code": "6b3c238ebcf1",
-      "not_found.home": "adceddedfd59",
-      "not_found.lede": "0da9b43fe0e5",
-      "not_found.title": "31ca59b864d2"
-    },
     "share:ru": {
       "share.info.attachments": "634de1147750",
       "share.info.attachments_count": "e162ea4735ae",

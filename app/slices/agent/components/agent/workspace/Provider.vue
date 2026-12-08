@@ -7,7 +7,6 @@ import {
   ownAgents,
   type OwnerFilterTypes,
 } from '#agent/utils/agentOwnership';
-const localePath = useLocalePath();
 
 const props = defineProps<{ id: string }>();
 
@@ -220,7 +219,7 @@ const railOverlayOpen = ref(false);
 function onSelect(id: string) {
   railOverlayOpen.value = false;
   if (id === props.id) return;
-  void navigateTo(localePath(`/agents/${id}`));
+  void navigateTo(`/agents/${id}`);
 }
 </script>
 
@@ -349,13 +348,13 @@ function onSelect(id: string) {
             )
           }}
         </p>
-        <NuxtLinkLocale
+        <NuxtLink
           to="/agents/create"
           class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
         >
           <Icon name="plus" :size="13" />
           {{ $t('list.create') }}
-        </NuxtLinkLocale>
+        </NuxtLink>
       </div>
     </section>
 

@@ -21,6 +21,7 @@ import {
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IAgentData, IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { parseOrigin } from '#/agent/agent/domain/origin';
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import {
   AgentLimitService,
@@ -92,8 +93,8 @@ function describeLoosening(
 }
 
 /**
- * Origins as the embed check compares them (`allowedOrigins.includes(origin)`
- * in the hub's handshake and in CORS). Tidied the way the console's
+ * Origins as the embed check compares them (`originAllowed` in the hub's
+ * handshake and in CORS). Tidied the way the console's
  * Access block of the agent Overview does — outer spaces and one trailing slash go,
  * empty entries are skipped — and then held to what an origin is: http or
  * https, a host, an optional port, nothing after it. Stored as a browser
@@ -109,6 +110,13 @@ export function normalizeOrigins(
   for (const raw of input) {
     const text = raw.trim().replace(/\/$/, '');
     if (!text) continue;
+    // A subdomain wildcard is not a URL; the shared rule says what one is.
+    if (text.includes('*')) {
+      const wild = parseOrigin(text);
+      if (!wild.ok) return { invalid: raw };
+      if (!origins.includes(wild.origin)) origins.push(wild.origin);
+      continue;
+    }
     let url: URL;
     try {
       url = new URL(text);
@@ -117,7 +125,6 @@ export function normalizeOrigins(
     }
     const bare =
       (url.protocol === 'http:' || url.protocol === 'https:') &&
-      !text.includes('*') &&
       !text.includes('?') &&
       !text.includes('#') &&
       url.pathname === '/' &&
@@ -428,8 +435,9 @@ export class AgentLimitTool implements IConditionallyListedTool {
         .optional()
         .describe(
           'Sites allowed to embed the agent without a token, e.g. ' +
-            '["https://shop.example.com"]. Replaces the whole list; leave ' +
-            'out to keep it.',
+            '["https://shop.example.com"]. "https://*.example.com" allows ' +
+            'every subdomain, not the bare domain. Replaces the whole list; ' +
+            'leave out to keep it.',
         ),
       perMinute: WINDOW_PARAM('per minute'),
       perHour: WINDOW_PARAM('per hour'),
@@ -484,7 +492,8 @@ export class AgentLimitTool implements IConditionallyListedTool {
           error:
             `«${parsed.invalid}» is not an origin. Give the scheme, the host ` +
             'and, if needed, the port, with no path — for example ' +
-            'https://shop.example.com or http://localhost:5173.',
+            'https://shop.example.com or http://localhost:5173. A star only ' +
+            'stands for subdomains: https://*.example.com.',
           code: 'ORIGIN_INVALID',
           ...asItIs,
         });

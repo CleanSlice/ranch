@@ -95,7 +95,7 @@ The route waits up to 120 seconds for the agent. A timeout is still `200`, with 
 ></script>
 ```
 
-This adds a chat bubble to the page. For a public agent, list your site under **Allowed origins** and drop `data-token`. The admin panel shows the snippet for every agent, including an inline variant that mounts into your own container.
+This adds a chat bubble to the page. For a public agent, list your site under **Allowed origins** (`https://*.example.com` covers every subdomain) and drop `data-token`. The admin panel shows the snippet for every agent, including an inline variant that mounts into your own container.
 
 ### Share one chat by link
 

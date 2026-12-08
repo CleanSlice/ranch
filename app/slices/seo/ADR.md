@@ -22,8 +22,12 @@ An install is advertised only when it is told its public address.
   `robots.txt` answers `Disallow: /`, and there is no sitemap.
 - With `siteUrl` set, the public pages (`domain/seoPages.ts`) get a canonical,
   a link preview and structured data, and `robots.txt` names the sitemap.
-- The value comes from the `SITE_URL` build argument, or from
-  `NUXT_PUBLIC_SITE_URL` at run time, which wins.
+- The value comes from `NUXT_PUBLIC_SITE_URL` at run time, set on the
+  install's own deployment. It is not baked into the image (RANCH-45): the
+  first version passed it as a build argument, and the published image, which
+  other installs pull as it is, then carried the public site's address. An
+  install running that image announced itself as the public site and could
+  not turn it off. The same holds for the Search Console ownership code.
 
 The address was chosen as the switch, and not a separate on/off flag, because
 an indexable page needs it anyway: a canonical and an `og:image` must be
@@ -39,14 +43,13 @@ wanting to be in search.
 this change.** Before 0.3.133 nothing said `noindex`, so every install was
 indexable by accident. From 0.3.133 on, a second production, a fork or any
 other install built from this code answers `noindex` on every page until it is
-given `SITE_URL` or `NUXT_PUBLIC_SITE_URL`.
+given `NUXT_PUBLIC_SITE_URL`.
 
 This is the intended default, and it is silent: nothing fails, the pages look
 the same in a browser. So it has to be decided for each install when it is
 upgraded:
 
 - an install that should be found in search needs its own address set, in the
-  build variables of the repository that builds its image or in the
   environment of its app container;
 - an install that should stay private needs nothing.
 

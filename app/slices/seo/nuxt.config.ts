@@ -19,13 +19,22 @@ export default defineNuxtConfig({
     '#seo': currentDir,
   },
   runtimeConfig: {
+    // The install's Search Console ownership code: the `content` of the
+    // `google-site-verification` tag that Search Console hands out. Written
+    // into the public pages of a published install, and nowhere when empty.
+    // Set at run time only, with NUXT_GOOGLE_SITE_VERIFICATION, and never
+    // from the build environment: a code baked into the image would be served
+    // by every install that pulls it, and its holder could claim their
+    // addresses. Read by the server only.
+    googleSiteVerification: '',
     public: {
       // The address this install is published under, for example
       // https://ranch.example.com. Empty, the default, means the install is
       // not advertised: every page is `noindex` and robots.txt keeps crawlers
       // out. Set NUXT_PUBLIC_SITE_URL on the one install that is the public
       // site; a private install runs the same landing and must not be indexed
-      // next to it.
+      // next to it. `SITE_URL` is read for a local run only: the image is
+      // built without it, because other installs pull that image as it is.
       siteUrl: process.env.SITE_URL || '',
     },
   },

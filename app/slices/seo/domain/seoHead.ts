@@ -26,6 +26,17 @@ export function normalizeSiteUrl(value: unknown): string {
   }
 }
 
+/**
+ * A Search Console ownership code, or '' for anything that does not look like
+ * one. The code goes into an attribute, so only its own alphabet is let
+ * through.
+ */
+export function normalizeVerificationCode(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  const trimmed = value.trim();
+  return /^[A-Za-z0-9_-]{8,128}$/.test(trimmed) ? trimmed : '';
+}
+
 export function absoluteUrl(siteUrl: string, path: string): string {
   return path === '/' ? `${siteUrl}/` : `${siteUrl}${path}`;
 }
@@ -158,6 +169,13 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
     { name: 'twitter:image', content: image },
     { name: 'twitter:image:alt', content: imageAlt },
   ];
+
+  // Proof to Search Console that whoever holds the code owns this site. Only
+  // on a published install, and only from that install's own setting: the
+  // image is the same everywhere, and a code baked into it would let its
+  // holder claim every install's address.
+  const verification = normalizeVerificationCode(input.googleSiteVerification);
+  if (verification) meta.push({ name: 'google-site-verification', content: verification });
 
   return {
     title,

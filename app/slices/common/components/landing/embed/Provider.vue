@@ -274,17 +274,25 @@ onBeforeUnmount(() => {
 }
 .land-embed__tabs {
   display: flex;
+  justify-content: space-between;
   gap: 2px;
   padding: 0 12px;
   border-bottom: 1px solid var(--land-border);
+  /* Five tabs fit, in the longer language too; should a sixth come, the row
+     moves sideways without a bar. */
   overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
   flex: none;
+}
+.land-embed__tabs::-webkit-scrollbar {
+  display: none;
 }
 .land-embed__tabs button {
   position: relative;
   border: 0;
   background: none;
-  padding: 8px 10px 11px;
+  padding: 8px 6px 11px;
   font: inherit;
   font-size: 13.5px;
   font-weight: 550;
@@ -298,9 +306,9 @@ onBeforeUnmount(() => {
 .land-embed__tabs button[aria-selected='true']::after {
   content: '';
   position: absolute;
-  left: 8px;
-  right: 8px;
-  bottom: -1px;
+  left: 4px;
+  right: 4px;
+  bottom: 0;
   height: 2px;
   border-radius: 2px;
   background: var(--land-orange);
@@ -355,6 +363,14 @@ onBeforeUnmount(() => {
   }
   .land-embed::before {
     display: none;
+  }
+  /* Five tabs across a phone. */
+  .land-embed__tabs {
+    padding: 0 6px;
+  }
+  .land-embed__tabs button {
+    padding: 8px 3px 11px;
+    font-size: 12.5px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

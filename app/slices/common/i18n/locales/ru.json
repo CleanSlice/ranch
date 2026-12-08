@@ -66,7 +66,12 @@
     "starter_where": "Где ты сейчас работаешь?",
     "where": "Где работает:",
     "where_pod": "под в k3s",
-    "how_link": "Как это работает"
+    "how_link": "Как это работает",
+    "tip_ask": "Спросить {name}",
+    "tip_continue": "Продолжить с {name}",
+    "widget_open": "Открыть чат с {name}",
+    "widget_close": "Закрыть чат",
+    "widget_label": "Чат с {name}"
   },
   "steps": {
     "eyebrow": "Как это работает",

@@ -932,7 +932,7 @@ describe('AgentLimitTool — visibility, under the rule the route applies', () =
       'https://shop.example.com/embed',
       'https://shop.example.com/?a=1',
       'ftp://shop.example.com',
-      'https://*.example.com',
+      'https://*.com',
       'https://user@shop.example.com',
     ]) {
       const result = jsonOf(
@@ -1140,6 +1140,15 @@ describe('normalizeOrigins — what the embed check will compare against', () =>
     expect(
       normalizeOrigins(['HTTPS://Shop.Example.com:443', 'http://a.test:8080']),
     ).toEqual({ origins: ['https://shop.example.com', 'http://a.test:8080'] });
+  });
+
+  it('takes a subdomain wildcard, in one form', () => {
+    expect(
+      normalizeOrigins(['HTTPS://*.Example.com:443/', 'https://*.example.com']),
+    ).toEqual({ origins: ['https://*.example.com'] });
+    expect(normalizeOrigins(['https://a.*.example.com'])).toEqual({
+      invalid: 'https://a.*.example.com',
+    });
   });
 
   it('names the entry it cannot take', () => {

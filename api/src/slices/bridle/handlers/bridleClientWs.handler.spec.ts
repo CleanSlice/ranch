@@ -503,6 +503,26 @@ describe('BridleClientWsHandler — handshake identity', () => {
     ]);
   });
 
+  it('lets a subdomain of a wildcard origin in, and not the bare domain', async () => {
+    const agent = { isPublic: true, allowedOrigins: ['https://*.embed.test'] };
+    const inside = makeConnection({
+      auth: { agentId: 'agent-1', anonId: 'visitor7' },
+      origin: 'https://shop.embed.test',
+      agent,
+    });
+    await inside.handler.handleConnection(inside.client);
+    expect(inside.client.data).toMatchObject({ kind: 'anonymous' });
+
+    const bare = makeConnection({
+      auth: { agentId: 'agent-1', anonId: 'visitor7' },
+      origin: 'https://embed.test',
+      agent,
+    });
+    await bare.handler.handleConnection(bare.client);
+    expect(bare.registered).toEqual([]);
+    expect(bare.disconnected()).toBe(1);
+  });
+
   it('keeps kind "anonymous" when a bad token degrades to the public path', async () => {
     const { handler, client } = makeConnection({
       auth: { agentId: 'agent-1', token: 'expired', anonId: 'visitor7' },

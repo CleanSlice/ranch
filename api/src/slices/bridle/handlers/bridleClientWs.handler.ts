@@ -44,6 +44,7 @@ import {
 } from '../domain';
 import { ActingPartyService } from '#/user/auth/domain/actingParty.service';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import { originAllowed } from '#/agent/agent/domain/origin';
 import {
   ShareLinkErrorCodes,
   ShareLinkService,
@@ -256,7 +257,7 @@ export class BridleClientWsHandler
     const publicAllowed = !!(
       agent?.isPublic &&
       origin &&
-      agent.allowedOrigins.includes(origin)
+      originAllowed(agent.allowedOrigins, origin)
     );
 
     // Stable anonymous channel. Honor a client-supplied id (the SDK persists

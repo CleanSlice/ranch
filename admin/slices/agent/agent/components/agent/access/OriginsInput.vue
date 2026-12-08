@@ -3,7 +3,8 @@
  * Allowed origins as removable chips with a field to add one (CLEAN-228,
  * research R9). Enter or a comma adds what is typed, × or Backspace in the
  * empty field removes, and `parseOrigin` decides what an origin is: scheme
- * and host, an optional port, no path. A duplicate is not added twice;
+ * and host, an optional port, no path; `*.` in front of the host stands for
+ * any subdomain. A duplicate is not added twice;
  * something that is not an origin stays in the field and the hint says what
  * one looks like.
  *
@@ -97,7 +98,7 @@ function onBlur(): void {
 
 const hint = computed(() => {
   if (refused.value) {
-    return 'Use a full origin such as https://example.com, without a path.'
+    return 'Use a full origin such as https://example.com or https://*.example.com, without a path.'
   }
   return props.modelValue.length
     ? 'Pages on these origins can open the chat without a token.'

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/stores/agent';
+import { originAllowed } from '#agent/utils/origin';
 import { repoLink } from '#common/utils/githubStars';
 
 const agentStore = useAgentStore();
@@ -44,7 +45,7 @@ const origin = useRequestURL().origin;
  * page, and a made-up demo card is not an honest substitute (CLEAN-179).
  */
 const available = computed<IAgentData[]>(() =>
-  agentStore.publicAgents.filter((a) => a.allowedOrigins.includes(origin)),
+  agentStore.publicAgents.filter((a) => originAllowed(a.allowedOrigins, origin)),
 );
 const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
 

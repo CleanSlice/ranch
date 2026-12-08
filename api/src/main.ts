@@ -17,6 +17,7 @@ import {
   initSentry,
 } from './slices/setup/sentry';
 import { IAgentGateway } from '#/agent/agent/domain';
+import { originAllowed } from '#/agent/agent/domain/origin';
 
 // Error tracking (CLEAN-218). On only in a built image with SENTRY_DSN set;
 // everywhere else this returns at once and the SDK is never loaded.
@@ -111,11 +112,13 @@ async function bootstrap() {
     ): Promise<boolean> => {
       const cached = allowedCache.get(agentId);
       const now = Date.now();
-      if (cached && cached.exp > now) return cached.origins.includes(origin);
+      if (cached && cached.exp > now) {
+        return originAllowed(cached.origins, origin);
+      }
       const agent = await agentGateway.findById(agentId).catch(() => null);
       const origins = agent?.allowedOrigins ?? [];
       allowedCache.set(agentId, { origins, exp: now + ALLOWED_TTL_MS });
-      return origins.includes(origin);
+      return originAllowed(origins, origin);
     };
 
     app.enableCors(

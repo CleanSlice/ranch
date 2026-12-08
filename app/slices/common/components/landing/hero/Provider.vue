@@ -1,9 +1,6 @@
 <script setup lang="ts">
-import type { IAgentData } from '#agent/stores/agent';
-import { originAllowed } from '#agent/utils/origin';
 import { repoLink } from '#common/utils/githubStars';
 
-const agentStore = useAgentStore();
 // Signed-out on the server and in the first browser render, so the two agree
 // (RANCH-46): `useSignedInView`.
 const signedIn = useSignedInView();
@@ -35,24 +32,9 @@ useHead({
   ],
 });
 
-// In the browser only (RANCH-46): the server renders the page's text and asks
-// the API nothing, so the landing does not depend on the app server reaching
-// the API under this install's address.
-await useAsyncData('landing-agents', () => agentStore.fetchPublic(), { server: false });
-
-/** The page's own origin, the same on the server and in the browser. */
-const origin = useRequestURL().origin;
-
-/**
- * Only the agents the hub would actually let an anonymous visitor talk to
- * from this page: public, and this origin on their allowed list. Previewing
- * any other agent ends in ORIGIN_NOT_ALLOWED in the middle of the landing
- * page, and a made-up demo card is not an honest substitute (CLEAN-179).
- */
-const available = computed<IAgentData[]>(() =>
-  agentStore.publicAgents.filter((a) => originAllowed(a.allowedOrigins, origin)),
-);
-const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
+// Which agent the page shows, and the page's own origin (`useFeaturedAgent`).
+const { featured, origin, ready } = useFeaturedAgent();
+await ready;
 
 const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
 

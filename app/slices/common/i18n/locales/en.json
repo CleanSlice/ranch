@@ -66,7 +66,12 @@
     "starter_where": "Where are you running right now?",
     "where": "Where it runs:",
     "where_pod": "a pod in k3s",
-    "how_link": "How it works"
+    "how_link": "How it works",
+    "tip_ask": "Ask {name}",
+    "tip_continue": "Continue with {name}",
+    "widget_open": "Open the chat with {name}",
+    "widget_close": "Close the chat",
+    "widget_label": "Chat with {name}"
   },
   "steps": {
     "eyebrow": "How it works",

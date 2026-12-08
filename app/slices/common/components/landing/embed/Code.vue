@@ -134,7 +134,10 @@ onBeforeUnmount(() => clearTimeout(copiedTimer));
       </button>
     </div>
     <!-- Text only: every span is the line's own characters, never markup. -->
-    <pre v-if="!folded" class="land-embed-code__out" data-embed-out><span
+    <!-- Kept in the page when folded, so the fold can slide; inert meanwhile. -->
+    <div class="land-embed-code__fold" :inert="folded" :aria-hidden="folded">
+    <div class="land-embed-code__sheet">
+    <pre class="land-embed-code__out" data-embed-out><code class="land-embed-code__lines"><span
         v-for="(entry, index) in lines"
         :key="`${index}:${entry.text}`"
         class="land-embed-code__line"
@@ -143,9 +146,11 @@ onBeforeUnmount(() => clearTimeout(copiedTimer));
           v-for="(span, at) in embedSpans(entry)"
           :key="at"
           :class="`is-${span.tone}`"
-        >{{ span.text }}</span>{{ entry.text ? '' : ' ' }}</span></pre>
-    <div v-if="!folded" class="land-embed-code__foot">
+        >{{ span.text }}</span>{{ entry.text ? '' : ' ' }}</span></code></pre>
+    <div class="land-embed-code__foot">
       <span v-for="note in notes" :key="note.key" :class="{ 'is-warn': note.warn }">{{ $t(note.key) }}</span>
+    </div>
+    </div>
     </div>
   </div>
 </template>
@@ -155,13 +160,34 @@ onBeforeUnmount(() => clearTimeout(copiedTimer));
   display: flex;
   flex-direction: column;
   min-height: 180px;
-  max-height: 40%;
   border-top: 1px solid var(--land-border);
   background: rgba(4, 3, 7, 0.6);
   flex: none;
+  transition: min-height 0.36s cubic-bezier(0.4, 0, 0.2, 1);
 }
 .land-embed-code.is-folded {
   min-height: 0;
+}
+/* The fold: a grid row from 1fr to 0fr slides the code down under the bar,
+   whatever height it had. */
+.land-embed-code__fold {
+  display: grid;
+  grid-template-rows: 1fr;
+  flex: 1 1 auto;
+  min-height: 0;
+  transition: grid-template-rows 0.36s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.land-embed-code.is-folded .land-embed-code__fold {
+  grid-template-rows: 0fr;
+}
+.land-embed-code__sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  /* The cap is here, not on the block: the row then slides over the height
+     that is seen, not over the full length of the code. 40% of the panel. */
+  max-height: calc(40vh - 55px);
+  overflow: hidden;
 }
 .land-embed-code__bar {
   display: flex;
@@ -202,6 +228,14 @@ onBeforeUnmount(() => clearTimeout(copiedTimer));
   font: 12.5px/1.65 var(--land-mono);
   color: #e9e2ee;
 }
+/* As wide as the longest line, so a mark runs the whole of a line that
+   scrolls sideways, not only what is in view. */
+.land-embed-code__lines {
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  font: inherit;
+}
 .land-embed-code__line {
   display: block;
   padding: 0 14px;
@@ -239,7 +273,9 @@ onBeforeUnmount(() => clearTimeout(copiedTimer));
   display: flex;
   flex-direction: column;
   gap: 3px;
-  padding: 0 14px 10px;
+  /* An edge above the notes: a line of code cut by the scroll ends at it. */
+  border-top: 1px solid var(--land-border);
+  padding: 7px 14px 10px;
   font-size: 12px;
   line-height: 1.45;
   color: var(--land-text-3);
@@ -248,7 +284,17 @@ onBeforeUnmount(() => clearTimeout(copiedTimer));
 .land-embed-code__foot .is-warn {
   color: #f3c26b;
 }
+/* A phone: the panel is a sheet of 60vh. */
+@media (max-width: 720px) {
+  .land-embed-code__sheet {
+    max-height: calc(24vh - 55px);
+  }
+}
 @media (prefers-reduced-motion: reduce) {
+  .land-embed-code,
+  .land-embed-code__fold {
+    transition: none;
+  }
   .land-embed-code__line.is-fresh {
     animation: none;
   }

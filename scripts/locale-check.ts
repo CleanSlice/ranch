@@ -102,7 +102,7 @@ export function isChecked(path: string): boolean {
  * comment; their content is kept, because a call inside a template literal
  * (`${d.toLocaleString()}`) is still a call.
  */
-function withoutComments(src: string): string {
+export function withoutComments(src: string): string {
   const out = src.split('');
   const blank = (from: number, to: number) => {
     for (let i = from; i < to; i++) if (out[i] !== '\n' && out[i] !== '\r') out[i] = ' ';

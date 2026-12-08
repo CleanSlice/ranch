@@ -22,6 +22,7 @@
     "i18n:sync": "bun scripts/i18n-sync.ts",
     "i18n:check": "bun scripts/i18n-sync.ts --check",
     "locale:check": "bun scripts/locale-check.ts",
+    "route:check": "bun scripts/route-check.ts",
     "test:scripts": "bun test scripts",
     "release": "npm version --message 'chore(release): v%s'"
   },

@@ -1,10 +1,11 @@
 <script setup lang="ts">
+const localePath = useLocalePath();
 const authStore = useAuthStore();
 
 // Page-level guard: regular User can't create agents (server returns 403,
 // but we redirect to the list so the URL doesn't sit broken in the address bar).
 if (!authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin)) {
-  await navigateTo('/agents');
+  await navigateTo(localePath('/agents'));
 }
 
 // A placeholder while the create form is being built: the three stages a new
@@ -68,9 +69,9 @@ function go(i: number) {
         >
           {{ $t('create_stub.next') }}
         </button>
-        <NuxtLink to="/agents" class="text-sm text-muted-foreground transition hover:text-foreground">
+        <NuxtLinkLocale to="/agents" class="text-sm text-muted-foreground transition hover:text-foreground">
           {{ $t('create_stub.back') }}
-        </NuxtLink>
+        </NuxtLinkLocale>
       </div>
     </section>
 

@@ -158,6 +158,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check locale rules
         run: bun run locale:check
+      - name: Check localized addresses
+        run: bun run route:check
 
   build-admin:
     needs: [changes, locale]

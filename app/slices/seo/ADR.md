@@ -68,6 +68,8 @@ is not.
 
 ## Not decided here
 
-The body of the public pages is drawn in the browser, and the server writes
-only the head. Why, and why the head is written per request rather than
-prerendered, is in `docs/operations/seo.md`.
+Since RANCH-46 the public pages are rendered on the server, in English at
+their old addresses and in Russian under `/ru`, each with its own canonical
+and `hreflang` alternates; that decision and the address rules are in
+`app/slices/setup/i18n/ADR.md`. Why the head is written per request rather
+than prerendered is in `docs/operations/seo.md`.

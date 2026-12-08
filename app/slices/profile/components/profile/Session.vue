@@ -15,13 +15,13 @@ defineEmits<{ logout: [] }>();
       {{ $t('profile.session') }}
     </p>
     <div class="flex flex-wrap items-center gap-3">
-      <NuxtLink
+      <NuxtLinkLocale
         to="/agents"
         class="inline-flex min-h-11 items-center rounded-full bg-primary px-5 text-sm font-semibold text-primary-foreground transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
         data-to-agents
       >
         {{ $t('profile.to_agents') }}
-      </NuxtLink>
+      </NuxtLinkLocale>
       <button
         type="button"
         class="inline-flex min-h-11 items-center rounded-full border px-5 text-sm font-medium transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"

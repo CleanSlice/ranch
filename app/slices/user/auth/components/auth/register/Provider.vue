@@ -1,8 +1,10 @@
 <script setup lang="ts">
+const localePath = useLocalePath();
 const authStore = useAuthStore();
 const { enabled, refresh, loading } = useRegistrationEnabled();
 
-await useAsyncData('app-auth-registration-enabled', () => refresh());
+// In the browser only (RANCH-46): the sign-up page renders on the server.
+await useAsyncData('app-auth-registration-enabled', () => refresh(), { server: false });
 
 const submitting = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -21,7 +23,7 @@ async function onSubmit(values: {
   failed.value = false;
   try {
     await authStore.register(values.name, values.email, values.password);
-    await navigateTo('/agents');
+    await navigateTo(localePath('/agents'));
   } catch (err: unknown) {
     // The gateway maps every failure to an AuthError: what the API said, as
     // received, and the key for what the console says when it said nothing.
@@ -51,13 +53,13 @@ async function onSubmit(values: {
       <p class="mt-1.5 text-sm text-[#6e6478]">
         {{ $t('account.closed_body') }}
       </p>
-      <NuxtLink
+      <NuxtLinkLocale
         to="/login"
         class="mt-5 inline-flex h-11 items-center gap-1.5 rounded-full bg-[#1a1421] text-[#f8f5fa] px-5 text-sm font-semibold hover:bg-[#2a2033] transition"
       >
         {{ $t('account.closed_cta') }}
         <Icon name="arrow-right" :size="14" />
-      </NuxtLink>
+      </NuxtLinkLocale>
     </div>
   </div>
 

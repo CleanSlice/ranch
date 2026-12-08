@@ -357,9 +357,9 @@ function showError(field: 'name' | 'email' | 'password') {
       <template v-if="mode === 'login'">
         <span v-if="registrationEnabled">
           {{ $t('account.new_here') }}
-          <NuxtLink to="/register" :class="gate ? 'font-semibold text-[#1a1421] hover:text-[#d77b61] transition' : 'font-medium text-foreground hover:text-primary transition'">
+          <NuxtLinkLocale to="/register" :class="gate ? 'font-semibold text-[#1a1421] hover:text-[#d77b61] transition' : 'font-medium text-foreground hover:text-primary transition'">
             {{ $t('account.create_account') }}
-          </NuxtLink>
+          </NuxtLinkLocale>
         </span>
         <span v-else>
           {{ $t('account.need_access') }}
@@ -367,9 +367,9 @@ function showError(field: 'name' | 'email' | 'password') {
       </template>
       <template v-else>
         {{ $t('account.have_account') }}
-        <NuxtLink to="/login" :class="gate ? 'font-semibold text-[#1a1421] hover:text-[#d77b61] transition' : 'font-medium text-foreground hover:text-primary transition'">
+        <NuxtLinkLocale to="/login" :class="gate ? 'font-semibold text-[#1a1421] hover:text-[#d77b61] transition' : 'font-medium text-foreground hover:text-primary transition'">
           {{ $t('account.sign_in') }}
-        </NuxtLink>
+        </NuxtLinkLocale>
       </template>
     </div>
   </div>

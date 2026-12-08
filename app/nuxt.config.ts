@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { registerSlices } from './registerSlices';
+import { LANGUAGE_CODES, localePrefix } from './slices/setup/i18n/locales';
+import { clientRouteRules } from './slices/setup/i18n/domain/routes';
 
 // In Docker builds RANCH_VERSION is set via --build-arg. In local `ranch dev`
 // it isn't, so fall back to the root package.json version.
@@ -19,7 +21,12 @@ function rootRanchVersion(): string {
 export default defineNuxtConfig({
   devtools: { enabled: false },
   extends: [...registerSlices()],
-  ssr: false,
+  // The public pages (landing, install guide) and the sign-in pages arrive as
+  // complete documents, so a crawler and a link preview read them without
+  // running scripts (RANCH-46). The console behind the sign-in and the share
+  // page stay rendered in the browser, by `routeRules` below: their server
+  // does not see the session, and nothing behind the sign-in is indexed.
+  ssr: true,
   future: {
     compatibilityVersion: 4,
   },
@@ -50,10 +57,11 @@ export default defineNuxtConfig({
   },
   app: {
     head: {
-      // The console, the landing and the gate are all dark. This is an SPA
-      // (`ssr: false`): the shell the server sends is painted before any of
-      // our JavaScript runs, and without the class it was painted in the
-      // light theme, white, and then flipped to dark when the layout mounted.
+      // The console, the landing and the gate are all dark. The console is
+      // rendered in the browser: the shell the server sends is painted before
+      // any of our JavaScript runs, and without the class it was painted in
+      // the light theme, white, and then flipped to dark when the layout
+      // mounted.
       // The class puts the dark tokens in force from the first byte; the
       // inline background covers the moment before the stylesheets arrive.
       htmlAttrs: {
@@ -69,6 +77,9 @@ export default defineNuxtConfig({
     },
   },
   routeRules: {
+    // The console and the share page, in every language, render in the
+    // browser; which pages those are is the route manifest's call.
+    ...clientRouteRules(LANGUAGE_CODES.map(localePrefix)),
     '/**': { headers: { 'Cache-Control': 'no-cache' } },
     '/_nuxt/**': {
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },

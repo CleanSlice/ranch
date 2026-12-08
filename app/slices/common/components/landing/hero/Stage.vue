@@ -1,16 +1,47 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/stores/agent';
 
-defineProps<{
+const props = defineProps<{
   agent: IAgentData | null;
   origin: string;
 }>();
+
+const { t, te } = useI18n();
 
 // Effect settings from the landing tokens; the border beam pauses while the
 // hero is off screen or the tab is hidden.
 const fx = useFxTokens();
 const fxRoot = ref<HTMLElement | null>(null);
 useFxPause(fxRoot);
+
+// ── "Put it on your site" (RANCH-48) ──────────────────────────
+// The panel dresses the Bridle widget and gives the code; while it is open
+// the demo's place holds the preview and the real chat is put aside.
+const { open: embedOpen, show: showEmbed } = useEmbedPanel();
+
+// Status vocabulary is the console's (`status.*` keys live in the agent slice).
+const statusLabel = computed(() => {
+  const status = props.agent?.status ?? 'running';
+  const key = `status.${status}`;
+  return te(key) ? t(key) : status;
+});
+
+/** The landing chat's own copy: the look the panel starts from. */
+const embedCopy = computed(() => ({
+  title: props.agent?.name ?? '',
+  placeholder: t('chat.placeholder'),
+  greeting: t('stage.greeting', { name: props.agent?.name ?? '' }),
+  suggestions: [t('stage.starter_can'), t('stage.starter_run'), t('stage.starter_where')],
+}));
+
+function openEmbed() {
+  showEmbed(embedCopy.value);
+  // The demo is the preview: bring it into what the panel leaves of the
+  // screen. On a phone that is the strip above the sheet.
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const narrow = window.matchMedia('(max-width: 720px)').matches;
+  fxRoot.value?.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: narrow ? 'start' : 'center' });
+}
 </script>
 
 <template>
@@ -26,7 +57,10 @@ useFxPause(fxRoot);
          id, its CPU tiles or buttons they cannot press. The panel is the
          dock: it leaves this place for the corner as the page scrolls on
          (RANCH-47). -->
-    <LandingAgentDock v-if="agent" :agent="agent" />
+    <div v-if="agent" class="land-stage__slot">
+      <LandingAgentDock :agent="agent" :held="embedOpen" @embed="openEmbed" />
+      <LandingEmbedPreview v-if="embedOpen" :status="statusLabel" />
+    </div>
 
     <!-- No public agent for this origin: the same panel, saying so. -->
     <div v-else class="land-stage__panel">
@@ -45,7 +79,21 @@ useFxPause(fxRoot);
       <span>{{ $t('stage.where_pod') }}</span>
       <span>{{ agent.resources.cpu }} · {{ agent.resources.memory }}</span>
       <a class="land-stage__link" href="#how">{{ $t('stage.how_link') }} →</a>
+      <!-- The way to the embed panel (RANCH-48). -->
+      <button
+        type="button"
+        class="land-stage__embed"
+        :disabled="embedOpen"
+        data-embed-open
+        @click="openEmbed"
+      >
+        <Icon name="code" :size="15" />
+        {{ $t('embed.cta') }}
+        <b>{{ $t('embed.cta_tag') }}</b>
+      </button>
     </p>
+
+    <LandingEmbedProvider v-if="agent" :name="agent.name" :copy="embedCopy" />
   </div>
 </template>
 
@@ -173,6 +221,48 @@ useFxPause(fxRoot);
 }
 .land-stage__link:hover {
   color: var(--land-text);
+}
+/* The entry to the embed panel: a lit pill among the quiet caption. */
+.land-stage__embed {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  border: 1px solid rgba(245, 161, 107, 0.45);
+  background: rgba(245, 161, 107, 0.1);
+  color: #ffd9bd;
+  border-radius: 999px;
+  padding: 6px 12px 6px 9px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 0 24px -6px rgba(245, 161, 107, 0.5);
+  cursor: pointer;
+  transition:
+    background-color 0.3s var(--land-ease),
+    opacity 0.3s var(--land-ease);
+}
+.land-stage__embed:hover {
+  background: rgba(245, 161, 107, 0.18);
+}
+.land-stage__embed:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.land-stage__embed b {
+  font: 600 10px/1 var(--land-mono);
+  text-transform: uppercase;
+  color: #1a1421;
+  background: var(--land-orange);
+  border-radius: 4px;
+  padding: 2px 4px;
+}
+.land-stage__embed:focus-visible {
+  outline: 2px solid var(--land-orange);
+  outline-offset: 2px;
+}
+.land-stage__slot {
+  position: relative;
 }
 .land-stage__link:focus-visible {
   outline: 2px solid var(--land-orange);

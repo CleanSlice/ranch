@@ -32,9 +32,19 @@ const props = withDefaults(
   defineProps<{
     agent: IAgentData;
     pinned?: boolean;
+    /**
+     * Put aside: the embed panel is open and its preview stands in the
+     * chat's place (RANCH-48). Nothing of the dock shows, wherever it is.
+     */
+    held?: boolean;
   }>(),
-  { pinned: false },
+  { pinned: false, held: false },
 );
+
+const emit = defineEmits<{
+  /** The visitor asked for the embed panel from the window. */
+  embed: [];
+}>();
 
 const { t, te } = useI18n();
 const fx = useFxTokens();
@@ -259,6 +269,18 @@ function setOpen(on: boolean) {
   }
 }
 
+watch(
+  () => props.held,
+  (held) => {
+    if (held) setOpen(false);
+  },
+);
+
+function onEmbed() {
+  setOpen(false);
+  emit('embed');
+}
+
 function onKeydown(event: KeyboardEvent) {
   if (event.key === 'Escape' && open.value) setOpen(false);
 }
@@ -305,7 +327,7 @@ onBeforeUnmount(() => {
       <div
         ref="windowEl"
         class="land-dock__window"
-        :class="{ 'is-on': open, 'is-narrow': narrow }"
+        :class="{ 'is-on': open, 'is-narrow': narrow, 'is-held': held }"
         role="dialog"
         :aria-label="$t('stage.widget_label', { name: agent.name })"
         :inert="!open"
@@ -329,6 +351,12 @@ onBeforeUnmount(() => {
           </button>
         </header>
         <div ref="windowBodyEl" class="land-dock__wbody" />
+        <!-- The same chat can stand on the visitor's own site: the way to
+             the panel that gives the code. Only where that panel is. -->
+        <p v-if="!pinned" class="land-dock__foot">
+          {{ $t('stage.widget_foot') }} ·
+          <button type="button" data-dock-embed @click="onEmbed">{{ $t('embed.cta') }}</button>
+        </p>
       </div>
     </Teleport>
 
@@ -338,7 +366,13 @@ onBeforeUnmount(() => {
         class="land-dock__agent"
         :class="[
           `is-${phase}`,
-          { 'is-landed': landed, 'is-tip': tip && !open, 'is-unread': unread > 0 && !open, 'is-open': open },
+          {
+            'is-landed': landed,
+            'is-tip': tip && !open,
+            'is-unread': unread > 0 && !open,
+            'is-open': open,
+            'is-held': held,
+          },
         ]"
         :data-fx-paused="phase === 'bubble' ? '' : undefined"
         :data-dock-phase="phase"
@@ -909,6 +943,37 @@ onBeforeUnmount(() => {
 .land-dock__wbody {
   flex: 1;
   min-height: 0;
+}
+.land-dock__foot {
+  margin: 0;
+  padding: 0 12px 10px;
+  font-size: 11.5px;
+  text-align: center;
+  color: var(--land-text-3);
+  flex: none;
+}
+.land-dock__foot button {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--land-text-2);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.land-dock__foot button:hover {
+  color: var(--land-text);
+}
+.land-dock__foot button:focus-visible {
+  outline: 2px solid var(--land-orange);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* Put aside while the embed panel's preview stands in its place. */
+.land-dock__agent.is-held,
+.land-dock__window.is-held {
+  display: none;
 }
 
 @media (max-width: 860px) {

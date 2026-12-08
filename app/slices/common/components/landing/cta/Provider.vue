@@ -9,11 +9,17 @@ const fxRoot = ref<HTMLElement | null>(null);
 // meteors should not start while that loop is still the one in view.
 useFxPause(fxRoot, { threshold: 0.3 });
 const authStore = useAuthStore();
+// Signed-out on the server and in the first browser render, so the two agree
+// (RANCH-46): `useSignedInView`.
+const signedIn = useSignedInView();
 const { variant: brand } = useBrandVariant();
 const { enabled: registrationEnabled, refresh: refreshRegistration } =
   useRegistrationEnabled();
 if (!authStore.isAuthenticated) {
-  await useAsyncData('landing-registration-enabled', () => refreshRegistration());
+  // In the browser only (RANCH-46), like every API call of a server-rendered page.
+  await useAsyncData('landing-registration-enabled', () => refreshRegistration(), {
+    server: false,
+  });
 }
 const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/login'));
 </script>
@@ -61,7 +67,7 @@ const startRoute = computed(() => (registrationEnabled.value ? '/register' : '/l
       <h2 class="land-h2 land-cta__title land-reveal--blur" data-reveal style="--reveal-delay: 80ms">{{ $t('final.title') }}</h2>
       <p class="land-lede land-cta__lede" data-reveal style="--reveal-delay: 160ms">{{ $t('final.lede') }}</p>
       <div class="land-cta__actions" data-reveal style="--reveal-delay: 240ms">
-        <NuxtLink v-if="authStore.isAuthenticated" to="/agents" class="land-btn land-btn--accent land-cta__btn">
+        <NuxtLink v-if="signedIn" to="/agents" class="land-btn land-btn--accent land-cta__btn">
           {{ $t('final.cta_console') }}
           <Icon name="arrow-right" :size="18" class="land-arrow" />
         </NuxtLink>

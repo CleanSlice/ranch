@@ -4,6 +4,9 @@ import { sectionAtLine } from '#common/utils/landingSection';
 
 const route = useRoute();
 const authStore = useAuthStore();
+// Signed-out on the server and in the first browser render, so the two agree
+// (RANCH-46): `useSignedInView`.
+const signedIn = useSignedInView();
 const { locale, locales, setLocale } = useI18n();
 
 /**
@@ -198,7 +201,7 @@ onBeforeUnmount(() => {
           </button>
         </div>
 
-        <template v-if="authStore.isAuthenticated">
+        <template v-if="signedIn">
           <button
             type="button"
             class="land-header__link land-header__link--solo land-glass"
@@ -283,7 +286,7 @@ onBeforeUnmount(() => {
               {{ option.code.toUpperCase() }}
             </button>
           </div>
-          <template v-if="authStore.isAuthenticated">
+          <template v-if="signedIn">
             <button type="button" class="land-btn land-btn--ghost" @click="onLogout">
               {{ $t('auth.sign_out') }}
             </button>

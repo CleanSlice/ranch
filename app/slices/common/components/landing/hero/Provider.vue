@@ -4,7 +4,9 @@ import { originAllowed } from '#agent/utils/origin';
 import { repoLink } from '#common/utils/githubStars';
 
 const agentStore = useAgentStore();
-const authStore = useAuthStore();
+// Signed-out on the server and in the first browser render, so the two agree
+// (RANCH-46): `useSignedInView`.
+const signedIn = useSignedInView();
 
 // The beam's loops hold while the stage is off screen or the tab is hidden.
 // Registered before the first await: lifecycle hooks need the instance.
@@ -33,7 +35,10 @@ useHead({
   ],
 });
 
-await useAsyncData('landing-agents', () => agentStore.fetchPublic());
+// In the browser only (RANCH-46): the server renders the page's text and asks
+// the API nothing, so the landing does not depend on the app server reaching
+// the API under this install's address.
+await useAsyncData('landing-agents', () => agentStore.fetchPublic(), { server: false });
 
 /** The page's own origin, the same on the server and in the browser. */
 const origin = useRequestURL().origin;
@@ -93,7 +98,7 @@ function scrollTo(id: string, event: MouseEvent) {
 
         <div class="land-hero__cta land-enter" style="--enter-delay: 500ms">
           <NuxtLink
-            v-if="authStore.isAuthenticated"
+            v-if="signedIn"
             to="/agents"
             class="land-btn land-btn--primary"
           >
@@ -117,7 +122,7 @@ function scrollTo(id: string, event: MouseEvent) {
             <LandingGithubCount />
           </ShimmerButton>
           <a
-            v-if="authStore.isAuthenticated"
+            v-if="signedIn"
             :href="repoLink('hero')"
             target="_blank"
             rel="noopener"

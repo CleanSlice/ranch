@@ -1,5 +1,7 @@
 <script setup lang="ts">
-const authStore = useAuthStore();
+// Signed-out on the server and in the first browser render, so the two agree
+// (RANCH-46): `useSignedInView`.
+const signedIn = useSignedInView();
 const year = new Date().getFullYear();
 const version = useRuntimeConfig().public.ranchVersion;
 </script>
@@ -14,7 +16,7 @@ const version = useRuntimeConfig().public.ranchVersion;
         <NuxtLink to="/install">{{ $t('landing_nav.install') }}</NuxtLink>
         <NuxtLink to="/agents">{{ $t('nav.agents') }}</NuxtLink>
         <NuxtLink to="/templates">{{ $t('nav.templates') }}</NuxtLink>
-        <NuxtLink v-if="!authStore.isAuthenticated" to="/login">{{ $t('auth.sign_in') }}</NuxtLink>
+        <NuxtLink v-if="!signedIn" to="/login">{{ $t('auth.sign_in') }}</NuxtLink>
       </nav>
       <div class="land-footer__meta">
         <span>{{ $t('footer.note', { year }) }}</span>

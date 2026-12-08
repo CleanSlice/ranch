@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import commonMessages from '../../common/i18n/locales/en.json';
+import commonMessagesRu from '../../common/i18n/locales/ru.json';
 import seoMessages from '../i18n/locales/en.json';
+import seoMessagesRu from '../i18n/locales/ru.json';
 import {
   buildRobotsTxt,
   buildSeoHead,
@@ -14,7 +16,17 @@ import { SEO_PAGES, findSeoPage, normalizePath } from './seoPages';
 import type { ISeoHead } from './seo.types';
 
 const t = createTranslator({ ...commonMessages, ...seoMessages });
+const tRu = createTranslator({ ...commonMessagesRu, ...seoMessagesRu });
 const SITE = 'https://ranch.example.com';
+
+/** The language links every public page carries: contracts/head.md. */
+function alternates(enPath: string, ruPath: string) {
+  return [
+    { rel: 'alternate', hreflang: 'en', href: `${SITE}${enPath}` },
+    { rel: 'alternate', hreflang: 'ru', href: `${SITE}${ruPath}` },
+    { rel: 'alternate', hreflang: 'x-default', href: `${SITE}${enPath}` },
+  ];
+}
 
 function metaContent(head: ISeoHead, key: string): string | null {
   const tag = head.meta.find((m) => m.name === key || m.property === key);
@@ -83,8 +95,9 @@ describe('buildSeoHead', () => {
   test('the home page of a published install carries absolute addresses', () => {
     const head = buildSeoHead({ path: '/', siteUrl: `${SITE}/`, t });
     expect(metaContent(head, 'robots')).toBe('index, follow, max-image-preview:large');
-    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/` }]);
+    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/` }, ...alternates('/', '/ru')]);
     expect(metaContent(head, 'og:url')).toBe(`${SITE}/`);
+    expect(metaContent(head, 'og:locale')).toBe('en_US');
     expect(metaContent(head, 'og:image')).toBe(`${SITE}/og-image.jpg`);
     expect(metaContent(head, 'twitter:image')).toBe(`${SITE}/og-image.jpg`);
     expect(metaContent(head, 'twitter:card')).toBe('summary_large_image');
@@ -108,11 +121,51 @@ describe('buildSeoHead', () => {
   test('the install page is its own canonical with a breadcrumb back home', () => {
     const head = buildSeoHead({ path: '/install/', siteUrl: SITE, t });
     expect(head.title).toBe(t('seo.install_title'));
-    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/install` }]);
+    expect(head.link).toEqual([
+      { rel: 'canonical', href: `${SITE}/install` },
+      ...alternates('/install', '/ru/install'),
+    ]);
     const crumbs = (head.jsonLd[0] as { itemListElement: { name: string; item: string }[] })
       .itemListElement;
     expect(crumbs.map((c) => c.item)).toEqual([`${SITE}/`, `${SITE}/install`]);
     expect(crumbs.map((c) => c.name)).toEqual(['Ranch', 'Install']);
+  });
+});
+
+describe('buildSeoHead in Russian (RANCH-46)', () => {
+  test('the Russian install guide is its own canonical, in Russian', () => {
+    const head = buildSeoHead({ path: '/ru/install', siteUrl: SITE, t: tRu });
+    expect(head.title).toBe(tRu('seo.install_title'));
+    expect(head.title === t('seo.install_title')).toBe(false);
+    expect(metaContent(head, 'description')).toBe(tRu('seo.install_description'));
+    expect(head.link).toEqual([
+      { rel: 'canonical', href: `${SITE}/ru/install` },
+      ...alternates('/install', '/ru/install'),
+    ]);
+    expect(metaContent(head, 'og:url')).toBe(`${SITE}/ru/install`);
+    expect(metaContent(head, 'og:locale')).toBe('ru_RU');
+    expect(metaContent(head, 'og:locale:alternate')).toBe('en_US');
+    const crumbs = (head.jsonLd[0] as { itemListElement: { item: string }[] }).itemListElement;
+    expect(crumbs.map((c) => c.item)).toEqual([`${SITE}/ru`, `${SITE}/ru/install`]);
+  });
+
+  test('the Russian landing lives at /ru', () => {
+    const head = buildSeoHead({ path: '/ru', siteUrl: SITE, t: tRu });
+    expect(head.link[0]).toEqual({ rel: 'canonical', href: `${SITE}/ru` });
+    expect(head.link.slice(1)).toEqual(alternates('/', '/ru'));
+    const graph = (head.jsonLd[0] as { '@graph': { '@type': string; inLanguage?: string }[] })[
+      '@graph'
+    ];
+    expect(graph.find((n) => n['@type'] === 'WebSite')?.inLanguage).toBe('ru');
+  });
+
+  test('a private route and an unpublished install stay noindex in Russian', () => {
+    const hidden = buildSeoHead({ path: '/ru/agents', siteUrl: SITE, t: tRu });
+    expect(hidden.meta).toEqual([{ name: 'robots', content: 'noindex, nofollow' }]);
+    expect(hidden.link).toEqual([]);
+    const unpublished = buildSeoHead({ path: '/ru/install', siteUrl: '', t: tRu });
+    expect(metaContent(unpublished, 'robots')).toBe('noindex, nofollow');
+    expect(unpublished.link).toEqual([]);
   });
 });
 
@@ -181,9 +234,23 @@ describe('robots.txt and sitemap.xml', () => {
     expect(buildSitemapXml('')).toBe(null);
   });
 
-  test('the sitemap lists exactly the public pages', () => {
+  test('the sitemap lists exactly the public pages, in every language', () => {
     const xml = buildSitemapXml(SITE)!;
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    expect(locs).toEqual([`${SITE}/`, `${SITE}/install`]);
+    expect(locs).toEqual([`${SITE}/`, `${SITE}/ru`, `${SITE}/install`, `${SITE}/ru/install`]);
+  });
+
+  test('every sitemap entry names its language versions', () => {
+    const xml = buildSitemapXml(SITE)!;
+    expect(xml.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"')).toBe(true);
+    const entries = xml.split('<url>').slice(1);
+    expect(entries.length).toBe(4);
+    for (const entry of entries) {
+      expect(entry.split('<xhtml:link').length - 1).toBe(3);
+      expect(entry.includes('hreflang="x-default"')).toBe(true);
+    }
+    expect(
+      entries[3]!.includes(`<xhtml:link rel="alternate" hreflang="en" href="${SITE}/install"/>`),
+    ).toBe(true);
   });
 });

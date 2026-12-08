@@ -6,6 +6,12 @@ Ranch runs AI agents as pods on Kubernetes. You describe an agent once as a temp
 
 [Live demo](https://ranch.cleanslice.org) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
 
+**Three ways to run it on your machine:**
+
+1. **Ask your coding agent.** Paste this sentence into Claude Code, Codex, Cursor or any agent that runs commands: *"Clone https://github.com/CleanSlice/ranch and follow its AGENTS.md to run Ranch locally."* [`AGENTS.md`](AGENTS.md) tells it what to check, what to run and what to leave to you.
+2. **Follow the setup page.** [ranch.cleanslice.org/install](https://ranch.cleanslice.org/install): two commands and three screenshots, from an empty terminal to an agent answering.
+3. **Work with the files.** Clone the repository and use the [Quick start](#quick-start) below, or `make setup` and `make dev` from [the development guide](docs/guides/development.md).
+
 ![The console: every agent on one orbit, with the open agent and its chat on the right](docs/readme/console.png)
 
 ## What you get
@@ -18,7 +24,7 @@ Ranch runs AI agents as pods on Kubernetes. You describe an agent once as a temp
 
 ## Quick start
 
-You need [Bun](https://bun.sh) and [Docker](https://docs.docker.com/get-docker/).
+You need [Bun](https://bun.sh), [Docker](https://docs.docker.com/get-docker/) and [k3d](https://k3d.io), the local Kubernetes cluster the agents run in.
 
 ```bash
 bun add -g @cleanslice/ranch   # or: npm install -g @cleanslice/ranch

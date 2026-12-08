@@ -1,3 +1,91 @@
+# AGENTS.md
+
+Instructions for coding agents. If a person asked you to run Ranch on their
+machine, follow "Run Ranch locally" from start to finish. If you are changing
+the code, read `CLAUDE.md` for the engineering rules.
+
+## Run Ranch locally
+
+The goal: the API, the console and the admin panel running on this machine,
+with no question asked in the terminal. Ask the person only where a step says
+so.
+
+### 1. Check what the machine has
+
+| Tool | Check | If it is missing |
+|---|---|---|
+| Bun | `bun --version` (the repository pins 1.4.4) | `curl -fsSL https://bun.sh/install \| bash`, or `powershell -c "irm bun.sh/install.ps1 \| iex"` on Windows |
+| Docker, running | `docker info` | Ask the person to install or start Docker Desktop. Do not install it for them. |
+| k3d | `k3d version` | macOS `brew install k3d`; Windows `winget install -e --id k3d.k3d`; Linux `curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh \| bash` |
+
+k3d is the local Kubernetes cluster where agents run as pods. Without it Ranch
+still starts (`--no-k3d` below), but an agent cannot be started, so install it
+unless the person says otherwise.
+
+### 2. Start it
+
+From the root of this repository:
+
+```bash
+bun add -g @cleanslice/ranch
+ranch dev
+```
+
+Inside a clone the CLI uses that clone and asks nothing. `ranch dev` stays in
+the foreground and never exits on its own: start it as a background process and
+write its output to a log you can read.
+
+What it does, in order: installs dependencies, runs the tests of all three
+apps, starts PostgreSQL, the k3d cluster and the knowledge stack, then the
+three apps. The first start takes a while: Docker pulls every image, and the
+knowledge stack fetches about 3 GB of models on first use. Later starts take
+seconds.
+
+- If the tests fail, tell the person which ones, then start with
+  `ranch dev --no-test`.
+- `ranch dev --no-k3d` leaves the cluster and the knowledge stack out: faster,
+  but no agent can run.
+
+### 3. Wait for the three addresses
+
+Ranch is up when all three answer:
+
+| Address | What it is |
+|---|---|
+| http://localhost:3333/api | API (Swagger) |
+| http://localhost:3001 | admin panel |
+| http://localhost:3000 | console |
+
+Poll them (for example `curl -sf -o /dev/null <address>`) rather than reading
+the log for a fixed line. If one never answers, the log says why; the usual
+causes are a port that is taken and Docker running out of disk.
+
+### 4. Hand over to the person
+
+Tell the person to open http://localhost:3001. The rest is theirs to do in the
+browser, not yours:
+
+1. Create the owner account. The password is theirs: do not choose it, and do
+   not ask for it.
+2. Finish setup: connect a model with its key, keep the bundled local storage,
+   create the Rancher. The model key is a secret: do not ask the person to
+   paste it into the chat with you.
+3. Create the first agent: ask the Rancher for one in its chat, or add a
+   template under **Templates** and press **New agent**.
+
+Then the console at http://localhost:3000 talks to that agent.
+
+### Stop and check
+
+- `ranch status` shows what is running and on which ports.
+- `ranch down` stops the apps, PostgreSQL and the cluster.
+
+## Contributing
+
+Changes come as a pull request into `main`, following the engineering rules in
+`CLAUDE.md`. This repository is public, history included: never write a
+customer's name, an internal address or a key into it.
+
 <!-- pane-agent-context:start -->
 ## Pane
 

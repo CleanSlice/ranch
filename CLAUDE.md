@@ -15,7 +15,8 @@ be read, and carry on only with what needs none of the three.
 
 **You have no `.env.project`: you are installing Ranch or contributing from
 outside.** There is no tracker for you to file in and no time to log. The
-engineering rules below are everything this file asks of you. Changes come as a
+engineering rules below are everything this file asks of you. If you were asked
+to run Ranch on this machine, follow "Run Ranch locally" in `AGENTS.md`. Changes come as a
 pull request into `main`.
 
 Whoever you are: never write a customer's name, an internal address or a key

@@ -88,7 +88,7 @@ const rows = computed(() =>
         <!-- Literal keys in both branches of the link's name and of its
              detail: `i18n:check` reads a key only where it is written out. -->
         <ProfileStatsTip>
-          <NuxtLinkLocale
+          <NuxtLink
             :to="row.to"
             class="stats-go"
             :aria-label="
@@ -100,7 +100,7 @@ const rows = computed(() =>
           >
             {{ $t('stats.open_questions.continue') }}
             <Icon name="arrow-right" :size="13" aria-hidden="true" />
-          </NuxtLinkLocale>
+          </NuxtLink>
           <template #tip>
             {{
               row.agentName

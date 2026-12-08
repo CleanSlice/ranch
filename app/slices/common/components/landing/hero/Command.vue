@@ -46,10 +46,10 @@ onBeforeUnmount(() => {
     <button type="button" class="land-hero-cmd__copy" :aria-label="$t('install.copy')" @click="copy">
       <Icon :name="copied ? 'check' : 'copy'" :size="14" />
     </button>
-    <NuxtLinkLocale to="/install" class="land-hero-cmd__more">
+    <NuxtLink to="/install" class="land-hero-cmd__more">
       {{ $t('hero.cmd_guide') }}
       <Icon name="arrow-right" :size="13" />
-    </NuxtLinkLocale>
+    </NuxtLink>
     <!-- Announces the copy result; the icon alone says it to sighted readers. -->
     <span class="land-hero-cmd__sr" aria-live="polite">{{ copied ? $t('install.copied') : '' }}</span>
   </div>

@@ -1,31 +1,5 @@
-import { LANGUAGE_CODES, SOURCE_LOCALE, type LanguageCode } from '../../setup/i18n/locales';
-import { localizedPath, stripLocale } from '../../setup/i18n/domain/address';
 import type { ISeoHead, ISeoHeadInput, ISeoPage, SeoAttrs, SeoTranslate } from './seo.types';
 import { SEO_PAGES, findSeoPage } from './seoPages';
-
-/** `og:locale` wants a territory; one per shipped language. */
-const OG_LOCALE: Record<LanguageCode, string> = { en: 'en_US', ru: 'ru_RU' };
-
-/** A public page's address in one language, absolute. */
-function pageUrl(siteUrl: string, language: LanguageCode, path: string): string {
-  return absoluteUrl(siteUrl, localizedPath(language, path));
-}
-
-/**
- * The page in every language, plus the default for a reader whose language
- * the site does not ship (RANCH-46). The same list goes into the head and the
- * sitemap, so the two cannot disagree.
- */
-function languageAlternates(siteUrl: string, path: string): SeoAttrs[] {
-  return [
-    ...LANGUAGE_CODES.map((code) => ({
-      rel: 'alternate',
-      hreflang: code,
-      href: pageUrl(siteUrl, code, path),
-    })),
-    { rel: 'alternate', hreflang: 'x-default', href: pageUrl(siteUrl, SOURCE_LOCALE, path) },
-  ];
-}
 
 /** The link preview: 1200x630, the size every messenger and network accepts. */
 export const SEO_IMAGE = { path: '/og-image.jpg', width: 1200, height: 630 };
@@ -79,17 +53,9 @@ export function createTranslator(messages: Record<string, unknown>): SeoTranslat
   };
 }
 
-function productSchema(
-  siteUrl: string,
-  description: string,
-  name: string,
-  language: LanguageCode,
-) {
-  // The organization is one, whatever the language; the site's home is the
-  // one in the page's language.
-  const root = absoluteUrl(siteUrl, '/');
-  const organization = `${root}#organization`;
-  const home = pageUrl(siteUrl, language, '/');
+function productSchema(siteUrl: string, description: string, name: string) {
+  const home = absoluteUrl(siteUrl, '/');
+  const organization = `${home}#organization`;
   return {
     '@context': 'https://schema.org',
     '@graph': [
@@ -97,7 +63,7 @@ function productSchema(
         '@type': 'Organization',
         '@id': organization,
         name,
-        url: root,
+        url: home,
         logo: {
           '@type': 'ImageObject',
           url: `${siteUrl}${SEO_LOGO.path}`,
@@ -111,7 +77,7 @@ function productSchema(
         '@id': `${home}#website`,
         name,
         url: home,
-        inLanguage: language,
+        inLanguage: 'en',
         publisher: { '@id': organization },
       },
       {
@@ -130,27 +96,17 @@ function productSchema(
   };
 }
 
-function breadcrumbSchema(
-  siteUrl: string,
-  page: ISeoPage,
-  t: SeoTranslate,
-  language: LanguageCode,
-) {
+function breadcrumbSchema(siteUrl: string, page: ISeoPage, t: SeoTranslate) {
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
     itemListElement: [
-      {
-        '@type': 'ListItem',
-        position: 1,
-        name: t('app_name'),
-        item: pageUrl(siteUrl, language, '/'),
-      },
+      { '@type': 'ListItem', position: 1, name: t('app_name'), item: absoluteUrl(siteUrl, '/') },
       {
         '@type': 'ListItem',
         position: 2,
         name: t(page.crumbKey ?? page.titleKey),
-        item: pageUrl(siteUrl, language, page.path),
+        item: absoluteUrl(siteUrl, page.path),
       },
     ],
   };
@@ -167,15 +123,9 @@ function breadcrumbSchema(
  *  - a public page of a published install: canonical, link preview and
  *    structured data, all with absolute addresses, because messengers do not
  *    resolve relative ones.
- *
- * The language comes from the address (`/ru/install` is Russian), and `t`
- * must be the translator of that language. The canonical is the address the
- * page was served on, and every language version is named next to it
- * (RANCH-46).
  */
 export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
-  const { language, path } = stripLocale(input.path);
-  const page = findSeoPage(path);
+  const page = findSeoPage(input.path);
   if (!page) {
     return { meta: [{ name: 'robots', content: NOINDEX }], link: [], jsonLd: [] };
   }
@@ -196,7 +146,7 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
     };
   }
 
-  const url = pageUrl(siteUrl, language, page.path);
+  const url = absoluteUrl(siteUrl, page.path);
   const image = `${siteUrl}${SEO_IMAGE.path}`;
   const imageAlt = t('seo.image_alt');
   const name = t('app_name');
@@ -205,11 +155,7 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
     { name: 'robots', content: INDEX },
     { property: 'og:type', content: 'website' },
     { property: 'og:site_name', content: name },
-    { property: 'og:locale', content: OG_LOCALE[language] },
-    ...LANGUAGE_CODES.filter((code) => code !== language).map((code) => ({
-      property: 'og:locale:alternate',
-      content: OG_LOCALE[code],
-    })),
+    { property: 'og:locale', content: 'en_US' },
     { property: 'og:title', content: title },
     { property: 'og:description', content: description },
     { property: 'og:url', content: url },
@@ -234,11 +180,11 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
   return {
     title,
     meta,
-    link: [{ rel: 'canonical', href: url }, ...languageAlternates(siteUrl, page.path)],
+    link: [{ rel: 'canonical', href: url }],
     jsonLd: [
       page.schema === 'product'
-        ? productSchema(siteUrl, description, name, language)
-        : breadcrumbSchema(siteUrl, page, t, language),
+        ? productSchema(siteUrl, description, name)
+        : breadcrumbSchema(siteUrl, page, t),
     ],
   };
 }
@@ -286,31 +232,16 @@ export function buildRobotsTxt(rawSiteUrl: unknown): string {
   return `User-agent: *\nAllow: /\n\nSitemap: ${siteUrl}/sitemap.xml\n`;
 }
 
-/**
- * The public pages in every language, or null when the install has no
- * published address. Each entry names its language versions, the same list
- * the page's head carries.
- */
+/** The public pages, or null when the install has no published address. */
 export function buildSitemapXml(rawSiteUrl: unknown): string | null {
   const siteUrl = normalizeSiteUrl(rawSiteUrl);
   if (!siteUrl) return null;
-  const urls = SEO_PAGES.flatMap((page) => {
-    const links = languageAlternates(siteUrl, page.path).map(
-      (link) =>
-        `    <xhtml:link rel="alternate" hreflang="${link.hreflang}" href="${escapeHtml(link.href!)}"/>`,
-    );
-    return LANGUAGE_CODES.map((code) =>
-      [
-        '  <url>',
-        `    <loc>${escapeHtml(pageUrl(siteUrl, code, page.path))}</loc>`,
-        ...links,
-        '  </url>',
-      ].join('\n'),
-    );
-  });
+  const urls = SEO_PAGES.map(
+    (page) => `  <url><loc>${escapeHtml(absoluteUrl(siteUrl, page.path))}</loc></url>`,
+  );
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">',
+    '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     ...urls,
     '</urlset>',
     '',

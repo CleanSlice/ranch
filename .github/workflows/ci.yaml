@@ -47,12 +47,6 @@ jobs:
       - name: Check locale rules
         run: bun run locale:check
 
-      # Every internal address in `app` keeps the language (RANCH-46): a
-      # literal path handed to the router drops a Russian reader into English.
-      # Exceptions live in scripts/route-check.allow.json with a reason.
-      - name: Check localized addresses
-        run: bun run route:check
-
       - name: Lint
         run: bun run lint
 

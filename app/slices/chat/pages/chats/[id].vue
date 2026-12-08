@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { panelLocation } from '#agent/utils/panelView';
-const localePath = useLocalePath();
 
 // The address a conversation had on the old History page (CLEAN-248). The
 // conversation is inside its agent now, and which agent that is only the
@@ -23,11 +22,9 @@ async function resolve() {
       return;
     }
     await navigateTo(
-      localePath(
-        panelLocation(
-          found.agentId,
-          found.archived ? { kind: 'conversation', chatId: found.id } : { kind: 'chat' },
-        ),
+      panelLocation(
+        found.agentId,
+        found.archived ? { kind: 'conversation', chatId: found.id } : { kind: 'chat' },
       ),
       { replace: true },
     );
@@ -62,13 +59,13 @@ onMounted(resolve);
         </button>
       </template>
       <div class="mt-5">
-        <NuxtLinkLocale
+        <NuxtLink
           to="/agents"
           class="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-95"
         >
           <Icon name="bot" :size="14" />
           {{ $t('nav.agents') }}
-        </NuxtLinkLocale>
+        </NuxtLink>
       </div>
     </div>
     <div v-else class="flex justify-center py-16" aria-busy="true">

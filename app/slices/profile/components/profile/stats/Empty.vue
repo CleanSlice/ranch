@@ -33,10 +33,10 @@ const titleId = useId();
         <h2 :id="titleId" class="stats-empty__title">{{ $t('stats.state.empty_title') }}</h2>
         <p class="stats-empty__text">{{ $t('stats.state.empty_text') }}</p>
       </template>
-      <NuxtLinkLocale to="/agents" class="stats-go" data-stats-to-agents>
+      <NuxtLink to="/agents" class="stats-go" data-stats-to-agents>
         <Icon name="message-square" :size="14" aria-hidden="true" />
         {{ $t('profile.to_agents') }}
-      </NuxtLinkLocale>
+      </NuxtLink>
     </div>
   </section>
 </template>

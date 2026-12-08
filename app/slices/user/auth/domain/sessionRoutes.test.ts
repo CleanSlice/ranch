@@ -13,14 +13,6 @@ describe('restoresSession', () => {
     expect(restoresSession('/share/')).toBe(false);
   });
 
-  test('in every language (RANCH-46)', () => {
-    expect(restoresSession('/ru/share')).toBe(false);
-    expect(restoresSession('/ru/share/')).toBe(false);
-    expect(restoresSession('/ru/share?token=t')).toBe(false);
-    expect(restoresSession('/ru/agents')).toBe(true);
-    expect(restoresSession('/ru')).toBe(true);
-  });
-
   test('only the share page itself, not a route that merely starts like it', () => {
     expect(restoresSession('/shared')).toBe(true);
     expect(restoresSession('/share-links')).toBe(true);

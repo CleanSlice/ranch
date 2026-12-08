@@ -511,3 +511,80 @@ html:has(body.landing-body),
     filter: none;
   }
 }
+
+/* ── The embed panel (RANCH-48) ──────────────────────────────────────────
+   What its parts share: the segmented switch and the small icon button are
+   used by the panel, its form and its code block. Then the page: it moves
+   aside while the panel is open, so the demo stays in view as the preview. */
+.land-embed-seg {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  background: rgba(0, 0, 0, 0.3);
+  border: 1px solid var(--land-border);
+  border-radius: 10px;
+}
+.land-embed-seg button {
+  flex: 1;
+  border: 0;
+  background: none;
+  border-radius: 7px;
+  padding: 5px 9px;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--land-text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.land-embed-seg button[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--land-text);
+  box-shadow: inset 0 0 0 1px var(--land-border-2);
+}
+.land-embed-seg button:focus-visible,
+.land-embed-icon:focus-visible {
+  outline: 2px solid var(--land-orange);
+  outline-offset: 2px;
+}
+.land-embed-icon {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--land-border-2);
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--land-text-2);
+  cursor: pointer;
+  flex: none;
+}
+.land-embed-icon:hover {
+  color: var(--land-text);
+  border-color: rgba(245, 161, 107, 0.5);
+}
+
+.landing-page {
+  transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+/* How much of the screen the panel takes, for what must keep clear of it:
+   the width of the drawer, or on a phone the height of the sheet. */
+html.land-embed-open {
+  --land-embed-drawer: 452px;
+  --land-embed-sheet: 0px;
+}
+@media (min-width: 1101px) {
+  html.land-embed-open .landing-page {
+    transform: translateX(-226px);
+  }
+}
+@media (max-width: 720px) {
+  html.land-embed-open {
+    --land-embed-drawer: 0px;
+    --land-embed-sheet: 60vh;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing-page {
+    transition: none;
+  }
+}

@@ -26,5 +26,7 @@ export interface ISeoHeadInput {
   path: string;
   /** The address this install is published under; empty when it is not. */
   siteUrl: string;
+  /** The install's Search Console ownership code; empty when it has none. */
+  googleSiteVerification?: string;
   t: SeoTranslate;
 }

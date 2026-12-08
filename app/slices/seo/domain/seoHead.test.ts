@@ -7,6 +7,7 @@ import {
   buildSitemapXml,
   createTranslator,
   normalizeSiteUrl,
+  normalizeVerificationCode,
   renderSeoHead,
 } from './seoHead';
 import { SEO_PAGES, findSeoPage, normalizePath } from './seoPages';
@@ -112,6 +113,35 @@ describe('buildSeoHead', () => {
       .itemListElement;
     expect(crumbs.map((c) => c.item)).toEqual([`${SITE}/`, `${SITE}/install`]);
     expect(crumbs.map((c) => c.name)).toEqual(['Ranch', 'Install']);
+  });
+});
+
+describe('Search Console ownership code', () => {
+  const CODE = 'Abc123_def-456GHIjkl789';
+  const KEY = 'google-site-verification';
+
+  test('is written into the public pages of a published install', () => {
+    for (const path of ['/', '/install']) {
+      const head = buildSeoHead({ path, siteUrl: SITE, googleSiteVerification: CODE, t });
+      expect(metaContent(head, KEY)).toBe(CODE);
+    }
+  });
+
+  test('is absent with no code, on a private route and on an unpublished install', () => {
+    expect(metaContent(buildSeoHead({ path: '/', siteUrl: SITE, t }), KEY)).toBe(null);
+    expect(
+      metaContent(buildSeoHead({ path: '/login', siteUrl: SITE, googleSiteVerification: CODE, t }), KEY),
+    ).toBe(null);
+    expect(
+      metaContent(buildSeoHead({ path: '/', siteUrl: '', googleSiteVerification: CODE, t }), KEY),
+    ).toBe(null);
+  });
+
+  test('anything outside the code alphabet is no code', () => {
+    expect(normalizeVerificationCode(` ${CODE} `)).toBe(CODE);
+    for (const value of ['', 'short', 'a"><script>alert(1)</script>', 'has space inside it', undefined, 42]) {
+      expect(normalizeVerificationCode(value)).toBe('');
+    }
   });
 });
 

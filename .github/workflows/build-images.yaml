@@ -19,6 +19,8 @@ name: Build, push & deploy
 #   SITE_URL          — the address the landing is published under, e.g. https://ranch.cleanslice.org
 #                       (baked into the app build). Unset, the install is kept out of search:
 #                       every page is noindex. See docs/operations/seo.md.
+#   GOOGLE_SITE_VERIFICATION — that site's Search Console ownership code (baked into the app
+#                       build, written into its public pages). Not a secret: it is in the page.
 
 on:
   push:
@@ -226,6 +228,7 @@ jobs:
           build-args: |
             API_URL=${{ vars.API_URL }}
             SITE_URL=${{ vars.SITE_URL }}
+            GOOGLE_SITE_VERIFICATION=${{ vars.GOOGLE_SITE_VERIFICATION }}
             RANCH_VERSION=${{ needs.changes.outputs.version }}
           tags: |
             ${{ env.IMAGE_PREFIX }}-app:${{ needs.changes.outputs.tag }}

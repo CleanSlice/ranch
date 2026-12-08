@@ -19,6 +19,12 @@ export default defineNuxtConfig({
     '#seo': currentDir,
   },
   runtimeConfig: {
+    // The install's Search Console ownership code: the `content` of the
+    // `google-site-verification` tag that Search Console hands out. Written
+    // into the public pages of a published install, and nowhere when empty.
+    // A setting and never a constant here: see `buildSeoHead`. Read by the
+    // server only; NUXT_GOOGLE_SITE_VERIFICATION overrides it at run time.
+    googleSiteVerification: process.env.GOOGLE_SITE_VERIFICATION || '',
     public: {
       // The address this install is published under, for example
       // https://ranch.example.com. Empty, the default, means the install is

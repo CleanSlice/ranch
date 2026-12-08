@@ -16,8 +16,13 @@ const t = createTranslator({ ...commonMessages, ...seoMessages });
  */
 export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook('render:html', (html, { event }) => {
-    const siteUrl = String(useRuntimeConfig(event).public.siteUrl ?? '');
-    const head = buildSeoHead({ path: event.path, siteUrl, t });
+    const config = useRuntimeConfig(event);
+    const head = buildSeoHead({
+      path: event.path,
+      siteUrl: String(config.public.siteUrl ?? ''),
+      googleSiteVerification: String(config.googleSiteVerification ?? ''),
+      t,
+    });
     html.htmlAttrs.push('lang="en"');
     html.head.push(renderSeoHead(head));
   });

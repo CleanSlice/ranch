@@ -47,6 +47,27 @@ or a trailing slash is dropped; a value that is not an http(s) address counts
 as empty. Local `ranch dev` leaves it empty, so a development machine is never
 indexable.
 
+### Search Console
+
+A site is added to Google Search Console as a URL-prefix property and proved
+by the HTML tag method. Search Console hands out a tag,
+`<meta name="google-site-verification" content="…">`; its `content` is the
+install's ownership code. Give it to the install the same two ways as the
+address: the `GOOGLE_SITE_VERIFICATION` build argument (the image workflow
+passes the repository variable of that name), or
+`NUXT_GOOGLE_SITE_VERIFICATION` at run time. The tag is then written into the
+public pages, and only on an install that has its address set.
+
+The code is never written into the source. The image is the same on every
+install, and a code baked into it would let whoever holds it claim every
+install's address in Search Console. It is not a secret either: it is in the
+page for anyone to read, and it proves nothing without the Google account it
+was issued to.
+
+After the tag is live: Verify in Search Console, submit
+`https://<site>/sitemap.xml`, and request indexing for the public pages
+through URL inspection. The tag has to stay: Search Console re-checks it.
+
 After a release, check what a crawler gets, without a browser:
 
 ```bash

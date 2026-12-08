@@ -32,7 +32,9 @@ ARG RANCH_VERSION=dev
 # The address the landing is published under; empty keeps the install out of
 # search (docs/operations/seo.md). NUXT_PUBLIC_SITE_URL overrides it at run time.
 ARG SITE_URL
-RUN API_URL=${API_URL} SITE_URL=${SITE_URL} RANCH_VERSION=${RANCH_VERSION} bun run build
+# That site's Search Console ownership code, if it has one.
+ARG GOOGLE_SITE_VERIFICATION
+RUN API_URL=${API_URL} SITE_URL=${SITE_URL} GOOGLE_SITE_VERIFICATION=${GOOGLE_SITE_VERIFICATION} RANCH_VERSION=${RANCH_VERSION} bun run build
 
 # Stage 3: runtime
 # Pinned, not node:22-alpine: Node below 22.23.4 carries the vulnerable Brotli

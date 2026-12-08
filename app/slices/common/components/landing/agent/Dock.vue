@@ -588,6 +588,10 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 6px;
   min-width: 0;
+  /* Room for the dot's halo: the line clips what runs past it (a long
+     status ends in an ellipsis), and the halo is 3px wider than the dot. */
+  margin-left: -3px;
+  padding-left: 3px;
   font-size: 13px;
   color: var(--land-text-2);
   overflow: hidden;

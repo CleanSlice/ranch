@@ -34,13 +34,13 @@ install that is upgraded without the address are in the slice's ADR,
 | empty (default) | title and description, `noindex` | `Disallow: /` | 404 |
 | set | canonical, link preview, structured data, `index` | `Allow: /` and the sitemap | the public pages |
 
-Set it in one of two ways:
-
-- at build time: the `SITE_URL` build argument of `app/Dockerfile`. The image
-  workflow passes the repository variable `SITE_URL`
-  (`.github/workflows/build-images.yaml`);
-- at run time: the `NUXT_PUBLIC_SITE_URL` environment variable of the app
-  container, which wins over the build value.
+Set it at run time, with the `NUXT_PUBLIC_SITE_URL` environment variable of
+the app container. It is not baked into the image: other installs pull the
+published image as it is, and one built with an address in it would announce
+itself as that site, with no way to turn it off. For the public site the
+deploy job does it: it sets the variable on the `ranch-app` deployment from
+the repository variable `SITE_URL`, before each rollout
+(`.github/workflows/build-images.yaml`).
 
 The value is the origin, with the scheme: `https://ranch.example.com`. A path
 or a trailing slash is dropped; a value that is not an http(s) address counts
@@ -52,15 +52,16 @@ indexable.
 A site is added to Google Search Console as a URL-prefix property and proved
 by the HTML tag method. Search Console hands out a tag,
 `<meta name="google-site-verification" content="…">`; its `content` is the
-install's ownership code. Give it to the install the same two ways as the
-address: the `GOOGLE_SITE_VERIFICATION` build argument (the image workflow
-passes the repository variable of that name), or
-`NUXT_GOOGLE_SITE_VERIFICATION` at run time. The tag is then written into the
-public pages, and only on an install that has its address set.
+install's ownership code. Give it to the install the same way as the address,
+at run time: `NUXT_GOOGLE_SITE_VERIFICATION` on the app container. For the
+public site the deploy job sets it from the repository variable
+`GOOGLE_SITE_VERIFICATION`. The tag is then written into the public pages, and
+only on an install that has its address set.
 
-The code is never written into the source. The image is the same on every
-install, and a code baked into it would let whoever holds it claim every
-install's address in Search Console. It is not a secret either: it is in the
+The code is never written into the source and never baked into the image. The
+image is the same on every install, and a code inside it would let whoever
+holds it claim every install's address in Search Console. It is not a secret
+either: it is in the
 page for anyone to read, and it proves nothing without the Google account it
 was issued to.
 

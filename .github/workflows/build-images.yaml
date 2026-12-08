@@ -16,11 +16,12 @@ name: Build, push & deploy
 #   API_URL           — e.g. https://api.ranch.cleanslice.org (baked into admin + app Nuxt build)
 #
 # Optional repo variables:
-#   SITE_URL          — the address the landing is published under, e.g. https://ranch.cleanslice.org
-#                       (baked into the app build). Unset, the install is kept out of search:
-#                       every page is noindex. See docs/operations/seo.md.
-#   GOOGLE_SITE_VERIFICATION — that site's Search Console ownership code (baked into the app
-#                       build, written into its public pages). Not a secret: it is in the page.
+#   SITE_URL          — the address the landing is published under, e.g. https://ranch.cleanslice.org.
+#                       Unset, the install is kept out of search: every page is noindex.
+#   GOOGLE_SITE_VERIFICATION — that site's Search Console ownership code. Not a secret: it is
+#                       in the page.
+#   Neither is baked into the image, which other installs pull as it is: the deploy job sets
+#   both on this cluster's ranch-app deployment. See docs/operations/seo.md.
 
 on:
   push:
@@ -227,8 +228,6 @@ jobs:
           push: true
           build-args: |
             API_URL=${{ vars.API_URL }}
-            SITE_URL=${{ vars.SITE_URL }}
-            GOOGLE_SITE_VERIFICATION=${{ vars.GOOGLE_SITE_VERIFICATION }}
             RANCH_VERSION=${{ needs.changes.outputs.version }}
           tags: |
             ${{ env.IMAGE_PREFIX }}-app:${{ needs.changes.outputs.tag }}
@@ -337,7 +336,16 @@ jobs:
         env:
           DEPLOY: ranch-app
           NS: platform
+          SITE_URL: ${{ vars.SITE_URL }}
+          GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
         run: |
+          # What makes this install the public site belongs to its deployment,
+          # not to the image: other installs run the same image, and one that
+          # carried our address or our ownership code would speak for us.
+          # Empty values are set as empty, which is "not advertised".
+          kubectl -n "$NS" set env deploy/"$DEPLOY" \
+            NUXT_PUBLIC_SITE_URL="$SITE_URL" \
+            NUXT_GOOGLE_SITE_VERIFICATION="$GOOGLE_SITE_VERIFICATION"
           kubectl -n "$NS" rollout restart deploy/"$DEPLOY"
           if ! kubectl -n "$NS" rollout status deploy/"$DEPLOY" --timeout=10m; then
             echo "::group::describe deploy/$DEPLOY"

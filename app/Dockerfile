@@ -29,12 +29,10 @@ COPY app/ ./app/
 WORKDIR /build/app
 ARG API_URL
 ARG RANCH_VERSION=dev
-# The address the landing is published under; empty keeps the install out of
-# search (docs/operations/seo.md). NUXT_PUBLIC_SITE_URL overrides it at run time.
-ARG SITE_URL
-# That site's Search Console ownership code, if it has one.
-ARG GOOGLE_SITE_VERIFICATION
-RUN API_URL=${API_URL} SITE_URL=${SITE_URL} GOOGLE_SITE_VERIFICATION=${GOOGLE_SITE_VERIFICATION} RANCH_VERSION=${RANCH_VERSION} bun run build
+# No site address and no ownership code here: this image is pulled by other
+# installs as it is, so both are set on a deployment at run time
+# (NUXT_PUBLIC_SITE_URL, NUXT_GOOGLE_SITE_VERIFICATION; docs/operations/seo.md).
+RUN API_URL=${API_URL} RANCH_VERSION=${RANCH_VERSION} bun run build
 
 # Stage 3: runtime
 # Pinned, not node:22-alpine: Node below 22.23.4 carries the vulnerable Brotli

@@ -109,7 +109,7 @@ const ADMIN_SHOT = {
           <figure v-else class="land-shot-q">
             <figcaption><span aria-hidden="true" />{{ $t('install.q_next') }}</figcaption>
             <ol class="land-inst__todo land-card">
-              <li v-for="n in 4" :key="n">
+              <li v-for="n in 3" :key="n">
                 <span class="land-inst__todo-n">{{ n }}</span>
                 <span>
                   <b>{{ $t(`install.step3_item${n}_title`) }}</b>

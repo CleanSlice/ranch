@@ -139,7 +139,6 @@ const METHOD_AUDIENCE: Record<string, ToolAudienceTypes> = {
   get_agent_limits: 'manage-agent',
   set_agent_limits: 'manage-agent',
   set_agent_visibility: 'manage-agent',
-  set_landing_agent: 'manage-agent',
   // rancher/rancher.tool.ts
   restart_agent: 'manage-agent',
   update_agent: 'manage-agent',
@@ -181,7 +180,6 @@ const MANAGE_AGENT_TOOLS = [
   'get_agent_limits',
   'set_agent_limits',
   'set_agent_visibility',
-  'set_landing_agent',
   // logs
   'get_agent_logs',
   // peers

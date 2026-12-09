@@ -630,7 +630,10 @@ export class AgentLimitTool implements IConditionallyListedTool {
     });
   }
 
-  @ToolAudience('manage-agent')
+  // Audience `admin` (the class's), not `manage-agent`: the landing is the
+  // whole installation's front page, so choosing what it shows stays with
+  // the Owner and Admins, as on PUT /agents/:id — never with a person who
+  // merely created the agent.
   @Tool({
     name: 'set_landing_agent',
     topic: ToolTopics.Agents,
@@ -640,7 +643,7 @@ export class AgentLimitTool implements IConditionallyListedTool {
     destructive: true,
     description:
       'Make an agent the one the landing page shows in its demo panel, or ' +
-      'take it off (featured: false). One agent at a time: choosing one ' +
+      'take it off (featured: false). Owner and Admins only. One agent at a time: choosing one ' +
       'takes the landing from the agent that had it, and nothing else ' +
       'changes the landing — a new public agent does not. Only a public ' +
       'agent can be chosen (FEATURED_NEEDS_PUBLIC: offer ' +
@@ -674,15 +677,10 @@ export class AgentLimitTool implements IConditionallyListedTool {
     _context: unknown,
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
+    requireOperator(httpRequest);
     const found = await this.resolveAgent(args.agent, httpRequest);
     if ('refusal' in found) return found.refusal;
     const { agent } = found;
-    const notTheirs = operatorOnly(
-      httpRequest,
-      agent,
-      'Choosing the agent the landing page shows',
-    );
-    if (notTheirs) return notTheirs;
     const asItIs = {
       agentId: agent.id,
       agentName: agent.name,

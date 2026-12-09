@@ -580,7 +580,6 @@ export const CREATOR_OR_OPERATOR_TOOLS: ReadonlySet<string> = new Set([
   'list_agent_mcps',
   'set_agent_channels',
   'set_agent_visibility',
-  'set_landing_agent',
 ]);
 
 /**

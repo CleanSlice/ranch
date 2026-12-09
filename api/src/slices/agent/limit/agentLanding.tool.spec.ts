@@ -1,6 +1,10 @@
 import 'reflect-metadata';
 import type { Request } from 'express';
-import { MCP_TOOL_METADATA_KEY, ToolTopics } from '#/mcp/decorators';
+import {
+  MCP_TOOL_METADATA_KEY,
+  ToolTopics,
+  toolAudienceOf,
+} from '#/mcp/decorators';
 import type { ToolMetadata } from '#/mcp/decorators';
 import { toolMetadataProblems } from '#/mcp/services/mcp-registry.service';
 import type { IAgentGateway } from '#/agent/agent/domain';
@@ -221,5 +225,29 @@ describe('set_landing_agent', () => {
         'replaced',
       ].sort(),
     );
+  });
+});
+
+describe('set_landing_agent — who may call it', () => {
+  it('refuses a User even on an agent they created: the landing is the installation’s', async () => {
+    const { tool, agents } = harness([
+      row('agent-a', 'Demo', { createdById: 'user-9' }),
+    ]);
+    const user = asPerson(
+      request('agent:agent-ops', [UserRoleTypes.Owner]),
+      UserRoleTypes.User,
+      'user-9',
+    );
+
+    await expect(
+      tool.setLandingAgent({ agent: 'agent-a', confirm: true }, null, user),
+    ).rejects.toThrow();
+    expect(agents.update).not.toHaveBeenCalled();
+  });
+
+  it('is not a manage-agent tool: its audience is the operators’', () => {
+    expect(
+      toolAudienceOf(AgentLimitTool, AgentLimitTool.prototype.setLandingAgent),
+    ).toBe('admin');
   });
 });

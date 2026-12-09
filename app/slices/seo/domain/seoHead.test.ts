@@ -98,6 +98,14 @@ describe('buildSeoHead', () => {
     ]);
   });
 
+  test('the alternate name is in the structured data and not in the visible head', () => {
+    const head = buildSeoHead({ path: '/', siteUrl: SITE, t });
+    const graph = (head.jsonLd[0] as { '@graph': { alternateName?: string }[] })['@graph'];
+    expect(graph.map((node) => node.alternateName)).toEqual(['Ranch AI', 'Ranch AI', 'Ranch AI']);
+    expect(String(head.title).includes('Ranch AI')).toBe(false);
+    expect(metaContent(head, 'og:site_name')).toBe(t('app_name'));
+  });
+
   test('the product schema claims no price and no rating', () => {
     const head = buildSeoHead({ path: '/', siteUrl: SITE, t });
     const json = JSON.stringify(head.jsonLd);

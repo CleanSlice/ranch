@@ -6,6 +6,12 @@ export const SEO_IMAGE = { path: '/og-image.jpg', width: 1200, height: 630 };
 /** The square mark search engines show next to the site's name. */
 export const SEO_LOGO = { path: '/logo-512.png', size: 512 };
 export const SEO_REPOSITORY = 'https://github.com/CleanSlice/ranch';
+/**
+ * What people also call the product. It goes into the structured data only,
+ * as `alternateName`: a search engine reads it when it picks the site's name
+ * and matches a query, and the visible title stays the product's own name.
+ */
+export const SEO_ALTERNATE_NAME = 'Ranch AI';
 
 const NOINDEX = 'noindex, nofollow';
 const INDEX = 'index, follow, max-image-preview:large';
@@ -63,6 +69,7 @@ function productSchema(siteUrl: string, description: string, name: string) {
         '@type': 'Organization',
         '@id': organization,
         name,
+        alternateName: SEO_ALTERNATE_NAME,
         url: home,
         logo: {
           '@type': 'ImageObject',
@@ -76,6 +83,7 @@ function productSchema(siteUrl: string, description: string, name: string) {
         '@type': 'WebSite',
         '@id': `${home}#website`,
         name,
+        alternateName: SEO_ALTERNATE_NAME,
         url: home,
         inLanguage: 'en',
         publisher: { '@id': organization },
@@ -85,6 +93,7 @@ function productSchema(siteUrl: string, description: string, name: string) {
         // has rated it, and structured data must not claim what is not so.
         '@type': 'SoftwareApplication',
         name,
+        alternateName: SEO_ALTERNATE_NAME,
         description,
         url: home,
         image: `${siteUrl}${SEO_IMAGE.path}`,

@@ -96,6 +96,10 @@ tab title and `<html lang>` follow the visitor
 (`app/slices/seo/plugins/seoTitle.ts`). The rest of the head is left as the
 server wrote it.
 
+The structured data of the home page also carries an alternate name, `Ranch
+AI` (`SEO_ALTERNATE_NAME` in `seoHead.ts`, RANCH-51). It is there for search
+engines only: the visible title and `og:site_name` stay the product's name.
+
 The body of the public pages is still drawn in the browser. A crawler that
 runs no JavaScript reads the head and nothing else.
 

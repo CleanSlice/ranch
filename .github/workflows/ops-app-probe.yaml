@@ -51,6 +51,15 @@ jobs:
           echo "image: $(kubectl -n "$NS" get deploy ranch-app -o jsonpath='{.spec.template.spec.containers[0].image}')"
           echo "env names:"
           kubectl -n "$NS" get deploy ranch-app -o json | jq -r '.spec.template.spec.containers[0].env[]?.name' | sed 's/^/  /'
+          # Ports are not secrets, and the live pods' port may differ from the
+          # manifest's 3000 (a probe of v0.3.145 found Nitro on 3002).
+          kubectl -n "$NS" get deploy ranch-app -o json | jq -r '.spec.template.spec.containers[0]
+            | "containerPorts: \([.ports[]?.containerPort] | map(tostring) | join(","))",
+              "readinessProbe: \(.readinessProbe // {} | tostring)",
+              "port env: \([.env[]? | select(.name | test("PORT")) | "\(.name)=\(.value // "<from ref>")"] | join(" "))"'
+          kubectl -n "$NS" get svc -o json | jq -r '.items[] | select(.spec.selector.app == "ranch-app")
+            | "service \(.metadata.name): \([.spec.ports[] | "\(.port)->\(.targetPort)"] | join(","))"'
+          kubectl -n "$NS" get pods -l app=ranch-app -o wide
 
       - name: Start probe pod
         run: |
@@ -72,11 +81,16 @@ jobs:
             kubectl -n "$NS" logs "$POD" --timestamps || true
             exit 1
           fi
-          # Ready means the container started; give Nitro a moment to listen.
-          for i in $(seq 1 30); do
-            kubectl -n "$NS" exec "$POD" -- wget -q -O /dev/null http://127.0.0.1:3000/robots.txt 2>/dev/null && break
+          # Ready means the container started; wait for Nitro's "Listening on"
+          # line and take the port from it rather than assuming 3000.
+          PORT=""
+          for i in $(seq 1 60); do
+            PORT=$(kubectl -n "$NS" logs "$POD" 2>/dev/null | grep -oE 'Listening on .*:[0-9]+' | grep -oE '[0-9]+$' | head -1)
+            [ -n "$PORT" ] && break
             sleep 1
           done
+          echo "listening port: ${PORT:-unknown, falling back to 3000}"
+          echo "PORT=${PORT:-3000}" >> "$GITHUB_ENV"
 
       - name: Request pages
         run: |
@@ -88,7 +102,7 @@ jobs:
               --header "Host: ranch.cleanslice.org" \
               --header "X-Forwarded-Host: ranch.cleanslice.org" \
               --header "X-Forwarded-Proto: https" \
-              "http://127.0.0.1:3000$path" 2>&1 | grep -E 'HTTP/|Location:|wget:' || true
+              "http://127.0.0.1:$PORT$path" 2>&1 | grep -E 'HTTP/|Location:|wget:' || true
             kubectl -n "$NS" exec "$POD" -- sh -c 'head -c 1500 /tmp/body 2>/dev/null; echo' || true
           done
 
@@ -103,6 +117,7 @@ jobs:
             echo "node: $(node --version)"; echo "uname: $(uname -a)"
             echo "cwd: $(pwd)"; ls -la; ls .output 2>/dev/null; ls .output/server 2>/dev/null | head -30
             echo "memory limit: $(cat /sys/fs/cgroup/memory.max 2>/dev/null)"
+            echo "port env: $(env | grep -E "^(NITRO_|)PORT=|^NITRO_HOST=|^HOST=" | tr "\n" " ")"
           ' || true
 
       - name: Delete probe pod

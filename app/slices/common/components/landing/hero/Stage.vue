@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/stores/agent';
+import { useFormat } from '#common/composables/useFormat';
+import { cpuCores, memoryGb } from '#common/utils/podResources';
 
 const props = defineProps<{
   agent: IAgentData | null;
@@ -7,6 +9,18 @@ const props = defineProps<{
 }>();
 
 const { t, te } = useI18n();
+const format = useFormat();
+
+// "1 CPU · 1 GB", not the stored "1000m · 1Gi" (RANCH-15). A quantity this
+// cannot read is shown as stored rather than guessed at.
+const resourcesText = computed(() => {
+  const cpu = props.agent?.resources.cpu ?? '';
+  const memory = props.agent?.resources.memory ?? '';
+  const cores = cpuCores(cpu);
+  const gb = memoryGb(memory);
+  if (cores === null || gb === null) return `${cpu} · ${memory}`;
+  return t('stage.resources', { cpu: format.number(cores), memory: format.number(gb) });
+});
 
 // Effect settings from the landing tokens; the border beam pauses while the
 // hero is off screen or the tab is hidden.
@@ -77,7 +91,7 @@ function openEmbed() {
     <p v-if="agent" class="land-stage__under" data-stage-under>
       <i>{{ $t('stage.where') }}</i>
       <span>{{ $t('stage.where_pod') }}</span>
-      <span>{{ agent.resources.cpu }} · {{ agent.resources.memory }}</span>
+      <span data-stage-resources>{{ resourcesText }}</span>
       <a class="land-stage__link" href="#how">{{ $t('stage.how_link') }} →</a>
       <!-- The way to the embed panel (RANCH-48). -->
       <button

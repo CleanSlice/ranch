@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/stores/agent';
 import { BridleRoleTypes } from '#bridle/domain';
+import { LIMIT_OFFER } from '#bridle/utils/limitOffer';
 import {
   dockFrame,
   dockPhase,
@@ -47,6 +48,14 @@ const emit = defineEmits<{
 }>();
 
 const { t, te } = useI18n();
+const localePath = useLocalePath();
+
+// A visitor who meets the agent's message limit is offered the account
+// rather than only a clock (RANCH-15); the notice shows it when provided.
+provide(
+  LIMIT_OFFER,
+  computed(() => ({ to: localePath('/register'), label: t('stage.limit_offer') })),
+);
 const fx = useFxTokens();
 const bridleStore = useBridleStore();
 

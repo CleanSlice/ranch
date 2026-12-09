@@ -38,14 +38,6 @@ await ready;
 
 const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
 
-function scrollTo(id: string, event: MouseEvent) {
-  const target = document.getElementById(id);
-  if (!target) return;
-  event.preventDefault();
-  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-  history.replaceState(null, '', `#${id}`);
-}
 </script>
 
 <template>
@@ -114,9 +106,11 @@ function scrollTo(id: string, event: MouseEvent) {
             {{ $t('hero.cta_star') }}
             <LandingGithubCount />
           </a>
-          <a v-else href="#demo" class="land-btn land-btn--ghost" @click="scrollTo('demo', $event)">
-            {{ $t('hero.cta_demo') }}
-          </a>
+          <!-- The demo chat is right below: the second action is the account
+               that comes after it (RANCH-15). -->
+          <NuxtLinkLocale v-else to="/register" class="land-btn land-btn--ghost" data-hero-signup>
+            {{ $t('hero.cta_signup') }}
+          </NuxtLinkLocale>
         </div>
 
         <LandingHeroCommand class="land-enter" style="--enter-delay: 560ms" />

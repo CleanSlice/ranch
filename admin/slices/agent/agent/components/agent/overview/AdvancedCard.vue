@@ -18,6 +18,7 @@ import { useInjectedAgentDraft } from '#agent/composables/useAgentDraft'
 import { useInjectedAgentMetrics } from '#agent/composables/useAgentMetrics'
 import { isOwnerRole } from '#agent/utils/agentAccess'
 import { agentCreatorView } from '#agent/utils/agentCreator'
+import { viewsAsMine } from '#agent/utils/agentOwnership'
 import { formatBytes, usagePct } from '#agent/utils/agentFormat'
 import { formatDateTime } from '#common/utils/format'
 
@@ -40,9 +41,14 @@ const uid = useId()
 const canChangeAdmin = computed(() => isOwnerRole(auth.user?.role))
 
 // Who created the agent, read off the store record like everything else here.
-// "You" when it is the viewer's own account (CLEAN-259), as the header says.
+// "You" when it is the viewer's own account (CLEAN-259), as the header says;
+// never for the Owner, whose every agent is theirs: the name, as for anybody
+// else's (RANCH-54).
 const creator = computed(() =>
-  agentCreatorView(agent.value?.createdBy, agent.value?.createdByMe === true),
+  agentCreatorView(
+    agent.value?.createdBy,
+    agent.value ? viewsAsMine(agent.value, auth.user?.role) : false,
+  ),
 )
 
 // ── Promote / demote ─────────────────────────────────────────────────

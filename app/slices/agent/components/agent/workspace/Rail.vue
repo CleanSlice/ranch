@@ -40,15 +40,17 @@ const search = ref('');
 
 // "Mine" is read off the records, not kept as a second list (docs/state.md):
 // the count and the rows cannot disagree. The switch is offered only to
-// somebody who has agents of their own.
-const ownCount = computed(() => ownAgents(props.agents ?? []).length);
+// somebody who has agents of their own, and never to the Owner, whose every
+// agent is theirs (RANCH-54).
+const authStore = useAuthStore();
+const ownCount = computed(() => ownAgents(props.agents ?? [], authStore.role).length);
 const shownFilter = computed(() => effectiveOwnerFilter(props.ownerFilter, ownCount.value));
 
 // The owner filter and the search first, then the pin: a term that does not
 // match the Ranch admin agent hides it like any other entry (CLEAN-136).
 const filtered = computed(() => {
   const term = search.value.trim().toLowerCase();
-  const list = filterByOwner(props.agents ?? [], shownFilter.value);
+  const list = filterByOwner(props.agents ?? [], shownFilter.value, authStore.role);
   return railOrder(
     term ? list.filter((a) => a.name.toLowerCase().includes(term)) : list,
   );

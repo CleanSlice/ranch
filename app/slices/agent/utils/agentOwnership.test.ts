@@ -7,6 +7,7 @@ import {
   ownAgents,
   ownerMark,
   ownershipNote,
+  viewsAsMine,
 } from './agentOwnership';
 
 // Twin of admin/slices/agent/agent/utils/agentOwnership.test.ts.
@@ -36,10 +37,15 @@ describe('creatorInitials', () => {
 });
 
 describe('agentCreator', () => {
-  test('the viewer’s own agent is theirs, whatever their role', () => {
-    for (const role of ['Owner', 'Admin', 'User']) {
+  test('the viewer’s own agent is theirs, for an Admin and a User', () => {
+    for (const role of ['Admin', 'User']) {
       expect(agentCreator(agent({ createdByMe: true }), role)).toEqual({ kind: 'mine' });
     }
+  });
+
+  test('the Owner is told nothing about an agent they created (RANCH-54)', () => {
+    expect(agentCreator(agent({ createdByMe: true }), 'Owner')).toBe(null);
+    expect(agentCreator(agent({ createdByMe: true, createdBy: anna }), 'Owner')).toBe(null);
   });
 
   test('a User is told nothing about anybody else’s agent', () => {
@@ -77,6 +83,11 @@ describe('ownerMark', () => {
     expect(ownerMark(agent({ createdBy: { name: null, email: null } }), 'Owner')).toBe(null);
     expect(ownerMark(agent(), 'User')).toBe(null);
   });
+
+  test('the Owner: no badge on their own, initials on somebody else’s', () => {
+    expect(ownerMark(agent({ createdByMe: true, createdBy: anna }), 'Owner')).toBe(null);
+    expect(ownerMark(agent({ createdBy: anna }), 'Owner')?.kind).toBe('other');
+  });
 });
 
 describe('the filter', () => {
@@ -87,9 +98,19 @@ describe('the filter', () => {
   ];
 
   test('"mine" is read off the records, in their order', () => {
-    expect(ownAgents(list).map((a) => a.id)).toEqual(['b', 'c']);
-    expect(filterByOwner(list, 'mine').map((a) => a.id)).toEqual(['b', 'c']);
-    expect(filterByOwner(list, 'all').map((a) => a.id)).toEqual(['a', 'b', 'c']);
+    for (const role of ['Admin', 'User']) {
+      expect(ownAgents(list, role).map((a) => a.id)).toEqual(['b', 'c']);
+      expect(filterByOwner(list, 'mine', role).map((a) => a.id)).toEqual(['b', 'c']);
+      expect(filterByOwner(list, 'all', role).map((a) => a.id)).toEqual(['a', 'b', 'c']);
+    }
+  });
+
+  test('the Owner has nothing of their own, so the list is never split', () => {
+    expect(viewsAsMine({ createdByMe: true }, 'Owner')).toBe(false);
+    expect(viewsAsMine({ createdByMe: true }, 'Admin')).toBe(true);
+    expect(ownAgents(list, 'Owner')).toEqual([]);
+    expect(filterByOwner(list, 'mine', 'Owner')).toEqual([]);
+    expect(effectiveOwnerFilter('mine', ownAgents(list, 'Owner').length)).toBe('all');
   });
 
   test('"Mine" with nothing of one’s own is "All"', () => {
@@ -109,6 +130,10 @@ describe('ownershipNote', () => {
       kind: 'mine',
       byRoleToo: true,
     });
+  });
+
+  test('the Owner gets no note on an agent they created (RANCH-54)', () => {
+    expect(ownershipNote(agent({ createdByMe: true }), 'Owner')).toBe(null);
   });
 
   test('somebody else’s, for a User: available, or what the assistant may do', () => {

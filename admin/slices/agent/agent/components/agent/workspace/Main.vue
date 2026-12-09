@@ -164,8 +164,14 @@ const initials = computed(() =>
 
 // Whose agent it is (CLEAN-259): the badge on the avatar and the words
 // beside the name, both read off the store's record, like the rail's.
-const mark = computed(() => (agent.value ? ownerMark(agent.value) : null));
-const creator = computed(() => (agent.value ? agentCreator(agent.value) : null));
+// An Owner is told nothing about an agent they created (RANCH-54).
+const auth = useAuthStore();
+const mark = computed(() =>
+  agent.value ? ownerMark(agent.value, auth.user?.role) : null,
+);
+const creator = computed(() =>
+  agent.value ? agentCreator(agent.value, auth.user?.role) : null,
+);
 // On the Ranch admin agent the header already says whose it is to manage;
 // who created it is said only when that is the viewer.
 const creatorLine = computed(() => {

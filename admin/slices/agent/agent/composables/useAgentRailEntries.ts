@@ -125,11 +125,14 @@ export function useAgentRailEntries(
   // "All" or "Mine" (CLEAN-259), already resolved by the rail: "mine" is
   // read off the records here, never kept as a second list.
   ownerFilter?: Ref<OwnerFilterTypes>,
+  // The viewer's role: an Owner has no "mine" (RANCH-54).
+  viewerRole?: Ref<string | null | undefined>,
 ) {
   return computed<IRailEntry[]>(() => {
     const term = search.value.trim().toLowerCase();
+    const role = viewerRole?.value;
     return railOrder(
-      filterByOwner(agents.value ?? [], ownerFilter?.value ?? 'all').filter(
+      filterByOwner(agents.value ?? [], ownerFilter?.value ?? 'all', role).filter(
         (a) => !term || a.name.toLowerCase().includes(term),
       ),
     ).map((a) => ({
@@ -145,7 +148,7 @@ export function useAgentRailEntries(
         atLimit: limits?.value[a.id]?.atLimit === true,
         needsLimits: limits?.value[a.id]?.needsLimits === true,
         tools: a.status === 'running' ? (tools?.value[a.id] ?? null) : null,
-        mark: ownerMark(a),
+        mark: ownerMark(a, role),
         isActive: a.id === activeId.value,
       }));
   });

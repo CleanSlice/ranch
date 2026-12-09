@@ -169,14 +169,15 @@ const searchEl = ref<HTMLInputElement | null>(null);
 // records. One value for the map and for both lists, so switching between
 // them does not change what is shown.
 const ownerFilter = ref<OwnerFilterTypes>('all');
-const ownCount = computed(() => ownAgents(agents.value ?? []).length);
+// None for the Owner, whose every agent is theirs (RANCH-54).
+const ownCount = computed(() => ownAgents(agents.value ?? [], authStore.role).length);
 const shownOwnerFilter = computed(() =>
   effectiveOwnerFilter(ownerFilter.value, ownCount.value),
 );
 
 const matches = computed(() => {
   const term = search.value.trim().toLowerCase();
-  const list = filterByOwner(agents.value ?? [], shownOwnerFilter.value);
+  const list = filterByOwner(agents.value ?? [], shownOwnerFilter.value, authStore.role);
   return term ? list.filter((a) => a.name.toLowerCase().includes(term)) : list;
 });
 

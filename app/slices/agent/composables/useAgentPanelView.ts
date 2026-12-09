@@ -15,11 +15,12 @@ import {
 export function useAgentPanelView(agentId: () => string) {
   const route = useRoute();
   const router = useRouter();
+  const localePath = useLocalePath();
 
   const view = computed<PanelView>(() => parsePanelView(route.query));
 
   function go(next: PanelView) {
-    return router.push(panelLocation(agentId(), next));
+    return router.push(localePath(panelLocation(agentId(), next)));
   }
 
   const toChat = () => go({ kind: 'chat' });

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+const localePath = useLocalePath();
 // The card grid is gone (FR-019). This route is a resolver: it picks the
 // agent to open and hands over to `/agents/:id`, which is the address that
 // can be linked, shared and reached with the back button. It only renders
@@ -23,7 +24,7 @@ const landing = computed(() => resolveLanding(agents.value));
 
 watchEffect(() => {
   if (landing.value) {
-    void navigateTo(`/agents/${landing.value.id}`, { replace: true });
+    void navigateTo(localePath(`/agents/${landing.value.id}`), { replace: true });
   }
 });
 </script>
@@ -68,14 +69,14 @@ watchEffect(() => {
     <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
       {{ $t('list.empty_hint') }}
     </p>
-    <NuxtLink
+    <NuxtLinkLocale
       v-if="canCreate"
       to="/agents/create"
       class="mt-5 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-95"
     >
       <Icon name="plus" :size="14" />
       {{ $t('list.empty_cta') }}
-    </NuxtLink>
+    </NuxtLinkLocale>
     <p v-else class="mt-5 text-xs text-muted-foreground/70">
       {{ $t('list.empty_no_permission') }}
     </p>

@@ -13,22 +13,22 @@
         <!-- Signed in, the logo is the way to the agents: with the tabs gone
              it is the header's only one (CLEAN-248). A visitor still gets
              the front page. -->
-        <NuxtLink
+        <NuxtLinkLocale
           :to="authStore.isAuthenticated ? '/agents' : '/'"
           class="flex items-center"
           :aria-label="$t('app_name')"
         >
           <LandingBrandLogo variant="full" :size="28" :label="null" />
-        </NuxtLink>
+        </NuxtLinkLocale>
 
         <!-- No tabs here any more (CLEAN-248): history lives inside the
              agent, so there was nothing left for Agents to be switched
              against. The logo above is the way back to the agents. -->
         <div class="flex-1" />
 
-        <!-- Browser language decides the first render (detectBrowserLanguage);
-             this lets the user override it. setLocale writes the same cookie,
-             so the choice survives a reload. -->
+        <!-- The address decides the language (RANCH-46): /ru/… is Russian.
+             setLocale moves to the same page in the other language and
+             writes the cookie the bare root reads, so the choice is kept. -->
         <!-- appearance-none drops the browser arrow; the chevron is ours, so it
              sits at the same size and weight as the rest of the header. -->
         <!-- Pause motion (CLEAN-285): one switch for everything in the console
@@ -75,7 +75,7 @@
                profile itself it carries the copper border and aria-current.
                On a phone the name gives way to the personal sign, so the
                page stays reachable where the name was hidden before. -->
-          <NuxtLink
+          <NuxtLinkLocale
             to="/profile"
             class="flex min-h-11 items-center gap-2.5 rounded-full border py-1 pl-3.5 pr-1.5 max-sm:min-w-11 max-sm:justify-center max-sm:px-1.5 transition-colors hover:border-primary/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60"
             :class="
@@ -98,7 +98,7 @@
             >
               {{ roleKey ? $t(roleKey) : authStore.role }}
             </span>
-          </NuxtLink>
+          </NuxtLinkLocale>
           <button
             type="button"
             class="text-muted-foreground hover:text-foreground transition-colors"
@@ -108,16 +108,16 @@
           </button>
         </div>
         <div v-else class="flex items-center gap-3 text-sm">
-          <NuxtLink to="/login" class="text-muted-foreground hover:text-foreground transition-colors">
+          <NuxtLinkLocale to="/login" class="text-muted-foreground hover:text-foreground transition-colors">
             {{ $t('auth.sign_in') }}
-          </NuxtLink>
-          <NuxtLink
+          </NuxtLinkLocale>
+          <NuxtLinkLocale
             v-if="registrationEnabled"
             to="/register"
             class="rounded-full bg-primary text-primary-foreground px-3.5 py-1.5 text-xs font-semibold hover:opacity-90 transition"
           >
             {{ $t('auth.sign_up') }}
-          </NuxtLink>
+          </NuxtLinkLocale>
         </div>
       </div>
     </header>
@@ -145,12 +145,12 @@
       >
         <div>{{ $t('footer.note', { year }) }}</div>
         <div class="flex items-center gap-4">
-          <NuxtLink to="/agents" class="hover:text-foreground">
+          <NuxtLinkLocale to="/agents" class="hover:text-foreground">
             {{ $t('nav.agents') }}
-          </NuxtLink>
-          <NuxtLink to="/templates" class="hover:text-foreground">
+          </NuxtLinkLocale>
+          <NuxtLinkLocale to="/templates" class="hover:text-foreground">
             {{ $t('nav.templates') }}
-          </NuxtLink>
+          </NuxtLinkLocale>
         </div>
       </div>
     </footer>
@@ -160,6 +160,8 @@
 <script setup lang="ts">
 import { UserRoleTypes } from '#auth/domain/auth.types';
 import { agentInitials } from '#agent/utils/agentStatus';
+import { stripLocale } from '#locale/domain';
+const localePath = useLocalePath();
 
 // The console is the dark RANCH theme (`.dark` in default.css) set in the
 // brand typefaces; the landing and the gate paint themselves from the same
@@ -201,14 +203,14 @@ async function onLocaleChange(event: Event) {
 // (/agents, /agents/create, /agents/:id), which is what a person reads the
 // tab as. The router's own active class would not fire on /agents/:id.
 function navActive(prefix: string): boolean {
-  const p = route.path;
+  const p = stripLocale(route.path).path;
   return p === prefix || p.startsWith(`${prefix}/`);
 }
 
 // Pages that own the full content area (no container padding, no footer).
 // Matches /agents/:id (chat-first agent detail) but NOT /agents or /agents/create.
 const isFlush = computed(() => {
-  const p = route.path;
+  const p = stripLocale(route.path).path;
   return /^\/agents\/[^/]+$/.test(p) && p !== '/agents/create';
 });
 
@@ -223,6 +225,6 @@ if (!authStore.isAuthenticated) {
 
 async function onLogout() {
   authStore.logout();
-  await navigateTo('/');
+  await navigateTo(localePath('/'));
 }
 </script>

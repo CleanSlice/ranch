@@ -1,29 +1,46 @@
-import commonMessages from '../../../common/i18n/locales/en.json';
-import seoMessages from '../../i18n/locales/en.json';
+import commonEn from '../../../common/i18n/locales/en.json';
+import commonRu from '../../../common/i18n/locales/ru.json';
+import seoEn from '../../i18n/locales/en.json';
+import seoRu from '../../i18n/locales/ru.json';
+import type { LanguageCode } from '../../../setup/i18n/locales';
+import { stripLocale } from '../../../setup/i18n/domain/address';
 import { buildSeoHead, createTranslator, renderSeoHead } from '../../domain/seoHead';
+import type { SeoTranslate } from '../../domain/seo.types';
 
-// English, whatever the visitor's language: a crawler sends no language, the
-// page has one address for both, and English is the source the rest is
-// translated from. The tab title follows the visitor once the app is up
-// (`plugins/seoTitle.ts`).
-const t = createTranslator({ ...commonMessages, ...seoMessages });
+// One translator per shipped language: the address names the language
+// (`/ru/install` is Russian, RANCH-46), and what a crawler reads is in it.
+const TRANSLATORS: Record<LanguageCode, SeoTranslate> = {
+  en: createTranslator({ ...commonEn, ...seoEn }),
+  ru: createTranslator({ ...commonRu, ...seoRu }),
+};
 
 /**
  * Writes the page's head into the HTML the server sends, for every route:
- * the public pages get their title, description, link preview and structured
- * data, everything else gets `noindex`. Runs on the same render that builds
- * the SPA shell, so nothing here waits for the browser.
+ * the public pages get their title, description, canonical, language versions,
+ * link preview and structured data, everything else gets `noindex`.
+ *
+ * The one writer of these tags. The server-rendered pages (landing, install,
+ * sign-in) already carry `lang` and maybe a title from the app's own head;
+ * the client-rendered console's shell carries neither. So `lang` and the
+ * title are written only where the page has none, and never twice.
  */
 export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook('render:html', (html, { event }) => {
     const config = useRuntimeConfig(event);
+    const { language } = stripLocale(event.path);
     const head = buildSeoHead({
       path: event.path,
       siteUrl: String(config.public.siteUrl ?? ''),
       googleSiteVerification: String(config.googleSiteVerification ?? ''),
-      t,
+      t: TRANSLATORS[language],
     });
-    html.htmlAttrs.push('lang="en"');
+
+    if (!html.htmlAttrs.some((attrs) => /(^|\s)lang=/.test(attrs))) {
+      html.htmlAttrs.push(`lang="${language}"`);
+    }
+    if (html.head.some((part) => part.includes('<title'))) {
+      head.title = undefined;
+    }
     html.head.push(renderSeoHead(head));
   });
 });

@@ -339,6 +339,10 @@ export type AgentDto = {
    */
   isPublic: boolean;
   /**
+   * When true, this is the agent the landing page shows in its demo panel. At most one agent has it, and only a public one (RANCH-53).
+   */
+  isFeatured: boolean;
+  /**
    * Pinned by the caller: when true, the agent is kept at the top of the caller’s own agent lists. Personal (PUT / DELETE /agents/:id/pin); false for a caller that is not a person.
    */
   pinned: boolean;
@@ -641,6 +645,10 @@ export type UpdateAgentDto = {
    * Enable debug mode — emits the prompt-debug event stream and verbose pod logs (LOG_LEVEL=debug). The verbose-log half applies on the next agent restart; the prompt-debug stream flips live.
    */
   debugEnabled?: boolean;
+  /**
+   * true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).
+   */
+  isFeatured?: boolean;
 };
 
 export type FileNodeDto = {

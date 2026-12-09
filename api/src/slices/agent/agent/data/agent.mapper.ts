@@ -22,6 +22,7 @@ export class AgentMapper {
       resources: record.resources as unknown as IAgentData['resources'],
       debugEnabled: record.debugEnabled,
       isPublic: record.isPublic,
+      isFeatured: record.isFeatured,
       allowedOrigins: record.allowedOrigins,
       knowledgeIds: record.knowledgeIds,
       isAdmin: record.isAdmin,

@@ -44,6 +44,7 @@ export class AgentMapper {
         memory: typeof resources.memory === 'string' ? resources.memory : '',
       },
       isPublic: o.isPublic === true,
+      isFeatured: o.isFeatured === true,
       allowedOrigins: Array.isArray(o.allowedOrigins)
         ? o.allowedOrigins.filter((v): v is string => typeof v === 'string')
         : [],

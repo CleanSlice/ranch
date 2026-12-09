@@ -131,9 +131,16 @@ export const useAgentStore = defineStore('agent', () => {
   // row in place so the list keeps its order, appends when the id is new.
   function upsert(incoming: IAgentData): IAgentData {
     const agent = withKnownCreator(incoming);
-    agents.value = agents.value.some((a) => a.id === agent.id)
-      ? agents.value.map((a) => (a.id === agent.id ? agent : a))
-      : [...agents.value, agent];
+    // One landing demo agent (RANCH-53): the save that featured this one took
+    // the flag off the other on the server, so it goes here too.
+    const rest = agent.isFeatured
+      ? agents.value.map((a) =>
+          a.id !== agent.id && a.isFeatured ? { ...a, isFeatured: false } : a,
+        )
+      : agents.value;
+    agents.value = rest.some((a) => a.id === agent.id)
+      ? rest.map((a) => (a.id === agent.id ? agent : a))
+      : [...rest, agent];
     return agent;
   }
 

@@ -22,6 +22,11 @@ import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.servic
 import { IAgentData, IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import { parseOrigin } from '#/agent/agent/domain/origin';
+import {
+  FEATURED_HELD_ELSEWHERE,
+  featuredHolder,
+  featuredRefusal,
+} from '#/agent/agent/domain/featuredAgent';
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import {
   AgentLimitService,
@@ -203,7 +208,8 @@ export class AgentLimitTool implements IConditionallyListedTool {
     description:
       'One line per agent, in one call: its name and id, isPublic, enabled ' +
       '(it has request limits) with the limits per minute, hour and day ' +
-      '(null when off), atLimit (a limit is full right now, so the next ' +
+      '(null when off), isLandingAgent (the agent the landing page shows; ' +
+      'landingAgent repeats its name), atLimit (a limit is full right now, so the next ' +
       'visitor is refused) and needsLimits (public with no limit at all — ' +
       'offer set_agent_limits). atLimitNow and publicWithoutLimits repeat ' +
       'the names of those two groups. No usage figures here: call ' +
@@ -237,6 +243,7 @@ export class AgentLimitTool implements IConditionallyListedTool {
         agentId: agent.id,
         agentName: agent.name,
         isPublic: agent.isPublic,
+        isLandingAgent: agent.isFeatured,
         enabled: mark?.enabled ?? false,
         limits: copyLimits(this.limits.getLimits(agent.id)),
         atLimit: mark?.atLimit ?? false,
@@ -249,6 +256,8 @@ export class AgentLimitTool implements IConditionallyListedTool {
       publicWithoutLimits: rows
         .filter((r) => r.needsLimits)
         .map((r) => r.agentName),
+      landingAgent:
+        rows.find((r) => r.isLandingAgent)?.agentName ?? null,
       agents: rows,
       ...ownerOnlyLeftOutField(httpRequest, 'request limits'),
       ...accessScope(reach),
@@ -407,8 +416,9 @@ export class AgentLimitTool implements IConditionallyListedTool {
     description:
       'Make an agent public or private, with its allowed origins and its ' +
       'request limits in the same save — what the console’s "Visibility & ' +
-      'embed" card does. A public agent is listed on the landing page and ' +
-      'anyone on an allowed origin can talk to it without signing in; a ' +
+      'embed" card does. Anyone on an allowed origin can talk to a public ' +
+      'agent without signing in (which one the landing page shows is ' +
+      'set_landing_agent); a ' +
       'private one needs a token from anywhere. allowedOrigins replaces the ' +
       'list (left out: unchanged); each is scheme + host + optional port ' +
       'with no path, e.g. https://shop.example.com — anything else is ' +
@@ -577,6 +587,11 @@ export class AgentLimitTool implements IConditionallyListedTool {
         ? `Agent «${agent.name}» is public.`
         : `Agent «${agent.name}» is private — a token is required from any origin.`,
     ];
+    if (agent.isFeatured && !after.isPublic) {
+      sentences.push(
+        'It was the landing page’s demo agent, so the landing shows none now — offer set_landing_agent to choose another.',
+      );
+    }
     if (after.isPublic && allowedOrigins.length === 0) {
       sentences.push(
         'No allowed origin is set, so no site can embed it yet — pass allowedOrigins.',
@@ -611,6 +626,133 @@ export class AgentLimitTool implements IConditionallyListedTool {
       enabled: saved !== null,
       limits: copyLimits(saved),
       restartSuggested,
+      message: sentences.join(' '),
+    });
+  }
+
+  @ToolAudience('manage-agent')
+  @Tool({
+    name: 'set_landing_agent',
+    topic: ToolTopics.Agents,
+    effect: 'write',
+    title: 'Choose the landing page’s demo agent',
+    template: 'Show the agent «name» on the landing page',
+    destructive: true,
+    description:
+      'Make an agent the one the landing page shows in its demo panel, or ' +
+      'take it off (featured: false). One agent at a time: choosing one ' +
+      'takes the landing from the agent that had it, and nothing else ' +
+      'changes the landing — a new public agent does not. Only a public ' +
+      'agent can be chosen (FEATURED_NEEDS_PUBLIC: offer ' +
+      'set_agent_visibility first), and replacing an agent the caller ' +
+      'cannot manage is refused (FEATURED_HELD_ELSEWHERE). The landing ' +
+      'reaches the agent only if its allowed origins include the landing’s ' +
+      'address; the result says when it has none. Every refusal carries a ' +
+      'sentence to relay and nothing is saved. Replacing the current demo ' +
+      'agent needs a yes, and the question names the agent that loses its ' +
+      'place: ' +
+      CONFIRM_SENTENCE,
+    parameters: z.object({
+      agent: AGENT_PARAM,
+      featured: z
+        .boolean()
+        .optional()
+        .describe(
+          'true or left out puts the agent on the landing; false takes it off',
+        ),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe(
+          'Needed when another agent is on the landing now and this one ' +
+            'takes its place. Set true only after the person confirmed in the chat.',
+        ),
+    }),
+  })
+  async setLandingAgent(
+    args: { agent: string; featured?: boolean; confirm?: boolean },
+    _context: unknown,
+    httpRequest: AuthedRequest,
+  ): Promise<ToolResult> {
+    const found = await this.resolveAgent(args.agent, httpRequest);
+    if ('refusal' in found) return found.refusal;
+    const { agent } = found;
+    const notTheirs = operatorOnly(
+      httpRequest,
+      agent,
+      'Choosing the agent the landing page shows',
+    );
+    if (notTheirs) return notTheirs;
+    const asItIs = {
+      agentId: agent.id,
+      agentName: agent.name,
+      isPublic: agent.isPublic,
+      isLandingAgent: agent.isFeatured,
+    };
+
+    if (args.featured === false) {
+      if (!agent.isFeatured) {
+        return ok({
+          ok: true,
+          ...asItIs,
+          message: `Agent «${agent.name}» is not the landing page’s demo agent; nothing changed.`,
+        });
+      }
+      await this.agents.update(agent.id, { isFeatured: false });
+      this.logger.log(`Landing agent cleared through MCP: agent=${agent.id}`);
+      return ok({
+        ok: true,
+        ...asItIs,
+        isLandingAgent: false,
+        message: `Agent «${agent.name}» is off the landing page, which shows no demo agent until another is chosen.`,
+      });
+    }
+
+    const refusal = featuredRefusal(agent.isPublic);
+    if (refusal) return ok({ error: refusal.message, code: refusal.code, ...asItIs });
+    if (agent.isFeatured) {
+      return ok({
+        ok: true,
+        ...asItIs,
+        message: `Agent «${agent.name}» is the landing page’s demo agent already; nothing changed.`,
+      });
+    }
+
+    const holder = featuredHolder(await this.agents.findAll(), agent.id);
+    if (holder) {
+      if (!(await this.permission.canManage(manageCaller(httpRequest), holder))) {
+        return ok({
+          error: FEATURED_HELD_ELSEWHERE.message,
+          code: FEATURED_HELD_ELSEWHERE.code,
+          ...asItIs,
+        });
+      }
+      const refused = confirmed(
+        args,
+        `show agent «${agent.name}» on the landing page in place of «${holder.name}», which leaves it`,
+      );
+      if (refused) return refused;
+    }
+
+    await this.agents.update(agent.id, { isFeatured: true });
+    this.logger.log(
+      `Landing agent set through MCP: agent=${agent.id} replaced=${holder?.id ?? 'none'}`,
+    );
+    const sentences = [
+      holder
+        ? `Agent «${agent.name}» is the landing page’s demo agent now, in place of «${holder.name}».`
+        : `Agent «${agent.name}» is the landing page’s demo agent now.`,
+    ];
+    if ((agent.allowedOrigins ?? []).length === 0) {
+      sentences.push(
+        'It has no allowed origin, so the landing cannot talk to it yet — add the landing’s address with set_agent_visibility.',
+      );
+    }
+    return ok({
+      ok: true,
+      ...asItIs,
+      isLandingAgent: true,
+      replaced: holder ? { agentId: holder.id, agentName: holder.name } : null,
       message: sentences.join(' '),
     });
   }

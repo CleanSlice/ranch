@@ -37,6 +37,7 @@ load view do:
 | "What are the limits on Support, and how busy is it?" | `get_agent_limits` | One agent's limits and load: usage per window, in progress, refusals in the last hour by window and when the latest was, traffic that is not counted, the minutes of the last hour that saw traffic, 30-day peaks |
 | "Set 30 per minute on Support" | `set_agent_limits` | Replaces the three limits; all empty switches them off |
 | "Make Support public for https://shop.example.com with 30 per minute", "make Support private" | `set_agent_visibility` | The public flag, the allowed origins and, if named, the limits, in one save |
+| "Show Demo on the landing page", "which agent is on the landing?" | `set_landing_agent`, `list_agent_limits` | Makes a public agent the landing page's demo agent in place of the one there now (asks first, naming it); the list says which agent it is |
 
 Through the chat, loosening or removing a limit asks for confirmation, and so
 does making a private agent public; tightening a limit and making an agent

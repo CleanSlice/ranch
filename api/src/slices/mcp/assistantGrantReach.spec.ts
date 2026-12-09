@@ -107,6 +107,7 @@ const agent = (id: string, name: string, isAdmin = false): IAgentData =>
     config: { note: `config-of-${name}` },
     resources: { cpu: '1', memory: '1Gi' },
     isPublic: false,
+    isFeatured: false,
     isAdmin,
     allowedOrigins: [],
     knowledgeIds: ['kb-1'],
@@ -1011,6 +1012,7 @@ describe('a tool the setting gave is not an operator’s power', () => {
     ['get_agent_logs', { agentId: A }],
     ['set_agent_channels', { agentId: A, channels: [] }],
     ['set_agent_visibility', { agent: A, isPublic: true, confirm: true }],
+    ['set_landing_agent', { agent: A, confirm: true }],
     ['import_external_agent', { agentId: A, url: 'https://other.example' }],
     ['import_agent_from_card', { agentId: A, card: '{}' }],
   ];
@@ -1044,12 +1046,18 @@ describe('a tool the setting gave is not an operator’s power', () => {
     },
   );
 
+  const PAST_THE_GATE: Record<string, string> = {
+    set_landing_agent: 'FEATURED_NEEDS_PUBLIC',
+  };
+
   it.each(REFUSED)(
     '%s still gets to its service for an Admin',
     async (name, args) => {
       const said = await session().call(name, args, as('admin'));
       expect(said).not.toContain('is for an Owner or Admin');
-      expect(said).toContain('was reached');
+      // set_landing_agent stops at its own rule before any service: the
+      // agents here are private, and only a public one can be featured.
+      expect(said).toContain(PAST_THE_GATE[name] ?? 'was reached');
     },
   );
 });

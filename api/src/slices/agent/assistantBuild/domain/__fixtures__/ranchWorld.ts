@@ -127,6 +127,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       name,
       isAdmin,
       isPublic: false,
+      isFeatured: false,
       createdById: null,
       status: 'running',
       statusReason: null,

@@ -10,6 +10,7 @@ import {
   LaunchContextTypes,
 } from '../domain/agent.types';
 import { AgentStatusChanges } from '../domain/agentStatusChanges';
+import { featuredAfter } from '../domain/featuredAgent';
 import { AgentMapper } from './agent.mapper';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 
@@ -82,7 +83,11 @@ export class AgentGateway extends IAgentGateway {
   }
 
   async update(id: string, data: IUpdateAgentData): Promise<IAgentData> {
-    const record = await this.prisma.agent.update({
+    // The landing shows one agent (RANCH-53): featuring this one takes the
+    // flag off the other in the same transaction, so the partial unique index
+    // never sees two, and an agent made private is never left featured.
+    const featured = featuredAfter(data);
+    const write = this.prisma.agent.update({
       where: { id },
       data: {
         ...(data.name && { name: data.name }),
@@ -96,6 +101,7 @@ export class AgentGateway extends IAgentGateway {
           resources: data.resources as unknown as Prisma.InputJsonValue,
         }),
         ...(data.isPublic !== undefined && { isPublic: data.isPublic }),
+        ...(featured !== undefined && { isFeatured: featured }),
         ...(data.allowedOrigins !== undefined && {
           allowedOrigins: data.allowedOrigins,
         }),
@@ -107,6 +113,18 @@ export class AgentGateway extends IAgentGateway {
         }),
       },
     });
+    const record =
+      featured === true
+        ? (
+            await this.prisma.$transaction([
+              this.prisma.agent.updateMany({
+                where: { isFeatured: true, NOT: { id } },
+                data: { isFeatured: false },
+              }),
+              write,
+            ])
+          )[1]
+        : await write;
     return this.mapper.toEntity(record);
   }
 

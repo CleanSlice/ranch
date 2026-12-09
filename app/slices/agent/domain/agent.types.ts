@@ -11,6 +11,8 @@ export interface IAgentData {
   config: Record<string, unknown>;
   resources: { cpu: string; memory: string };
   isPublic: boolean;
+  /** The agent the landing page shows, chosen in the admin (RANCH-53). */
+  isFeatured: boolean;
   /**
    * Page origins the hub lets an anonymous visitor chat from. The landing
    * page previews only agents that list its own origin (CLEAN-179); the

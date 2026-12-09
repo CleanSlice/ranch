@@ -665,3 +665,91 @@ describe('AgentController.getAgentToolState (CLEAN-245)', () => {
     ]);
   });
 });
+
+/**
+ * The landing's demo agent (RANCH-53): the route features only a public agent
+ * and never takes the landing from an agent the caller cannot manage. Moving
+ * the flag off the old agent is the gateway's (agent.gateway.spec.ts).
+ */
+describe('AgentController — the landing page demo agent', () => {
+  const owner = {
+    user: { sub: 'user-1', roles: ['Owner'] },
+  } as unknown as Request;
+  const admin = {
+    user: { sub: 'user-2', roles: ['Admin'] },
+  } as unknown as Request;
+  const row = (id: string, over: Record<string, unknown> = {}) => ({
+    id,
+    name: id,
+    isPublic: true,
+    isFeatured: false,
+    isAdmin: false,
+    createdById: null,
+    ...over,
+  });
+
+  it('refuses to feature a private agent, and changes nothing', async () => {
+    const { controller, agentGateway } = buildForLimits({
+      agents: [row('ag-1', { isPublic: false })],
+    });
+
+    expect(
+      await codeOf(controller.update('ag-1', { isFeatured: true }, owner)),
+    ).toBe('FEATURED_NEEDS_PUBLIC');
+    expect(agentGateway.update).not.toHaveBeenCalled();
+  });
+
+  it('features a public agent in place of the one that had it', async () => {
+    const { controller, agentGateway } = buildForLimits({
+      agents: [row('ag-1'), row('ag-2', { isFeatured: true })],
+    });
+
+    await controller.update('ag-1', { isFeatured: true }, owner);
+
+    expect(agentGateway.update).toHaveBeenCalledWith('ag-1', {
+      isFeatured: true,
+    });
+  });
+
+  it('features an agent in the save that makes it public', async () => {
+    const { controller, agentGateway } = buildForLimits({
+      agent: { isPublic: false },
+      agents: [row('ag-1', { isPublic: false })],
+    });
+
+    await controller.update(
+      'ag-1',
+      { isPublic: true, isFeatured: true, limits: { perMinute: 3 } },
+      owner,
+    );
+
+    expect(agentGateway.update).toHaveBeenCalledWith('ag-1', {
+      isPublic: true,
+      isFeatured: true,
+    });
+  });
+
+  it('refuses to take the landing from an agent the caller cannot manage', async () => {
+    const { controller, agentGateway } = buildForLimits({
+      agents: [row('ag-1'), row('ag-ranch', { isFeatured: true, isAdmin: true })],
+    });
+
+    expect(
+      await codeOf(controller.update('ag-1', { isFeatured: true }, admin)),
+    ).toBe('FEATURED_HELD_ELSEWHERE');
+    expect(agentGateway.update).not.toHaveBeenCalled();
+  });
+
+  it('takes an agent off the landing without any check', async () => {
+    const { controller, agentGateway } = buildForLimits({
+      agents: [row('ag-1', { isFeatured: true })],
+    });
+
+    await controller.update('ag-1', { isFeatured: false }, owner);
+
+    expect(agentGateway.findAll).not.toHaveBeenCalled();
+    expect(agentGateway.update).toHaveBeenCalledWith('ag-1', {
+      isFeatured: false,
+    });
+  });
+});

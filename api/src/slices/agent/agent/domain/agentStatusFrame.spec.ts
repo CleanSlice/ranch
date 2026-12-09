@@ -27,6 +27,7 @@ function status(): IAgentStatus {
     resources: { cpu: '1', memory: '1Gi' },
     debugEnabled: true,
     isPublic: false,
+    isFeatured: false,
     allowedOrigins: ['https://example.test'],
     knowledgeIds: ['k1'],
     isAdmin: true,

@@ -89,6 +89,7 @@ const EMPTY_AGENT: DraftAgent = {
   resources: { cpu: '', memory: '' },
   debugEnabled: false,
   isPublic: false,
+  isFeatured: false,
   allowedOrigins: [],
 };
 

@@ -256,8 +256,7 @@ export class AgentLimitTool implements IConditionallyListedTool {
       publicWithoutLimits: rows
         .filter((r) => r.needsLimits)
         .map((r) => r.agentName),
-      landingAgent:
-        rows.find((r) => r.isLandingAgent)?.agentName ?? null,
+      landingAgent: rows.find((r) => r.isLandingAgent)?.agentName ?? null,
       agents: rows,
       ...ownerOnlyLeftOutField(httpRequest, 'request limits'),
       ...accessScope(reach),
@@ -707,7 +706,8 @@ export class AgentLimitTool implements IConditionallyListedTool {
     }
 
     const refusal = featuredRefusal(agent.isPublic);
-    if (refusal) return ok({ error: refusal.message, code: refusal.code, ...asItIs });
+    if (refusal)
+      return ok({ error: refusal.message, code: refusal.code, ...asItIs });
     if (agent.isFeatured) {
       return ok({
         ok: true,
@@ -718,7 +718,9 @@ export class AgentLimitTool implements IConditionallyListedTool {
 
     const holder = featuredHolder(await this.agents.findAll(), agent.id);
     if (holder) {
-      if (!(await this.permission.canManage(manageCaller(httpRequest), holder))) {
+      if (
+        !(await this.permission.canManage(manageCaller(httpRequest), holder))
+      ) {
         return ok({
           error: FEATURED_HELD_ELSEWHERE.message,
           code: FEATURED_HELD_ELSEWHERE.code,

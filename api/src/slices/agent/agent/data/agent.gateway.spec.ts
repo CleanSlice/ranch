@@ -192,7 +192,11 @@ describe('AgentGateway.update — the landing page demo agent', () => {
   function build() {
     const agent = {
       updateMany: jest.fn((args: unknown) => ({ op: 'updateMany', args })),
-      update: jest.fn((args: unknown) => ({ op: 'update', args, id: 'agent-1' })),
+      update: jest.fn((args: unknown) => ({
+        op: 'update',
+        args,
+        id: 'agent-1',
+      })),
     };
     const $transaction = jest.fn((ops: unknown[]) => Promise.resolve(ops));
     const gateway = new AgentGateway(

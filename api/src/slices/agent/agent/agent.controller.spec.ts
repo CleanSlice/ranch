@@ -731,7 +731,10 @@ describe('AgentController — the landing page demo agent', () => {
 
   it('refuses to take the landing from an agent the caller cannot manage', async () => {
     const { controller, agentGateway } = buildForLimits({
-      agents: [row('ag-1'), row('ag-ranch', { isFeatured: true, isAdmin: true })],
+      agents: [
+        row('ag-1'),
+        row('ag-ranch', { isFeatured: true, isAdmin: true }),
+      ],
     });
 
     expect(

@@ -31,6 +31,10 @@ interface IRow {
   createdById: string | null;
 }
 
+// By key, as agentLimit.tool.spec.ts reads its methods: a method taken off
+// the prototype by name trips unbound-method.
+const METHOD = 'setLandingAgent' as const;
+
 const row = (id: string, name: string, over: Partial<IRow> = {}): IRow => ({
   id,
   name,
@@ -79,7 +83,7 @@ describe('set_landing_agent — what the Tools panel needs', () => {
   it('has a topic, a title, a template and the metadata the API boots with', () => {
     const metadata = Reflect.getMetadata(
       MCP_TOOL_METADATA_KEY,
-      AgentLimitTool.prototype.setLandingAgent,
+      AgentLimitTool.prototype[METHOD],
     ) as ToolMetadata;
     expect(metadata.name).toBe('set_landing_agent');
     expect(metadata.topic).toBe(ToolTopics.Agents);
@@ -100,7 +104,10 @@ describe('set_landing_agent', () => {
 
     expect(result.isError).toBeUndefined();
     expect(agents.update).toHaveBeenCalledWith('agent-a', { isFeatured: true });
-    expect(jsonOf(result)).toMatchObject({ isLandingAgent: true, replaced: null });
+    expect(jsonOf(result)).toMatchObject({
+      isLandingAgent: true,
+      replaced: null,
+    });
   });
 
   it('asks before taking the landing from another agent, naming it, and writes nothing', async () => {
@@ -184,7 +191,9 @@ describe('set_landing_agent', () => {
       operator(),
     );
 
-    expect(agents.update).toHaveBeenCalledWith('agent-a', { isFeatured: false });
+    expect(agents.update).toHaveBeenCalledWith('agent-a', {
+      isFeatured: false,
+    });
     expect(jsonOf(result).isLandingAgent).toBe(false);
   });
 
@@ -247,7 +256,7 @@ describe('set_landing_agent — who may call it', () => {
 
   it('is not a manage-agent tool: its audience is the operators’', () => {
     expect(
-      toolAudienceOf(AgentLimitTool, AgentLimitTool.prototype.setLandingAgent),
+      toolAudienceOf(AgentLimitTool, AgentLimitTool.prototype[METHOD]),
     ).toBe('admin');
   });
 });

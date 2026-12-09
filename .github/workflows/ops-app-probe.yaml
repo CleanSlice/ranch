@@ -10,6 +10,7 @@
 # the end whatever happened. The live deployment is only read, never changed.
 #
 # Env values are never printed (one of them is a secret ref); only the names.
+# Run logs of this public repository are public: print nothing a visitor sent.
 
 name: Ops - probe app image
 
@@ -42,13 +43,14 @@ jobs:
           echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
           chmod 600 ~/.kube/config
 
-      - name: Live deployment (image, env names, recent log)
+      # The live pods' log is not printed: this repository is public, its run
+      # logs too, and that log holds real visitors' requests. The probe pod
+      # below serves only this workflow's own requests, so its log is safe.
+      - name: Live deployment (image, env names)
         run: |
           echo "image: $(kubectl -n "$NS" get deploy ranch-app -o jsonpath='{.spec.template.spec.containers[0].image}')"
           echo "env names:"
           kubectl -n "$NS" get deploy ranch-app -o json | jq -r '.spec.template.spec.containers[0].env[]?.name' | sed 's/^/  /'
-          echo "--- live log tail ---"
-          kubectl -n "$NS" logs deploy/ranch-app --tail=60 --timestamps || true
 
       - name: Start probe pod
         run: |

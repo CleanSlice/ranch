@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Button } from '#theme/components/ui/button';
 import { IconDeviceFloppy } from '@tabler/icons-vue';
+import JsonEditor from '#agentFile/components/agentFile/JsonEditor.vue';
 
 /**
  * Plain viewer/editor for template files. Templates are small text files
@@ -29,6 +30,17 @@ const editable = computed(
     !props.readOnly &&
     !!props.path &&
     (props.path.endsWith('.md') || props.path.endsWith('.json')),
+);
+
+// JSON files open in a code editor that checks them and, for
+// agent.config.json, shows the runtime default of each key (RANCH-52).
+const isJson = computed(() => !!props.path && props.path.endsWith('.json'));
+const jsonValid = ref(true);
+watch(
+  () => props.path,
+  () => {
+    jsonValid.value = true;
+  },
 );
 
 function onInput(e: Event) {
@@ -63,7 +75,18 @@ function onInput(e: Event) {
         Loading…
       </div>
       <div v-else class="flex h-full flex-col gap-2">
+        <ClientOnly v-if="isJson && path">
+          <JsonEditor
+            :key="path"
+            :model-value="content"
+            :path="path"
+            :read-only="!editable"
+            @update:model-value="(v: string) => emit('update:content', v)"
+            @valid="(v: boolean) => (jsonValid = v)"
+          />
+        </ClientOnly>
         <textarea
+          v-else
           :value="content"
           :readonly="!editable"
           spellcheck="false"
@@ -78,10 +101,13 @@ function onInput(e: Event) {
           <p v-else-if="!editable" class="text-xs text-muted-foreground">
             Read only — only .md and .json template files can be edited
           </p>
+          <p v-else-if="isJson && !jsonValid" class="text-xs text-destructive">
+            Invalid JSON — fix it before saving
+          </p>
           <p v-else-if="dirty" class="text-xs text-muted-foreground">Unsaved changes</p>
           <p v-else class="text-xs text-muted-foreground">Saved</p>
 
-          <Button v-if="!readOnly" size="sm" :disabled="!editable || !dirty || saving" @click="emit('save')">
+          <Button v-if="!readOnly" size="sm" :disabled="!editable || !dirty || saving || (isJson && !jsonValid)" @click="emit('save')">
             <IconDeviceFloppy class="size-4" :class="saving && 'animate-pulse'" />
             Save
           </Button>

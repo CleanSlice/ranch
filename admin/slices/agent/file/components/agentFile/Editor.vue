@@ -5,6 +5,8 @@ import type * as Monaco from 'monaco-editor';
 import { languageFor, languageLabel, monacoTheme, useMonaco } from '#agentFile/composables/useMonaco';
 import { useAgentFileStore } from '#agentFile/stores/agentFile';
 import { formatNumber } from '#common/utils/format';
+import { attachConfigHints } from '#agentFile/composables/useConfigHints';
+import { isAgentConfigPath, RUNTIME_DEFAULTS_AT } from '#agentFile/utils/agentConfigDefaults';
 
 /**
  * Monaco-backed editor for one workspace file (CLEAN-112, US1).
@@ -38,6 +40,8 @@ const readOnly = computed(
   () => !loaded.value || loaded.value.loading || loaded.value.hasMore || !loaded.value.editable,
 );
 const isJson = computed(() => languageFor(props.path) === 'json');
+// agent.config.json shows the runtime default of each key on its line (RANCH-52).
+const isAgentConfig = computed(() => isAgentConfigPath(props.path));
 
 // A curated root file (SOUL.md, USER.md, MEMORY.md, HEARTBEAT.md) is bounded
 // by the runtime to memory.limits in agent.config.json (CLEAN-208). The budget
@@ -142,6 +146,7 @@ async function boot() {
     disposables.push({ dispose: () => observer.disconnect() });
 
     attachModel();
+    disposables.push(attachConfigHints(monaco, ed, () => isAgentConfig.value));
   } catch (err) {
     bootError.value = (err as Error).message || 'Editor failed to load';
   }
@@ -317,6 +322,14 @@ onBeforeUnmount(() => {
       </p>
       <p v-else class="min-w-0 flex-1 truncate text-muted-foreground">Saved</p>
 
+      <span
+        v-if="isAgentConfig"
+        class="text-muted-foreground"
+        :title="`At the end of each line: the runtime's default for that key (${RUNTIME_DEFAULTS_AT}). Grey: the file sets the default. Amber: it sets another value. Red: the runtime does not read the key. Hover a line for more. The file stays plain JSON — a comment typed into it would make the runtime ignore the whole file.`"
+        data-config-hints-legend
+      >
+        <span class="italic">//</span> runtime defaults
+      </span>
       <span class="text-muted-foreground">Ln {{ cursor.line }}, Col {{ cursor.column }}</span>
       <span
         v-if="curatedLimit !== null"

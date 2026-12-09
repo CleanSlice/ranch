@@ -8,6 +8,7 @@ import {
   ownAgents,
   ownerMark,
   ownerMarkText,
+  viewsAsMine,
 } from './agentOwnership';
 
 // Twin of app/slices/agent/utils/agentOwnership.test.ts.
@@ -32,17 +33,24 @@ describe('creatorInitials', () => {
 
 describe('agentCreator', () => {
   test('the viewer’s own agent is theirs, whoever else is named', () => {
-    expect(agentCreator({ createdByMe: true, createdBy: anna })).toEqual({ kind: 'mine' });
-    expect(agentCreator({ createdByMe: true, createdBy: null })).toEqual({ kind: 'mine' });
+    expect(agentCreator({ createdByMe: true, createdBy: anna }, 'Admin')).toEqual({ kind: 'mine' });
+    expect(agentCreator({ createdByMe: true, createdBy: null }, 'Admin')).toEqual({ kind: 'mine' });
+  });
+
+  test('the Owner is told nothing about an agent they created (RANCH-54)', () => {
+    expect(agentCreator({ createdByMe: true, createdBy: anna }, 'Owner')).toBe(null);
+    expect(agentCreator({ createdByMe: true, createdBy: null }, 'Owner')).toBe(null);
   });
 
   test('somebody else’s: the name, or the email when there is no name', () => {
-    expect(agentCreator({ createdByMe: false, createdBy: anna })).toEqual({
-      kind: 'other',
-      name: 'Anna Kovacs',
-      initials: 'AK',
-    });
-    expect(agentCreator({ createdBy: { name: null, email: 'anna@ranch.test' } })).toEqual({
+    for (const role of ['Owner', 'Admin']) {
+      expect(agentCreator({ createdByMe: false, createdBy: anna }, role)).toEqual({
+        kind: 'other',
+        name: 'Anna Kovacs',
+        initials: 'AK',
+      });
+    }
+    expect(agentCreator({ createdBy: { name: null, email: 'anna@ranch.test' } }, 'Admin')).toEqual({
       kind: 'other',
       name: 'anna@ranch.test',
       initials: 'AR',
@@ -50,9 +58,11 @@ describe('agentCreator', () => {
   });
 
   test('nobody recorded, and an account that is gone', () => {
-    expect(agentCreator({ createdBy: null })).toEqual({ kind: 'unknown' });
-    expect(agentCreator({})).toEqual({ kind: 'unknown' });
-    expect(agentCreator({ createdBy: { name: null, email: null } })).toEqual({ kind: 'removed' });
+    expect(agentCreator({ createdBy: null }, 'Admin')).toEqual({ kind: 'unknown' });
+    expect(agentCreator({}, 'Owner')).toEqual({ kind: 'unknown' });
+    expect(agentCreator({ createdBy: { name: null, email: null } }, 'Admin')).toEqual({
+      kind: 'removed',
+    });
   });
 });
 
@@ -65,11 +75,16 @@ describe('what the header and the badge say', () => {
   });
 
   test('a badge for one’s own and for a named creator, none otherwise', () => {
-    expect(ownerMark({ createdByMe: true })).toEqual({ kind: 'mine' });
-    expect(ownerMark({ createdBy: anna })?.kind).toBe('other');
+    expect(ownerMark({ createdByMe: true }, 'Admin')).toEqual({ kind: 'mine' });
+    expect(ownerMark({ createdBy: anna }, 'Admin')?.kind).toBe('other');
     // No backfill: an agent with no recorded creator is unmarked.
-    expect(ownerMark({ createdBy: null })).toBe(null);
-    expect(ownerMark({ createdBy: { name: null, email: null } })).toBe(null);
+    expect(ownerMark({ createdBy: null }, 'Admin')).toBe(null);
+    expect(ownerMark({ createdBy: { name: null, email: null } }, 'Admin')).toBe(null);
+  });
+
+  test('the Owner: no badge on their own, initials on somebody else’s', () => {
+    expect(ownerMark({ createdByMe: true, createdBy: anna }, 'Owner')).toBe(null);
+    expect(ownerMark({ createdBy: anna }, 'Owner')?.kind).toBe('other');
   });
 
   test('the badge in words, for the row’s name', () => {
@@ -89,9 +104,17 @@ describe('the filter', () => {
   ];
 
   test('"mine" is read off the records, in their order', () => {
-    expect(ownAgents(list).map((a) => a.id)).toEqual(['b', 'c']);
-    expect(filterByOwner(list, 'mine').map((a) => a.id)).toEqual(['b', 'c']);
-    expect(filterByOwner(list, 'all').map((a) => a.id)).toEqual(['a', 'b', 'c', 'd']);
+    expect(ownAgents(list, 'Admin').map((a) => a.id)).toEqual(['b', 'c']);
+    expect(filterByOwner(list, 'mine', 'Admin').map((a) => a.id)).toEqual(['b', 'c']);
+    expect(filterByOwner(list, 'all', 'Admin').map((a) => a.id)).toEqual(['a', 'b', 'c', 'd']);
+  });
+
+  test('the Owner has nothing of their own, so the list is never split', () => {
+    expect(viewsAsMine({ createdByMe: true }, 'Owner')).toBe(false);
+    expect(viewsAsMine({ createdByMe: true }, 'Admin')).toBe(true);
+    expect(ownAgents(list, 'Owner')).toEqual([]);
+    expect(filterByOwner(list, 'mine', 'Owner')).toEqual([]);
+    expect(effectiveOwnerFilter('mine', ownAgents(list, 'Owner').length)).toBe('all');
   });
 
   test('"Mine" with nothing of one’s own is "All"', () => {

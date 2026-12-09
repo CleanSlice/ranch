@@ -9,8 +9,14 @@
 // Twin of `app/slices/agent/utils/agentOwnership.ts`. The mark and the
 // filter are the same there. What differs is who looks: this console is
 // opened by an Owner or an Admin only, and the API tells both who created an
-// agent, so nothing here asks for the viewer's role, and there is no note
-// about an agent somebody else runs: they manage it anyway.
+// agent, and there is no note about an agent somebody else runs: they manage
+// it anyway.
+//
+// The Owner has no "mine" (RANCH-54): every agent on the installation is
+// theirs, so the ones they happened to create get no badge, no words and no
+// filter of their own. Who created somebody else's is still said.
+
+import { isOwnerRole } from './agentAccess';
 
 export interface IAgentCreatorLike {
   name: string | null;
@@ -52,8 +58,23 @@ export type AgentCreatorTypes =
   | { kind: 'removed' }
   | { kind: 'unknown' };
 
-export function agentCreator(agent: IOwnedAgentLike): AgentCreatorTypes {
-  if (agent.createdByMe) return { kind: 'mine' };
+/**
+ * The agent counts as the viewer's own: they created it, and their role
+ * draws a line between their agents and the rest. The Owner's does not.
+ */
+export function viewsAsMine(
+  agent: { createdByMe?: boolean },
+  viewerRole: string | null | undefined,
+): boolean {
+  return agent.createdByMe === true && !isOwnerRole(viewerRole);
+}
+
+/** `null`: nothing to say, an Owner's look at an agent they created. */
+export function agentCreator(
+  agent: IOwnedAgentLike,
+  viewerRole: string | null | undefined,
+): AgentCreatorTypes | null {
+  if (agent.createdByMe) return viewsAsMine(agent, viewerRole) ? { kind: 'mine' } : null;
   if (!agent.createdBy) return { kind: 'unknown' };
   const name = agent.createdBy.name?.trim() || agent.createdBy.email?.trim() || '';
   if (!name) return { kind: 'removed' };
@@ -83,9 +104,12 @@ export type OwnerMarkTypes =
   | { kind: 'mine' }
   | { kind: 'other'; name: string; initials: string };
 
-export function ownerMark(agent: IOwnedAgentLike): OwnerMarkTypes | null {
-  const creator = agentCreator(agent);
-  return creator.kind === 'mine' || creator.kind === 'other' ? creator : null;
+export function ownerMark(
+  agent: IOwnedAgentLike,
+  viewerRole: string | null | undefined,
+): OwnerMarkTypes | null {
+  const creator = agentCreator(agent, viewerRole);
+  return creator?.kind === 'mine' || creator?.kind === 'other' ? creator : null;
 }
 
 /** The words for the badge, for a reader who cannot see it. */
@@ -97,10 +121,12 @@ export function ownerMarkText(mark: OwnerMarkTypes): string {
 
 export type OwnerFilterTypes = 'all' | 'mine';
 
+/** None for an Owner, so the filter is not offered to them. */
 export function ownAgents<T extends { createdByMe?: boolean }>(
   agents: readonly T[],
+  viewerRole: string | null | undefined,
 ): T[] {
-  return agents.filter((a) => a.createdByMe === true);
+  return agents.filter((a) => viewsAsMine(a, viewerRole));
 }
 
 /**
@@ -117,6 +143,7 @@ export function effectiveOwnerFilter(
 export function filterByOwner<T extends { createdByMe?: boolean }>(
   agents: readonly T[],
   filter: OwnerFilterTypes,
+  viewerRole: string | null | undefined,
 ): T[] {
-  return filter === 'mine' ? ownAgents(agents) : [...agents];
+  return filter === 'mine' ? ownAgents(agents, viewerRole) : [...agents];
 }

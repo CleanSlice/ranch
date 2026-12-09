@@ -5,7 +5,12 @@ import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
 import { relativeTime } from '#agent/utils/relativeTime';
 import { counterLabel, type PanelView } from '#agent/utils/panelView';
 import { canPinAgent } from '#agent/utils/agentAccess';
-import { agentCreator, ownerMark, ownershipNote } from '#agent/utils/agentOwnership';
+import {
+  agentCreator,
+  ownerMark,
+  ownershipNote,
+  viewsAsMine,
+} from '#agent/utils/agentOwnership';
 import { agentAbilitiesThroughAssistant } from '#assistantAccess/utils/assistantAccess';
 import { turnClock } from '#bridle/utils/turnPhase';
 
@@ -110,10 +115,13 @@ const mark = computed(() => (props.agent ? ownerMark(props.agent, authStore.role
 const creator = computed(() =>
   props.agent ? agentCreator(props.agent, authStore.role) : null,
 );
+// "YOUR AGENT" is never said to the Owner, whose every agent is theirs
+// (RANCH-54).
+const mine = computed(() => (props.agent ? viewsAsMine(props.agent, authStore.role) : false));
 // Copy decided in script travels as a key (docs/i18n.md).
 const classKey = computed(() => {
   if (props.agent?.isAdmin) return 'sheet.class_admin';
-  return props.agent?.createdByMe ? 'sheet.class_mine' : 'sheet.class_agent';
+  return mine.value ? 'sheet.class_mine' : 'sheet.class_agent';
 });
 
 // What the agent is doing with the person's message (CLEAN-285). While there
@@ -370,7 +378,7 @@ const failedKey = computed(() => {
           v-else-if="agent"
           class="agent-sheet__class mt-0.5 truncate text-[12px] uppercase tracking-[0.08em] text-primary"
           :class="classKey === 'sheet.class_mine' && 'agent-sheet__class--mine'"
-          :data-agent-class="agent.isAdmin ? 'admin' : agent.createdByMe ? 'mine' : 'agent'"
+          :data-agent-class="agent.isAdmin ? 'admin' : mine ? 'mine' : 'agent'"
         >
           {{ $t(classKey) }}
         </p>

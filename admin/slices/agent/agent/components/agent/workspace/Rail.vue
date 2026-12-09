@@ -37,8 +37,11 @@ const { byAgent: limitsByAgent } = storeToRefs(useAgentLimitStore());
 const { tools: toolsByAgent } = storeToRefs(useAgentStatusStore());
 // "Mine" is read off the store's records (docs/state.md): the count and
 // the rows cannot disagree. The switch is offered only to somebody who has
-// agents of their own.
-const ownCount = computed(() => ownAgents(props.agents ?? []).length);
+// agents of their own, and never to the Owner, whose every agent is theirs
+// (RANCH-54).
+const auth = useAuthStore();
+const viewerRole = computed(() => auth.user?.role);
+const ownCount = computed(() => ownAgents(props.agents ?? [], viewerRole.value).length);
 const shownFilter = computed(() =>
   effectiveOwnerFilter(props.ownerFilter, ownCount.value),
 );
@@ -49,6 +52,7 @@ const entries = useAgentRailEntries(
   limitsByAgent,
   toolsByAgent,
   shownFilter,
+  viewerRole,
 );
 
 const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);

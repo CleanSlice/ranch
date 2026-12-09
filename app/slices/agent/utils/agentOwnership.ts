@@ -9,6 +9,10 @@
 // the filter are the same there. What differs is who looks: the management
 // console is opened by an Owner or an Admin only, so it has no note for an
 // agent somebody else runs.
+//
+// The Owner has no "mine" (RANCH-54): every agent on the installation is
+// theirs, so the ones they happened to create get no badge, no words, no
+// note and no filter of their own. Who created somebody else's is still said.
 
 export interface IAgentCreatorLike {
   name: string | null;
@@ -26,6 +30,17 @@ export interface IOwnedAgentLike {
 /** Owner and Admin: the roles the API tells who created an agent. */
 export function isOperatorRole(role: string | null | undefined): boolean {
   return role === 'Owner' || role === 'Admin';
+}
+
+/**
+ * The agent counts as the viewer's own: they created it, and their role
+ * draws a line between their agents and the rest. The Owner's does not.
+ */
+export function viewsAsMine(
+  agent: { createdByMe?: boolean },
+  viewerRole: string | null | undefined,
+): boolean {
+  return agent.createdByMe === true && viewerRole !== 'Owner';
 }
 
 /** Up to two letters of a person's name: "Dmitriy Zhuk" and "d.zhuk" are DZ. */
@@ -49,7 +64,8 @@ export function creatorInitials(name: string): string {
  *  - `removed`: an account that has since been removed. Operators only.
  *  - `unknown`: nobody is recorded (the agent is older than the field).
  *    Operators only.
- *  - `null`: nothing to say. Every agent a User did not create.
+ *  - `null`: nothing to say. Every agent a User did not create, and every
+ *    agent the Owner did (RANCH-54).
  */
 export type AgentCreatorTypes =
   | { kind: 'mine' }
@@ -61,7 +77,7 @@ export function agentCreator(
   agent: IOwnedAgentLike,
   viewerRole: string | null | undefined,
 ): AgentCreatorTypes | null {
-  if (agent.createdByMe) return { kind: 'mine' };
+  if (agent.createdByMe) return viewsAsMine(agent, viewerRole) ? { kind: 'mine' } : null;
   if (!isOperatorRole(viewerRole)) return null;
   if (!agent.createdBy) return { kind: 'unknown' };
   const name = agent.createdBy.name?.trim() || agent.createdBy.email?.trim() || '';
@@ -90,10 +106,12 @@ export function ownerMark(
 
 export type OwnerFilterTypes = 'all' | 'mine';
 
+/** None for an Owner, so the filter is not offered to them. */
 export function ownAgents<T extends { createdByMe: boolean }>(
   agents: readonly T[],
+  viewerRole: string | null | undefined,
 ): T[] {
-  return agents.filter((a) => a.createdByMe);
+  return agents.filter((a) => viewsAsMine(a, viewerRole));
 }
 
 /**
@@ -110,8 +128,9 @@ export function effectiveOwnerFilter(
 export function filterByOwner<T extends { createdByMe: boolean }>(
   agents: readonly T[],
   filter: OwnerFilterTypes,
+  viewerRole: string | null | undefined,
 ): T[] {
-  return filter === 'mine' ? ownAgents(agents) : [...agents];
+  return filter === 'mine' ? ownAgents(agents, viewerRole) : [...agents];
 }
 
 /* ── The note ────────────────────────────────────────────────────────── */
@@ -127,7 +146,8 @@ export function filterByOwner<T extends { createdByMe: boolean }>(
  *
  * None on the Ranch admin agent (the console says what it is elsewhere) and
  * none for an Owner or Admin on an agent they did not create: they manage
- * it anyway, and nothing needs explaining.
+ * it anyway, and nothing needs explaining. None for the Owner on one they
+ * did create, for the same reason (RANCH-54).
  */
 export type OwnershipNoteTypes =
   | { kind: 'mine'; byRoleToo: boolean }
@@ -142,7 +162,9 @@ export function ownershipNote(
 ): OwnershipNoteTypes | null {
   if (agent.isAdmin) return null;
   const operator = isOperatorRole(viewerRole);
-  if (agent.createdByMe) return { kind: 'mine', byRoleToo: operator };
+  if (agent.createdByMe) {
+    return viewsAsMine(agent, viewerRole) ? { kind: 'mine', byRoleToo: operator } : null;
+  }
   if (operator) return null;
   return assistantAbilities.length
     ? { kind: 'assistant', abilities: [...assistantAbilities] }

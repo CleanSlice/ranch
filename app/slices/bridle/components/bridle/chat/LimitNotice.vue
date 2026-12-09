@@ -2,6 +2,7 @@
 import type { ILimitCountdown } from '#bridle/composables/useLimitCountdown';
 import type { ILimitTimeView } from '#bridle/utils/limitTime';
 import { useFormat } from '#common/composables/useFormat';
+import { LIMIT_OFFER } from '#bridle/utils/limitOffer';
 
 /**
  * The agent has reached its message limit (CLEAN-224,
@@ -24,6 +25,11 @@ const props = defineProps<{
 }>();
 
 const format = useFormat();
+/** What the page offers instead of waiting (RANCH-15); null in the consoles. */
+const injectedOffer = inject(LIMIT_OFFER, null);
+// A computed, not the injected ref itself: a template unwraps a top-level ref,
+// and `offer.value` would then read a field of the offer.
+const offer = computed(() => injectedOffer?.value ?? null);
 
 const waiting = computed(() => props.countdown.state === 'waiting');
 
@@ -131,6 +137,18 @@ const spokenTime = computed(() => timeOf(spokenView.value));
           </i18n-t>
           <span class="sr-only">{{ $t(spokenKey, { time: spokenTime }) }}</span>
         </p>
+        <template v-if="offer">
+          {{ ' ' }}
+          <p>
+            <NuxtLink
+              :to="offer.to"
+              class="font-medium underline underline-offset-2 hover:no-underline"
+              data-limit-offer
+            >
+              {{ offer.label }}
+            </NuxtLink>
+          </p>
+        </template>
       </template>
       <p v-else class="font-medium">{{ $t('bridle.limit.ready') }}</p>
     </div>

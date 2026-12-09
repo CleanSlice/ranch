@@ -182,3 +182,70 @@ describe('AgentGateway.delete', () => {
     expect(seen[0].status).toBe('deleted');
   });
 });
+
+/**
+ * The landing shows one agent (RANCH-53). Featuring one takes the flag off
+ * the other in the same transaction — the partial unique index would refuse
+ * two — and a save that makes an agent private takes it off that agent.
+ */
+describe('AgentGateway.update — the landing page demo agent', () => {
+  function build() {
+    const agent = {
+      updateMany: jest.fn((args: unknown) => ({ op: 'updateMany', args })),
+      update: jest.fn((args: unknown) => ({
+        op: 'update',
+        args,
+        id: 'agent-1',
+      })),
+    };
+    const $transaction = jest.fn((ops: unknown[]) => Promise.resolve(ops));
+    const gateway = new AgentGateway(
+      { agent, $transaction } as unknown as PrismaService,
+      { toEntity: (r: unknown) => r } as unknown as AgentMapper,
+      new AgentStatusChanges(),
+      {} as unknown as AgentAccessService,
+    );
+    return { gateway, agent, $transaction };
+  }
+
+  it('moves the flag in one transaction, clearing it from the others first', async () => {
+    const { gateway, agent, $transaction } = build();
+
+    await gateway.update('agent-1', { isFeatured: true });
+
+    expect($transaction).toHaveBeenCalledTimes(1);
+    const ops = $transaction.mock.calls[0][0] as Array<{ op: string }>;
+    expect(ops.map((o) => o.op)).toEqual(['updateMany', 'update']);
+    expect(agent.updateMany).toHaveBeenCalledWith({
+      where: { isFeatured: true, NOT: { id: 'agent-1' } },
+      data: { isFeatured: false },
+    });
+    expect(agent.update).toHaveBeenCalledWith({
+      where: { id: 'agent-1' },
+      data: { isFeatured: true },
+    });
+  });
+
+  it('takes the flag off an agent made private, without a transaction', async () => {
+    const { gateway, agent, $transaction } = build();
+
+    await gateway.update('agent-1', { isPublic: false, isFeatured: true });
+
+    expect($transaction).not.toHaveBeenCalled();
+    expect(agent.update).toHaveBeenCalledWith({
+      where: { id: 'agent-1' },
+      data: { isPublic: false, isFeatured: false },
+    });
+  });
+
+  it('leaves the flag alone when the save does not name it', async () => {
+    const { gateway, agent } = build();
+
+    await gateway.update('agent-1', { name: 'Renamed' });
+
+    expect(agent.update).toHaveBeenCalledWith({
+      where: { id: 'agent-1' },
+      data: { name: 'Renamed' },
+    });
+  });
+});

@@ -735,6 +735,11 @@ export const AgentDtoSchema = {
       description:
         "When true, the agent is visible on the public landing page to unauthenticated visitors.",
     },
+    isFeatured: {
+      type: "boolean",
+      description:
+        "When true, this is the agent the landing page shows in its demo panel. At most one agent has it, and only a public one (RANCH-53).",
+    },
     pinned: {
       type: "boolean",
       description:
@@ -799,6 +804,7 @@ export const AgentDtoSchema = {
     "resources",
     "debugEnabled",
     "isPublic",
+    "isFeatured",
     "pinned",
     "allowedOrigins",
     "knowledgeIds",
@@ -1381,6 +1387,11 @@ export const UpdateAgentDtoSchema = {
       type: "boolean",
       description:
         "Enable debug mode — emits the prompt-debug event stream and verbose pod logs (LOG_LEVEL=debug). The verbose-log half applies on the next agent restart; the prompt-debug stream flips live.",
+    },
+    isFeatured: {
+      type: "boolean",
+      description:
+        "true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).",
     },
   },
 } as const;

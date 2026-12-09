@@ -123,9 +123,15 @@ export class AgentDto {
 
   @ApiProperty({
     description:
-      'When true, the agent is visible on the public landing page to unauthenticated visitors.',
+      'When true, visitors on an allowed origin talk to the agent without signing in, and it is listed by GET /agents/public. The landing page shows only the featured one (isFeatured).',
   })
   isPublic: boolean;
+
+  @ApiProperty({
+    description:
+      'When true, this is the agent the landing page shows in its demo panel. At most one agent has it, and only a public one (RANCH-53).',
+  })
+  isFeatured: boolean;
 
   @ApiProperty({
     description:

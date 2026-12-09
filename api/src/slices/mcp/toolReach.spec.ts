@@ -86,6 +86,7 @@ const agent = (id: string, name: string): IAgentData =>
     config: { note: `config-of-${name}` },
     resources: { cpu: '1', memory: '1Gi' },
     isPublic: false,
+    isFeatured: false,
     isAdmin: false,
     allowedOrigins: [],
     knowledgeIds: [],
@@ -604,6 +605,8 @@ const BY_AGENT_ID: Record<string, ToolCall> = {
       null,
       req,
     ),
+  set_landing_agent: (id, req) =>
+    limits.setLandingAgent({ agent: id, confirm: true }, null, req),
   // peerAdmin.tool.ts
   list_agent_peers: (agentId, req) =>
     peers.listAgentPeers({ agentId }, null, req),

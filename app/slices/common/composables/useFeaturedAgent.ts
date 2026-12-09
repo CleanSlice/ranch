@@ -5,8 +5,12 @@ import { originAllowed } from '#agent/utils/origin';
  * The agent the public pages show: the landing's demo panel and the bubble on
  * the install page are the same one (RANCH-47).
  *
- * Only the agents the hub would actually let an anonymous visitor talk to
- * from this page: public, and this origin on their allowed list. Previewing
+ * The agent an operator chose as the landing's demo agent (RANCH-53), not
+ * the newest public one: that rule let any new public agent take the landing
+ * over. With none chosen the page says so rather than picking one.
+ *
+ * Only if the hub would actually let an anonymous visitor talk to it from
+ * this page: public, and this origin on its allowed list. Previewing
  * any other agent ends in ORIGIN_NOT_ALLOWED in the middle of the page, and a
  * made-up demo card is not an honest substitute (CLEAN-179).
  *
@@ -28,7 +32,9 @@ export function useFeaturedAgent() {
   const available = computed<IAgentData[]>(() =>
     agentStore.publicAgents.filter((a) => originAllowed(a.allowedOrigins, origin)),
   );
-  const featured = computed<IAgentData | null>(() => available.value[0] ?? null);
+  const featured = computed<IAgentData | null>(
+    () => available.value.find((a) => a.isFeatured) ?? null,
+  );
 
   return { featured, origin, ready };
 }

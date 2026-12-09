@@ -33,6 +33,11 @@ export interface IAgentData {
   resources: IAgentResources;
   debugEnabled: boolean;
   isPublic: boolean;
+  /**
+   * The agent the landing page shows in its demo panel (RANCH-53). At most
+   * one agent has it, and only a public one: see domain/featuredAgent.ts.
+   */
+  isFeatured: boolean;
   allowedOrigins: string[];
   knowledgeIds: string[];
   isAdmin: boolean;
@@ -84,4 +89,10 @@ export interface IUpdateAgentData {
   allowedOrigins?: string[];
   knowledgeIds?: string[];
   debugEnabled?: boolean;
+  /**
+   * true makes this the landing page's demo agent and takes the flag off the
+   * agent that had it, in one transaction; false takes it off this one. A
+   * save that makes the agent private clears it whatever this says.
+   */
+  isFeatured?: boolean;
 }

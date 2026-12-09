@@ -101,6 +101,8 @@ export interface IAgentData {
   config: Record<string, unknown>;
   resources: IAgentResources;
   isPublic: boolean;
+  /** The landing page's demo agent (RANCH-53): at most one, public only. */
+  isFeatured: boolean;
   allowedOrigins: string[];
   knowledgeIds: string[];
   isAdmin: boolean;
@@ -156,6 +158,9 @@ export interface IUpdateAgentData {
   config?: Record<string, unknown>;
   resources?: IAgentResources;
   isPublic?: boolean;
+  /** true takes the landing from the agent that has it; the server refuses a
+   *  private agent and clears the flag of one made private (RANCH-53). */
+  isFeatured?: boolean;
   allowedOrigins?: string[];
   /** Request limits, applied in the same save as the two fields above
    *  (CLEAN-224). `null` switches them off; absent leaves them as they are.

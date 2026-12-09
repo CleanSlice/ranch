@@ -107,6 +107,7 @@ const agent = (id: string, name: string, isAdmin = false): IAgentData =>
     config: { note: `config-of-${name}` },
     resources: { cpu: '1', memory: '1Gi' },
     isPublic: false,
+    isFeatured: false,
     isAdmin,
     allowedOrigins: [],
     knowledgeIds: ['kb-1'],

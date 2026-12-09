@@ -26,6 +26,8 @@ export interface IDraftFields {
   memory: string;
   debugEnabled: boolean;
   isPublic: boolean;
+  /** The landing page's demo agent (RANCH-53). */
+  isFeatured: boolean;
   allowedOrigins: string[];
   /** `null` = that window is not limited. `NaN` = text that is not a number:
    *  it counts as a change and is refused before anything is sent. */
@@ -49,6 +51,7 @@ export const DRAFT_FIELDS: readonly DraftField[] = [
   'memory',
   'debugEnabled',
   'isPublic',
+  'isFeatured',
   'allowedOrigins',
   'perMinute',
   'perHour',
@@ -58,6 +61,9 @@ export const DRAFT_FIELDS: readonly DraftField[] = [
 export const LIMIT_DRAFT_FIELDS = ['perMinute', 'perHour', 'perDay'] as const;
 
 export type LimitDraftField = (typeof LIMIT_DRAFT_FIELDS)[number];
+
+/** Read by the API and the landing, never by the pod: no restart for these. */
+const NO_RESTART_FIELDS: readonly DraftField[] = ['isFeatured'];
 
 /** The part of the agent record the draft reads. */
 export type DraftAgent = Pick<
@@ -69,6 +75,7 @@ export type DraftAgent = Pick<
   | 'resources'
   | 'debugEnabled'
   | 'isPublic'
+  | 'isFeatured'
   | 'allowedOrigins'
 >;
 
@@ -107,6 +114,7 @@ export function savedDraftFields(
     memory: agent.resources?.memory ?? '',
     debugEnabled: agent.debugEnabled,
     isPublic: agent.isPublic,
+    isFeatured: agent.isFeatured,
     allowedOrigins: agent.allowedOrigins,
     perMinute: limits?.perMinute ?? null,
     perHour: limits?.perHour ?? null,
@@ -204,7 +212,7 @@ export function agentDraft(
   for (let i = 0; i < changedFields.length; i += 1) {
     if ((LIMIT_DRAFT_FIELDS as readonly string[]).includes(changedFields[i]!)) {
       limitChanged = true;
-    } else {
+    } else if (!NO_RESTART_FIELDS.includes(changedFields[i]!)) {
       otherChanged = true;
     }
   }
@@ -254,6 +262,7 @@ export function agentDraft(
     }
     if (changed('debugEnabled')) body.debugEnabled = value('debugEnabled');
     if (changed('isPublic')) body.isPublic = value('isPublic');
+    if (changed('isFeatured')) body.isFeatured = value('isFeatured');
     if (changed('allowedOrigins')) body.allowedOrigins = [...value('allowedOrigins')];
     if (sendsLimits) body.limits = limitsNow();
     return body;

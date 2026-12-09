@@ -49,6 +49,10 @@ model Agent {
   resources       Json           @default("{\"cpu\": \"500m\", \"memory\": \"512Mi\"}")
   debugEnabled    Boolean        @default(false)
   isPublic        Boolean        @default(false)
+  // The agent the landing page shows in its demo panel (RANCH-53). At most
+  // one, kept so by a partial unique index in the migration; only a public
+  // agent has it, and making it private clears it.
+  isFeatured      Boolean        @default(false)
   allowedOrigins  String[]       @default([])
   knowledgeIds    String[]       @default([])
   isAdmin         Boolean        @default(false)

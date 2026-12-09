@@ -41,6 +41,7 @@ const row = (over: Partial<IAgentData>): IAgentData => ({
   resources: { cpu: '500m', memory: '512Mi' },
   debugEnabled: true,
   isPublic: false,
+  isFeatured: false,
   allowedOrigins: ['https://site.test'],
   knowledgeIds: ['knowledge-1'],
   isAdmin: false,

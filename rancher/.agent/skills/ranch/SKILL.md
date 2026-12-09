@@ -32,6 +32,7 @@ This skill is `always: true` because almost every request touches one of these r
 | **Agent settings** | `list_agent_secrets`, `set_agent_secret`, `delete_agent_secret` | names only; a value goes in and never comes back out |
 |                    | `get_agent_channels`, `set_agent_channels` | Telegram, Slack and the rest |
 |                    | `get_agent_limits`, `set_agent_limits`, `set_agent_visibility` | request limits, public or private |
+|                    | `set_landing_agent` | which agent the landing page shows |
 | **Templates** | `list_templates`, `get_template`, `create_template`, `update_template`, `delete_template` | image, defaults, attached skills |
 |               | `set_template_skills`, `set_template_mcps`, `set_template_tools` | each replaces the FULL list |
 |               | `list_template_files`, `read_template_file`, `write_template_file` | `.md` and `.json` only |

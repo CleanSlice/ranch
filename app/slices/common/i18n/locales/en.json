@@ -49,8 +49,8 @@
     "strip_configure": "Configure",
     "strip_deploy": "Deploy",
     "strip_control": "Control",
-    "no_agent_title": "No public agent on this page yet",
-    "no_agent_lede": "This page only previews public agents that allow {origin}. An owner sets both for an agent in the admin console."
+    "no_agent_title": "No demo agent on this page yet",
+    "no_agent_lede": "This page shows the agent an owner chose as the landing demo, if it is public and allows {origin}. All three are set in the admin console, in the agent's Access block."
   },
   "stage": {
     "demo": "Demo",

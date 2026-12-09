@@ -15,6 +15,7 @@ const agent = (over: Partial<DraftAgent> = {}): DraftAgent => ({
   resources: { cpu: '500m', memory: '2Gi' },
   debugEnabled: false,
   isPublic: false,
+  isFeatured: false,
   allowedOrigins: ['https://a.test', 'https://b.test'],
   ...over,
 });
@@ -337,5 +338,29 @@ describe('agentDraft — payload', () => {
       perHour: null,
       perDay: 9,
     });
+  });
+});
+
+describe('agentDraft — the landing demo agent (RANCH-53)', () => {
+  test('is sent when switched, and asks for no restart', () => {
+    const draft = agentDraft(agent({ isPublic: true }), limits, { isFeatured: true });
+    expect(draft.changedFields).toEqual(['isFeatured']);
+    expect(draft.payload()).toEqual({ isFeatured: true });
+    expect(draft.marksPendingRestart).toBe(false);
+    expect(draft.needsRestartOffer).toBe(false);
+    expect(draft.touchesLimitPath).toBe(false);
+  });
+
+  test('a restart is still marked when another field changes with it', () => {
+    const draft = agentDraft(agent({ isPublic: true }), limits, {
+      isFeatured: true,
+      name: 'Demo',
+    });
+    expect(draft.marksPendingRestart).toBe(true);
+  });
+
+  test('switched back by hand, it is no longer a change', () => {
+    const touched = setDraftField(agent({ isFeatured: true }), limits, {}, 'isFeatured', true);
+    expect(touched).toEqual({});
   });
 });

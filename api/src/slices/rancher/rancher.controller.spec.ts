@@ -45,6 +45,7 @@ const ranchAgent = (): IAgentData =>
     resources: { cpu: '1', memory: '1Gi' },
     debugEnabled: true,
     isPublic: false,
+    isFeatured: false,
     allowedOrigins: [],
     knowledgeIds: ['kb-1'],
     isAdmin: true,

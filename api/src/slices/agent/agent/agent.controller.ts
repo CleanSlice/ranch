@@ -41,6 +41,11 @@ import { AgentStatusService } from './domain/agentStatus.service';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { AgentPermissionService } from './domain/agentPermission.service';
 import { toReaderView } from './domain/agentReaderView';
+import {
+  FEATURED_HELD_ELSEWHERE,
+  featuredHolder,
+  featuredRefusal,
+} from './domain/featuredAgent';
 import { toStatusFrameMessage } from './domain/agentStatusFrame';
 import { AgentDeployService } from './domain/agentDeploy.service';
 import { AgentToolStateService } from './domain/agentToolState.service';
@@ -641,6 +646,31 @@ export class AgentController {
     }
   }
 
+  /**
+   * The landing's demo agent (RANCH-53): only a public one, and the agent it
+   * replaces must be one the caller may manage too — taking the landing from
+   * an agent out of the caller's reach is not theirs to decide.
+   */
+  private async checkFeaturing(
+    id: string,
+    dto: UpdateAgentDto,
+    req: Request,
+  ): Promise<void> {
+    const agents = await this.agentGateway.findAll();
+    const current = agents.find((a) => a.id === id);
+    if (!current) throw new NotFoundException(`Agent ${id} not found`);
+    const refusal = featuredRefusal(dto.isPublic ?? current.isPublic);
+    if (refusal) throw new BadRequestException(refusal);
+    const holder = featuredHolder(agents, id);
+    if (!holder) return;
+    const caller = AgentPermissionService.callerOfBearer(
+      (req as Request & { user?: IAuthTokenPayload }).user,
+    );
+    if (!(await this.permission.canManage(caller, holder))) {
+      throw new ForbiddenException(FEATURED_HELD_ELSEWHERE);
+    }
+  }
+
   @Put(':id')
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ManagesAgent('id')
@@ -682,6 +712,7 @@ export class AgentController {
         await this.agentLimits.setLimits(id, change.limits, subOf(req));
       }
     }
+    if (dto.isFeatured === true) await this.checkFeaturing(id, dto, req);
     const agent = await this.agentGateway.update(id, data);
     // Debug mode has a live half: when `debugEnabled` is in the payload, push
     // a control event over the bridle WS so a running agent flips its

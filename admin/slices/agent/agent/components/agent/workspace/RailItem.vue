@@ -94,7 +94,7 @@ defineProps<{ entry: IRailEntry }>();
            would say nothing to a reader who cannot tell it apart. The
            `data-agent-*` hooks sit on the row itself, in `Rail.vue`. -->
       <span
-        v-if="entry.atLimit || entry.needsLimits || entry.tools"
+        v-if="entry.atLimit || entry.needsLimits || entry.tools || entry.landingDemo"
         class="mt-1 flex flex-wrap gap-1"
       >
         <!-- Tool servers (CLEAN-245), in words like the marks beside it. -->
@@ -121,6 +121,14 @@ defineProps<{ entry: IRailEntry }>();
           title="Public with no request limits — set them in the Request limit block on Overview"
         >
           public without limits
+        </span>
+        <span
+          v-if="entry.landingDemo"
+          class="rounded-sm border border-primary/30 bg-primary/10 px-1 text-[11px] font-medium leading-4 text-primary"
+          title="The agent the landing page shows in its demo panel — chosen in the Access block on Overview"
+          data-landing-demo
+        >
+          landing demo
         </span>
       </span>
     </span>

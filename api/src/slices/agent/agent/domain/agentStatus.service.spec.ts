@@ -27,6 +27,7 @@ function makeAgent(overrides: Partial<IAgentData> = {}): IAgentData {
     resources: { cpu: '1', memory: '1Gi' },
     debugEnabled: false,
     isPublic: false,
+    isFeatured: false,
     allowedOrigins: [],
     knowledgeIds: [],
     isAdmin: false,

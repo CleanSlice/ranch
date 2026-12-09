@@ -33,6 +33,8 @@ export interface IRailEntry {
   atLimit: boolean;
   /** Public with no request limits — made public before limits existed. */
   needsLimits: boolean;
+  /** The agent the landing page shows (RANCH-53). */
+  landingDemo: boolean;
   /** Running, with tool servers still being reached or missing (CLEAN-245). */
   tools: 'connecting' | 'limited' | null;
   /** Whose agent it is, for the badge on the avatar (CLEAN-259): the
@@ -147,6 +149,7 @@ export function useAgentRailEntries(
         pinned: a.pinned,
         atLimit: limits?.value[a.id]?.atLimit === true,
         needsLimits: limits?.value[a.id]?.needsLimits === true,
+        landingDemo: a.isFeatured,
         tools: a.status === 'running' ? (tools?.value[a.id] ?? null) : null,
         mark: ownerMark(a, role),
         isActive: a.id === activeId.value,

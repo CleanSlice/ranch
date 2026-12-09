@@ -84,6 +84,7 @@ export class AgentMapper {
           : {},
       resources: this.toResources(o.resources),
       isPublic: o.isPublic === true,
+      isFeatured: o.isFeatured === true,
       allowedOrigins: strList(o.allowedOrigins),
       knowledgeIds: strList(o.knowledgeIds),
       isAdmin: o.isAdmin === true,

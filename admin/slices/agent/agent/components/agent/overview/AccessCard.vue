@@ -5,7 +5,10 @@
  * code folded away until asked for. Nothing about access is shown anywhere
  * else on Overview.
  *
- * The switch and the origins are fields of the page's draft, saved by the
+ * The landing demo switch (RANCH-53) chooses the one agent the landing page
+ * shows. Turning it on says, before the save, which agent loses the place.
+ *
+ * The switches and the origins are fields of the page's draft, saved by the
  * page's bar together with the limits a public agent must have. The snippets
  * are built from what is SAVED: a snippet for a state that is not saved yet
  * would not work when pasted.
@@ -33,6 +36,22 @@ const shareStore = useShareStore()
 const agent = computed(() => agentStore.byId(props.agentId))
 const savedPublic = computed(() => agent.value?.isPublic === true)
 const uid = useId()
+
+// ── Landing demo (RANCH-53) ──────────────────────────────────────────
+const savedFeatured = computed(() => agent.value?.isFeatured === true)
+/** The agent the landing shows now, when it is another one. */
+const landingHolder = computed(
+  () => agentStore.agents.find((a) => a.isFeatured && a.id !== props.agentId) ?? null,
+)
+/** What the save will leave: a private agent is never featured. */
+const featuredOn = computed(() => draft.value('isPublic') && draft.value('isFeatured'))
+const replacesHolder = computed(
+  () => featuredOn.value && !savedFeatured.value && landingHolder.value !== null,
+)
+const leavesLanding = computed(() => savedFeatured.value && !featuredOn.value)
+const featuredUnreachable = computed(
+  () => featuredOn.value && draft.value('allowedOrigins').length === 0,
+)
 
 const limitsEmpty = computed(
   () =>
@@ -162,7 +181,7 @@ const CALM_SWITCH =
     </header>
 
     <div class="px-5 pb-2 pt-1.5">
-      <AgentOverviewRow label="Landing page" :for="`${uid}-public`">
+      <AgentOverviewRow label="Public" :for="`${uid}-public`">
         <div class="flex min-h-[34px] flex-wrap items-center gap-x-2.5 gap-y-1 text-[13.5px]">
           <Switch
             :id="`${uid}-public`"
@@ -176,7 +195,7 @@ const CALM_SWITCH =
           />
           <span :id="`${uid}-public-state`">
             {{ draft.value('isPublic')
-              ? 'Public. Listed on the landing page.'
+              ? 'Public. No sign-in on an allowed origin.'
               : 'Private. Hidden from the public agent list.' }}
           </span>
           <!-- What is SAVED, next to what the switch proposes: after a
@@ -209,6 +228,81 @@ const CALM_SWITCH =
           </button>
           above.
         </p>
+      </AgentOverviewRow>
+
+      <AgentOverviewRow label="Landing demo" :for="`${uid}-featured`">
+        <template #hint>One agent at a time</template>
+        <div class="flex min-h-[34px] flex-wrap items-center gap-x-2.5 gap-y-1 text-[13.5px]">
+          <Switch
+            :id="`${uid}-featured`"
+            :model-value="featuredOn"
+            :disabled="saving || !draft.value('isPublic')"
+            :aria-describedby="`${uid}-featured-state ${uid}-featured-note`"
+            :class="[CALM_SWITCH, draft.changed('isFeatured') && 'ring-2 ring-amber-500/45']"
+            data-landing-featured
+            :data-changed="draft.changed('isFeatured') ? '' : undefined"
+            @update:model-value="(v: boolean) => draft.set('isFeatured', v)"
+          />
+          <span :id="`${uid}-featured-state`">
+            {{ featuredOn
+              ? 'Shown in the demo panel of the landing page.'
+              : 'Not on the landing page.' }}
+          </span>
+        </div>
+        <div :id="`${uid}-featured-note`">
+          <p
+            v-if="!draft.value('isPublic')"
+            class="text-xs text-muted-foreground"
+            data-landing-needs-public
+          >
+            Only a public agent can be the landing demo: switch on Public above
+            first.
+          </p>
+          <div
+            v-if="replacesHolder && landingHolder"
+            class="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+            role="status"
+            data-landing-replaces
+          >
+            <IconAlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>
+              Saving replaces
+              <NuxtLink :to="`/agents/${landingHolder.id}`" class="font-medium underline underline-offset-2">
+                {{ landingHolder.name }}</NuxtLink>
+              as the landing demo agent.
+            </p>
+          </div>
+          <p
+            v-else-if="!featuredOn && landingHolder"
+            class="text-xs text-muted-foreground"
+            data-landing-holder
+          >
+            The landing shows
+            <NuxtLink :to="`/agents/${landingHolder.id}`" class="underline underline-offset-2">
+              {{ landingHolder.name }}</NuxtLink>
+            now.
+          </p>
+          <div
+            v-if="leavesLanding"
+            class="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900"
+            role="status"
+            data-landing-leaves
+          >
+            <IconAlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <p>
+              Saving takes this agent off the landing page, which then shows no
+              demo agent until another is chosen.
+            </p>
+          </div>
+          <p
+            v-if="featuredUnreachable"
+            class="text-xs text-amber-800 dark:text-amber-300"
+            data-landing-no-origin
+          >
+            Add the landing page's address to Allowed origins below, or the
+            landing cannot talk to this agent.
+          </p>
+        </div>
       </AgentOverviewRow>
 
       <AgentOverviewRow label="Allowed origins" :for="`${uid}-origins`">

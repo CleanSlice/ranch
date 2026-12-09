@@ -1,0 +1,110 @@
+# Ops diagnostic for the app console (RANCH-46): run one ranch-app image as a
+# throwaway pod next to the live deployment, request a few pages from it, and
+# print what the server logged. Built because v0.3.145 answered 500 on every
+# server-rendered page in production only, and the stack trace is in the pod's
+# log, which nobody outside the cluster can read.
+#
+# The probe pod copies the live deployment's pod spec (env, secret refs, pull
+# secrets, node selector), so it sees what production sees, but carries its own
+# label: the ranch-app service never routes a visitor to it. It is deleted at
+# the end whatever happened. The live deployment is only read, never changed.
+#
+# Env values are never printed (one of them is a secret ref); only the names.
+# Run logs of this public repository are public: print nothing a visitor sent.
+
+name: Ops - probe app image
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "ranch-app image tag to probe (a release tag like v0.3.145, or a commit sha)"
+        required: true
+        default: v0.3.145
+        type: string
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      NS: platform
+      POD: ranch-app-probe-${{ github.run_id }}
+    steps:
+      - name: Validate tag
+        run: |
+          if ! echo "$TAG" | grep -qE '^(v[0-9]+\.[0-9]+\.[0-9]+|[0-9a-f]{7,40})$'; then
+            echo "::error::invalid tag"; exit 1
+          fi
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      # The live pods' log is not printed: this repository is public, its run
+      # logs too, and that log holds real visitors' requests. The probe pod
+      # below serves only this workflow's own requests, so its log is safe.
+      - name: Live deployment (image, env names)
+        run: |
+          echo "image: $(kubectl -n "$NS" get deploy ranch-app -o jsonpath='{.spec.template.spec.containers[0].image}')"
+          echo "env names:"
+          kubectl -n "$NS" get deploy ranch-app -o json | jq -r '.spec.template.spec.containers[0].env[]?.name' | sed 's/^/  /'
+
+      - name: Start probe pod
+        run: |
+          IMAGE="ghcr.io/cleanslice/ranch-app:$TAG"
+          kubectl -n "$NS" get deploy ranch-app -o json \
+            | jq --arg pod "$POD" --arg image "$IMAGE" '{
+                apiVersion: "v1",
+                kind: "Pod",
+                metadata: { name: $pod, labels: { app: "ranch-app-probe" } },
+                spec: (.spec.template.spec
+                  | .restartPolicy = "Never"
+                  | .containers[0].image = $image
+                  | .containers[0].imagePullPolicy = "Always"
+                  | del(.containers[0].readinessProbe))
+              }' \
+            | kubectl -n "$NS" apply -f -
+          if ! kubectl -n "$NS" wait --for=condition=Ready "pod/$POD" --timeout=180s; then
+            kubectl -n "$NS" describe pod "$POD" | tail -30
+            kubectl -n "$NS" logs "$POD" --timestamps || true
+            exit 1
+          fi
+          # Ready means the container started; give Nitro a moment to listen.
+          for i in $(seq 1 30); do
+            kubectl -n "$NS" exec "$POD" -- wget -q -O /dev/null http://127.0.0.1:3000/robots.txt 2>/dev/null && break
+            sleep 1
+          done
+
+      - name: Request pages
+        run: |
+          # Production's ingress sends these headers; without them the server
+          # would see its own pod address as the page's origin.
+          for path in / /install /login /ru /ru/install /does-not-exist /robots.txt /sitemap.xml; do
+            echo "=== GET $path"
+            kubectl -n "$NS" exec "$POD" -- wget -S -O /tmp/body \
+              --header "Host: ranch.cleanslice.org" \
+              --header "X-Forwarded-Host: ranch.cleanslice.org" \
+              --header "X-Forwarded-Proto: https" \
+              "http://127.0.0.1:3000$path" 2>&1 | grep -E 'HTTP/|Location:|wget:' || true
+            kubectl -n "$NS" exec "$POD" -- sh -c 'head -c 1500 /tmp/body 2>/dev/null; echo' || true
+          done
+
+      - name: Probe pod log (the stack trace is here)
+        if: always()
+        run: kubectl -n "$NS" logs "$POD" --timestamps --tail=400 || true
+
+      - name: Runtime facts
+        if: always()
+        run: |
+          kubectl -n "$NS" exec "$POD" -- sh -c '
+            echo "node: $(node --version)"; echo "uname: $(uname -a)"
+            echo "cwd: $(pwd)"; ls -la; ls .output 2>/dev/null; ls .output/server 2>/dev/null | head -30
+            echo "memory limit: $(cat /sys/fs/cgroup/memory.max 2>/dev/null)"
+          ' || true
+
+      - name: Delete probe pod
+        if: always()
+        run: kubectl -n "$NS" delete pod "$POD" --ignore-not-found --wait=false

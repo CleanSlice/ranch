@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { repoLink } from '#common/utils/githubStars';
 
-const authStore = useAuthStore();
+// Signed-out on the server and in the first browser render, so the two agree
+// (RANCH-46): `useSignedInView`.
+const signedIn = useSignedInView();
 
 // The beam's loops hold while the stage is off screen or the tab is hidden.
 // Registered before the first await: lifecycle hooks need the instance.
@@ -77,14 +79,14 @@ function scrollTo(id: string, event: MouseEvent) {
         </p>
 
         <div class="land-hero__cta land-enter" style="--enter-delay: 500ms">
-          <NuxtLink
-            v-if="authStore.isAuthenticated"
+          <NuxtLinkLocale
+            v-if="signedIn"
             to="/agents"
             class="land-btn land-btn--primary"
           >
             {{ $t('hero.cta_console') }}
             <Icon name="arrow-right" :size="16" class="land-arrow" />
-          </NuxtLink>
+          </NuxtLinkLocale>
           <!-- For a visitor the first action is the repository: a star is what
                the page is for (RANCH-14). A faint light sweeps the rim of the
                pill every few seconds, as it did on the button it replaces. -->
@@ -102,7 +104,7 @@ function scrollTo(id: string, event: MouseEvent) {
             <LandingGithubCount />
           </ShimmerButton>
           <a
-            v-if="authStore.isAuthenticated"
+            v-if="signedIn"
             :href="repoLink('hero')"
             target="_blank"
             rel="noopener"

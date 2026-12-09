@@ -10,6 +10,7 @@ import {
   statsLocation,
   type IStatsView,
 } from '#profile/utils/statsView';
+const localePath = useLocalePath();
 
 /**
  * The profile, "Pass" (CLEAN-217): who is signed in, what their role allows,
@@ -90,7 +91,7 @@ const operator = computed(() => canSeeInstallation(role.value));
 function locationOf(next: IStatsView) {
   const { tab: _tab, period: _period, scope: _scope, ...others } = route.query;
   const own = statsLocation(next);
-  return { path: own.path, query: { ...others, ...own.query }, hash: route.hash };
+  return { path: localePath(own.path), query: { ...others, ...own.query }, hash: route.hash };
 }
 
 // An address that spells a view wrongly (an unknown value, a default written
@@ -176,7 +177,7 @@ useHead({ htmlAttrs: { class: 'profile-open' } });
 // The same two lines the header's Log out runs.
 async function onLogout() {
   authStore.logout();
-  await navigateTo('/');
+  await navigateTo(localePath('/'));
 }
 </script>
 

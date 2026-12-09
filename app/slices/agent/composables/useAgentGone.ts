@@ -17,6 +17,7 @@
 export function useAgentGone(id: () => string) {
   const agentStore = useAgentStore();
   const bridleStore = useBridleStore();
+  const localePath = useLocalePath();
 
   watch(
     () => bridleStore.isUnreachable(id()),
@@ -25,7 +26,7 @@ export function useAgentGone(id: () => string) {
       const agentId = id();
       agentStore.forget(agentId);
       bridleStore.clearUnreachable(agentId);
-      void navigateTo('/agents', { replace: true });
+      void navigateTo(localePath('/agents'), { replace: true });
     },
     { immediate: true },
   );

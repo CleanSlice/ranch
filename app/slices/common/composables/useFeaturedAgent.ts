@@ -20,7 +20,10 @@ export function useFeaturedAgent() {
   /** The page's own origin, the same on the server and in the browser. */
   const origin = useRequestURL().origin;
 
-  const ready = useAsyncData('landing-agents', () => agentStore.fetchPublic());
+  // In the browser only (RANCH-46): the server renders the page's text and
+  // asks the API nothing, so a public page does not depend on the app server
+  // reaching the API under this install's address.
+  const ready = useAsyncData('landing-agents', () => agentStore.fetchPublic(), { server: false });
 
   const available = computed<IAgentData[]>(() =>
     agentStore.publicAgents.filter((a) => originAllowed(a.allowedOrigins, origin)),

@@ -36,5 +36,13 @@ export function useFeaturedAgent() {
     () => available.value.find((a) => a.isFeatured) ?? null,
   );
 
-  return { featured, origin, ready };
+  // Whether the browser's request has answered (RANCH-57). False on the
+  // server and until then, so "no demo agent" is said only when it is known:
+  // the server would otherwise send that note to every crawler, and a visitor
+  // would see it flash before the agent arrives.
+  const settled = computed(
+    () => ready.status.value === 'success' || ready.status.value === 'error',
+  );
+
+  return { featured, origin, ready, settled };
 }

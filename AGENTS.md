@@ -17,10 +17,24 @@ so.
 | Bun | `bun --version` (the repository pins 1.4.4) | `curl -fsSL https://bun.sh/install \| bash`, or `powershell -c "irm bun.sh/install.ps1 \| iex"` on Windows |
 | Docker, running | `docker info` | Ask the person to install or start Docker Desktop. Do not install it for them. |
 | k3d | `k3d version` | macOS `brew install k3d`; Windows `winget install -e --id k3d.k3d`; Linux `curl -s https://raw.githubusercontent.com/k3d-io/k3d/main/install.sh \| bash` |
+| kubectl | `kubectl version --client` | Ships with Docker Desktop; otherwise macOS `brew install kubectl`, Windows `winget install -e --id Kubernetes.kubectl` |
+| helm | `helm version` | macOS `brew install helm`; Windows `winget install -e --id Helm.Helm`; Linux `curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 \| bash` |
 
 k3d is the local Kubernetes cluster where agents run as pods. Without it Ranch
 still starts (`--no-k3d` below), but an agent cannot be started, so install it
-unless the person says otherwise.
+unless the person says otherwise. `ranch dev` uses kubectl to prepare the
+cluster and helm to install Argo Workflows into it on the first start: Argo is
+what turns an agent into a pod.
+
+One line in the hosts file lets agents reach each other (A2A). It needs
+administrator rights, so ask the person to add it rather than doing it:
+
+```
+127.0.0.1 host.k3d.internal
+```
+
+On Windows the file is `C:\Windows\System32\drivers\etc\hosts`, elsewhere
+`/etc/hosts`. `ranch dev` warns while the name does not resolve.
 
 ### 2. Start it
 

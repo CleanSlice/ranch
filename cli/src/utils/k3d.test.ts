@@ -1,5 +1,21 @@
 import { describe, expect, test } from "bun:test";
-import { k3dInstallHint } from "./k3d";
+import { helmInstallHint, k3dInstallHint } from "./k3d";
+
+describe("helmInstallHint", () => {
+  test("windows uses winget first", () => {
+    const hint = helmInstallHint("win32");
+    expect(hint).toContain("winget install -e --id Helm.Helm");
+    expect(hint).not.toContain("brew");
+  });
+
+  test("mac uses brew", () => {
+    expect(helmInstallHint("darwin")).toBe("brew install helm");
+  });
+
+  test("linux uses the helm install script", () => {
+    expect(helmInstallHint("linux")).toContain("get-helm-3");
+  });
+});
 
 describe("k3dInstallHint", () => {
   test("windows uses winget/choco/scoop", () => {

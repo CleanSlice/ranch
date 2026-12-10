@@ -3,7 +3,14 @@ import { consola } from "consola";
 import { ensureRanchRoot } from "../utils/setup";
 import { run } from "../utils/exec";
 import { freePorts } from "../utils/ports";
-import { ensureK3dInstalled, ensureK3dNetwork, ensureK3dRunning } from "../utils/k3d";
+import {
+  KUBECONFIG_LOCAL,
+  ensureArgo,
+  ensureK3dInstalled,
+  ensureK3dNetwork,
+  ensureK3dRunning,
+} from "../utils/k3d";
+import { k3dDevEnv, readApiEnv, warnIfHostAliasMissing } from "../utils/localEnv";
 import { ensurePortForwards } from "../utils/port-forward";
 import { ensureDepsInstalled } from "../utils/deps";
 import { ensureDockerRunning } from "../utils/docker";
@@ -95,12 +102,17 @@ export const devCommand = defineCommand({
       turboArgs.push(`--filter=${target}`);
     }
 
+    let devEnv: Record<string, string> = {};
     if (needsK3d) {
-      await ensureK3dRunning(root);
+      const clusterReady = await ensureK3dRunning(root);
       ensureK3dNetwork();
-      ensurePortForwards([
-        { label: "Argo Workflows", namespace: "argo", service: "argo-workflows-server", port: 2746 },
-      ]);
+      if (clusterReady && (await ensureArgo())) {
+        ensurePortForwards([
+          { label: "Argo Workflows", namespace: "argo", service: "argo-workflows-server", port: 2746 },
+        ]);
+      }
+      await warnIfHostAliasMissing();
+      devEnv = k3dDevEnv(readApiEnv(root), process.env, KUBECONFIG_LOCAL);
       consola.start("Starting LightRAG stack (Ollama + Postgres + LightRAG)...");
       await run("docker", ["compose", "-f", "api/docker-compose.yml", "--profile", "rag", "up", "-d"], { cwd: root });
     }
@@ -111,7 +123,7 @@ export const devCommand = defineCommand({
       consola.start("Starting api + app + admin (dev)...");
     }
 
-    const code = await run("bun", turboArgs, { cwd: root });
+    const code = await run("bun", turboArgs, { cwd: root, env: devEnv });
     process.exit(code);
   },
 });

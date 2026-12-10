@@ -243,3 +243,56 @@ describe('McpServerSeeder meeting a hand-corrected row', () => {
     );
   });
 });
+
+/**
+ * A local install seeded before RANCH_MCP_URL was set: its rows hold the
+ * in-cluster default, which resolves nowhere outside the cluster. Setting the
+ * variable has to be enough to recover it, without an edit to the database
+ * (RANCH-58).
+ */
+describe('McpServerSeeder given RANCH_MCP_URL after the default was seeded', () => {
+  const LOCAL = 'http://host.k3d.internal:3333/mcp/mcp';
+  const HAND_FIXED = 'http://ranch-api.platform.svc.cluster.local:8080/mcp/mcp';
+
+  function seeded(env: Record<string, string | undefined>, url: string) {
+    const { gateway, seeder } = build(env);
+    for (const id of API_HOSTED) {
+      gateway.rows.set(id, {
+        id,
+        url,
+        builtIn: true,
+        enabled: true,
+      } as IMcpServerData);
+    }
+    return { gateway, seeder };
+  }
+
+  it('moves every api-hosted row off the default onto the configured address', async () => {
+    const { gateway, seeder } = seeded(
+      { RANCH_MCP_URL: LOCAL },
+      DEFAULT_RANCH_MCP_URL,
+    );
+    await seeder.onApplicationBootstrap();
+
+    for (const id of API_HOSTED) {
+      expect(gateway.rows.get(id)?.url).toBe(LOCAL);
+    }
+  });
+
+  it('still leaves a row an operator corrected by hand', async () => {
+    const { gateway, seeder } = seeded({ RANCH_MCP_URL: LOCAL }, HAND_FIXED);
+    await seeder.onApplicationBootstrap();
+
+    for (const id of API_HOSTED) {
+      expect(gateway.rows.get(id)?.url).toBe(HAND_FIXED);
+    }
+    expect(gateway.updates).toEqual([]);
+  });
+
+  it('without the variable, a row on the default stays where it is', async () => {
+    const { gateway, seeder } = seeded({}, DEFAULT_RANCH_MCP_URL);
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.updates).toEqual([]);
+  });
+});

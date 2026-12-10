@@ -46,8 +46,9 @@ export const LEGACY_RANCH_MCP_URL = 'http://api:3001/mcp/mcp';
  * Note `k8s/platform/api/service.yaml` in this repo declares port 3000. A
  * deployment where that is the only port needs
  * RANCH_MCP_URL=http://ranch-api.platform.svc.cluster.local:3000/mcp/mcp;
- * local development, which runs the api on the host, needs
- * RANCH_MCP_URL=http://host.k3d.internal:3000/mcp/mcp.
+ * local development, which runs the api on the host (PORT 3333), needs
+ * RANCH_MCP_URL=http://host.k3d.internal:3333/mcp/mcp — `ranch dev` passes
+ * it when api/.env does not set it.
  */
 export const DEFAULT_RANCH_MCP_URL =
   'http://ranch-api.platform.svc.cluster.local/mcp/mcp';
@@ -102,11 +103,21 @@ export class McpServerSeeder implements OnApplicationBootstrap {
     // default. Converging every row on one value would overwrite a working
     // endpoint with an untested one. Only the known-dead legacy address is
     // ever replaced; anything else an operator put there is left alone.
+    //
+    // The in-cluster default joins that list only when RANCH_MCP_URL names
+    // another address. Nobody chose the default for a row that holds it: the
+    // seeder wrote it because the variable was unset. A local install seeded
+    // that way, then given RANCH_MCP_URL, would otherwise keep an address
+    // that resolves nowhere outside the cluster, and every chat would say
+    // "Limited tools" until someone edited the database (RANCH-58).
     const apiHosted = {
       url,
       authType: 'bearer',
       authValue: '${RANCH_API_TOKEN}',
-      healOnlyFrom: [LEGACY_RANCH_MCP_URL],
+      healOnlyFrom:
+        url === DEFAULT_RANCH_MCP_URL
+          ? [LEGACY_RANCH_MCP_URL]
+          : [LEGACY_RANCH_MCP_URL, DEFAULT_RANCH_MCP_URL],
     } as const;
 
     await this.ensureBuiltIn({

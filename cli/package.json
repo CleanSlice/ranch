@@ -1,6 +1,6 @@
 {
   "name": "@cleanslice/ranch",
-  "version": "0.1.14",
+  "version": "0.1.15",
   "type": "module",
   "description": "Ranch project CLI",
   "license": "MIT",

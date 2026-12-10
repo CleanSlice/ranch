@@ -1,3 +1,5 @@
+import { isIPv6 } from 'node:net';
+
 /**
  * A day's allowance per visitor (RANCH-55). An agent's own limits are one
  * allowance shared by everyone who talks to it, so one person with a script
@@ -33,6 +35,36 @@ export const DEFAULT_VISITOR_MESSAGES_PER_DAY = 30;
 
 const DAY_MS = 24 * 60 * 60_000;
 
+/**
+ * The visitor an address stands for, the same whichever way it arrived:
+ * an IPv4 address as itself (also when carried as IPv6, `::ffff:1.2.3.4`),
+ * an IPv6 address as its /64 — one subscriber line is handed a whole /64
+ * and could take a fresh address from it for every message. Lower case and
+ * expanded, so two spellings of one address are one visitor.
+ */
+export function visitorKeyOf(address: string): string {
+  const text = address.trim().toLowerCase();
+  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(text);
+  if (mapped) return mapped[1];
+  if (!isIPv6(text.split('%')[0])) return text;
+  return `${expandIPv6(text).slice(0, 4).join(':')}::/64`;
+}
+
+/** The eight groups of an IPv6 address, `::` filled in, zone left off. */
+function expandIPv6(address: string): string[] {
+  const bare = address.split('%')[0];
+  const [head, tail] = bare.includes('::')
+    ? bare.split('::')
+    : [bare, undefined];
+  const left = head ? head.split(':') : [];
+  const right = tail ? tail.split(':') : [];
+  const fill: string[] =
+    tail === undefined
+      ? []
+      : new Array<string>(8 - left.length - right.length).fill('0');
+  return [...left, ...fill, ...right].map((g) => g.replace(/^0+(?=.)/, ''));
+}
+
 /** The day's allowance a stored setting gives; null when it is off. */
 export function visitorCapFrom(raw: string | null | undefined): number | null {
   const text = (raw ?? '').trim();
@@ -54,7 +86,7 @@ export class VisitorLog {
   private readonly logs = new Map<string, number[]>();
 
   private static keyOf(agentId: string, address: string): string {
-    return `${agentId}\n${address}`;
+    return `${agentId}\n${visitorKeyOf(address)}`;
   }
 
   /** May this visitor send one more? Records nothing. */

@@ -2,6 +2,7 @@ import {
   DEFAULT_VISITOR_MESSAGES_PER_DAY,
   VisitorLog,
   visitorCapFrom,
+  visitorKeyOf,
 } from './visitorLimit';
 
 const HOUR = 60 * 60_000;
@@ -56,5 +57,27 @@ describe('VisitorLog', () => {
     log.record('a', '2.2.2.2', DAY);
     log.sweep(DAY + 1);
     expect(log.size).toBe(1);
+  });
+});
+
+describe('visitorKeyOf — one visitor, however their address is spelled', () => {
+  it('reads an IPv4 address carried as IPv6 as IPv4', () => {
+    expect(visitorKeyOf('::ffff:1.2.3.4')).toBe('1.2.3.4');
+    expect(visitorKeyOf('1.2.3.4')).toBe('1.2.3.4');
+  });
+
+  it('counts an IPv6 address by its /64, whatever the rest and the spelling', () => {
+    const a = visitorKeyOf('2001:db8:1:2:aaaa::1');
+    expect(visitorKeyOf('2001:0DB8:0001:0002:ffff:ffff:ffff:ffff')).toBe(a);
+    expect(visitorKeyOf('2001:db8:1:2::')).toBe(a);
+    expect(visitorKeyOf('2001:db8:1:3::1')).not.toBe(a);
+  });
+
+  it('keeps two addresses of one /64 in one day in the log', () => {
+    const log = new VisitorLog();
+    log.record('a', '2001:db8:1:2::1', 0);
+    expect(log.decide('a', '2001:db8:1:2::9', 1, 10).admitted).toBe(false);
+    log.record('a', '::ffff:5.6.7.8', 0);
+    expect(log.decide('a', '5.6.7.8', 1, 10).admitted).toBe(false);
   });
 });

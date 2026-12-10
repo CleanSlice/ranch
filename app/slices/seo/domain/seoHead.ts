@@ -59,9 +59,9 @@ export function normalizeSiteUrl(value: unknown): string {
 }
 
 /**
- * A Search Console ownership code, or '' for anything that does not look like
- * one. The code goes into an attribute, so only its own alphabet is let
- * through.
+ * A Search Console or Bing Webmaster Tools ownership code, or '' for anything
+ * that does not look like one. The code goes into an attribute, so only its
+ * own alphabet is let through.
  */
 export function normalizeVerificationCode(value: unknown): string {
   if (typeof value !== 'string') return '';
@@ -239,6 +239,9 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
   // holder claim every install's address.
   const verification = normalizeVerificationCode(input.googleSiteVerification);
   if (verification) meta.push({ name: 'google-site-verification', content: verification });
+  // The same proof for Bing Webmaster Tools (RANCH-59), under the same rule.
+  const bing = normalizeVerificationCode(input.bingSiteVerification);
+  if (bing) meta.push({ name: 'msvalidate.01', content: bing });
 
   return {
     title,

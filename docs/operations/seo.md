@@ -69,6 +69,16 @@ After the tag is live: Verify in Search Console, submit
 `https://<site>/sitemap.xml`, and request indexing for the public pages
 through URL inspection. The tag has to stay: Search Console re-checks it.
 
+### Bing Webmaster Tools
+
+Bing is the index behind the search in several AI assistants, so a site that
+wants to be found there is added to Bing Webmaster Tools too. It works the
+same way (RANCH-59): the meta tag method hands out
+`<meta name="msvalidate.01" content="…">`, and its `content` is given to the
+install at run time as `NUXT_BING_SITE_VERIFICATION`. For the public site the
+deploy job sets it from the repository variable `BING_SITE_VERIFICATION`.
+Everything said above about the Search Console code holds for this one.
+
 After a release, check what a crawler gets, without a browser:
 
 ```bash

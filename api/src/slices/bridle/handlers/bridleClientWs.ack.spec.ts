@@ -114,3 +114,45 @@ describe('BridleClientWsHandler — acknowledging a sent message', () => {
     expect(emitted).toEqual(['message_error']);
   });
 });
+
+/**
+ * Who is counted by address (RANCH-55): a visitor without an account — an
+ * anonymous visitor or a share-link guest — read behind one trusted proxy;
+ * never a signed-in person.
+ */
+describe('BridleClientWsHandler — the address of a visitor without an account', () => {
+  const handshake = {
+    address: '10.0.0.5',
+    headers: { 'x-forwarded-for': '6.6.6.6, 1.2.3.4' },
+  };
+
+  it.each(['anonymous', 'share'])(
+    'passes the address behind the proxy for a %s visitor',
+    async (kind) => {
+      const { handler, client, forwarded } = makeHandler(passThrough);
+      Object.assign(client, {
+        handshake,
+        data: { clientId: 'anon-x', agentId: 'agent-1', kind },
+      });
+
+      await handler.handleMessage(client, {
+        text: 'hi',
+        clientMessageId: 'c1',
+      });
+
+      expect(forwarded[0]?.visitorAddress).toBe('1.2.3.4');
+    },
+  );
+
+  it('passes no address for a signed-in person', async () => {
+    const { handler, client, forwarded } = makeHandler(passThrough);
+    Object.assign(client, {
+      handshake,
+      data: { clientId: 'user-1', agentId: 'agent-1', kind: 'jwt' },
+    });
+
+    await handler.handleMessage(client, { text: 'hi', clientMessageId: 'c1' });
+
+    expect(forwarded[0]?.visitorAddress).toBeUndefined();
+  });
+});

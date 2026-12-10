@@ -6,6 +6,14 @@ import {
   Optional,
 } from '@nestjs/common';
 import { ApiInstanceService } from '#/setting/domain/apiInstance.service';
+import { ISettingGateway } from '#/setting/domain/setting.gateway';
+import {
+  DEFAULT_VISITOR_MESSAGES_PER_DAY,
+  VISITOR_LIMIT_SETTING,
+  VisitorDecision,
+  VisitorLog,
+  visitorCapFrom,
+} from './visitorLimit';
 import { IAgentLimitGateway, IAgentLoadDay } from './agentLimit.gateway';
 import {
   AgentLimitState,
@@ -45,6 +53,12 @@ const RETENTION_MS = PEAK_DAYS * WINDOW_MS.day;
  */
 const DAY_RETENTION_MS = 400 * WINDOW_MS.day;
 const PRUNE_EVERY_MS = WINDOW_MS.day;
+/**
+ * How often the per-visitor allowance is read back from settings and the
+ * visitors whose day is over are forgotten (RANCH-55). A changed setting is
+ * in force within this; nothing on the send path waits for the database.
+ */
+export const VISITOR_REFRESH_MS = 30_000;
 /** Peaks scan up to a month of rows; they are for choosing limits, not for
  *  watching, so a minute-old figure is as good as a fresh one. */
 const PEAKS_TTL_MS = 60_000;
@@ -145,10 +159,15 @@ export class AgentLimitService implements OnModuleInit, OnModuleDestroy {
   private flushTimer: NodeJS.Timeout | null = null;
   private pruneTimer: NodeJS.Timeout | null = null;
   private flushing: Promise<void> | null = null;
+  /** Visitors without an account, by agent and address (RANCH-55). */
+  private readonly visitors = new VisitorLog();
+  private visitorCap: number | null = DEFAULT_VISITOR_MESSAGES_PER_DAY;
+  private visitorTimer: NodeJS.Timeout | null = null;
 
   constructor(
     private readonly gateway: IAgentLimitGateway,
     @Optional() private readonly instances?: ApiInstanceService,
+    @Optional() private readonly settings?: ISettingGateway,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -176,14 +195,22 @@ export class AgentLimitService implements OnModuleInit, OnModuleDestroy {
       );
     }, PRUNE_EVERY_MS);
     this.pruneTimer.unref?.();
+    await this.refreshVisitors();
+    this.visitorTimer = setInterval(
+      () => void this.refreshVisitors(),
+      VISITOR_REFRESH_MS,
+    );
+    this.visitorTimer.unref?.();
     void this.warnIfSeveralCopies();
   }
 
   async onModuleDestroy(): Promise<void> {
     if (this.flushTimer) clearInterval(this.flushTimer);
     if (this.pruneTimer) clearInterval(this.pruneTimer);
+    if (this.visitorTimer) clearInterval(this.visitorTimer);
     this.flushTimer = null;
     this.pruneTimer = null;
+    this.visitorTimer = null;
     await this.flush();
   }
 
@@ -237,6 +264,57 @@ export class AgentLimitService implements OnModuleInit, OnModuleDestroy {
       this.hub?.broadcast(agentId, state);
     }
     return decision;
+  }
+
+  /**
+   * May this visitor without an account send one more (RANCH-55)? Records
+   * nothing: a message the agent's own limit then refuses must not cost the
+   * visitor. `address` is the visitor's address behind the trusted proxies.
+   */
+  checkVisitor(
+    agentId: string,
+    address: string,
+    now: number = Date.now(),
+  ): VisitorDecision {
+    return this.visitors.decide(agentId, address, this.visitorCap, now);
+  }
+
+  /** The visitor's message was accepted: count it against their day. */
+  recordVisitor(
+    agentId: string,
+    address: string,
+    now: number = Date.now(),
+  ): void {
+    if (this.visitorCap === null) return;
+    this.visitors.record(agentId, address, now);
+  }
+
+  /** The allowance in force now; null when it is off. */
+  visitorMessagesPerDay(): number | null {
+    return this.visitorCap;
+  }
+
+  /**
+   * Reads the allowance back from settings and forgets finished days. A
+   * failed read keeps the allowance it had: an unreadable setting must not
+   * switch the guard off.
+   */
+  async refreshVisitors(now: number = Date.now()): Promise<void> {
+    this.visitors.sweep(now);
+    if (!this.settings) return;
+    try {
+      const row = await this.settings.findByKey(
+        VISITOR_LIMIT_SETTING.group,
+        VISITOR_LIMIT_SETTING.name,
+      );
+      this.visitorCap = visitorCapFrom(
+        typeof row?.value === 'string' ? row.value : null,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Could not read the per-visitor limit: ${(err as Error).message}`,
+      );
+    }
   }
 
   /** What a chat that opens now should be told. Never mentions the minute window. */

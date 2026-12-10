@@ -181,14 +181,17 @@ function isAdminRequester(requester: IAttachmentRequester): boolean {
 function tooManyRequests(
   res: Response,
   retryAfterMs: number,
-  window: 'minute' | 'hour' | 'day',
+  window: 'minute' | 'hour' | 'day' | 'visitor',
 ): HttpException {
   const retryAfterSec = Math.max(1, Math.ceil(retryAfterMs / 1000));
   res.setHeader('Retry-After', String(retryAfterSec));
   return new HttpException(
     {
       code: 'RATE_LIMITED',
-      message: 'This agent has reached its message limit.',
+      message:
+        window === 'visitor'
+          ? "You have used today's messages for this chat."
+          : 'This agent has reached its message limit.',
       retryAfterSec,
       window,
     },
@@ -582,6 +585,11 @@ export class BridleController {
       {
         source: limitSourceOf(requester),
         silentRefusal: true,
+        // A visitor without an account is counted by address (RANCH-55);
+        // req.ip is already the client behind the trusted proxies.
+        ...(requester.kind !== 'jwt' && typeof req.ip === 'string'
+          ? { visitorAddress: req.ip }
+          : {}),
         // The requester, never a socket that happens to share the channel:
         // `user` and `acting` must name the same person (CLEAN-232), and so
         // must the word that an administrator is sending (CLEAN-236).
@@ -672,6 +680,9 @@ export class BridleController {
       ...(await this.actingFor(requester, agentId)),
       source: limitSourceOf(requester),
       isAdmin: isAdminRequester(requester),
+      ...(requester.kind !== 'jwt' && typeof req.ip === 'string'
+        ? { visitorAddress: req.ip }
+        : {}),
     });
 
     // The agent's limit was full: answered at once, as a refusal a caller can

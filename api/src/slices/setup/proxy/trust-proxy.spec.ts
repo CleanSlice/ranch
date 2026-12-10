@@ -5,6 +5,7 @@ import type { Request } from 'express';
 import * as request from 'supertest';
 
 import {
+  clientAddress,
   DEFAULT_TRUSTED_PROXY_HOPS,
   resolveTrustedProxyHops,
   trustLoadBalancer,
@@ -83,5 +84,31 @@ describe('trustLoadBalancer', () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe('clientAddress', () => {
+  it('takes the entry the trusted hop appended, never one the client wrote', () => {
+    // client wrote 6.6.6.6; Traefik appended the real 1.2.3.4 and connects from 10.0.0.5
+    expect(clientAddress('10.0.0.5', '6.6.6.6, 1.2.3.4', 1)).toBe('1.2.3.4');
+  });
+
+  it('takes the socket peer with no trusted hop', () => {
+    expect(clientAddress('1.2.3.4', '6.6.6.6', 0)).toBe('1.2.3.4');
+  });
+
+  it('stops at the leftmost entry when the chain is shorter than the hops', () => {
+    expect(clientAddress('10.0.0.5', '1.2.3.4', 3)).toBe('1.2.3.4');
+  });
+
+  it('gives an IPv4 address carried as IPv6 back as IPv4, and reads a header list', () => {
+    expect(clientAddress('::ffff:1.2.3.4', undefined, 0)).toBe('1.2.3.4');
+    expect(clientAddress('10.0.0.5', ['6.6.6.6', '1.2.3.4'], 1)).toBe(
+      '1.2.3.4',
+    );
+  });
+
+  it('is null with nothing to read', () => {
+    expect(clientAddress(undefined, undefined, 1)).toBeNull();
   });
 });

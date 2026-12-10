@@ -114,6 +114,7 @@
   "bridle": {
     "limit": {
       "reached": "This agent has reached its message limit.",
+      "reachedVisitor": "You have used today's messages for this chat.",
       "retryIn": "Try again in {time}.",
       "retryAfter": "Try again after {time}.",
       "retryTomorrow": "Try again tomorrow after {time}.",

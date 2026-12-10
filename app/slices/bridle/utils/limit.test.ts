@@ -158,3 +158,15 @@ describe('limitFraction', () => {
     expect(limitFraction(10, 0)).toBe(0);
   });
 });
+
+describe('toRateLimitedAck — a visitor’s own day (RANCH-55)', () => {
+  test('keeps the visitor window, so the notice can say whose limit it is', () => {
+    const ack = toRateLimitedAck({
+      status: 'rejected',
+      code: 'RATE_LIMITED',
+      retryAfterMs: 3_600_000,
+      window: 'visitor',
+    });
+    expect(ack?.window).toBe('visitor');
+  });
+});

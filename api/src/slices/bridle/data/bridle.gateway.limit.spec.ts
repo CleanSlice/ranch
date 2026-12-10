@@ -397,3 +397,100 @@ describe('BridleGateway — request limits', () => {
     expect(await inFlight()).toBe(1);
   });
 });
+
+/**
+ * The day of a visitor without an account (RANCH-55), on top of the agent's
+ * limits: refused before the agent's shared allowance is touched, counted only
+ * when the message went through, never for a signed-in person or an operator.
+ */
+describe('BridleGateway — a visitor’s own day', () => {
+  async function hubWithCap(
+    cap: string,
+    agentLimits: Partial<IAgentLimits> | null = null,
+  ) {
+    const store: IAgentLimitGateway = {
+      findAll: () => Promise.resolve([]),
+      upsert: () => Promise.resolve(),
+      remove: () => Promise.resolve(),
+      addMinutes: () => Promise.resolve(),
+      minutes: () => Promise.resolve([]),
+      pruneBefore: () => Promise.resolve(),
+      rebuildMissingDays: () => Promise.resolve(0),
+      pruneDaysBefore: () => Promise.resolve(),
+      findDays: () => Promise.resolve([]),
+      firstDayAt: () => Promise.resolve(null),
+    };
+    const settings = {
+      findByKey: () => Promise.resolve({ value: cap }),
+    };
+    const limiter = new AgentLimitService(store, undefined, settings as never);
+    await limiter.refreshVisitors();
+    if (agentLimits)
+      await limiter.setLimits('agent-1', limits(agentLimits), null);
+    const gateway = new BridleGateway(limiter);
+    const toAgent: Event[] = [];
+    gateway.registerAgent('agent-1', 'agent-socket', collector(toAgent));
+    gateway.registerClient('anon-a', 'agent-1', 'tab-a', collector([]), false);
+    gateway.registerClient('anon-b', 'agent-1', 'tab-b', collector([]), false);
+    let n = 0;
+    const send = (
+      clientId: string,
+      address: string | null,
+      source: 'visitor' | 'operator' = 'visitor',
+    ) =>
+      gateway.sendToAgent(clientId, 'agent-1', 'hi', text('hi'), undefined, {
+        clientMessageId: `m${(n += 1)}`,
+        withAck: true,
+        source,
+        visitorAddress: address,
+      });
+    return {
+      send,
+      limiter,
+      forwarded: () => toAgent.filter((e) => e.type === 'message'),
+    };
+  }
+
+  it('refuses a visitor past their day and says it is theirs, not the agent’s', async () => {
+    const { send, forwarded } = await hubWithCap('2');
+    expect(send('anon-a', '1.1.1.1').status).toBe('accepted');
+    expect(send('anon-a', '1.1.1.1').status).toBe('accepted');
+    const refused = send('anon-a', '1.1.1.1');
+    expect(refused.status).toBe('rejected');
+    expect(refused).toEqual(
+      expect.objectContaining({ code: 'RATE_LIMITED', window: 'visitor' }),
+    );
+    expect(forwarded()).toHaveLength(2);
+  });
+
+  it('counts by address: another browser on the same address shares the day, another address does not', async () => {
+    const { send } = await hubWithCap('1');
+    expect(send('anon-a', '1.1.1.1').status).toBe('accepted');
+    expect(send('anon-b', '1.1.1.1').status).toBe('rejected');
+    expect(send('anon-b', '2.2.2.2').status).toBe('accepted');
+  });
+
+  it('does not count a signed-in person (no address given) or an operator', async () => {
+    const { send } = await hubWithCap('1');
+    expect(send('anon-a', '1.1.1.1').status).toBe('accepted');
+    expect(send('user-1', null).status).toBe('accepted');
+    expect(send('user-1', null).status).toBe('accepted');
+    expect(send('admin', '1.1.1.1', 'operator').status).toBe('accepted');
+  });
+
+  it('costs the visitor nothing when the agent’s own limit refuses', async () => {
+    const { send, limiter } = await hubWithCap('5', { perMinute: 1 });
+    expect(send('anon-a', '1.1.1.1').status).toBe('accepted');
+    const refused = send('anon-a', '1.1.1.1');
+    expect(refused).toEqual(expect.objectContaining({ window: 'minute' }));
+    // One accepted message on record, not two.
+    expect(limiter.checkVisitor('agent-1', '1.1.1.1').admitted).toBe(true);
+  });
+
+  it('lets everyone through when the setting is 0', async () => {
+    const { send } = await hubWithCap('0');
+    for (let i = 0; i < 5; i += 1) {
+      expect(send('anon-a', '1.1.1.1').status).toBe('accepted');
+    }
+  });
+});

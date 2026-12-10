@@ -1,6 +1,6 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AgentLimitService } from '#/agent/limit/domain';
-import { limitFallbackLine } from '../domain/limitLine';
+import { limitFallbackLine, visitorLimitLine } from '../domain/limitLine';
 import { hubTurnPhase, type HubTurnPhases } from '../domain/turnPhase';
 import { Observable, Subject } from 'rxjs';
 import {
@@ -201,7 +201,7 @@ export class BridleGateway extends IBridleGateway {
         seen: new Map(),
         awaitingSince: null,
         openStreams: new Set(),
-      thinkingOpen: false,
+        thinkingOpen: false,
         lastAgentEventAt: 0,
       };
       this.channels.set(key, channel);
@@ -600,11 +600,35 @@ export class BridleGateway extends IBridleGateway {
     // (CLEAN-224). Asked here, after the two checks above, on purpose: a
     // repeat of an accepted message and a message to an offline agent are not
     // requests the agent takes, so neither uses up allowance.
-    const decision = this.limiter?.check(
-      agentId,
-      options.source ?? 'visitor',
-      now,
-    );
+    // A visitor without an account has a day of their own as well
+    // (RANCH-55), asked first: one who used theirs is refused before the
+    // agent's shared allowance is touched, so it is not spent for others.
+    const source = options.source ?? 'visitor';
+    const visitorAddress =
+      source === 'visitor' ? (options.visitorAddress ?? null) : null;
+    if (visitorAddress && this.limiter) {
+      const own = this.limiter.checkVisitor(agentId, visitorAddress, now);
+      if (!own.admitted) {
+        if (!options.withAck && !options.silentRefusal) {
+          const line = visitorLimitLine(own.retryAfterMs);
+          this.sendToClient(clientId, agentId, {
+            type: 'message',
+            text: line,
+            parts: [{ type: 'text', text: line }],
+            messageId: randomUUID(),
+            ts: now,
+          });
+        }
+        return {
+          status: 'rejected',
+          code: 'RATE_LIMITED',
+          retryAfterMs: own.retryAfterMs,
+          window: 'visitor',
+        };
+      }
+    }
+
+    const decision = this.limiter?.check(agentId, source, now);
     if (decision && !decision.admitted) {
       // Same split as for an offline agent: a caller that renders the outcome
       // itself gets only the result; everyone else gets a sentence in the
@@ -626,6 +650,9 @@ export class BridleGateway extends IBridleGateway {
         window: decision.window,
       };
     }
+
+    if (visitorAddress)
+      this.limiter?.recordVisitor(agentId, visitorAddress, now);
 
     // The browser's own id travels end to end when it sent one, so the bubble
     // on screen, the message the agent gets and (once the runtime stores it)

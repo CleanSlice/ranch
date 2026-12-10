@@ -38,6 +38,8 @@ export interface ISendAndAwaitInput {
    * `visitor` — the one that can be refused.
    */
   source?: 'visitor' | 'operator' | 'peer';
+  /** A visitor without an account, by address (RANCH-55). */
+  visitorAddress?: string | null;
 }
 
 export interface ISendAndAwaitResult {
@@ -51,7 +53,10 @@ export interface ISendAndAwaitResult {
    * handed over, so there is nothing to wait for and the call returns at
    * once. The caller says so in its own terms (the HTTP route answers 429).
    */
-  rateLimited?: { retryAfterMs: number; window: 'minute' | 'hour' | 'day' };
+  rateLimited?: {
+    retryAfterMs: number;
+    window: 'minute' | 'hour' | 'day' | 'visitor';
+  };
 }
 
 /**
@@ -159,6 +164,9 @@ export class BridleSyncService {
           socketId,
           source: input.source ?? 'visitor',
           silentRefusal: true,
+          ...(input.visitorAddress
+            ? { visitorAddress: input.visitorAddress }
+            : {}),
           // Stated, so it never depends on which socket the hub picks: the
           // person this call verified, or nobody (CLEAN-232).
           user: user ?? null,

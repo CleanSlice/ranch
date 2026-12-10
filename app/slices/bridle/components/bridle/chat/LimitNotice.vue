@@ -98,7 +98,12 @@ const spokenTime = computed(() => timeOf(spokenView.value));
       aria-atomic="true"
     >
       <template v-if="waiting">
-        <p class="font-medium">{{ $t('bridle.limit.reached') }}</p>
+        <!-- Whose limit it is (RANCH-55): the agent's, or this visitor's own
+             day — then the agent still answers everyone else. -->
+        <p v-if="countdown.window === 'visitor'" class="font-medium" data-limit-own>
+          {{ $t('bridle.limit.reachedVisitor') }}
+        </p>
+        <p v-else class="font-medium">{{ $t('bridle.limit.reached') }}</p>
         {{ ' ' }}
         <p class="text-muted-foreground">
           <!-- i18n-t keeps "Try again in {time}." one translatable sentence

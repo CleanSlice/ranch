@@ -103,8 +103,12 @@ export type IBridleSendAck =
   | IBridleRateLimitedAck
   | { status: 'rejected'; code: string; message?: string };
 
-/** The windows a request limit is counted in. */
-export type BridleLimitWindows = 'minute' | 'hour' | 'day';
+/**
+ * The windows a request limit is counted in. `visitor`: the day of this
+ * visitor without an account is used up (RANCH-55) — theirs, not the
+ * agent's; other visitors still get in. Never announced, only refused.
+ */
+export type BridleLimitWindows = 'minute' | 'hour' | 'day' | 'visitor';
 
 /** The hub's code for a send refused by the agent's request limit. */
 export const BRIDLE_RATE_LIMITED = 'RATE_LIMITED';

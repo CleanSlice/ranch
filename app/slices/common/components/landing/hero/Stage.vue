@@ -6,6 +6,8 @@ import { cpuCores, memoryGb } from '#common/utils/podResources';
 const props = defineProps<{
   agent: IAgentData | null;
   origin: string;
+  /** The request for the demo agent has answered; false on the server. */
+  settled: boolean;
 }>();
 
 const { t, te } = useI18n();
@@ -76,13 +78,18 @@ function openEmbed() {
       <LandingEmbedPreview v-if="embedOpen" :status="statusLabel" />
     </div>
 
-    <!-- No public agent for this origin: the same panel, saying so. -->
+    <!-- No public agent for this origin: the same panel, saying so. It says
+         so only once the answer is in (RANCH-57): the server asks nothing,
+         and the note is an operator's hint, not text for a crawler. Until
+         then the panel holds its place with the mark alone. -->
     <div v-else class="land-stage__panel">
       <BorderBeam :duration="fx.borderBeamSeconds" :border-width="1.25" :size="220" />
       <div class="land-stage__empty">
         <LandingBrandLogo variant="symbol" :size="40" mono :label="null" class="land-stage__empty-icon" />
-        <p class="land-stage__empty-title">{{ $t('hero.no_agent_title') }}</p>
-        <p class="land-stage__empty-text">{{ $t('hero.no_agent_lede', { origin }) }}</p>
+        <template v-if="settled">
+          <p class="land-stage__empty-title">{{ $t('hero.no_agent_title') }}</p>
+          <p class="land-stage__empty-text">{{ $t('hero.no_agent_lede', { origin }) }}</p>
+        </template>
       </div>
     </div>
 

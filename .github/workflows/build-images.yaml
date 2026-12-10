@@ -20,8 +20,9 @@ name: Build, push & deploy
 #                       Unset, the install is kept out of search: every page is noindex.
 #   GOOGLE_SITE_VERIFICATION — that site's Search Console ownership code. Not a secret: it is
 #                       in the page.
-#   Neither is baked into the image, which other installs pull as it is: the deploy job sets
-#   both on this cluster's ranch-app deployment. See docs/operations/seo.md.
+#   BING_SITE_VERIFICATION — the same for Bing Webmaster Tools.
+#   None is baked into the image, which other installs pull as it is: the deploy job sets
+#   them on this cluster's ranch-app deployment. See docs/operations/seo.md.
 
 on:
   push:
@@ -340,6 +341,7 @@ jobs:
           NS: platform
           SITE_URL: ${{ vars.SITE_URL }}
           GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+          BING_SITE_VERIFICATION: ${{ vars.BING_SITE_VERIFICATION }}
         run: |
           # What makes this install the public site belongs to its deployment,
           # not to the image: other installs run the same image, and one that
@@ -347,7 +349,8 @@ jobs:
           # Empty values are set as empty, which is "not advertised".
           kubectl -n "$NS" set env deploy/"$DEPLOY" \
             NUXT_PUBLIC_SITE_URL="$SITE_URL" \
-            NUXT_GOOGLE_SITE_VERIFICATION="$GOOGLE_SITE_VERIFICATION"
+            NUXT_GOOGLE_SITE_VERIFICATION="$GOOGLE_SITE_VERIFICATION" \
+            NUXT_BING_SITE_VERIFICATION="$BING_SITE_VERIFICATION"
           kubectl -n "$NS" rollout restart deploy/"$DEPLOY"
           if ! kubectl -n "$NS" rollout status deploy/"$DEPLOY" --timeout=10m; then
             echo "::group::describe deploy/$DEPLOY"

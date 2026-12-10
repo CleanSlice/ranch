@@ -198,6 +198,23 @@ describe('Search Console ownership code', () => {
     ).toBe(null);
   });
 
+  test('the Bing code follows the same rule, under its own tag', () => {
+    const BING = '0123456789ABCDEF0123456789ABCDEF';
+    const BING_KEY = 'msvalidate.01';
+    for (const path of ['/', '/install']) {
+      const head = buildSeoHead({ path, siteUrl: SITE, bingSiteVerification: BING, t });
+      expect(metaContent(head, BING_KEY)).toBe(BING);
+      expect(metaContent(head, KEY)).toBe(null);
+    }
+    expect(metaContent(buildSeoHead({ path: '/', siteUrl: SITE, t }), BING_KEY)).toBe(null);
+    expect(
+      metaContent(buildSeoHead({ path: '/login', siteUrl: SITE, bingSiteVerification: BING, t }), BING_KEY),
+    ).toBe(null);
+    expect(
+      metaContent(buildSeoHead({ path: '/', siteUrl: '', bingSiteVerification: BING, t }), BING_KEY),
+    ).toBe(null);
+  });
+
   test('anything outside the code alphabet is no code', () => {
     expect(normalizeVerificationCode(` ${CODE} `)).toBe(CODE);
     for (const value of ['', 'short', 'a"><script>alert(1)</script>', 'has space inside it', undefined, 42]) {

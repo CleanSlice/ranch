@@ -32,6 +32,7 @@ export default defineNitroPlugin((nitroApp) => {
       path: event.path,
       siteUrl: String(config.public.siteUrl ?? ''),
       googleSiteVerification: String(config.googleSiteVerification ?? ''),
+      bingSiteVerification: String(config.bingSiteVerification ?? ''),
       t: TRANSLATORS[language],
     });
 

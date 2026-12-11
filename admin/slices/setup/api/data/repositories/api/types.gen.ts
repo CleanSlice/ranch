@@ -2618,6 +2618,125 @@ export type SetAgentAccessDto = {
   confirmOpen?: boolean;
 };
 
+export type OfferedTemplateRowDto = {
+  id: string;
+  name: string;
+  audience: "private" | "admins" | "users";
+  /**
+   * Why the user gets it.
+   */
+  source: "role" | "added";
+};
+
+export type TemplateEntryRowDto = {
+  id: string;
+  name: string;
+  audience: "private" | "admins" | "users";
+  /**
+   * False when the exception no longer changes anything and may be cleared.
+   */
+  needed: boolean;
+};
+
+export type TemplateAccessDto = {
+  /**
+   * No exception inside the caller’s view.
+   */
+  followsRole: boolean;
+  /**
+   * The templates the user gets, inside the caller’s view.
+   */
+  templates: Array<OfferedTemplateRowDto>;
+  added: Array<TemplateEntryRowDto>;
+  removed: Array<TemplateEntryRowDto>;
+  /**
+   * The optimistic version to send back with PUT.
+   */
+  version: string | null;
+};
+
+export type SetTemplateAccessDto = {
+  /**
+   * Templates added for this user, beyond the role’s.
+   */
+  added: Array<string>;
+  /**
+   * Templates the role gives that this user does not get.
+   */
+  removed: Array<string>;
+  /**
+   * The version read; null when never edited.
+   */
+  version?: string | null;
+  /**
+   * Required after a 409 TEMPLATE_REMOVAL_HAS_AGENTS: keep the user’s agents built from the templates taken away, or deny them to the user.
+   */
+  agents?: "keep" | "deny";
+};
+
+export type AgentQuotaDto = {
+  /**
+   * How many agents the user may own.
+   */
+  quota: number;
+  /**
+   * From the User role, or set for this user.
+   */
+  source: "role" | "user";
+  /**
+   * The User role’s number.
+   */
+  roleQuota: number;
+  /**
+   * How many agents the user created.
+   */
+  owned: number;
+  /**
+   * How many more than the quota the user owns; 0 within it.
+   */
+  over: number;
+  version: string | null;
+};
+
+export type SetAgentQuotaDto = {
+  quota: number;
+  version?: string | null;
+};
+
+export type RoleOfferUserDto = {
+  id: string;
+  name: string;
+  email: string;
+  /**
+   * The user’s own number; null when they follow the role’s.
+   */
+  quota: number | null;
+  /**
+   * Templates added for the user.
+   */
+  added: number;
+  /**
+   * Templates taken away from the user.
+   */
+  removed: number;
+};
+
+export type RoleOfferDto = {
+  /**
+   * How many agents every user without their own number may own.
+   */
+  quota: number;
+  version: string | null;
+  /**
+   * How many templates have the Users audience.
+   */
+  templatesForUsers: number;
+  /**
+   * Every user whose quota or templates differ from the role.
+   */
+  differing: Array<RoleOfferUserDto>;
+};
+
 export type AssistantRefDto = {
   id: string;
   name: string;
@@ -7905,6 +8024,165 @@ export type SetUserAgentAccessResponses = {
 
 export type SetUserAgentAccessResponse =
   SetUserAgentAccessResponses[keyof SetUserAgentAccessResponses];
+
+export type GetUserTemplateAccessData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/template-access";
+};
+
+export type GetUserTemplateAccessErrors = {
+  /**
+   * `ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.
+   */
+  403: unknown;
+  /**
+   * No user with this id.
+   */
+  404: unknown;
+};
+
+export type GetUserTemplateAccessResponses = {
+  200: TemplateAccessDto;
+};
+
+export type GetUserTemplateAccessResponse =
+  GetUserTemplateAccessResponses[keyof GetUserTemplateAccessResponses];
+
+export type SetUserTemplateAccessData = {
+  body: SetTemplateAccessDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/template-access";
+};
+
+export type SetUserTemplateAccessErrors = {
+  /**
+   * `ACCESS_LISTS_OVERLAP`.
+   */
+  400: unknown;
+  /**
+   * `ACCESS_NOT_EDITABLE`.
+   */
+  403: unknown;
+  /**
+   * No such user, or `Template not found`.
+   */
+  404: unknown;
+  /**
+   * `TEMPLATE_REMOVAL_HAS_AGENTS` with `agents: [{ id, name, templateId }]`, or `ACCESS_CHANGED`.
+   */
+  409: unknown;
+};
+
+export type SetUserTemplateAccessResponses = {
+  200: TemplateAccessDto;
+};
+
+export type SetUserTemplateAccessResponse =
+  SetUserTemplateAccessResponses[keyof SetUserTemplateAccessResponses];
+
+export type ResetUserAgentQuotaData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/agent-quota";
+};
+
+export type ResetUserAgentQuotaResponses = {
+  200: AgentQuotaDto;
+};
+
+export type ResetUserAgentQuotaResponse =
+  ResetUserAgentQuotaResponses[keyof ResetUserAgentQuotaResponses];
+
+export type GetUserAgentQuotaData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/agent-quota";
+};
+
+export type GetUserAgentQuotaErrors = {
+  /**
+   * `ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.
+   */
+  403: unknown;
+};
+
+export type GetUserAgentQuotaResponses = {
+  200: AgentQuotaDto;
+};
+
+export type GetUserAgentQuotaResponse =
+  GetUserAgentQuotaResponses[keyof GetUserAgentQuotaResponses];
+
+export type SetUserAgentQuotaData = {
+  body: SetAgentQuotaDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/agent-quota";
+};
+
+export type SetUserAgentQuotaErrors = {
+  /**
+   * `ACCESS_CHANGED`: `version` is not current.
+   */
+  409: unknown;
+};
+
+export type SetUserAgentQuotaResponses = {
+  200: AgentQuotaDto;
+};
+
+export type SetUserAgentQuotaResponse =
+  SetUserAgentQuotaResponses[keyof SetUserAgentQuotaResponses];
+
+export type GetRoleOfferData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/role-offer";
+};
+
+export type GetRoleOfferResponses = {
+  200: RoleOfferDto;
+};
+
+export type GetRoleOfferResponse =
+  GetRoleOfferResponses[keyof GetRoleOfferResponses];
+
+export type SetRoleAgentQuotaData = {
+  body: SetAgentQuotaDto;
+  path?: never;
+  query?: never;
+  url: "/role-offer/quota";
+};
+
+export type SetRoleAgentQuotaErrors = {
+  /**
+   * `ACCESS_CHANGED`: `version` is not current.
+   */
+  409: unknown;
+};
+
+export type SetRoleAgentQuotaResponses = {
+  200: RoleOfferDto;
+};
+
+export type SetRoleAgentQuotaResponse =
+  SetRoleAgentQuotaResponses[keyof SetRoleAgentQuotaResponses];
 
 export type GetAssistantAccessData = {
   body?: never;

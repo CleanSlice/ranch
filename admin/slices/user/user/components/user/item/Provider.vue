@@ -23,6 +23,15 @@ const statusVariant: Record<UserStatusTypes, 'default' | 'secondary' | 'outline'
   [UserStatusTypes.Disabled]: 'outline',
 };
 
+// The Access section speaks of the person by first name (specs/048).
+const firstName = computed(() => {
+  const full = (user.value?.name || user.value?.email || '').trim();
+  return full.split(/\s+/)[0] || 'This user';
+});
+// Templates and the agent quota are a User's (contracts/ui.md): for any
+// other account the section shows only agent access, as before.
+const isUserAccount = computed(() => user.value?.role === UserRoleTypes.User);
+
 const confirmRemoveOpen = ref(false);
 
 async function onRemove() {
@@ -103,7 +112,21 @@ async function onRemove() {
         </CardContent>
       </Card>
 
-      <AgentAccessEditor :user-id="user.id" />
+      <section class="flex flex-col gap-4" aria-labelledby="user-access-heading" data-user-access>
+        <div>
+          <h2 id="user-access-heading" class="text-lg font-semibold">Access</h2>
+          <p class="text-sm text-muted-foreground">
+            What {{ firstName }} can reach. Open a card to change it.
+          </p>
+        </div>
+
+        <AgentAccessEditor :user-id="user.id" />
+
+        <div v-if="isUserAccount" class="grid grid-cols-1 gap-4 md:grid-cols-2">
+          <TemplateAccessCard :user-id="user.id" :first-name="firstName" />
+          <AgentQuotaCard :user-id="user.id" :first-name="firstName" />
+        </div>
+      </section>
     </template>
 
     <div v-else class="rounded-md border border-dashed p-10 text-center text-sm text-muted-foreground">

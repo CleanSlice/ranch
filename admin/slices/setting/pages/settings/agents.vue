@@ -21,10 +21,16 @@ const a2aFields = [
       'operator agents connect peers.',
   },
 ];
+
+// What the User role gets is the Owner's decision (RANCH-62); the card is
+// the Owner's, and the API refuses it to anybody else.
+const authStore = useAuthStore();
+const isOwner = computed(() => authStore.user?.role === 'Owner');
 </script>
 
 <template>
   <div class="flex flex-col gap-8">
+    <AgentQuotaRoleCard v-if="isOwner" />
     <SettingForm
       title="Default agent resources"
       description="Applied when a template does not specify its own."

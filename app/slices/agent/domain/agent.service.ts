@@ -7,6 +7,8 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
+  IIdentityFile,
+  IdentityFileName,
 } from './agent.types';
 
 /**
@@ -79,5 +81,18 @@ export class AgentService {
       templateId: input.templateId,
       name: input.name.trim(),
     });
+  }
+
+  listIdentity(id: string): Promise<IIdentityFile[]> {
+    return this.gateway.listIdentity(id);
+  }
+
+  saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile> {
+    return this.gateway.saveIdentity(id, name, content, ifUnmodifiedSince);
   }
 }

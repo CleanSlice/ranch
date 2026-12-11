@@ -61,6 +61,11 @@ const EXPECTED_USER_ROUTES = [
   'POST /agents/:id/stop',
   'POST /agents/:id/start',
   'DELETE /agents/:id',
+  // The Personality editor of an agent they created (RANCH-71): its
+  // SOUL.md, USER.md and HEARTBEAT.md only, without its administrators'
+  // blocks; canManage admits, among Users, only the creator.
+  'GET /agents/:agentId/identity',
+  'PUT /agents/:agentId/identity/:name',
   // The chat's limit notice: one boolean, no numbers.
   'GET /agents/:agentId/limits/enabled',
   // Their own pins, on agents they reach (CLEAN-231). Called by the agent

@@ -8,6 +8,8 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
+  IIdentityFile,
+  IdentityFileName,
 } from '#agent/domain';
 
 // Re-export domain types so consumers importing them from `#agent/stores/agent`
@@ -42,6 +44,9 @@ export const useAgentStore = defineStore('agent', () => {
   // only for a manager and only while the record's `toolState` says there is
   // something to name.
   const toolStates = ref<Record<string, IAgentToolState>>({});
+  // An agent's SOUL.md, USER.md and HEARTBEAT.md as the person may see them
+  // (RANCH-71), by agent id; the Personality editor renders from here.
+  const identityFiles = ref<Record<string, IIdentityFile[]>>({});
   const loading = ref(false);
   const error = ref<string | null>(null);
   // Agents whose last refresh did not get through, by agent id (CLEAN-260).
@@ -65,6 +70,7 @@ export const useAgentStore = defineStore('agent', () => {
     links.value = [];
     limitsEnabled.value = {};
     toolStates.value = {};
+    identityFiles.value = {};
     refreshFailed.value = {};
     loading.value = false;
     error.value = null;
@@ -160,6 +166,33 @@ export const useAgentStore = defineStore('agent', () => {
       // Keep what we have.
     }
     return toolStates.value[id];
+  }
+
+  function identityFor(id: string): IIdentityFile[] | undefined {
+    return identityFiles.value[id];
+  }
+
+  // Throws when the API refuses: the editor says so rather than show three
+  // empty files the person might save over the real ones.
+  async function loadIdentity(id: string): Promise<IIdentityFile[]> {
+    const generation = accountGeneration;
+    const files = await getService().listIdentity(id);
+    if (generation === accountGeneration) identityFiles.value[id] = files;
+    return files;
+  }
+
+  async function saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile> {
+    const saved = await getService().saveIdentity(id, name, content, ifUnmodifiedSince);
+    const files = identityFiles.value[id] ?? [];
+    identityFiles.value[id] = files.some((f) => f.name === name)
+      ? files.map((f) => (f.name === name ? saved : f))
+      : [...files, saved];
+    return saved;
   }
 
   async function fetchAll() {
@@ -367,5 +400,9 @@ export const useAgentStore = defineStore('agent', () => {
     restart,
     stop,
     start,
+    identityFiles,
+    identityFor,
+    loadIdentity,
+    saveIdentity,
   };
 });

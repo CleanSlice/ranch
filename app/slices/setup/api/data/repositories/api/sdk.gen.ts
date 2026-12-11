@@ -52,6 +52,7 @@ import type {
   TemplateControllerFindByIdData,
   TemplateControllerFindByIdResponse,
   TemplateControllerUpdateData,
+  TemplateControllerUpdateResponse,
   TemplateControllerSetAudienceData,
   TemplateControllerSetAudienceResponse,
   TemplateControllerSetSkillsData,
@@ -139,6 +140,10 @@ import type {
   ApplyAgentFileProposalError,
   SkipAgentFileProposalData,
   SkipAgentFileProposalResponse,
+  IdentityControllerListData,
+  IdentityControllerListResponse,
+  IdentityControllerSaveData,
+  IdentityControllerSaveResponse,
   SendBridleMessageData,
   SendBridleMessageSyncData,
   UploadBridleAttachmentData,
@@ -1015,7 +1020,7 @@ export class TemplatesService {
     options: Options<TemplateControllerUpdateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).put<
-      unknown,
+      TemplateControllerUpdateResponse,
       unknown,
       ThrowOnError
     >({
@@ -1579,7 +1584,7 @@ export class AgentsService {
   }
 
   /**
-   * Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner.
+   * Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner, or a User who created it (which frees a place in their quota).
    */
   public static agentControllerRemove<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerRemoveData, ThrowOnError>,
@@ -1759,7 +1764,7 @@ export class AgentsService {
   }
 
   /**
-   * Restart an agent. Admin or Owner.
+   * Restart an agent. Admin or Owner, or a User who created it.
    */
   public static agentControllerRestart<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerRestartData, ThrowOnError>,
@@ -1775,7 +1780,7 @@ export class AgentsService {
   }
 
   /**
-   * Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner.
+   * Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner, or a User who created it.
    */
   public static agentControllerStop<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerStopData, ThrowOnError>,
@@ -1791,7 +1796,7 @@ export class AgentsService {
   }
 
   /**
-   * Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner.
+   * Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner, or a User who created it.
    */
   public static agentControllerStart<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerStartData, ThrowOnError>,
@@ -2335,6 +2340,42 @@ export class FilesService {
     >({
       url: "/agents/{agentId}/files/proposals/{proposalId}/skip",
       ...options,
+    });
+  }
+
+  /**
+   * An agent’s SOUL.md, USER.md and HEARTBEAT.md as the person may see them: without their administrators’ blocks. Owner, Admin, or a User who created the agent.
+   */
+  public static identityControllerList<ThrowOnError extends boolean = false>(
+    options: Options<IdentityControllerListData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      IdentityControllerListResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{agentId}/identity",
+      ...options,
+    });
+  }
+
+  /**
+   * Save one of SOUL.md, USER.md, HEARTBEAT.md from the person’s text. Its administrators’ blocks are kept, first; a text with an admin-only marker is refused (400). Applied on the agent’s next start. 412 when the file changed after `ifUnmodifiedSince`; 400 over the file’s limit.
+   */
+  public static identityControllerSave<ThrowOnError extends boolean = false>(
+    options: Options<IdentityControllerSaveData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      IdentityControllerSaveResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{agentId}/identity/{name}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 }

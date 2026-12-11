@@ -1,4 +1,4 @@
-import { AgentLimitsService, AgentsService, PeersService } from '#api';
+import { AgentLimitsService, AgentsService, FilesService, PeersService } from '#api';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { IAgentGateway } from '../domain/agent.gateway';
@@ -11,6 +11,9 @@ import {
   type IAgentOffer,
   type IAgentToolState,
   type IAgentUpdateInput,
+  IDENTITY_FILE_NAMES,
+  type IIdentityFile,
+  type IdentityFileName,
 } from '../domain/agent.types';
 import { AgentMapper } from './agent.mapper';
 
@@ -210,4 +213,40 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
       return this.mapper.toToolState(unwrapEnvelope(res.data));
     });
   }
+
+  // RANCH-71: a refused or unreachable read is not three empty files.
+  listIdentity(id: string): Promise<IIdentityFile[]> {
+    return this.execute(async () => {
+      const res = await FilesService.identityControllerList({ path: { agentId: id } });
+      const rows = unwrapOrThrow<unknown[]>(res as IHeyApiResult) ?? [];
+      return rows.map((row) => toIdentityFile(row));
+    });
+  }
+
+  saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile> {
+    return this.execute(async () => {
+      const res = await FilesService.identityControllerSave({
+        path: { agentId: id, name },
+        body: { content, ...(ifUnmodifiedSince ? { ifUnmodifiedSince } : {}) },
+      });
+      return toIdentityFile(unwrapOrThrow<unknown>(res as IHeyApiResult));
+    });
+  }
+}
+
+function toIdentityFile(raw: unknown): IIdentityFile {
+  const row = (raw ?? {}) as Partial<Record<keyof IIdentityFile, unknown>>;
+  const name = IDENTITY_FILE_NAMES.find((n) => n === row.name) ?? 'SOUL.md';
+  return {
+    name,
+    content: typeof row.content === 'string' ? row.content : '',
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
+    limit: typeof row.limit === 'number' ? row.limit : null,
+    reserved: typeof row.reserved === 'number' ? row.reserved : 0,
+  };
 }

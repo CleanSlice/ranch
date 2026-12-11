@@ -230,6 +230,8 @@ const EXPECTED: Record<string, 'id' | 'agentId'> = {
   'PUT /agents/:id/channels': 'id',
   // Workspace files. Reads too: they are its instructions and its memory.
   'GET /agents/:agentId/files': 'agentId',
+  'GET /agents/:agentId/identity': 'agentId',
+  'PUT /agents/:agentId/identity/:name': 'agentId',
   'GET /agents/:agentId/files/limits': 'agentId',
   'GET /agents/:agentId/files/content': 'agentId',
   'PUT /agents/:agentId/files/content': 'agentId',
@@ -310,6 +312,9 @@ describe('the management routes of one agent', () => {
     'POST /agents/:id/stop',
     'POST /agents/:id/start',
     'DELETE /agents/:id',
+    // Its identity files, and nothing else of its workspace (RANCH-71).
+    'GET /agents/:agentId/identity',
+    'PUT /agents/:agentId/identity/:name',
   ];
 
   it('none of them is open below Admin, but the creator’s few: the role comes first, then the agent', () => {

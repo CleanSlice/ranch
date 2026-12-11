@@ -512,6 +512,12 @@ export const TemplateDtoSchema = {
       enum: ["private", "admins", "users"],
       description: "Who sees the template (RANCH-61).",
     },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.",
+    },
     createdBy: {
       nullable: true,
       description:
@@ -558,6 +564,7 @@ export const TemplateDtoSchema = {
     "mcpServerIds",
     "assistantDependency",
     "audience",
+    "llmCredentialId",
     "createdBy",
     "createdByMe",
     "createdByOwner",
@@ -585,6 +592,8 @@ export const CreateTemplateDtoSchema = {
     },
     defaultResources: {
       type: "object",
+      description:
+        "CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.",
     },
     paddockConfig: {
       type: "object",
@@ -600,6 +609,12 @@ export const CreateTemplateDtoSchema = {
       enum: ["private", "admins", "users"],
       description:
         "Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).",
+    },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.",
     },
   },
   required: ["name", "description", "image"],
@@ -623,6 +638,8 @@ export const UpdateTemplateDtoSchema = {
     },
     defaultResources: {
       type: "object",
+      description:
+        "CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.",
     },
     paddockConfig: {
       type: "object",
@@ -632,6 +649,12 @@ export const UpdateTemplateDtoSchema = {
       items: {
         type: "string",
       },
+    },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.",
     },
   },
 } as const;
@@ -1508,7 +1531,13 @@ export const CreateAgentDtoSchema = {
       type: "object",
     },
     resources: {
-      $ref: "#/components/schemas/AgentResourcesDto",
+      description:
+        "The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentResourcesDto",
+        },
+      ],
     },
     isPublic: {
       type: "boolean",
@@ -1565,7 +1594,13 @@ export const UpdateAgentDtoSchema = {
       type: "object",
     },
     resources: {
-      $ref: "#/components/schemas/AgentResourcesDto",
+      description:
+        "The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentResourcesDto",
+        },
+      ],
     },
     isPublic: {
       type: "boolean",
@@ -2520,6 +2555,57 @@ export const ProposalRemoveConflictDtoSchema = {
     },
   },
   required: ["requiresConfirmation", "remove"],
+} as const;
+
+export const IdentityFileDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      enum: ["SOUL.md", "USER.md", "HEARTBEAT.md"],
+    },
+    content: {
+      type: "string",
+      description:
+        "The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.",
+    },
+    updatedAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description:
+        "When the stored file last changed; null when there is none.",
+    },
+    limit: {
+      type: "number",
+      nullable: true,
+      description:
+        "Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.",
+    },
+    reserved: {
+      type: "number",
+      description:
+        "Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).",
+    },
+  },
+  required: ["name", "content", "updatedAt", "limit", "reserved"],
+} as const;
+
+export const SaveIdentityFileDtoSchema = {
+  type: "object",
+  properties: {
+    content: {
+      type: "string",
+      description: "The person’s text, the whole of it.",
+    },
+    ifUnmodifiedSince: {
+      type: "string",
+      format: "date-time",
+      description:
+        "Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).",
+    },
+  },
+  required: ["content"],
 } as const;
 
 export const BridleTextPartDtoSchema = {

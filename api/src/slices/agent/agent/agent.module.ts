@@ -61,6 +61,8 @@ import { UserModule } from '#/user/user/user.module';
   exports: [
     IAgentGateway,
     AgentDeployService,
+    // Room on the cluster, asked before a person creates an agent (RANCH-64).
+    AgentStatusService,
     AgentStatusChanges,
     // What each agent's runtime says about its tool servers (CLEAN-245): the
     // hub writes it, the incident machinery listens to it.

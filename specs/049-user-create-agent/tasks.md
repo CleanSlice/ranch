@@ -25,11 +25,11 @@ description: "Tasks for 049: a User creates an agent of their own"
 
 ## Phase 2: Foundational (blocks every story)
 
-- [ ] T002 Create `api/src/slices/agent/agent/domain/userAgent.service.ts` with `offer(caller)` per research R5 (User: `TemplateAccessService.offered` + `AgentQuotaService.quotaOf`; operator: `TemplateVisibilityService.listFor`, quota null; `reason` `quota_zero` / `quota_reached` / `no_templates`), each template with name, description, cpu, memory and counts of skills, tool servers, knowledge bases; provide it from `agent.module.ts` (import `TemplateAccessModule`, `AgentQuotaModule`, watching for module cycles: `forwardRef` where `AgentModule` is already imported by them)
-- [ ] T003 Add `api/src/slices/agent/agent/dtos/userAgent.dto.ts` (`AgentOfferDto`, `CreateMyAgentDto` with `templateId`, `name` trimmed, 1–64 characters) and export it from `dtos/index.ts`
-- [ ] T004 Create `api/src/slices/agent/agent/me.controller.ts` with `GET /me/agent-offer` (`@Roles(UserRoleTypes.User)`, which admits every signed-in person) and register it in `agent.module.ts`; file the route in `api/src/slices/user/auth/guards/routeRoles.spec.ts` if the table asks
-- [ ] T005 Regenerate the app SDK: `cd api && bun run build && bun run generate:swagger`, `cd app && bun run build:api`; keep only this feature's drift
-- [ ] T006 Checkpoint: `npx jest src/slices/agent/agent src/slices/user/auth/guards`
+- [X] T002 Create `api/src/slices/agent/agent/domain/userAgent.service.ts` with `offer(caller)` per research R5 (User: `TemplateAccessService.offered` + `AgentQuotaService.quotaOf`; operator: `TemplateVisibilityService.listFor`, quota null; `reason` `quota_zero` / `quota_reached` / `no_templates`), each template with name, description, cpu, memory and counts of skills, tool servers, knowledge bases; provide it from `agent.module.ts` (import `TemplateAccessModule`, `AgentQuotaModule`, watching for module cycles: `forwardRef` where `AgentModule` is already imported by them)
+- [X] T003 Add `api/src/slices/agent/agent/dtos/userAgent.dto.ts` (`AgentOfferDto`, `CreateMyAgentDto` with `templateId`, `name` trimmed, 1–64 characters) and export it from `dtos/index.ts`
+- [X] T004 Create `api/src/slices/agent/agent/me.controller.ts` with `GET /me/agent-offer` (`@Roles(UserRoleTypes.User)`, which admits every signed-in person) and register it in `agent.module.ts`; file the route in `api/src/slices/user/auth/guards/routeRoles.spec.ts` if the table asks
+- [X] T005 Regenerate the app SDK: `cd api && bun run build && bun run generate:swagger`, `cd app && bun run build:api`; keep only this feature's drift
+- [X] T006 Checkpoint: `npx jest src/slices/agent/agent src/slices/user/auth/guards`
 
 ---
 
@@ -37,9 +37,9 @@ description: "Tasks for 049: a User creates an agent of their own"
 
 **Independent test**: quickstart checks 1, 2, 3, 7, 8.
 
-- [ ] T007 [US1] `userAgent.service.ts` `create(caller, { templateId, name })`: per-account in-process lock (promise chain keyed by user id, with the reason: one API process, `replicas: 1`, CLEAN-140; an advisory lock if that changes); inside it: template offered (User) or visible (operator) else 404 "Template not found"; own-name clash, case-insensitive → `NAME_TAKEN`; User: `countOwnedBy` ≥ quota → `QUOTA_REACHED`; `AgentStatusService.getCapacity()` with `freeAgentSlots === 0` → `NO_ROOM` (null capacity does not refuse); then `AgentDeployService.createAgent` with the template's model, resources, config and knowledge, `isPublic: false`, `allowedOrigins: []`, `createdById` = caller
-- [ ] T008 [US1] `POST /me/agents` in `me.controller.ts` mapping the codes of contracts/api.md (409 with `code`, 404, 400); answer the agent as `GET /agents/:id` returns it to its creator
-- [ ] T009 [P] [US1] Spec `api/src/slices/agent/agent/domain/userAgent.service.spec.ts`: offered template creates with everything from the template and private; not-offered → 404; name clash → `NAME_TAKEN`; two concurrent creates at quota−1 → one created, one `QUOTA_REACHED`; `NO_ROOM` at 0 free slots; operator not counted
+- [X] T007 [US1] `userAgent.service.ts` `create(caller, { templateId, name })`: per-account in-process lock (promise chain keyed by user id, with the reason: one API process, `replicas: 1`, CLEAN-140; an advisory lock if that changes); inside it: template offered (User) or visible (operator) else 404 "Template not found"; own-name clash, case-insensitive → `NAME_TAKEN`; User: `countOwnedBy` ≥ quota → `QUOTA_REACHED`; `AgentStatusService.getCapacity()` with `freeAgentSlots === 0` → `NO_ROOM` (null capacity does not refuse); then `AgentDeployService.createAgent` with the template's model, resources, config and knowledge, `isPublic: false`, `allowedOrigins: []`, `createdById` = caller
+- [X] T008 [US1] `POST /me/agents` in `me.controller.ts` mapping the codes of contracts/api.md (409 with `code`, 404, 400); answer the agent as `GET /agents/:id` returns it to its creator
+- [X] T009 [P] [US1] Spec `api/src/slices/agent/agent/domain/userAgent.service.spec.ts`: offered template creates with everything from the template and private; not-offered → 404; name clash → `NAME_TAKEN`; two concurrent creates at quota−1 → one created, one `QUOTA_REACHED`; `NO_ROOM` at 0 free slots; operator not counted
 - [ ] T010 [P] [US1] App data: `app/slices/agent/domain/agent.types.ts` (`IAgentOffer`, `IAgentOfferTemplate`, error class `CreateMineRefused` with `code`), `data/agent.mapper.ts` (strict `toOffer`), `data/agent.gateway.ts` + `domain/agent.service.ts` (`getOffer`, `createMine`), `stores/agentOffer.ts` (the offer; `refresh`), created agent upserted into `stores/agent.ts`
 - [ ] T011 [P] [US1] Pure `app/slices/agent/utils/previewPlacement.ts` (+ `previewPlacement.test.ts`): run `orbitLayout` over the person's agents plus the new one (status `pending`, the template's resources) and return its ring index, angle and the rings
 - [ ] T012 [US1] `app/slices/agent/components/agent/create/TemplateCard.vue` (radio-like button, `aria-pressed`, name, description, `cpu · memory`, counts) and `Summary.vue` (template, resources, access Private)
@@ -66,7 +66,7 @@ description: "Tasks for 049: a User creates an agent of their own"
 **Independent test**: quickstart check 6 and a forced `NO_ROOM`.
 
 - [ ] T021 [US3] In `Provider.vue`: `NO_ROOM` keeps the choice and the name and shows "No room on the cluster right now. Try again in a while." above the button; 404 on submit refreshes the offer and says the template is no longer offered
-- [ ] T022 [US3] Cases for `NO_ROOM` and a template taken away between offer and submit in `userAgent.service.spec.ts`
+- [X] T022 [US3] Cases for `NO_ROOM` and a template taken away between offer and submit in `userAgent.service.spec.ts`
 
 ---
 
@@ -82,7 +82,7 @@ description: "Tasks for 049: a User creates an agent of their own"
 
 **Independent test**: quickstart check 9.
 
-- [ ] T024 [US5] Operators on `/agents/create`: templates they can see, no "N of M" line, not counted; check `me.controller` answers an Admin and the Owner the same way and that `POST /agents` (admin console) is unchanged
+- [ ] T024 [US5] Operators on `/agents/create`: templates they can see, no "N of M" line, not counted; check `me.controller` answers an Admin and the Owner the same way and that `POST /agents` (admin console) is unchanged (API half done: operator branch shared by Admin and Owner, covered in userAgent.service.spec.ts; `POST /agents` untouched)
 
 ---
 

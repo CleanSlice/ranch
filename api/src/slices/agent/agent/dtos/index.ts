@@ -12,3 +12,9 @@ export {
   AgentPodMetricsDto,
 } from './agentMetrics.dto';
 export { ClusterCapacityDto, NodeCapacityDto } from './clusterCapacity.dto';
+export {
+  AgentOfferDto,
+  AgentOfferQuotaDto,
+  AgentOfferTemplateDto,
+  CreateMyAgentDto,
+} from './userAgent.dto';

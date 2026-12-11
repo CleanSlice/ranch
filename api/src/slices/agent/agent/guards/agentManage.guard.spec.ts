@@ -302,11 +302,21 @@ describe('the management routes of one agent', () => {
     }
   });
 
-  it('none of them is open below Admin: the role comes first, then the agent', () => {
+  // The few a User may call, for an agent they created (RANCH-69): the
+  // role lets them as far as the guard, and canManage lets in only the
+  // creator. Every other management route stays an operator's.
+  const OPEN_TO_ITS_CREATOR = [
+    'POST /agents/:id/restart',
+    'POST /agents/:id/stop',
+    'POST /agents/:id/start',
+    'DELETE /agents/:id',
+  ];
+
+  it('none of them is open below Admin, but the creator’s few: the role comes first, then the agent', () => {
     for (const row of marked()) {
       expect([row.route, row.roles.includes(UserRoleTypes.User)]).toEqual([
         row.route,
-        false,
+        OPEN_TO_ITS_CREATOR.includes(row.route),
       ]);
       expect([row.route, row.roles.includes(UserRoleTypes.Agent)]).toEqual([
         row.route,

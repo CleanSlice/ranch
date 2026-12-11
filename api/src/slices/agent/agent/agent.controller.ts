@@ -788,9 +788,13 @@ export class AgentController {
   }
 
   @Post(':id/restart')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
-  @ApiOperation({ summary: 'Restart an agent. Admin or Owner.' })
+  @ApiOperation({
+    summary: 'Restart an agent. Admin or Owner, or a User who created it.',
+  })
   async restart(@Param('id') id: string, @Req() req?: Request) {
     const agent = await this.agentGateway.findById(id);
     if (!agent) throw new NotFoundException('Agent not found');
@@ -799,11 +803,13 @@ export class AgentController {
   }
 
   @Post(':id/stop')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     summary:
-      'Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner.',
+      'Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner, or a User who created it.',
   })
   async stop(@Param('id') id: string, @Req() req?: Request) {
     const agent = await this.agentGateway.findById(id);
@@ -813,11 +819,13 @@ export class AgentController {
   }
 
   @Post(':id/start')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     summary:
-      'Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner.',
+      'Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner, or a User who created it.',
   })
   async start(@Param('id') id: string, @Req() req?: Request) {
     const agent = await this.agentGateway.findById(id);
@@ -884,11 +892,13 @@ export class AgentController {
   }
 
   @Delete(':id')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     summary:
-      'Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner.',
+      'Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner, or a User who created it (which frees a place in their quota).',
   })
   async remove(@Param('id') id: string, @Query('wipeS3') wipeS3?: string) {
     const agent = await this.agentGateway.findById(id);

@@ -32,6 +32,8 @@
 
 **Decision**: `/agents/:id` shows `FirstLaunch.vue` instead of the chat while the agent has never deployed (`firstDeployedAt` null) and its launch (specs/037 `useAgentLaunch`) is not finished or failed; after that, the chat. The steps, their state and the failure come from `useAgentLaunch`; the orbit shows the one agent lighting up as it comes online. Restarts keep today's overlay.
 
+**As built**: `firstDeployedAt` alone does not hold the screen: the API stamps it when the deploy is submitted, seconds into the launch, not when the agent comes online. The first launch is read as `launchContext === 'initial'` (the server's word for the whole launch), or, before the server has named the launch, a row with neither field (`utils/firstLaunch.ts`), and only for whoever manages the agent (a reader gets both fields emptied). The workspace keeps the screen once shown until Open chat or Back to agents, so a retry after a failure (a `start` on the server) stays on it.
+
 ## R8. Ring drift
 
 **Decision**: each ring scales between 0.985 and 1.015 over 14–22 s with staggered phases (CSS on the ellipse, `transform-box: fill-box`), nodes do not move; none under `prefers-reduced-motion`. The amplitude keeps a node at most ~1.5% of the radius off its ring, under its own radius, so it still reads as on the ring.

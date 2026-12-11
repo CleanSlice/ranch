@@ -62,11 +62,10 @@ const version =
   typeof rawVersion === 'string' && rawVersion.trim() ? rawVersion.trim() : null;
 
 // The fleet: the store's records, kept fresh by the poll the agents
-// workspace uses. Capacity is requested for operators only and is null for
-// everyone else and on any failure.
+// workspace uses.
 const fleet = useAgentFleet();
 await fleet.ready;
-const { agents, capacity } = fleet;
+const { agents } = fleet;
 const running = computed(
   () => agents.value.filter((a) => a.status === 'running').length,
 );
@@ -198,7 +197,6 @@ async function onLogout() {
         <ProfileFleet
           :agents="agents.length"
           :running="running"
-          :capacity="capacity"
         />
       </template>
     </ProfilePass>

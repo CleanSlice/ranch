@@ -8,7 +8,6 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
 } from '../domain/agent.types';
 import { AgentMapper } from './agent.mapper';
 
@@ -136,13 +135,6 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     return this.execute(async () => {
       const res = await AgentsService.agentControllerStart({ path: { id } });
       return this.mapper.toEntity(unwrapOrThrow(res));
-    });
-  }
-
-  getCapacity(): Promise<IClusterCapacityData | null> {
-    return this.execute(async () => {
-      const res = await AgentsService.getClusterCapacity();
-      return this.mapper.toCapacity(unwrapEnvelope(res.data));
     });
   }
 

@@ -19,7 +19,7 @@ const canCreate = computed(() =>
   authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin),
 );
 
-// The list, its 30 s refresh and (for operators) cluster capacity and the
+// The list, its 30 s refresh and (for operators) the
 // agent-to-agent connections come from
 // one composable the profile page shares (CLEAN-217): same request key, same
 // cadence, same role gate as before the move. The request gives `pending`;
@@ -32,7 +32,7 @@ const canCreate = computed(() =>
 // "Loading…", and the chat shows the conversation the browser keeps, or its
 // placeholders, with the composer in place.
 const fleet = useAgentFleet();
-const { pending, agents, capacity, links } = fleet;
+const { pending, agents, links } = fleet;
 
 // The open agent, for the sheet: the same store record the chat below
 // fetches by id and the map node reads, so a restart flips all three
@@ -333,23 +333,6 @@ function onSelect(id: string) {
         v-if="canCreate"
         class="relative z-10 flex shrink-0 items-center gap-3 px-4 pb-3"
       >
-        <p
-          v-if="capacity"
-          class="text-xs"
-          :class="
-            capacity.freeAgentSlots === 0
-              ? 'font-medium text-amber-600 dark:text-amber-400'
-              : 'font-mono text-[11px] text-muted-foreground'
-          "
-        >
-          {{
-            $t(
-              'list.slots_free',
-              { count: capacity.freeAgentSlots },
-              capacity.freeAgentSlots,
-            )
-          }}
-        </p>
         <NuxtLinkLocale
           to="/agents/create"
           class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
@@ -389,7 +372,6 @@ function onSelect(id: string) {
           :active-id="id"
           :pending="pending"
           :can-create="canCreate"
-          :capacity="capacity"
           v-model:owner-filter="ownerFilter"
           @select="onSelect"
         />
@@ -475,7 +457,6 @@ function onSelect(id: string) {
           :active-id="id"
           :pending="pending"
           :can-create="canCreate"
-          :capacity="capacity"
           v-model:owner-filter="ownerFilter"
           @select="onSelect"
         />

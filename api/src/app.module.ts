@@ -17,6 +17,7 @@ import { AssistantSettingInterceptor } from './slices/agent/assistantBuild/assis
 import { AgentPinModule } from './slices/agent/pin/agentPin.module';
 import { AgentAccessModule } from './slices/user/agentAccess/agentAccess.module';
 import { AssistantAccessModule } from './slices/user/assistantAccess/assistantAccess.module';
+import { TemplateAccessModule } from './slices/user/templateAccess/templateAccess.module';
 import { AgentAccessGuard } from './slices/user/agentAccess/guards';
 import { AgentChannelModule } from './slices/agent/agentChannel/agentChannel.module';
 import { ShareLinkModule } from './slices/agent/shareLink/shareLink.module';
@@ -85,6 +86,7 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     AgentPermissionModule,
     AssistantBuildModule,
     AgentAccessModule,
+    TemplateAccessModule,
     AssistantAccessModule,
     AgentPinModule,
     AgentChannelModule,

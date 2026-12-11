@@ -89,8 +89,10 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'upgrade/upgrade.tool.ts': 'admin',
   'usage/usage.tool.ts': 'admin',
   'user/agentAccess/agentAccess.tool.ts': 'admin',
+  'user/agentQuota/agentQuota.tool.ts': 'admin',
   'user/apiKey/apiKey.tool.ts': 'admin',
   'user/assistantAccess/assistantAccess.tool.ts': 'admin',
+  'user/templateAccess/templateAccess.tool.ts': 'admin',
   'user/user/user.tool.ts': 'admin',
 };
 

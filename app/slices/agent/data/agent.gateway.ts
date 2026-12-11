@@ -2,12 +2,15 @@ import { AgentLimitsService, AgentsService, PeersService } from '#api';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { IAgentGateway } from '../domain/agent.gateway';
-import type {
-  IAgentCreateInput,
-  IAgentData,
-  IAgentLinkData,
-  IAgentToolState,
-  IAgentUpdateInput,
+import {
+  CreateMineRefused,
+  type IAgentCreateInput,
+  type IAgentCreateMineInput,
+  type IAgentData,
+  type IAgentLinkData,
+  type IAgentOffer,
+  type IAgentToolState,
+  type IAgentUpdateInput,
 } from '../domain/agent.types';
 import { AgentMapper } from './agent.mapper';
 
@@ -154,6 +157,47 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
       });
       const body = unwrapEnvelope<{ enabled?: unknown }>(res.data);
       return typeof body?.enabled === 'boolean' ? body.enabled : null;
+    });
+  }
+
+  // A refused or unreachable offer throws: "nothing offered" is an answer
+  // the server gives (`no_templates`), never what a failure is read as.
+  getOffer(): Promise<IAgentOffer> {
+    return this.execute(async () => {
+      const res = await AgentsService.getMyAgentOffer();
+      const offer = this.mapper.toOffer(unwrapOrThrow(res as IHeyApiResult));
+      if (!offer) throw new Error('');
+      return offer;
+    });
+  }
+
+  // The generated client never throws: a refusal is `res.error`, the
+  // server's body, which carries `code` for a 409 (QUOTA_REACHED, NAME_TAKEN,
+  // NO_ROOM); a 404 is a template no longer offered, a 400 a name the server
+  // will not take. Each becomes one refusal the page knows how to tell.
+  createMine(input: IAgentCreateMineInput): Promise<IAgentData | null> {
+    return this.execute(async () => {
+      const res = (await AgentsService.createMyAgent({
+        body: this.mapper.toCreateMineDto(input),
+      })) as IHeyApiResult;
+      if (res.error !== undefined && res.error !== null) {
+        const body = res.error as { code?: unknown; message?: unknown };
+        const status = res.response?.status ?? null;
+        const message = typeof body.message === 'string' ? body.message : '';
+        const code =
+          body.code === 'QUOTA_REACHED' ||
+          body.code === 'NAME_TAKEN' ||
+          body.code === 'NO_ROOM'
+            ? body.code
+            : status === 404
+              ? 'TEMPLATE_GONE'
+              : status === 400
+                ? 'NAME_INVALID'
+                : 'FAILED';
+        throw new CreateMineRefused(code, message, status);
+      }
+      if (res.data === undefined) throw new CreateMineRefused('FAILED');
+      return this.mapper.toEntity(unwrapEnvelope(res.data));
     });
   }
 

@@ -19,6 +19,7 @@ import { AgentAccessModule } from './slices/user/agentAccess/agentAccess.module'
 import { AssistantAccessModule } from './slices/user/assistantAccess/assistantAccess.module';
 import { TemplateAccessModule } from './slices/user/templateAccess/templateAccess.module';
 import { AgentQuotaModule } from './slices/user/agentQuota/agentQuota.module';
+import { UserAgentModule } from './slices/agent/agent/userAgent.module';
 import { AgentAccessGuard } from './slices/user/agentAccess/guards';
 import { AgentChannelModule } from './slices/agent/agentChannel/agentChannel.module';
 import { ShareLinkModule } from './slices/agent/shareLink/shareLink.module';
@@ -89,6 +90,8 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     AgentAccessModule,
     TemplateAccessModule,
     AgentQuotaModule,
+    // A person's own agents (RANCH-64): the offer and the create.
+    UserAgentModule,
     AssistantAccessModule,
     AgentPinModule,
     AgentChannelModule,

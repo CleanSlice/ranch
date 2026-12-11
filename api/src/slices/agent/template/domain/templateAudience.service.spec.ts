@@ -44,6 +44,7 @@ function tpl(
     toolAllowlist: null,
     createdById,
     audience,
+    llmCredentialId: null,
     createdAt: AT,
     updatedAt: AT,
   };

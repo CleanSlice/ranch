@@ -47,6 +47,13 @@ const EXPECTED_USER_ROUTES = [
   // What the assistant offers the person asking: their own level and
   // counts per area, nothing about anybody else (CLEAN-240).
   'GET /me/assistant-access',
+  // Their own agents (RANCH-64), the New agent page of the user console:
+  // the offer says whether they can create and from which templates (those
+  // offered to them, RANCH-62), the create takes a template and a name only
+  // and counts against their quota. The person is the token's; no parameter
+  // names another.
+  'GET /me/agent-offer',
+  'POST /me/agents',
   // The chat's limit notice: one boolean, no numbers.
   'GET /agents/:agentId/limits/enabled',
   // Their own pins, on agents they reach (CLEAN-231). Called by the agent

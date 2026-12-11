@@ -46,6 +46,11 @@ const FILED: Record<
   'GET /templates/:id/download': { need: 'see' },
   'POST /agents': { need: 'see' },
   'POST /agents/restart-by-template/:templateId': { need: 'manage' },
+  // A User sees no template under RANCH-61's rule and gets them through the
+  // offer instead, so a visibility scope would refuse every User (RANCH-64).
+  'POST /me/agents': {
+    inMethod: 'the offer (RANCH-62) for a User, visibility for an operator',
+  },
   'GET /templates': {
     inMethod: 'lists TemplateVisibilityService.listFor(caller)',
   },
@@ -69,6 +74,7 @@ const FILED: Record<
 const namesTemplate = (row: IRouteRow) =>
   /^\w+ \/templates(\/|$)/.test(row.route) ||
   row.route === 'POST /agents' ||
+  row.route === 'POST /me/agents' ||
   row.route.includes(':templateId');
 
 describe('every route that names a template is scoped (RANCH-61)', () => {

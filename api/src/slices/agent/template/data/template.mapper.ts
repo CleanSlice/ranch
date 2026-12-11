@@ -44,6 +44,7 @@ export class TemplateMapper {
       audience: isTemplateAudience(record.audience)
         ? record.audience
         : 'private',
+      llmCredentialId: record.llmCredentialId ?? null,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
@@ -76,6 +77,7 @@ export class TemplateMapper {
       ...(data.version !== undefined && { version: data.version }),
       createdById: data.createdById ?? null,
       audience: data.audience ?? 'private',
+      llmCredentialId: data.llmCredentialId ?? null,
     };
   }
 }

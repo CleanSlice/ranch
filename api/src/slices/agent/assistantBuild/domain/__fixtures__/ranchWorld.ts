@@ -165,6 +165,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     toolAllowlist: null,
     createdById: null,
     audience: 'admins',
+    llmCredentialId: null,
     createdAt: AT,
     updatedAt: AT,
     ...extra,

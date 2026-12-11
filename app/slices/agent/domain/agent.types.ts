@@ -48,6 +48,10 @@ export interface IAgentData {
   launchContext: LaunchContextTypes | null;
   /** The server's reason for a failure, shown as received. */
   statusReason: string | null;
+  /** When its first deploy was submitted; null while it never was, and for
+   *  a reader who may not manage it (the API empties it for them). With
+   *  `launchContext` it tells the first launch apart (RANCH-64). */
+  firstDeployedAt: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -107,4 +111,62 @@ export interface IAgentUpdateInput extends Partial<IAgentCreateInput> {
 export interface IAgentLinkData {
   agentId: string;
   peerAgentId: string;
+}
+
+/** Why the New agent form is closed (RANCH-64). */
+export type AgentOfferReasonTypes = 'quota_zero' | 'quota_reached' | 'no_templates';
+
+/** A template a person may create an agent from: what the card shows. */
+export interface IAgentOfferTemplate {
+  id: string;
+  /** The operator's own words: shown as received. */
+  name: string;
+  description: string;
+  cpu: string;
+  memory: string;
+  skills: number;
+  mcpServers: number;
+  knowledgeBases: number;
+}
+
+/**
+ * Whether the signed-in person may create an agent now, and from what
+ * (RANCH-64, `GET /me/agent-offer`). `quota` is null for an Owner or Admin:
+ * their agents are not counted.
+ */
+export interface IAgentOffer {
+  canCreate: boolean;
+  reason: AgentOfferReasonTypes | null;
+  quota: { quota: number; owned: number } | null;
+  templates: IAgentOfferTemplate[];
+}
+
+/** A person's own agent: a template and a name, everything else from it. */
+export interface IAgentCreateMineInput {
+  templateId: string;
+  name: string;
+}
+
+/**
+ * Why `POST /me/agents` refused. The first three are the server's codes;
+ * `TEMPLATE_GONE` is its 404 (the template is no longer offered),
+ * `NAME_INVALID` its 400, `FAILED` anything else, a network failure included.
+ */
+export type CreateMineRefusalTypes =
+  | 'QUOTA_REACHED'
+  | 'NAME_TAKEN'
+  | 'NO_ROOM'
+  | 'TEMPLATE_GONE'
+  | 'NAME_INVALID'
+  | 'FAILED';
+
+export class CreateMineRefused extends Error {
+  constructor(
+    readonly code: CreateMineRefusalTypes,
+    message = '',
+    readonly status: number | null = null,
+  ) {
+    super(message);
+    this.name = 'CreateMineRefused';
+  }
 }

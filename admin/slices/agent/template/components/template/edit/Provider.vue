@@ -7,6 +7,7 @@ const props = defineProps<{ id: string }>();
 
 const templateStore = useTemplateStore();
 const knowledgeStore = useKnowledgeStore();
+const llmStore = useLlmStore();
 const submitting = ref(false);
 
 // The record is read from the store (docs/state.md); none of the requests is
@@ -26,6 +27,8 @@ const { data: knowledges } = useAsyncData(
 useAsyncData(`template-edit-knowledge-status-${props.id}`, () => knowledgeStore.fetchStatus(), {
   lazy: true,
 });
+// The models the template can name (RANCH-64).
+useAsyncData(`template-edit-llms-${props.id}`, () => llmStore.fetchAll(), { lazy: true });
 // Shown only once this request has answered: a template left in the store by
 // the list is not what an edit should start from.
 const part = computed(() =>
@@ -71,6 +74,7 @@ function onCancel(): void {
       <TemplateItemForm
         :read-only="locked"
         :knowledges="knowledges ?? []"
+        :llms="llmStore.items"
         :knowledge-service-enabled="knowledgeStore.enabled"
         :initial-values="{
           name: template.name,
@@ -79,6 +83,7 @@ function onCancel(): void {
           defaultConfig: template.defaultConfig,
           defaultResources: template.defaultResources,
           defaultKnowledgeIds: template.defaultKnowledgeIds,
+          llmCredentialId: template.llmCredentialId,
         }"
         :submitting="submitting"
         submit-label="Save changes"

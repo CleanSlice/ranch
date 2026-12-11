@@ -557,3 +557,76 @@ describe('list_agents and get_agent — the agents the caller reaches (CLEAN-231
     expect(agents.findById).not.toHaveBeenCalled();
   });
 });
+
+describe('update_template — the model agents run on (RANCH-64)', () => {
+  function build() {
+    const templates = {
+      findById: jest.fn(() =>
+        Promise.resolve({ id: 'tpl-1', name: 'Support' }),
+      ),
+      update: jest.fn((id: string, patch: Record<string, unknown>) =>
+        Promise.resolve({ id, ...patch }),
+      ),
+    };
+    const llms = {
+      findById: (id: string) =>
+        Promise.resolve(
+          id === 'llm-chat'
+            ? { id, supportsChat: true }
+            : id === 'llm-embed'
+              ? { id, supportsChat: false }
+              : null,
+        ),
+    };
+    const stub = {} as never;
+    const tool = new RancherTool(
+      stub,
+      stub,
+      templates as never,
+      stub,
+      llms as never,
+      stub,
+      stub,
+      stub,
+      stub,
+      stub,
+      stub,
+      stub,
+      stub,
+    );
+    return { tool, templates };
+  }
+
+  it('sets a credential that can chat, and clears it with null', async () => {
+    const { tool, templates } = build();
+    await tool.updateTemplate(
+      { id: 'tpl-1', llmCredentialId: 'llm-chat' },
+      null,
+      forOwner(),
+    );
+    await tool.updateTemplate(
+      { id: 'tpl-1', llmCredentialId: null },
+      null,
+      forOwner(),
+    );
+    expect(templates.update.mock.calls).toEqual([
+      ['tpl-1', { llmCredentialId: 'llm-chat' }],
+      ['tpl-1', { llmCredentialId: null }],
+    ]);
+  });
+
+  it('refuses one that does not exist or cannot chat, and changes nothing', async () => {
+    const { tool, templates } = build();
+    for (const id of ['llm-gone', 'llm-embed']) {
+      const text = textOf(
+        await tool.updateTemplate(
+          { id: 'tpl-1', llmCredentialId: id },
+          null,
+          forOwner(),
+        ),
+      );
+      expect(text).toContain(id);
+    }
+    expect(templates.update).not.toHaveBeenCalled();
+  });
+});

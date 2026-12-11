@@ -1,5 +1,6 @@
 import { Usage } from "../usage/usage"
 import { Agent } from "../agent/agent/agent"
+import { Template } from "../agent/template/template"
 
 model LlmCredential {
   id                String   @id @default(uuid())
@@ -15,7 +16,8 @@ model LlmCredential {
   updatedAt         DateTime @updatedAt
 
   usages Usage[]
-  agents Agent[]
+  agents    Agent[]
+  templates Template[]
 
   @@index([status])
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { canManageAgent, canShareAgent } from '#agent/utils/agentAccess';
 import { agentStatusMeta, LEGEND_STATUSES } from '#agent/utils/agentStatus';
+import { inFirstLaunch } from '#agent/utils/firstLaunch';
 import {
   effectiveOwnerFilter,
   filterByOwner,
@@ -15,9 +16,10 @@ const agentStore = useAgentStore();
 const authStore = useAuthStore();
 const { remember } = useLastAgent();
 
-const canCreate = computed(() =>
-  authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin),
-);
+// New agent follows the person's offer (RANCH-64): shown with room,
+// unavailable with the reason at the limit, absent at a quota of 0.
+// Operators keep it as before.
+const newAgent = useNewAgentEntry();
 
 // The list, its 30 s refresh and (for operators) the
 // agent-to-agent connections come from
@@ -49,6 +51,28 @@ const canManageOpen = computed(() =>
 const canShareOpen = computed(() =>
   agent.value ? canShareAgent(authStore.role, agent.value) : false,
 );
+
+// The first launch (RANCH-64, research R7): while the open agent is in its
+// first launch the workspace gives way to the launch screen, and the chat
+// comes after it. Latched for the agent once shown, so the screen does not
+// vanish under the person's eyes: a retry after a failure is a 'start' on
+// the server, and a launch that finished waits for "Open chat". Another
+// agent, Open chat or Back to agents lets it go; restarts keep the chat's
+// own overlay. Two sources, so a poll that changes nothing about the first
+// launch does not latch it again after the person let it go.
+const firstLaunchFor = ref<string | null>(null);
+watch(
+  [() => props.id, () => inFirstLaunch(agent.value, canManageOpen.value)],
+  ([id, first]) => {
+    if (firstLaunchFor.value && firstLaunchFor.value !== id) firstLaunchFor.value = null;
+    if (first) firstLaunchFor.value = id;
+  },
+  { immediate: true },
+);
+const showFirstLaunch = computed(() => firstLaunchFor.value === props.id && !!agent.value);
+function leaveFirstLaunch() {
+  firstLaunchFor.value = null;
+}
 
 // The hub said this account does not reach the open agent (CLEAN-231): the
 // record leaves the list and the page leaves for the agents.
@@ -229,7 +253,7 @@ function onSelect(id: string) {
   <!-- 3.5rem + 1px = the app header and its border. The layout already treats
        this route as flush (no container, no footer), so the workspace owns
        the remaining height. -->
-  <div class="agent-workspace flex h-[calc(100vh-3.5rem-1px)] min-h-0">
+  <div class="agent-workspace relative flex h-[calc(100vh-3.5rem-1px)] min-h-0">
     <!-- One polite status region for the open agent's turn (CLEAN-285), in
          the page from the first render so a screen reader has registered it
          before anything is said. It speaks four times a turn at most: the
@@ -238,6 +262,18 @@ function onSelect(id: string) {
     <p class="sr-only" role="status" aria-live="polite" data-turn-status>
       {{ turnSaid ? $t(turnSaid.key, turnSaid.params) : '' }}
     </p>
+    <!-- The first launch (RANCH-64): over the whole workspace, which stays
+         mounted under it, so the chat's socket, the list's poll and the
+         open agent's 3 s refresh keep running, and Open chat is instant. -->
+    <AgentLaunchFirstLaunch
+      v-if="showFirstLaunch && agent"
+      :key="`first:${id}`"
+      :agent="agent"
+      :agents="agents ?? []"
+      class="absolute inset-0 z-30"
+      @open-chat="leaveFirstLaunch"
+      @leave="leaveFirstLaunch"
+    />
     <!-- Desktop, orbit: the map owns the width; the cockpit is a
          column on the right. -->
     <section
@@ -330,16 +366,14 @@ function onSelect(id: string) {
       </div>
 
       <div
-        v-if="canCreate"
+        v-if="newAgent.state !== 'hidden'"
         class="relative z-10 flex shrink-0 items-center gap-3 px-4 pb-3"
       >
-        <NuxtLinkLocale
-          to="/agents/create"
-          class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
-        >
-          <Icon name="plus" :size="13" />
-          {{ $t('list.create') }}
-        </NuxtLinkLocale>
+        <AgentCreateEntry
+          :entry="newAgent"
+          label-key="list.create"
+          button-class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+        />
       </div>
     </section>
 
@@ -371,7 +405,7 @@ function onSelect(id: string) {
           :agents="agents"
           :active-id="id"
           :pending="pending"
-          :can-create="canCreate"
+          :new-agent="newAgent"
           v-model:owner-filter="ownerFilter"
           @select="onSelect"
         />
@@ -456,7 +490,7 @@ function onSelect(id: string) {
           :agents="agents"
           :active-id="id"
           :pending="pending"
-          :can-create="canCreate"
+          :new-agent="newAgent"
           v-model:owner-filter="ownerFilter"
           @select="onSelect"
         />

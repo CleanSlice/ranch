@@ -21,6 +21,7 @@ const t = (
   toolAllowlist: null,
   assistantDependency: false,
   audience: 'admins',
+  llmCredentialId: null,
   canManage: true,
   createdAt,
   updatedAt: createdAt,

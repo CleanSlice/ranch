@@ -47,4 +47,14 @@ export class CreateTemplateDto {
   @IsOptional()
   @IsIn(TEMPLATE_AUDIENCES as unknown as string[])
   audience?: TemplateAudienceTypes;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      'The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.',
+  })
+  @IsOptional()
+  @IsString()
+  llmCredentialId?: string | null;
 }

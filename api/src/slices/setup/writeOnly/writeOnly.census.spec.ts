@@ -117,6 +117,8 @@ const DTO_FILED: Record<string, DtoFiling> = {
   ),
   'AgentDto.llmCredentialId': notSecret(REF),
   'CreateAgentDto.llmCredentialId': notSecret(REF),
+  'TemplateDto.llmCredentialId': notSecret(REF),
+  'CreateTemplateDto.llmCredentialId': notSecret(REF),
   'PaddockJudgeConfigDto.credentialIds': notSecret(REF),
   'RunPaddockJudgeOverrideDto.credentialIds': notSecret(REF),
   'GeneratePaddockScenarioDto.credentialId': notSecret(REF),

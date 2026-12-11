@@ -2,6 +2,7 @@ import { forwardRef, Module } from '@nestjs/common';
 import { SettingModule } from '#/setting/setting.module';
 import { UserModule } from '#/user/user/user.module';
 import { AgentModule } from '#/agent/agent/agent.module';
+import { LlmModule } from '#/llm/llm.module';
 import { TemplateController } from './template.controller';
 import { ITemplateGateway } from './domain/template.gateway';
 import { TemplateGateway } from './data/template.gateway';
@@ -15,7 +16,13 @@ import { TemplateAudienceService } from './domain/templateAudience.service';
 @Module({
   // AgentModule imports this module; the tool's restart-by-template needs
   // AgentModule back, so the reference is deferred to break the cycle.
-  imports: [SettingModule, UserModule, forwardRef(() => AgentModule)],
+  // LlmModule is a leaf: the template's model is checked against it (RANCH-64).
+  imports: [
+    SettingModule,
+    UserModule,
+    LlmModule,
+    forwardRef(() => AgentModule),
+  ],
   controllers: [TemplateController],
   providers: [
     TemplateMapper,

@@ -20,9 +20,11 @@ import type { IAuthTokenPayload } from '#/user/auth/domain';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { ILlmGateway } from '#/llm/domain/llm.gateway';
 import {
   ITemplateGateway,
   TEMPLATE_AUDIENCES,
+  templateModelRefusal,
   type TemplateAudienceTypes,
 } from './domain';
 import { TemplateVisibilityService } from './domain/templateVisibility.service';
@@ -74,6 +76,9 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     // specs that build this tool by hand keep compiling; Nest injects both.
     private visibility?: TemplateVisibilityService,
     private audience?: TemplateAudienceService,
+    // The template's model is checked against it (RANCH-64). Optional for
+    // the same reason; without it a call that names a model is refused.
+    private llms?: ILlmGateway,
   ) {}
 
   /** The template for this call's party, or the refusal to return (RANCH-61). */
@@ -124,6 +129,12 @@ export class TemplateAdminTool implements IConditionallyListedTool {
         .describe(
           'Who sees it: private (the person and the Owner, the default), admins (every Administrator), users (also what the User role gets).',
         ),
+      llmCredentialId: z
+        .string()
+        .optional()
+        .describe(
+          'The LLM credential agents created from it run on — pick from list_llms. Omit it to let each creation pick one (the Rancher’s model, else the earliest active one).',
+        ),
     }),
   })
   async createTemplate(
@@ -136,11 +147,18 @@ export class TemplateAdminTool implements IConditionallyListedTool {
       paddockConfig?: Record<string, unknown>;
       defaultKnowledgeIds?: string[];
       audience?: TemplateAudienceTypes;
+      llmCredentialId?: string;
     },
     _context: unknown,
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
+    if (args.llmCredentialId !== undefined) {
+      const refusal = this.llms
+        ? await templateModelRefusal(this.llms, args.llmCredentialId)
+        : 'The LLM credentials cannot be read right now.';
+      if (refusal) return ok({ error: refusal });
+    }
     // The person the call is made for is its creator (RANCH-61).
     const party = callerParty(httpRequest);
     const template = await this.templates.create({

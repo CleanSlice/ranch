@@ -434,6 +434,24 @@ export const LlmHealthCheckResultDtoSchema = {
   required: ["ok", "latencyMs", "provider", "model"],
 } as const;
 
+export const TemplateCreatorDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+    },
+    email: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["id", "name", "email"],
+} as const;
+
 export const TemplateDtoSchema = {
   type: "object",
   properties: {
@@ -489,6 +507,35 @@ export const TemplateDtoSchema = {
       description:
         "True when the Ranch assistant is built from this resource (CLEAN-271): only the Owner can change it, and a console shows it read-only to anybody else.",
     },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+      description: "Who sees the template (RANCH-61).",
+    },
+    createdBy: {
+      nullable: true,
+      description:
+        "Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/TemplateCreatorDto",
+        },
+      ],
+    },
+    createdByMe: {
+      type: "boolean",
+      description: "True when the reader created it.",
+    },
+    createdByOwner: {
+      type: "boolean",
+      description:
+        "True when the creator holds the Owner role: the installation's own template, shown with no creator mark (RANCH-61).",
+    },
+    canManage: {
+      type: "boolean",
+      description:
+        "True when the reader may change it: its creator or the Owner (RANCH-61).",
+    },
     createdAt: {
       format: "date-time",
       type: "string",
@@ -510,6 +557,11 @@ export const TemplateDtoSchema = {
     "toolAllowlist",
     "mcpServerIds",
     "assistantDependency",
+    "audience",
+    "createdBy",
+    "createdByMe",
+    "createdByOwner",
+    "canManage",
     "createdAt",
     "updatedAt",
   ],
@@ -542,6 +594,12 @@ export const CreateTemplateDtoSchema = {
       items: {
         type: "string",
       },
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+      description:
+        "Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).",
     },
   },
   required: ["name", "description", "image"],
@@ -576,6 +634,28 @@ export const UpdateTemplateDtoSchema = {
       },
     },
   },
+} as const;
+
+export const SetTemplateAudienceDtoSchema = {
+  type: "object",
+  properties: {
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    agents: {
+      type: "string",
+      enum: ["keep", "deny"],
+      description:
+        "Required after a 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS: keep the Users’ agents built from it, or deny each to its owner.",
+    },
+    version: {
+      type: "string",
+      description:
+        "The template’s updatedAt as read; a newer one answers 409 TEMPLATE_CHANGED.",
+    },
+  },
+  required: ["audience"],
 } as const;
 
 export const SetTemplateSkillsDtoSchema = {
@@ -622,6 +702,145 @@ export const SetTemplateToolsDtoSchema = {
     },
   },
   required: ["toolNames"],
+} as const;
+
+export const AgentAccessOutcomeKindsSchema = {
+  type: "string",
+  enum: ["all", "all_except", "only", "none"],
+} as const;
+
+export const AgentAccessSummaryDtoSchema = {
+  type: "object",
+  properties: {
+    kind: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAccessOutcomeKinds",
+        },
+      ],
+    },
+    needsReview: {
+      type: "boolean",
+      description:
+        "True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.",
+    },
+  },
+  required: ["kind", "needsReview"],
+} as const;
+
+export const UserDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    email: {
+      type: "string",
+    },
+    role: {
+      example: "User",
+      allOf: [
+        {
+          $ref: "#/components/schemas/UserRoleTypes",
+        },
+      ],
+    },
+    status: {
+      type: "string",
+    },
+    createdAt: {
+      format: "date-time",
+      type: "string",
+    },
+    updatedAt: {
+      format: "date-time",
+      type: "string",
+    },
+    agentAccess: {
+      description:
+        "What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAccessSummaryDto",
+        },
+      ],
+    },
+  },
+  required: ["id", "name", "email", "role", "status", "createdAt", "updatedAt"],
+} as const;
+
+export const AssignableUserRoleTypesSchema = {
+  type: "string",
+  enum: ["Admin", "User"],
+} as const;
+
+export const CreateUserDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      example: "Jane Doe",
+    },
+    email: {
+      type: "string",
+      example: "jane@example.com",
+    },
+    password: {
+      type: "string",
+      example: "strongPassword1",
+      minLength: 8,
+    },
+    role: {
+      example: "User",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AssignableUserRoleTypes",
+        },
+      ],
+    },
+  },
+  required: ["name", "email", "password"],
+} as const;
+
+export const UpdateUserDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      example: "Jane Doe",
+    },
+    email: {
+      type: "string",
+      example: "jane@example.com",
+    },
+    password: {
+      type: "string",
+      example: "strongPassword1",
+      minLength: 8,
+    },
+    status: {
+      type: "string",
+      enum: ["active", "invited", "disabled"],
+    },
+  },
+} as const;
+
+export const UpdateUserRoleDtoSchema = {
+  type: "object",
+  properties: {
+    role: {
+      example: "User",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AssignableUserRoleTypes",
+        },
+      ],
+    },
+  },
+  required: ["role"],
 } as const;
 
 export const AgentCreatorDtoSchema = {
@@ -733,7 +952,7 @@ export const AgentDtoSchema = {
     isPublic: {
       type: "boolean",
       description:
-        "When true, the agent is visible on the public landing page to unauthenticated visitors.",
+        "When true, visitors on an allowed origin talk to the agent without signing in, and it is listed by GET /agents/public. The landing page shows only the featured one (isFeatured).",
     },
     isFeatured: {
       type: "boolean",
@@ -4340,145 +4559,6 @@ export const UpdateSkillDtoSchema = {
   },
 } as const;
 
-export const AgentAccessOutcomeKindsSchema = {
-  type: "string",
-  enum: ["all", "all_except", "only", "none"],
-} as const;
-
-export const AgentAccessSummaryDtoSchema = {
-  type: "object",
-  properties: {
-    kind: {
-      allOf: [
-        {
-          $ref: "#/components/schemas/AgentAccessOutcomeKinds",
-        },
-      ],
-    },
-    needsReview: {
-      type: "boolean",
-      description:
-        "True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.",
-    },
-  },
-  required: ["kind", "needsReview"],
-} as const;
-
-export const UserDtoSchema = {
-  type: "object",
-  properties: {
-    id: {
-      type: "string",
-    },
-    name: {
-      type: "string",
-    },
-    email: {
-      type: "string",
-    },
-    role: {
-      example: "User",
-      allOf: [
-        {
-          $ref: "#/components/schemas/UserRoleTypes",
-        },
-      ],
-    },
-    status: {
-      type: "string",
-    },
-    createdAt: {
-      format: "date-time",
-      type: "string",
-    },
-    updatedAt: {
-      format: "date-time",
-      type: "string",
-    },
-    agentAccess: {
-      description:
-        "What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.",
-      allOf: [
-        {
-          $ref: "#/components/schemas/AgentAccessSummaryDto",
-        },
-      ],
-    },
-  },
-  required: ["id", "name", "email", "role", "status", "createdAt", "updatedAt"],
-} as const;
-
-export const AssignableUserRoleTypesSchema = {
-  type: "string",
-  enum: ["Admin", "User"],
-} as const;
-
-export const CreateUserDtoSchema = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      example: "Jane Doe",
-    },
-    email: {
-      type: "string",
-      example: "jane@example.com",
-    },
-    password: {
-      type: "string",
-      example: "strongPassword1",
-      minLength: 8,
-    },
-    role: {
-      example: "User",
-      allOf: [
-        {
-          $ref: "#/components/schemas/AssignableUserRoleTypes",
-        },
-      ],
-    },
-  },
-  required: ["name", "email", "password"],
-} as const;
-
-export const UpdateUserDtoSchema = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      example: "Jane Doe",
-    },
-    email: {
-      type: "string",
-      example: "jane@example.com",
-    },
-    password: {
-      type: "string",
-      example: "strongPassword1",
-      minLength: 8,
-    },
-    status: {
-      type: "string",
-      enum: ["active", "invited", "disabled"],
-    },
-  },
-} as const;
-
-export const UpdateUserRoleDtoSchema = {
-  type: "object",
-  properties: {
-    role: {
-      example: "User",
-      allOf: [
-        {
-          $ref: "#/components/schemas/AssignableUserRoleTypes",
-        },
-      ],
-    },
-  },
-  required: ["role"],
-} as const;
-
 export const ChatPersonDtoSchema = {
   type: "object",
   properties: {
@@ -5181,6 +5261,12 @@ export const InstallFromGitDtoSchema = {
         'Operator-supplied secrets (e.g. {"MCP_RANCH_AUTH":"sk-..."}). Used to resolve $secret:NAME references in the manifest at install time (currently for mcp[].authValue). Never echoed back.',
       additionalProperties: true,
     },
+    audience: {
+      type: "string",
+      description:
+        "Who sees the installed template (RANCH-61): private (the default), admins or users. Ignored on an upgrade, which keeps the audience it has.",
+      enum: ["private", "admins", "users"],
+    },
   },
   required: ["gitUrl"],
 } as const;
@@ -5628,6 +5714,327 @@ export const SetAgentAccessDtoSchema = {
     },
   },
   required: ["allowed", "denied", "version"],
+} as const;
+
+export const OfferedTemplateRowDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    source: {
+      type: "string",
+      enum: ["role", "added"],
+      description: "Why the user gets it.",
+    },
+  },
+  required: ["id", "name", "audience", "source"],
+} as const;
+
+export const TemplateEntryRowDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    needed: {
+      type: "boolean",
+      description:
+        "False when the exception no longer changes anything and may be cleared.",
+    },
+  },
+  required: ["id", "name", "audience", "needed"],
+} as const;
+
+export const TemplateAccessDtoSchema = {
+  type: "object",
+  properties: {
+    followsRole: {
+      type: "boolean",
+      description: "No exception inside the caller’s view.",
+    },
+    templates: {
+      description: "The templates the user gets, inside the caller’s view.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/OfferedTemplateRowDto",
+      },
+    },
+    added: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/TemplateEntryRowDto",
+      },
+    },
+    removed: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/TemplateEntryRowDto",
+      },
+    },
+    version: {
+      type: "string",
+      nullable: true,
+      description: "The optimistic version to send back with PUT.",
+    },
+  },
+  required: ["followsRole", "templates", "added", "removed", "version"],
+} as const;
+
+export const SetTemplateAccessDtoSchema = {
+  type: "object",
+  properties: {
+    added: {
+      description: "Templates added for this user, beyond the role’s.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    removed: {
+      description: "Templates the role gives that this user does not get.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    version: {
+      type: "string",
+      nullable: true,
+      description: "The version read; null when never edited.",
+    },
+    agents: {
+      type: "string",
+      enum: ["keep", "deny"],
+      description:
+        "Required after a 409 TEMPLATE_REMOVAL_HAS_AGENTS: keep the user’s agents built from the templates taken away, or deny them to the user.",
+    },
+  },
+  required: ["added", "removed"],
+} as const;
+
+export const AgentQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description: "How many agents the user may own.",
+    },
+    source: {
+      type: "string",
+      enum: ["role", "user"],
+      description: "From the User role, or set for this user.",
+    },
+    roleQuota: {
+      type: "number",
+      description: "The User role’s number.",
+    },
+    owned: {
+      type: "number",
+      description: "How many agents the user created.",
+    },
+    over: {
+      type: "number",
+      description: "How many more than the quota the user owns; 0 within it.",
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["quota", "source", "roleQuota", "owned", "over", "version"],
+} as const;
+
+export const SetAgentQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      minimum: 0,
+      maximum: 1000,
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["quota"],
+} as const;
+
+export const RoleOfferUserDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    email: {
+      type: "string",
+    },
+    quota: {
+      type: "number",
+      nullable: true,
+      description: "The user’s own number; null when they follow the role’s.",
+    },
+    added: {
+      type: "number",
+      description: "Templates added for the user.",
+    },
+    removed: {
+      type: "number",
+      description: "Templates taken away from the user.",
+    },
+  },
+  required: ["id", "name", "email", "quota", "added", "removed"],
+} as const;
+
+export const RoleOfferDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description:
+        "How many agents every user without their own number may own.",
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+    templatesForUsers: {
+      type: "number",
+      description: "How many templates have the Users audience.",
+    },
+    differing: {
+      description: "Every user whose quota or templates differ from the role.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/RoleOfferUserDto",
+      },
+    },
+  },
+  required: ["quota", "version", "templatesForUsers", "differing"],
+} as const;
+
+export const AgentOfferQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description: "How many agents the account may own",
+    },
+    owned: {
+      type: "number",
+      description: "How many it owns now",
+    },
+  },
+  required: ["quota", "owned"],
+} as const;
+
+export const AgentOfferTemplateDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    description: {
+      type: "string",
+    },
+    cpu: {
+      type: "string",
+      example: "1000m",
+    },
+    memory: {
+      type: "string",
+      example: "2Gi",
+    },
+    skills: {
+      type: "number",
+      description: "How many skills the template brings",
+    },
+    mcpServers: {
+      type: "number",
+      description: "How many tool servers the template brings",
+    },
+    knowledgeBases: {
+      type: "number",
+      description: "How many knowledge bases the template binds",
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "description",
+    "cpu",
+    "memory",
+    "skills",
+    "mcpServers",
+    "knowledgeBases",
+  ],
+} as const;
+
+export const AgentOfferDtoSchema = {
+  type: "object",
+  properties: {
+    canCreate: {
+      type: "boolean",
+    },
+    reason: {
+      type: "string",
+      nullable: true,
+      enum: ["quota_zero", "quota_reached", "no_templates"],
+      description: "Why the form is closed; null when it is open.",
+    },
+    quota: {
+      nullable: true,
+      description: "Null for an Owner or Admin: their agents are not counted.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentOfferQuotaDto",
+        },
+      ],
+    },
+    templates: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentOfferTemplateDto",
+      },
+    },
+  },
+  required: ["canCreate", "reason", "quota", "templates"],
+} as const;
+
+export const CreateMyAgentDtoSchema = {
+  type: "object",
+  properties: {
+    templateId: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      minLength: 1,
+      maxLength: 64,
+    },
+  },
+  required: ["templateId", "name"],
 } as const;
 
 export const AssistantRefDtoSchema = {

@@ -56,6 +56,21 @@ Two run-time variables of the `app` container. They come from a secret in the
 `platform` namespace; `k8s/platform/app/deployment.yaml` references it as
 optional, so a cluster without it starts with analytics off.
 
+**The usual way, for the Ranch production**: the **Ops - analytics (prod)**
+workflow (`.github/workflows/ops-analytics.yaml`).
+
+1. Once, add two repository secrets under Settings → Secrets and variables →
+   Actions: `ANALYTICS_HOST` (the service's `https://` address) and
+   `APP_ANALYTICS_KEY` (the project's `phc_` ingest key).
+2. Actions → *Ops - analytics (prod)* → Run workflow → `enable`.
+
+It writes the cluster secret from those two, adds the reference to the app
+deployment if the cluster does not have it yet, restarts the app, and prints
+which keys are present and which image runs — never a value. `status` only
+looks; `disable` deletes the secret and restarts.
+
+**By hand**, for a cluster the workflow does not reach:
+
 ```bash
 kubectl -n platform create secret generic ranch-analytics \
   --from-literal=HOST='https://<your analytics host>' \

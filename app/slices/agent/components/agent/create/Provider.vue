@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { CreateMineRefused } from '#agent/domain';
 import { AGENT_NAME_MAX, createMissingKey } from '#agent/utils/agentCreate';
-import { launchOrbitBox } from '#agent/utils/launchOrbitBox';
+import { pendingLaunch } from '#agent/utils/firstLaunch';
 
 /**
  * The New agent page (RANCH-64, specs/049): a template, a name and private
@@ -95,74 +95,132 @@ const state = computed(() => {
 });
 
 /*
- * The way into the first launch (RANCH-70). Once the agent is created, what
- * was to be filled in fades and the preview's orbit moves to where the
- * launch screen draws its own (`launchOrbitBox`), widening to its size; the
- * page then changes under it, and the launch screen's steps come in on the
- * right. On a narrow screen only the fading, and nothing moves for a person
- * who asked for less motion: the page changes at once.
+ * The way into the first launch (RANCH-70, RANCH-73). On Put on the orbit,
+ * at once, while the server is asked: what was to be filled in fades, the
+ * launch screen's stage comes up over the page (its grid, and on the right
+ * the steps of a launch only asked for, `pendingLaunch`), and the preview's
+ * orbit flies to the stage's place for it, widening as it goes: its rings
+ * grow, its nodes and names keep their size. When the agent exists the page
+ * changes under the stage to the launch screen, which draws the same orbit
+ * and the same column in the same place (`useLaunchHandover`). A refusal
+ * sends everything back and says why. Nothing moves for a person who asked
+ * for less motion: the page waits for the answer and changes.
  */
-const LEAVE_MS = 650;
+const MOVE_MS = 650;
+const BACK_MS = 400;
+const EASE = 'cubic-bezier(0.22, 0.7, 0.2, 1)';
 const leaving = ref(false);
+const staged = ref(false);
+const stageTop = ref('0px');
 const fields = ref<HTMLElement | null>(null);
 const preview = ref<HTMLElement | null>(null);
+/** The stage's own orbit, and the square kept for it in the stage's grid. */
+const stageOrbit = ref<HTMLElement | null>(null);
+const stageSlot = ref<HTMLElement | null>(null);
+const pending = pendingLaunch();
+const handover = useLaunchHandover();
 
-async function playLeave(): Promise<void> {
-  if (!import.meta.client) return;
-  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  leaving.value = true;
-  const holder = preview.value;
-  const el = holder?.firstElementChild as HTMLElement | null | undefined;
-  if (!holder || !el || !window.matchMedia('(min-width: 1024px)').matches) {
-    await new Promise((resolve) => setTimeout(resolve, LEAVE_MS / 2));
-    return;
-  }
-  const from = el.getBoundingClientRect();
-  const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
-  const to = launchOrbitBox(window.innerWidth, window.innerHeight, Math.max(0, bar));
-  // The orbit leaves the card where it stands, and grows rather than scales:
-  // its rings widen while its nodes and names keep their size, as the launch
-  // screen draws them. The holder keeps its place, so nothing else moves.
-  holder.style.height = `${from.height}px`;
+// The stage draws its own orbit and flies it from the card to its place:
+// the card is in a sticky column, a stacking context the stage would cover.
+// The card's orbit is hidden meanwhile, so one orbit is seen moving.
+let flight: Animation | null = null;
+const FLIGHT_STYLES = ['position', 'inset', 'left', 'top', 'width', 'height', 'z-index'];
+
+function fly(el: HTMLElement, from: DOMRect, to: DOMRect, ms: number): Animation {
   Object.assign(el.style, {
     position: 'fixed',
+    inset: 'auto',
     left: `${from.left}px`,
     top: `${from.top}px`,
     width: `${from.width}px`,
-    margin: '0',
+    height: `${from.height}px`,
+    zIndex: '60',
   });
-  await el
-    .animate(
-      [
-        { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px` },
-        {
-          left: `${to.cx - to.size / 2}px`,
-          top: `${to.cy - to.size / 2}px`,
-          width: `${to.size}px`,
-        },
-      ],
-      { duration: LEAVE_MS, easing: 'cubic-bezier(0.22, 0.7, 0.2, 1)', fill: 'forwards' },
-    )
-    .finished.catch(() => undefined);
+  return el.animate(
+    [
+      { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` },
+      { left: `${to.left}px`, top: `${to.top}px`, width: `${to.width}px`, height: `${to.height}px` },
+    ],
+    { duration: ms, easing: EASE, fill: 'forwards' },
+  );
 }
+
+function land(el: HTMLElement) {
+  for (const a of el.getAnimations()) a.cancel();
+  for (const p of FLIGHT_STYLES) el.style.removeProperty(p);
+}
+
+/** Starts the hand-over; the promise is the move, done or not played. */
+async function startHandover(): Promise<void> {
+  if (!import.meta.client) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const source = preview.value?.firstElementChild as HTMLElement | null | undefined;
+  const from = source?.getBoundingClientRect();
+  const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  stageTop.value = `${Math.max(0, bar)}px`;
+  leaving.value = true;
+  staged.value = true;
+  // The launch screen has no page scrollbar: without this one the stage is
+  // narrower by it, and everything on it sits a few pixels to the left.
+  document.documentElement.style.overflow = 'hidden';
+  await nextTick();
+  const el = stageOrbit.value;
+  const slot = stageSlot.value;
+  if (!el || !slot || !from) return;
+  const to = slot.getBoundingClientRect();
+  if (preview.value) preview.value.style.visibility = 'hidden';
+  flight = fly(el, from, to, MOVE_MS);
+  await flight.finished.catch(() => undefined);
+  if (staged.value) land(el);
+}
+
+/** Back to the form, from wherever the move has got to. */
+async function revertHandover(): Promise<void> {
+  const el = stageOrbit.value;
+  const home = preview.value?.firstElementChild?.getBoundingClientRect();
+  if (el && home && staged.value) {
+    const now = el.getBoundingClientRect();
+    flight?.cancel();
+    flight = fly(el, now, home, BACK_MS);
+    await flight.finished.catch(() => undefined);
+    land(el);
+  }
+  flight = null;
+  if (preview.value) preview.value.style.removeProperty('visibility');
+  document.documentElement.style.removeProperty('overflow');
+  staged.value = false;
+  leaving.value = false;
+}
+
+// Gone to the launch screen, or left another way: the page scrolls again.
+onBeforeUnmount(() => {
+  if (import.meta.client) document.documentElement.style.removeProperty('overflow');
+});
 
 async function onSubmit() {
   if (submitting.value || missingKey.value || !templateId.value) return;
   submitting.value = true;
   nameErrorKey.value = null;
   submitErrorKey.value = null;
+  // On the click, not on the answer: the create can take seconds.
+  const moved = startHandover();
   try {
     const created = await agentStore.createMine({ templateId: templateId.value, name: name.value });
     if (!created) {
+      await moved;
+      await revertHandover();
       submitErrorKey.value = 'create.failed';
       return;
     }
     createdId.value = created.id;
     // Owned is one more now; the buttons read the offer.
     void offerStore.refresh();
-    await playLeave();
+    await moved;
+    if (staged.value) handover.value = created.id;
     await navigateTo(localePath(`/agents/${created.id}`));
   } catch (err) {
+    await moved;
+    await revertHandover();
     const code = err instanceof CreateMineRefused ? err.code : 'FAILED';
     switch (code) {
       case 'QUOTA_REACHED':
@@ -410,6 +468,56 @@ const submitLabelKey = computed(() => {
         </div>
       </aside>
     </form>
+
+    <!-- The launch screen's stage (RANCH-73), up from the click: the same
+         grid as launch/FirstLaunch.vue, the orbit's place on the left (the
+         preview's orbit flies into it) and the steps on the right. -->
+    <div
+      v-if="staged"
+      class="agent-create__stage fixed inset-x-0 bottom-0 z-40 overflow-y-auto bg-background"
+      :style="{ top: stageTop }"
+      data-create-stage
+    >
+      <div
+        class="mx-auto grid min-h-full w-full max-w-[1180px] items-center gap-8 px-4 py-8 lg:grid-cols-[minmax(0,1fr)_420px] lg:gap-12 lg:px-8"
+      >
+        <div class="mx-auto w-full max-w-[560px]">
+          <!-- The square stays while the orbit flies in, so nothing beside
+               it moves; the orbit lands in it. -->
+          <div ref="stageSlot" class="relative aspect-square w-full">
+            <div ref="stageOrbit" class="absolute inset-0">
+              <AgentCreateOrbitPreview
+                :agents="own"
+                :resources="picked ? { cpu: picked.cpu, memory: picked.memory } : null"
+                :name="name"
+                state="launching"
+                :label="$t('launch.orbit_label')"
+              />
+            </div>
+          </div>
+        </div>
+        <AgentLaunchSide
+          :view="pending"
+          :name="name.trim()"
+          title-key="launch.first_title"
+          :template-name="picked?.name ?? null"
+          :resources="picked ? { cpu: picked.cpu, memory: picked.memory } : null"
+        >
+          <!-- What the launch screen has under its column, so the two are
+               the same height and the column does not move at the change. -->
+          <div class="flex flex-wrap items-center gap-3">
+            <NuxtLinkLocale
+              to="/agents"
+              class="inline-flex items-center gap-1.5 rounded-full border bg-background px-4 py-2.5 text-sm font-medium transition hover:bg-muted"
+            >
+              <Icon name="arrow-left" :size="14" />
+              {{ $t('launch.back') }}
+            </NuxtLinkLocale>
+          </div>
+          <p class="text-xs text-muted-foreground">{{ $t('launch.first_note') }}</p>
+        </AgentLaunchSide>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -432,6 +540,15 @@ const submitLabelKey = computed(() => {
 [data-leaving] .create-card {
   border-color: transparent;
   background-color: transparent;
+}
+/* RANCH-73: the stage comes up as the form goes; the orbit flies above it. */
+.agent-create__stage {
+  animation: agent-create-stage-in 300ms ease both;
+}
+@keyframes agent-create-stage-in {
+  from {
+    background-color: transparent;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .create-fade,

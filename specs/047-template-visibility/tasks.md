@@ -25,7 +25,7 @@ suite: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest <path>`,
 
 ## Phase 1: Setup
 
-- [ ] T001 Rebase nothing yet; confirm the branch is `feat/RANCH-61-template-visibility` on current `origin/main` (fetch first), run `cd api && bunx prisma generate` and `bun run generate` so the API builds (fresh worktree)
+- [ ] T001 Confirm the branch is `feat/RANCH-61-template-visibility` on current `origin/main` (fetch first), run `cd api && bunx prisma generate` and `bun run generate` so the API builds (fresh worktree)
 
 ---
 

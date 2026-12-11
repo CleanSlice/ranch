@@ -1,5 +1,16 @@
 import { ApiProperty } from '@nestjs/swagger';
 
+export class TemplateCreatorDto {
+  @ApiProperty()
+  id: string;
+
+  @ApiProperty({ type: String, nullable: true })
+  name: string | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  email: string | null;
+}
+
 export class TemplateDto {
   @ApiProperty()
   id: string;
@@ -47,6 +58,35 @@ export class TemplateDto {
       'True when the Ranch assistant is built from this resource (CLEAN-271): only the Owner can change it, and a console shows it read-only to anybody else.',
   })
   assistantDependency: boolean;
+
+  @ApiProperty({
+    enum: ['private', 'admins', 'users'],
+    description: 'Who sees the template (RANCH-61).',
+  })
+  audience: 'private' | 'admins' | 'users';
+
+  @ApiProperty({
+    type: TemplateCreatorDto,
+    nullable: true,
+    description:
+      'Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.',
+  })
+  createdBy: TemplateCreatorDto | null;
+
+  @ApiProperty({ description: 'True when the reader created it.' })
+  createdByMe: boolean;
+
+  @ApiProperty({
+    description:
+      "True when the creator holds the Owner role: the installation's own template, shown with no creator mark (RANCH-61).",
+  })
+  createdByOwner: boolean;
+
+  @ApiProperty({
+    description:
+      'True when the reader may change it: its creator or the Owner (RANCH-61).',
+  })
+  canManage: boolean;
 
   @ApiProperty()
   createdAt: Date;

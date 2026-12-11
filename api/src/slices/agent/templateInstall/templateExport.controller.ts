@@ -1,4 +1,5 @@
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
+import { TemplateScoped } from '#/agent/template/guards';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
@@ -17,6 +18,7 @@ export class TemplateExportController {
   // it only wraps observable returns; raw express response writes go
   // straight through.
   @Get(':id/download')
+  @TemplateScoped({ source: 'id', need: 'see' })
   @ApiOperation({
     summary:
       'Download a template as a zip — round-trips template.yaml, .agent/*, .paddock/config.json, and .paddock/scenarios/* back into an installable bundle.',

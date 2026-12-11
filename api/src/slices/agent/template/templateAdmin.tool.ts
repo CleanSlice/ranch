@@ -7,6 +7,7 @@ import {
   builtFromRefusal,
   callerIsOperator,
   CONFIRM_SENTENCE,
+  callerParty,
   confirmed,
   err,
   manageCaller,
@@ -19,7 +20,18 @@ import type { IAuthTokenPayload } from '#/user/auth/domain';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
-import { ITemplateGateway } from './domain';
+import {
+  ITemplateGateway,
+  TEMPLATE_AUDIENCES,
+  type TemplateAudienceTypes,
+} from './domain';
+import { TemplateVisibilityService } from './domain/templateVisibility.service';
+import {
+  TemplateAudienceError,
+  TemplateAudienceErrorCodes,
+  TemplateAudienceService,
+} from './domain/templateAudience.service';
+import { templateForTool } from './templateToolAccess';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -29,11 +41,6 @@ type AuthedRequest = Request & { user?: IAuthTokenPayload };
  * agents, and redeploying them all in one burst would swamp the cluster.
  */
 const RESTART_CONCURRENCY = 5;
-
-const NOT_FOUND = (id: string) =>
-  ok({
-    error: `Template ${id} not found — call list_templates to find the id`,
-  });
 
 /**
  * The template capabilities the console has and `rancher.tool.ts` lacks
@@ -63,7 +70,22 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     @Inject(forwardRef(() => AgentDeployService))
     private agentDeploy: AgentDeployService,
     private permission: AgentPermissionService,
+    // Who sees and who changes a template (RANCH-61). Optional only so the
+    // specs that build this tool by hand keep compiling; Nest injects both.
+    private visibility?: TemplateVisibilityService,
+    private audience?: TemplateAudienceService,
   ) {}
+
+  /** The template for this call's party, or the refusal to return (RANCH-61). */
+  private templateFor(
+    httpRequest: AuthedRequest,
+    id: string,
+    need: 'see' | 'manage',
+  ) {
+    return templateForTool(this.visibility, httpRequest, id, need, (missing) =>
+      this.templates.findById(missing),
+    );
+  }
 
   async isListedForRequest(httpRequest: Request): Promise<boolean> {
     return callerIsOperator(httpRequest);
@@ -96,6 +118,12 @@ export class TemplateAdminTool implements IConditionallyListedTool {
         .array(z.string())
         .optional()
         .describe('Knowledge base ids new agents get by default'),
+      audience: z
+        .enum(['private', 'admins', 'users'])
+        .optional()
+        .describe(
+          'Who sees it: private (the person and the Owner, the default), admins (every Administrator), users (also what the User role gets).',
+        ),
     }),
   })
   async createTemplate(
@@ -107,12 +135,19 @@ export class TemplateAdminTool implements IConditionallyListedTool {
       defaultResources?: { cpu: string; memory: string };
       paddockConfig?: Record<string, unknown>;
       defaultKnowledgeIds?: string[];
+      audience?: TemplateAudienceTypes;
     },
     _context: unknown,
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const template = await this.templates.create(args);
+    // The person the call is made for is its creator (RANCH-61).
+    const party = callerParty(httpRequest);
+    const template = await this.templates.create({
+      ...args,
+      createdById: party.kind === 'person' ? party.userId : null,
+      audience: args.audience ?? 'private',
+    });
     this.logger.log(`Template created through MCP: ${template.id}`);
     return ok({
       ok: true,
@@ -151,8 +186,12 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(args.id);
-    if (!template) return NOT_FOUND(args.id);
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      args.id,
+      'manage',
+    );
+    if (refusal) return refusal;
     const builtFrom = builtFromRefusal(
       httpRequest,
       'template',
@@ -160,8 +199,11 @@ export class TemplateAdminTool implements IConditionallyListedTool {
       template.name,
     );
     if (builtFrom) return builtFrom;
-    const refusal = confirmed(args, `delete the template «${template.name}»`);
-    if (refusal) return refusal;
+    const notConfirmed = confirmed(
+      args,
+      `delete the template «${template.name}»`,
+    );
+    if (notConfirmed) return notConfirmed;
     // Same rule as the console: a template with agents on it stays.
     const agentCount = await this.templates.countAgents(args.id);
     if (agentCount > 0) {
@@ -205,8 +247,12 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return NOT_FOUND(id);
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'manage',
+    );
+    if (refusal) return refusal;
     // Which servers the assistant is handed, and so where its token goes,
     // is its template's list (CLEAN-271).
     const builtFrom = builtFromRefusal(
@@ -257,8 +303,12 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return NOT_FOUND(id);
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'manage',
+    );
+    if (refusal) return refusal;
     const builtFrom = builtFromRefusal(
       httpRequest,
       'template',
@@ -309,13 +359,17 @@ export class TemplateAdminTool implements IConditionallyListedTool {
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
     const { templateId } = args;
-    const template = await this.templates.findById(templateId);
-    if (!template) return NOT_FOUND(templateId);
-    const refusal = confirmed(
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      templateId,
+      'manage',
+    );
+    if (refusal) return refusal;
+    const notConfirmed = confirmed(
       args,
       `restart every agent of the template «${template.name}»`,
     );
-    if (refusal) return refusal;
+    if (notConfirmed) return notConfirmed;
 
     const found = await this.agents.findByTemplateId(templateId);
     // Restarting an agent is managing it (CLEAN-232): an Admin restarting a
@@ -386,4 +440,106 @@ export class TemplateAdminTool implements IConditionallyListedTool {
         skippedNote,
     });
   }
+
+  @Tool({
+    name: 'set_template_audience',
+    topic: ToolTopics.Templates,
+    effect: 'write',
+    title: 'Change who sees a template',
+    template: 'Offer the template «name» to users',
+    description:
+      'Change who sees a template (RANCH-61): private (its creator and the ' +
+      'Owner), admins (every Administrator), users (also what the User role ' +
+      'gets). Only its creator or the Owner may. Lowering it from users while ' +
+      'Users own agents built from it changes nothing and names those agents: ' +
+      'ask the person whether to keep them or deny them, then call again with ' +
+      'agents: "keep" or "deny". Denying also needs confirm: true. ' +
+      BUILT_FROM_NOTE,
+    parameters: z.object({
+      id: z.string(),
+      audience: z.enum(['private', 'admins', 'users']),
+      agents: z.enum(['keep', 'deny']).optional(),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe(
+          'Set true only after the person confirmed denying the agents.',
+        ),
+    }),
+  })
+  async setTemplateAudience(
+    args: {
+      id: string;
+      audience: TemplateAudienceTypes;
+      agents?: 'keep' | 'deny';
+      confirm?: boolean;
+    },
+    _context: unknown,
+    httpRequest: AuthedRequest,
+  ): Promise<ToolResult> {
+    requireOperator(httpRequest);
+    if (!TEMPLATE_AUDIENCES.includes(args.audience)) {
+      return err('audience must be private, admins or users.');
+    }
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      args.id,
+      'manage',
+    );
+    if (refusal) return refusal;
+    const builtFrom = builtFromRefusal(
+      httpRequest,
+      'template',
+      args.id,
+      template.name,
+    );
+    if (builtFrom) return builtFrom;
+    if (args.agents === 'deny') {
+      const notYet = confirmed(
+        args,
+        `deny the Users' agents built from «${template.name}» to their owners`,
+      );
+      if (notYet) return notYet;
+    }
+    if (!this.audience)
+      return err('Changing the audience is not available here.');
+    try {
+      const saved = await this.audience.change(
+        callerParty(httpRequest),
+        template,
+        {
+          audience: args.audience,
+          agents: args.agents,
+        },
+      );
+      return ok({
+        id: saved.id,
+        audience: saved.audience,
+        message: `«${saved.name}» is now seen by: ${AUDIENCE_WORDS[saved.audience]}.`,
+      });
+    } catch (e) {
+      if (
+        e instanceof TemplateAudienceError &&
+        e.code === TemplateAudienceErrorCodes.HasUserAgents
+      ) {
+        return ok({
+          changed: false,
+          agents: e.agents,
+          message:
+            `Users have agents built from «${template.name}»: ` +
+            (e.agents ?? [])
+              .map((a) => `«${a.name}» (${a.ownerName ?? a.ownerId})`)
+              .join(', ') +
+            '. Ask the person whether to keep them or deny them, then call again with agents: "keep" or "deny".',
+        });
+      }
+      throw e;
+    }
+  }
 }
+
+const AUDIENCE_WORDS: Record<TemplateAudienceTypes, string> = {
+  private: 'its creator and the Owner',
+  admins: 'every Administrator',
+  users: 'every Administrator, and Users by default',
+};

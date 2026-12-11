@@ -7,6 +7,7 @@ import {
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { ITemplateGateway, ITemplateData } from '#/agent/template/domain';
+import type { TemplateAudienceTypes } from '#/agent/template/domain/template.types';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
 import { ISkillGateway } from '#/skill/domain/skill.gateway';
@@ -44,6 +45,12 @@ export interface IInstallPlan {
  * (CLEAN-271, what the Ranch assistant is built from).
  */
 export type InstallGuard = (plan: IInstallPlan) => Promise<void> | void;
+
+/** Who a newly installed template belongs to, and who sees it (RANCH-61). */
+export interface IInstallOwner {
+  createdById: string | null;
+  audience: TemplateAudienceTypes;
+}
 
 const DEFAULT_IMAGE = 'ghcr.io/cleanslice/runtime:latest';
 // Realistic minimum for the runtime + a headless Chromium launched by
@@ -96,6 +103,7 @@ export class TemplateInstallService {
     suppliedParams: IInstallParamValues,
     suppliedSecrets: IInstallSecretValues = {},
     guard?: InstallGuard,
+    owner?: IInstallOwner,
   ): Promise<IInstallResult> {
     const archive = await this.archiveGateway.extractZip(zip);
     try {
@@ -105,6 +113,7 @@ export class TemplateInstallService {
         suppliedSecrets,
         { sourceType: 'zip' },
         guard,
+        owner,
       );
     } finally {
       await archive.cleanup();
@@ -130,6 +139,7 @@ export class TemplateInstallService {
     suppliedParams: IInstallParamValues,
     suppliedSecrets: IInstallSecretValues = {},
     guard?: InstallGuard,
+    owner?: IInstallOwner,
   ): Promise<IInstallResult> {
     const archive = await this.gitGateway.clone(url, ref);
     try {
@@ -139,6 +149,7 @@ export class TemplateInstallService {
         suppliedSecrets,
         { sourceType: 'git', sourceUrl: url },
         guard,
+        owner,
       );
     } finally {
       await archive.cleanup();
@@ -200,6 +211,7 @@ export class TemplateInstallService {
     suppliedSecrets: IInstallSecretValues,
     provenance: { sourceType: 'zip' | 'git'; sourceUrl?: string },
     guard?: InstallGuard,
+    owner?: IInstallOwner,
   ): Promise<IInstallResult> {
     const { manifest, agentDir, scenariosDir } =
       await this.parseFromArchive(archive);
@@ -267,6 +279,9 @@ export class TemplateInstallService {
         version: manifest.metadata.version,
         manifestJson,
         ...(paddockConfig ? { paddockConfig } : {}),
+        // The installer is the creator; an upgrade keeps both (RANCH-61).
+        createdById: owner?.createdById ?? null,
+        audience: owner?.audience ?? 'private',
       });
     } else {
       await this.templateGateway.update(existing.id, {

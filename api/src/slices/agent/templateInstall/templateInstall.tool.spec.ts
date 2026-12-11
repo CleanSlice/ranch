@@ -217,6 +217,8 @@ describe('TemplateInstallTool — install_template_from_git', () => {
       { MCP_RANCH_AUTH: SECRET },
       // The rule about which template an install may replace (CLEAN-271).
       expect.any(Function),
+      // Who owns what it creates, and who sees it (RANCH-61).
+      { createdById: null, audience: 'private' },
     );
     expect(text).toContain('"templateId": "support-bot"');
     expect(text).toContain('"filesUploaded": 4');
@@ -249,6 +251,7 @@ describe('TemplateInstallTool — install_template_from_git', () => {
       {},
       {},
       expect.any(Function),
+      { createdById: null, audience: 'private' },
     );
   });
 });

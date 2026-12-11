@@ -3,6 +3,7 @@ import type {
   ICreateTemplateData,
   ITemplateData,
   IUpdateTemplateData,
+  TemplateAudienceTypes,
   TemplateService,
 } from '#template/domain';
 
@@ -15,7 +16,11 @@ export type {
   ITemplateData,
   ITemplateResources,
   IUpdateTemplateData,
+  ITemplateCreator,
+  ITemplateUserAgent,
+  TemplateAudienceTypes,
 } from '#template/domain';
+export { TemplateAudienceHasUserAgents } from '#template/domain';
 
 const getService = createServiceGetter<TemplateService>('$templateService');
 
@@ -78,6 +83,19 @@ export const useTemplateStore = defineStore('template', () => {
     return getService().restartAgents(templateId);
   }
 
+  /**
+   * Change who sees it (RANCH-61). Not optimistic: lowering it from users
+   * may come back asking about the Users' agents (TemplateAudienceHasUserAgents),
+   * and the list must not show an audience the API did not save.
+   */
+  async function setAudience(
+    id: string,
+    audience: TemplateAudienceTypes,
+    opts?: { agents?: 'keep' | 'deny'; version?: string },
+  ) {
+    return upsert(await getService().setAudience(id, audience, opts));
+  }
+
   return {
     templates,
     byId,
@@ -90,5 +108,6 @@ export const useTemplateStore = defineStore('template', () => {
     setMcps,
     setTools,
     restartAgents,
+    setAudience,
   };
 });

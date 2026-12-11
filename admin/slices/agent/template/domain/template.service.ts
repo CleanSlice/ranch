@@ -4,6 +4,7 @@ import type {
   IRestartAgentsResult,
   ITemplateData,
   IUpdateTemplateData,
+  TemplateAudienceTypes,
 } from './template.types';
 
 /**
@@ -47,5 +48,13 @@ export class TemplateService {
 
   restartAgents(templateId: string): Promise<IRestartAgentsResult> {
     return this.gateway.restartAgents(templateId);
+  }
+
+  setAudience(
+    id: string,
+    audience: TemplateAudienceTypes,
+    opts?: { agents?: 'keep' | 'deny'; version?: string },
+  ): Promise<ITemplateData> {
+    return this.gateway.setAudience(id, audience, opts);
   }
 }

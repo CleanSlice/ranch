@@ -8,6 +8,7 @@ import type {
   IInstallResult,
   IInstallSecretValues,
 } from '../domain/templateInstall.types';
+import type { TemplateAudienceTypes } from '#template/domain';
 import { TemplateInstallMapper } from './templateInstall.mapper';
 
 function extractError(res: { error?: unknown }): string | null {
@@ -42,6 +43,7 @@ export class TemplateInstallGateway
     archive: File,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult> {
     return this.execute(async () => {
       const raw = await this.postMultipart(
@@ -49,6 +51,7 @@ export class TemplateInstallGateway
         archive,
         params,
         secrets,
+        audience,
       );
       const result = this.mapper.toResult(raw);
       if (!result) throw new Error('Install failed');
@@ -76,10 +79,11 @@ export class TemplateInstallGateway
     gitRef: string | undefined,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult> {
     return this.execute(async () => {
       const res = await TemplatesService.installTemplateFromGit({
-        body: { gitUrl, gitRef, params, secrets },
+        body: { gitUrl, gitRef, params, secrets, audience },
       });
       const result = this.mapper.toResult(unwrapEnvelope(res.data));
       if (!result) throw new Error(extractError(res) ?? 'Install failed');
@@ -95,12 +99,14 @@ export class TemplateInstallGateway
     archive: File,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<unknown> {
     const runtime = useRuntimeConfig();
     const fd = new FormData();
     fd.append('archive', archive);
     fd.append('params', JSON.stringify(params));
     fd.append('secrets', JSON.stringify(secrets));
+    if (audience) fd.append('audience', audience);
     const res = await fetch(`${runtime.public.apiUrl}${path}`, {
       method: 'POST',
       credentials: 'include',

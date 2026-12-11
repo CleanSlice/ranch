@@ -12,6 +12,7 @@ import {
   ITemplateData,
   ICreateTemplateData,
   IUpdateTemplateData,
+  TemplateAudienceTypes,
 } from '../domain/template.types';
 import { TemplateMapper } from './template.mapper';
 
@@ -147,6 +148,23 @@ export class TemplateGateway extends ITemplateGateway {
       where: { id },
       // null clears the column, which the mapper reads as "every tool".
       data: { toolAllowlist: toolNames === null ? Prisma.DbNull : toolNames },
+      include: {
+        skills: { select: { id: true } },
+        mcpServers: { select: { id: true } },
+      },
+    });
+    return this.mapper.toEntity(record);
+  }
+
+  async setAudience(
+    id: string,
+    audience: TemplateAudienceTypes,
+    tx?: unknown,
+  ): Promise<ITemplateData> {
+    const db = (tx as Prisma.TransactionClient | undefined) ?? this.prisma;
+    const record = await db.template.update({
+      where: { id },
+      data: { audience },
       include: {
         skills: { select: { id: true } },
         mcpServers: { select: { id: true } },

@@ -47,13 +47,25 @@ import type {
   TemplateControllerFindAllData,
   TemplateControllerFindAllResponse,
   TemplateControllerCreateData,
+  TemplateControllerCreateResponse,
   TemplateControllerRemoveData,
   TemplateControllerFindByIdData,
   TemplateControllerFindByIdResponse,
   TemplateControllerUpdateData,
+  TemplateControllerSetAudienceData,
+  TemplateControllerSetAudienceResponse,
   TemplateControllerSetSkillsData,
   TemplateControllerSetMcpsData,
   TemplateControllerSetToolsData,
+  UserControllerFindAllData,
+  UserControllerFindAllResponse,
+  UserControllerCreateData,
+  UserControllerCreateResponse,
+  UserControllerRemoveData,
+  UserControllerFindByIdData,
+  UserControllerFindByIdResponse,
+  UserControllerUpdateData,
+  UserControllerUpdateRoleData,
   AgentControllerFindAllData,
   AgentControllerFindAllResponse,
   AgentControllerCreateData,
@@ -233,15 +245,6 @@ import type {
   SkillControllerFindByIdResponse,
   SkillControllerUpdateData,
   FindDependentAgentsData,
-  UserControllerFindAllData,
-  UserControllerFindAllResponse,
-  UserControllerCreateData,
-  UserControllerCreateResponse,
-  UserControllerRemoveData,
-  UserControllerFindByIdData,
-  UserControllerFindByIdResponse,
-  UserControllerUpdateData,
-  UserControllerUpdateRoleData,
   GetChatsData,
   GetChatsResponse,
   GetChatData,
@@ -920,7 +923,7 @@ export class LlmsService {
 
 export class TemplatesService {
   /**
-   * List all agent templates
+   * List the templates the caller can see (RANCH-61): the Owner every one, an Administrator their own and every template that is not private.
    */
   public static templateControllerFindAll<ThrowOnError extends boolean = false>(
     options?: Options<TemplateControllerFindAllData, ThrowOnError>,
@@ -936,13 +939,13 @@ export class TemplatesService {
   }
 
   /**
-   * Create a new agent template
+   * Create a new agent template. The caller is its creator; `audience` defaults to private (RANCH-61).
    */
   public static templateControllerCreate<ThrowOnError extends boolean = false>(
     options: Options<TemplateControllerCreateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).post<
-      unknown,
+      TemplateControllerCreateResponse,
       unknown,
       ThrowOnError
     >({
@@ -988,7 +991,7 @@ export class TemplatesService {
   }
 
   /**
-   * Update a template. A template the Ranch assistant is built from is the Owner’s to change: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271); so are its skills, MCP servers, tools, files and its deletion.
+   * Update a template. Its creator or the Owner only (RANCH-61). A template the Ranch assistant is built from is the Owner’s to change: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271); so are its skills, MCP servers, tools, files and its deletion.
    */
   public static templateControllerUpdate<ThrowOnError extends boolean = false>(
     options: Options<TemplateControllerUpdateData, ThrowOnError>,
@@ -999,6 +1002,26 @@ export class TemplatesService {
       ThrowOnError
     >({
       url: "/templates/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Change who sees a template (RANCH-61). Its creator or the Owner only. Lowering it from users while Users own agents built from it answers 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS with those agents and saves nothing; send again with agents: keep or deny.
+   */
+  public static templateControllerSetAudience<
+    ThrowOnError extends boolean = false,
+  >(options: Options<TemplateControllerSetAudienceData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).put<
+      TemplateControllerSetAudienceResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/templates/{id}/audience",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -1166,6 +1189,152 @@ export class TemplatesService {
   }
 }
 
+export class UsersService {
+  /**
+   * List all users, each with what its agent access comes to (`agentAccess`).
+   */
+  public static userControllerFindAll<ThrowOnError extends boolean = false>(
+    options?: Options<UserControllerFindAllData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      UserControllerFindAllResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a user (admin sets the password). An Admin whose agent access is limited creates an account limited the same way: it gets a copy of the creator’s lists, and only the Owner can widen it (`agentAccess` says what it reaches).
+   */
+  public static userControllerCreate<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerCreateData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      UserControllerCreateResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove user. Owner only.
+   */
+  public static userControllerRemove<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerRemoveData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).delete<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Get user by ID
+   */
+  public static userControllerFindById<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerFindByIdData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      UserControllerFindByIdResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403).
+   */
+  public static userControllerUpdate<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerUpdateData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Set the user's role. Owner only.
+   */
+  public static userControllerUpdateRole<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerUpdateRoleData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/role",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * One account's agent access as the caller may see it: the allowed and denied agents among the ones the caller reaches, what the lists come to among those, and whether there is more the caller cannot see (never what, nor how much). Owner: any account. Admin: accounts with the User role.
+   */
+  public static getUserAgentAccess<ThrowOnError extends boolean = false>(
+    options: Options<GetUserAgentAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetUserAgentAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-access",
+      ...options,
+    });
+  }
+
+  /**
+   * Replace the part of an account's agent access that lies inside the caller's view. The body is the whole desired state there: an agent absent from both arrays ends with no entry, and entries about agents the caller does not reach are kept as they are. A refusal saves nothing. Owner: Admins and Users. Admin: Users, and never more than the Admin reaches.
+   */
+  public static setUserAgentAccess<ThrowOnError extends boolean = false>(
+    options: Options<SetUserAgentAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetUserAgentAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-access",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+}
+
 export class AgentsService {
   /**
    * List the agents the caller reaches. Any signed-in account; an Admin or User whose access lists hide an agent does not get it, and nothing says it exists (CLEAN-231). `pinned` is the caller’s own pin. An agent the reader may manage comes with its full configuration; any other comes as a reader sees it: `config` empty, `llmCredentialId`, `workflowId`, `statusReason`, `launchContext` and the deploy and sync dates null, `knowledgeIds` empty, `debugEnabled` false (CLEAN-232). `createdBy` is resolved for an Owner or Admin only; `createdByMe` says to any reader whether they created it (CLEAN-259). The login-free landing page reads GET /agents/public instead (CLEAN-177).
@@ -1184,7 +1353,7 @@ export class AgentsService {
   }
 
   /**
-   * Create and deploy a new agent. Admin or Owner.
+   * Create and deploy a new agent. Admin or Owner, from a template they can see.
    */
   public static agentControllerCreate<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerCreateData, ThrowOnError>,
@@ -3128,152 +3297,6 @@ export class SkillsService {
     >({
       url: "/skills/{id}/agents",
       ...options,
-    });
-  }
-}
-
-export class UsersService {
-  /**
-   * List all users, each with what its agent access comes to (`agentAccess`).
-   */
-  public static userControllerFindAll<ThrowOnError extends boolean = false>(
-    options?: Options<UserControllerFindAllData, ThrowOnError>,
-  ) {
-    return (options?.client ?? _heyApiClient).get<
-      UserControllerFindAllResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users",
-      ...options,
-    });
-  }
-
-  /**
-   * Create a user (admin sets the password). An Admin whose agent access is limited creates an account limited the same way: it gets a copy of the creator’s lists, and only the Owner can widen it (`agentAccess` says what it reaches).
-   */
-  public static userControllerCreate<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerCreateData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).post<
-      UserControllerCreateResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * Remove user. Owner only.
-   */
-  public static userControllerRemove<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerRemoveData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).delete<
-      unknown,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Get user by ID
-   */
-  public static userControllerFindById<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerFindByIdData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).get<
-      UserControllerFindByIdResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403).
-   */
-  public static userControllerUpdate<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerUpdateData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).put<
-      unknown,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * Set the user's role. Owner only.
-   */
-  public static userControllerUpdateRole<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerUpdateRoleData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).put<
-      unknown,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}/role",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * One account's agent access as the caller may see it: the allowed and denied agents among the ones the caller reaches, what the lists come to among those, and whether there is more the caller cannot see (never what, nor how much). Owner: any account. Admin: accounts with the User role.
-   */
-  public static getUserAgentAccess<ThrowOnError extends boolean = false>(
-    options: Options<GetUserAgentAccessData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).get<
-      GetUserAgentAccessResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}/agent-access",
-      ...options,
-    });
-  }
-
-  /**
-   * Replace the part of an account's agent access that lies inside the caller's view. The body is the whole desired state there: an agent absent from both arrays ends with no entry, and entries about agents the caller does not reach are kept as they are. A refusal saves nothing. Owner: Admins and Users. Admin: Users, and never more than the Admin reaches.
-   */
-  public static setUserAgentAccess<ThrowOnError extends boolean = false>(
-    options: Options<SetUserAgentAccessData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).put<
-      SetUserAgentAccessResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}/agent-access",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
     });
   }
 }

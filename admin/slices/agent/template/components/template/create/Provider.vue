@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import type { ICreateTemplateData } from '#template/stores/template';
+import type { ICreateTemplateData, TemplateAudienceTypes } from '#template/stores/template';
+import TemplateAudienceChoice from '../AudienceChoice.vue';
 
 const templateStore = useTemplateStore();
 const knowledgeStore = useKnowledgeStore();
 const submitting = ref(false);
+// Private first (RANCH-61): sharing a template is a choice, not a default.
+const audience = ref<TemplateAudienceTypes>('private');
 
 // Not waited for (RANCH-40): the form is on screen at once and the list of
 // knowledge bases fills in.
@@ -18,7 +21,7 @@ useAsyncData('template-create-knowledge-status', () => knowledgeStore.fetchStatu
 
 async function onSubmit(values: ICreateTemplateData): Promise<void> {
   submitting.value = true;
-  const created = await templateStore.create(values);
+  const created = await templateStore.create({ ...values, audience: audience.value });
   submitting.value = false;
   await navigateTo(`/templates/${created.id}`);
 }
@@ -36,6 +39,8 @@ function onCancel(): void {
       <h1 class="text-2xl font-semibold">New template</h1>
       <p class="text-sm text-muted-foreground">Define a blueprint for spawning agents.</p>
     </div>
+
+    <TemplateAudienceChoice v-model="audience" :disabled="submitting" />
 
     <TemplateItemForm
       :knowledges="knowledges ?? []"

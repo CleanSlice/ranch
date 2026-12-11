@@ -25,6 +25,7 @@ import { PeerModule } from './slices/agent/peer/peer.module';
 import { AgentEventModule } from './slices/agent/event/agentEvent.module';
 import { ToolCatalogModule } from './slices/agent/toolCatalog/toolCatalog.module';
 import { TemplateModule } from './slices/agent/template/template.module';
+import { TemplateScopeGuard } from './slices/agent/template/guards';
 import { TemplateFileModule } from './slices/agent/templateFile/templateFile.module';
 import { TemplateInstallModule } from './slices/agent/templateInstall/templateInstall.module';
 import { FileModule } from './slices/agent/file/file.module';
@@ -188,6 +189,12 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     // every writing route of those slices carries the marker, asks the rule
     // in its method, or is exempt with a reason.
     { provide: APP_GUARD, useClass: AssistantBuildGuard },
+    // Which templates (RANCH-61). Acts only on routes marked
+    // @TemplateScoped(...): a template the caller cannot see answers the
+    // route's 404, one they see but may not change answers 403
+    // TEMPLATE_NOT_YOURS. templateRoutes.spec.ts pins that every route
+    // naming a template carries the marker.
+    { provide: APP_GUARD, useClass: TemplateScopeGuard },
     // A request made for the Ranch assistant (it names the assistant, or
     // carries its runtime's token) reads the settings the Owner approved,
     // not the live ones (CLEAN-271). Costs nothing for any other request.

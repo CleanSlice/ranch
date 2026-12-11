@@ -38,6 +38,11 @@ import type { IAgentData } from '#/agent/agent/domain/agent.types';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
+import {
+  templateForTool,
+  templatesForTool,
+} from '#/agent/template/templateToolAccess';
 import { ITemplateGateway } from '#/agent/template/domain';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { ILlmGateway, llmAsRead } from '#/llm/domain';
@@ -113,7 +118,26 @@ export class RancherTool {
     private readonly permission: AgentPermissionService,
     private readonly access: AgentAccessService,
     private readonly pins: IAgentPinGateway,
+    // Who sees and who changes a template (RANCH-61). Optional only so the
+    // specs that build this tool by hand keep compiling; Nest injects it.
+    private readonly templateVisibility?: TemplateVisibilityService,
   ) {}
+
+  /** A template for this call's party, or the refusal to return (RANCH-61). */
+  private templateFor(
+    httpRequest: Request,
+    id: string,
+    need: 'see' | 'manage',
+  ) {
+    return templateForTool(
+      this.templateVisibility,
+      httpRequest,
+      id,
+      need,
+      (missing) => this.templates.findById(missing),
+      (missing) => ok({ error: `Template ${missing} not found` }),
+    );
+  }
 
   /**
    * Agents as this caller reads them through `list_agents` and `get_agent`
@@ -389,13 +413,20 @@ export class RancherTool {
       });
     }
     // Friendly precheck — a bad templateId would otherwise surface as an
-    // opaque foreign-key error from the DB layer.
-    const template = await this.templates.findById(templateId);
-    if (!template) {
-      return ok({
-        error: `Template ${templateId} not found — pick one from list_templates`,
-      });
-    }
+    // opaque foreign-key error from the DB layer. Only a template this party
+    // can see (RANCH-61); any other reads as missing.
+    const { refusal } = await templateForTool(
+      this.templateVisibility,
+      httpRequest,
+      templateId,
+      'see',
+      (id) => this.templates.findById(id),
+      (id) =>
+        ok({
+          error: `Template ${id} not found — pick one from list_templates`,
+        }),
+    );
+    if (refusal) return refusal;
     // The creator is the person this call is made for, as the acting token
     // proved them; a trusted party (the agent on its own schedule) leaves
     // none. Written once, here: update_agent cannot change it.
@@ -570,7 +601,12 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    return ok(await this.templates.findAll());
+    // Only what this party sees, with its audience and creator (RANCH-61).
+    return ok(
+      await templatesForTool(this.templateVisibility, httpRequest, () =>
+        this.templates.findAll(),
+      ),
+    );
   }
 
   @Tool({
@@ -589,8 +625,20 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    return ok(template ?? { error: `Template ${id} not found` });
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'see',
+    );
+    if (refusal) return refusal;
+    return ok(
+      this.templateVisibility
+        ? await this.templateVisibility.presentOne(
+            callerParty(httpRequest),
+            template,
+          )
+        : template,
+    );
   }
 
   @Tool({
@@ -619,6 +667,8 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
+    const owned = await this.templateFor(httpRequest, id, 'manage');
+    if (owned.refusal) return owned.refusal;
     // Which skills the assistant's template ships is what the assistant is
     // told at its next restart (CLEAN-271): attaching one is as much a
     // change as editing one.
@@ -673,8 +723,12 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'manage',
+    );
+    if (refusal) return refusal;
     const builtFrom = builtFromRefusal(
       httpRequest,
       'template',
@@ -703,8 +757,8 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { refusal } = await this.templateFor(httpRequest, id, 'see');
+    if (refusal) return refusal;
     return ok(await this.templateFiles.list(id));
   }
 
@@ -730,8 +784,8 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { refusal } = await this.templateFor(httpRequest, id, 'see');
+    if (refusal) return refusal;
     return ok(await this.templateFiles.read(id, path));
   }
 
@@ -766,8 +820,12 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'manage',
+    );
+    if (refusal) return refusal;
     // A template's files are copied over its agents' own at every restart:
     // the assistant's SOUL.md is whatever its template holds (CLEAN-271).
     const builtFrom = builtFromRefusal(

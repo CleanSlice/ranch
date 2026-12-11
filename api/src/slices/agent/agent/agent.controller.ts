@@ -83,6 +83,7 @@ import { IUserGateway, UserRoleTypes } from '#/user/user/domain';
 import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { AgentScoped, accessCallerOf } from '#/user/agentAccess/guards';
+import { TemplateScoped } from '#/agent/template/guards';
 import { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { isPinnedFor } from '#/agent/pin/domain/pinRule';
 
@@ -599,7 +600,12 @@ export class AgentController {
 
   @Post()
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
-  @ApiOperation({ summary: 'Create and deploy a new agent. Admin or Owner.' })
+  // Only from a template the caller can see (RANCH-61).
+  @TemplateScoped({ source: 'body.templateId', need: 'see' })
+  @ApiOperation({
+    summary:
+      'Create and deploy a new agent. Admin or Owner, from a template they can see.',
+  })
   async create(@Body() dto: CreateAgentDto, @Req() req: Request) {
     // Limits are not an agent column (see agentLimit.prisma), so they are
     // taken out of the payload and saved next to it. Checked BEFORE anything
@@ -821,6 +827,8 @@ export class AgentController {
   }
 
   @Post('restart-by-template/:templateId')
+  // Restarting every agent of a template is changing it (RANCH-61).
+  @TemplateScoped({ source: 'templateId', need: 'manage' })
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({
     operationId: 'restartByTemplate',

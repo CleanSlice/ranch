@@ -11,6 +11,11 @@ import {
 import TemplateListCard from './Card.vue';
 import TemplateListRow from './Row.vue';
 import { partState } from '#common/utils/partState';
+import {
+  effectiveOwnerFilter,
+  ownAgents,
+  type OwnerFilterTypes,
+} from '#agent/utils/agentOwnership';
 
 /**
  * The templates list (CLEAN-130): search, a memory-size filter, Newest/Name
@@ -51,12 +56,26 @@ const SORTS = [
   { key: 'name', label: 'Name' },
 ] as const;
 
+// "All / Mine" (RANCH-61), as the agents rail has it: offered to somebody
+// with templates of their own, never to the Owner, whose every template is
+// theirs. View state only.
+const auth = useAuthStore();
+const ownerFilter = ref<OwnerFilterTypes>('all');
+const ownCount = computed(() => ownAgents(templates.value, auth.user?.role).length);
+const shownFilter = computed(() => effectiveOwnerFilter(ownerFilter.value, ownCount.value));
+const mine = computed(() => new Set(ownAgents(templates.value, auth.user?.role).map((t) => t.id)));
+
 const items = computed(() =>
-  selectTemplates(templates.value, {
-    query: query.value,
-    size: size.value,
-    sort: sort.value,
-  }),
+  selectTemplates(
+    shownFilter.value === 'mine'
+      ? templates.value.filter((t) => mine.value.has(t.id))
+      : templates.value,
+    {
+      query: query.value,
+      size: size.value,
+      sort: sort.value,
+    },
+  ),
 );
 
 const runningByTemplate = computed(() => {
@@ -167,6 +186,14 @@ async function onRestartAgents() {
     </div>
 
     <ListToolbar>
+      <AgentOwnerFilter
+        v-if="ownCount > 0"
+        :model-value="shownFilter"
+        :total="templates.length"
+        :mine="ownCount"
+        label="Which templates"
+        @update:model-value="ownerFilter = $event"
+      />
       <ListSearch v-model="query" placeholder="Search templates" />
       <ListSegments v-model="size" :options="SIZE_BUCKETS" label="Memory size" />
       <template #end>

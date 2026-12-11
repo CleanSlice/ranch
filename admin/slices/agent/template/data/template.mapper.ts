@@ -5,10 +5,15 @@ import type {
 import type {
   ICreateTemplateData,
   IRestartAgentsResult,
+  ITemplateCreator,
   ITemplateData,
   ITemplateResources,
+  ITemplateUserAgent,
   IUpdateTemplateData,
+  TemplateAudienceTypes,
 } from '../domain/template.types';
+
+const AUDIENCES: readonly TemplateAudienceTypes[] = ['private', 'admins', 'users'];
 
 function str(value: unknown): string {
   return typeof value === 'string' ? value : '';
@@ -47,6 +52,15 @@ export class TemplateMapper {
       toolAllowlist: Array.isArray(o.toolAllowlist) ? strList(o.toolAllowlist) : null,
       // An older API build sends none: nothing is locked.
       assistantDependency: o.assistantDependency === true,
+      // An unknown value reads as the narrowest audience (RANCH-61).
+      audience: AUDIENCES.includes(o.audience as TemplateAudienceTypes)
+        ? (o.audience as TemplateAudienceTypes)
+        : 'private',
+      createdBy: 'createdBy' in o ? this.toCreator(o.createdBy) : undefined,
+      createdByMe: 'createdByMe' in o ? o.createdByMe === true : undefined,
+      createdByOwner: o.createdByOwner === true,
+      // An older API build sends none: every operator could change it.
+      canManage: 'canManage' in o ? o.canManage === true : true,
       createdAt: str(o.createdAt),
       updatedAt: str(o.updatedAt),
     };
@@ -79,7 +93,26 @@ export class TemplateMapper {
       defaultConfig: input.defaultConfig,
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
+      audience: input.audience,
     };
+  }
+
+  /** The agents a 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS names. */
+  toUserAgents(raw: unknown): ITemplateUserAgent[] {
+    if (!Array.isArray(raw)) return [];
+    return raw.flatMap((item) => {
+      if (!item || typeof item !== 'object') return [];
+      const a = item as Record<string, unknown>;
+      if (typeof a.id !== 'string' || typeof a.ownerId !== 'string') return [];
+      return [
+        {
+          id: a.id,
+          name: str(a.name),
+          ownerId: a.ownerId,
+          ownerName: typeof a.ownerName === 'string' ? a.ownerName : null,
+        },
+      ];
+    });
   }
 
   toUpdateDto(input: IUpdateTemplateData): UpdateTemplateDto {
@@ -90,6 +123,18 @@ export class TemplateMapper {
       defaultConfig: input.defaultConfig,
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
+    };
+  }
+
+  /** Anything but a creator object with an id reads as "not recorded". */
+  private toCreator(raw: unknown): ITemplateCreator | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const c = raw as Record<string, unknown>;
+    if (typeof c.id !== 'string') return null;
+    return {
+      id: c.id,
+      name: typeof c.name === 'string' ? c.name : null,
+      email: typeof c.email === 'string' ? c.email : null,
     };
   }
 

@@ -71,14 +71,15 @@ describe('every route asks for a role', () => {
   it('registers the guards globally, in the order they depend on each other', () => {
     // JwtAuthGuard sets req.user, RolesGuard reads its role, AgentManageGuard
     // and AgentAccessGuard (CLEAN-231) read who it is, and so does
-    // AssistantBuildGuard (CLEAN-271). A different order is a guard reading
-    // nothing.
+    // AssistantBuildGuard (CLEAN-271), and TemplateScopeGuard (RANCH-61). A
+    // different order is a guard reading nothing.
     expect(appGlobalGuards()).toEqual([
       'JwtAuthGuard',
       'RolesGuard',
       'AgentManageGuard',
       'AgentAccessGuard',
       'AssistantBuildGuard',
+      'TemplateScopeGuard',
     ]);
   });
 

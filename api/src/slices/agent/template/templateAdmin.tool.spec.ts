@@ -33,6 +33,8 @@ const templateRow = (
   skillIds: [],
   mcpServerIds: [],
   toolAllowlist: null,
+  createdById: null,
+  audience: 'admins',
   createdAt: new Date('2026-09-17T10:00:00.000Z'),
   updatedAt: new Date('2026-09-17T10:00:00.000Z'),
   ...overrides,
@@ -149,7 +151,12 @@ describe('create_template', () => {
       defaultKnowledgeIds: ['kb-1'],
     };
     const text = textOf(await tool.createTemplate(args, null, operator()));
-    expect(templates.create).toHaveBeenCalledWith(args);
+    // The caller becomes its creator; private unless asked (RANCH-61).
+    expect(templates.create).toHaveBeenCalledWith({
+      ...args,
+      createdById: null,
+      audience: 'private',
+    });
     expect(text).toContain('"id": "tpl-new"');
     expect(text).toContain('Sales Template');
     expect(text).toContain('create_agent with templateId=tpl-new');

@@ -83,6 +83,38 @@ export function outcomeSentence(outcome: IAccessOutcome, outsideView = false): s
   }
 }
 
+/**
+ * The same outcome as a value on the profile's Agent access card (RANCH-65):
+ * "Reaches only 1" where the editor, which lists them, says "only these 1".
+ */
+export function outcomeSummary(outcome: IAccessOutcome, outsideView = false): string {
+  const seen = outsideView ? ' you can see' : '';
+  switch (outcome.kind) {
+    case 'all':
+      return `Reaches every agent${seen}`;
+    case 'all_except':
+      return `Reaches every agent${seen} except ${outcome.count}`;
+    case 'only':
+      if (outsideView && outcome.count === 0) return 'Reaches none you can see';
+      return `Reaches only ${outcome.count}${seen}`;
+    case 'none':
+      return 'Reaches none — needs review';
+  }
+}
+
+/** The card's value where the editor would say who manages the access. */
+export function managedBySummary(management: AccessManagement): string {
+  switch (management) {
+    case 'owner':
+      return 'Every agent';
+    case 'self':
+    case 'other_admin':
+      return 'Managed by the Owner';
+    default:
+      return 'Managed by an administrator';
+  }
+}
+
 /** The one choice a row shows: an agent is on one list or on neither. */
 export function choiceOf(agentId: string, lists: IAccessLists): AccessChoice {
   if (lists.denied.includes(agentId)) return 'denied';

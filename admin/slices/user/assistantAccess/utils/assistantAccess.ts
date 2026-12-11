@@ -5,6 +5,7 @@ import {
   type IAbility,
   type IAbilityArea,
   type IAssistantCatalog,
+  type IAssistantResolved,
   type PersonRole,
 } from '../domain/assistantAccess.types';
 
@@ -275,4 +276,17 @@ export function badgeCardShift(
   gutter: number = BADGE_CARD_GUTTER,
 ): number {
   return Math.max(gutter - left, Math.min(0, viewport - gutter - width - left));
+}
+
+/**
+ * An account's setting as one value, for the profile's Agent access card
+ * (RANCH-65): "Custom · 37 of 59", "Off", or the Owner's everything.
+ */
+export function accountSummary(
+  account: Pick<IAssistantResolved, 'enabled' | 'level' | 'source' | 'offered' | 'available'>,
+  formatCount: (n: number) => string = String,
+): string {
+  if (account.source === 'owner') return 'Everything';
+  if (!account.enabled) return 'Off';
+  return `${LEVEL_LABELS[account.level]} · ${formatCount(account.offered)} of ${formatCount(account.available)}`;
 }

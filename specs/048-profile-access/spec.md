@@ -145,6 +145,14 @@ User. Reset: it says 2 again.
    another until they are under it.
 4. **Given** the Owner, **When** they change the User role's default quota,
    **Then** every User without their own number follows it.
+5. **Given** the Owner, **When** they open Settings → Agents, **Then** a card
+   **What Users get** shows the User role's quota, which they can change, how
+   many templates have the Users audience, with a link to that list, and
+   under them every User whose quota or templates differ from the role, each
+   linking to that User's profile. The card has the same shape as the
+   assistant's role card in Settings → Rancher.
+6. **Given** an Administrator, **When** they open Settings → Agents, **Then** the
+   card is not shown: the role's quota is the Owner's to set.
 
 ---
 
@@ -232,7 +240,9 @@ User in turn. No page shows free slots.
 - **FR-006**: Denying MUST use the agent access lists of specs/032 and MUST NOT
   delete or stop the agent.
 - **FR-007**: The User role MUST have a default quota of agents a User may own,
-  set by the Owner.
+  set by the Owner only, on a **What Users get** card in Settings → Agents.
+  The card MUST also show how many templates have the Users audience and list
+  every User whose quota or templates differ from the role.
 - **FR-008**: An Administrator MUST be able to set a quota for one User and to
   return that User to the role's quota. The Owner MUST be able to do the same.
 - **FR-009**: A User's quota card MUST show the quota, whether it comes from the
@@ -285,6 +295,11 @@ User in turn. No page shows free slots.
   are decided by audience (specs/047). Their agents are not counted.
 - The quota counts agents; pod size and model come from the template.
 - The default quota of the User role, until the Owner sets one, is 0: no User
-  can create agents until the installation decides they may.
+  can create agents until the installation decides they may. The card says so
+  while it is 0 ("Users cannot create agents").
+- Role-level settings live where the assistant's already do: an Owner-only
+  card in Settings, one row per role, people who differ listed below. The
+  role's templates need no second switch there: they are the templates with
+  the Users audience (specs/047), and the card only counts and links them.
 - Creating agents in the app console, and the quota check at creation, belong
   to the later spec for that feature.

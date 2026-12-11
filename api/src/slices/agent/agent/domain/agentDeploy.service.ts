@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { IAgentGateway } from './agent.gateway';
 import {
   IAgentData,
@@ -12,6 +12,7 @@ import { AuthService } from '#/user/auth/domain';
 import { ISkillGateway } from '#/skill/domain';
 import { IPodGateway } from '#/agent/pod/domain';
 import { DeployTracker } from './deployTracker';
+import { RUNTIME_ACCESS_PATH, storeWithCreatorActive } from './creatorAccess';
 import { captureBackgroundError } from '#/setup/sentry';
 import { servingAssistant } from '#/setting/domain';
 
@@ -186,6 +187,39 @@ export class AgentDeployService {
     }
   }
 
+  /**
+   * The agent's creator active in the runtime's access store (RANCH-68), so
+   * a User who created it is not asked for a code. Operators arrive as
+   * `admin` and need nothing; the assistant has no creator to admit.
+   * Best-effort, like the template resync: the deploy runs whatever happens.
+   */
+  private async admitCreator(agent: IAgentData): Promise<void> {
+    if (!agent.createdById || agent.isAdmin) return;
+    try {
+      let current: string | null = null;
+      try {
+        current = (await this.fileGateway.read(agent.id, RUNTIME_ACCESS_PATH))
+          .content;
+      } catch (err) {
+        if (!(err instanceof NotFoundException)) throw err;
+      }
+      const next = storeWithCreatorActive(
+        current,
+        agent.createdById,
+        Date.now(),
+      );
+      if (next === null) return;
+      await this.fileGateway.saveRaw(agent.id, RUNTIME_ACCESS_PATH, next);
+      this.logger.log(
+        `Agent ${agent.id}: its creator is let in without a code`,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Creator access skipped for agent ${agent.id}: ${(err as Error).message}`,
+      );
+    }
+  }
+
   async deploy(agentId: string): Promise<void> {
     const agent = await this.agentGateway.findById(agentId);
     if (!agent) return;
@@ -214,6 +248,9 @@ export class AgentDeployService {
     // Idempotent — restartAgent already marked it, but cold deploys (initial
     // create) call deploy() directly without going through restartAgent.
     this.deployTracker.mark(agentId);
+    // Before the pod pulls its files: the creator writes to it without a
+    // code (RANCH-68). A restart has cancelled the old pod by now.
+    await this.admitCreator(agent);
     // 'initial' iff this agent has never been deployed — persisted so the UI
     // can tell a first start from a restart even after a page reload.
     // 'start' when it held no instance at this moment (stopped or failed):

@@ -49,26 +49,9 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
   },
 
   // ─── Agent defaults ──────────────────────────────────────────────────
-  {
-    group: 'agent_defaults',
-    name: 'cpu',
-    valueType: 'string',
-    description:
-      'Default CPU request for agent pods (e.g. 500m), applied when a ' +
-      'template does not specify its own.',
-    restartRequired: true,
-    secret: false,
-  },
-  {
-    group: 'agent_defaults',
-    name: 'memory',
-    valueType: 'string',
-    description:
-      'Default memory request for agent pods (e.g. 512Mi), applied when a ' +
-      'template does not specify its own.',
-    restartRequired: true,
-    secret: false,
-  },
+  // No cpu or memory here (RANCH-67): a template always carries its own
+  // resources and an agent its template's, so a default nobody read was a
+  // form that saved and changed nothing.
   {
     group: 'agent_defaults',
     name: 'image',

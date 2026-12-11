@@ -4,6 +4,7 @@ import {
   TEMPLATE_AUDIENCES,
   type TemplateAudienceTypes,
 } from '../domain/template.types';
+import { IsAgentResources } from '#/agent/agent/dtos/agentResources.validator';
 
 export class CreateTemplateDto {
   @ApiProperty()
@@ -23,9 +24,13 @@ export class CreateTemplateDto {
   @IsObject()
   defaultConfig?: Record<string, unknown>;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.',
+  })
   @IsOptional()
   @IsObject()
+  @IsAgentResources()
   defaultResources?: { cpu: string; memory: string };
 
   @ApiPropertyOptional()

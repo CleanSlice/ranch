@@ -34,6 +34,7 @@ import {
   TemplateAudienceService,
 } from './domain/templateAudience.service';
 import { templateForTool } from './templateToolAccess';
+import { agentResourceProblems } from '#/agent/pod/domain';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -117,7 +118,10 @@ export class TemplateAdminTool implements IConditionallyListedTool {
       defaultConfig: z.record(z.unknown()).optional(),
       defaultResources: z
         .object({ cpu: z.string(), memory: z.string() })
-        .optional(),
+        .optional()
+        .describe(
+          'CPU and memory as Kubernetes quantities, at least 100m and 512Mi; an agent that uses the browser needs about 2Gi',
+        ),
       paddockConfig: z.record(z.unknown()).optional(),
       defaultKnowledgeIds: z
         .array(z.string())
@@ -153,6 +157,13 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
+    // A pod set below the request floor would never start (RANCH-67).
+    const resourceProblems = args.defaultResources
+      ? agentResourceProblems(args.defaultResources)
+      : [];
+    if (resourceProblems.length > 0) {
+      return ok({ error: resourceProblems.join(' ') });
+    }
     if (args.llmCredentialId !== undefined) {
       const refusal = this.llms
         ? await templateModelRefusal(this.llms, args.llmCredentialId)

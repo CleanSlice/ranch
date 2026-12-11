@@ -1,4 +1,5 @@
 import type { ComputedRef, InjectionKey, MaybeRefOrGetter, Ref } from 'vue';
+import { cpuProblem, memoryProblem } from '#agent/utils/agentResourceFloor';
 import {
   agentDraft,
   setDraftField,
@@ -222,11 +223,24 @@ export function useAgentDraft(id: MaybeRefOrGetter<string>): IAgentDraftApi {
         cpu: { code: null, text: 'Enter a CPU limit, such as 500m.' },
       };
       found = true;
+    } else if (draft.changed('cpu') && cpuProblem(draft.value('cpu'))) {
+      // Below the pod's request the agent would never start (RANCH-67).
+      errors.value = {
+        ...errors.value,
+        cpu: { code: null, text: cpuProblem(draft.value('cpu'))! },
+      };
+      found = true;
     }
     if (draft.changed('memory') && !draft.value('memory').trim()) {
       errors.value = {
         ...errors.value,
         memory: { code: null, text: 'Enter a memory limit, such as 512Mi.' },
+      };
+      found = true;
+    } else if (draft.changed('memory') && memoryProblem(draft.value('memory'))) {
+      errors.value = {
+        ...errors.value,
+        memory: { code: null, text: memoryProblem(draft.value('memory'))! },
       };
       found = true;
     }

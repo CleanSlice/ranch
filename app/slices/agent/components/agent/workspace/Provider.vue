@@ -2,6 +2,8 @@
 import { canManageAgent, canShareAgent } from '#agent/utils/agentAccess';
 import { agentStatusMeta, LEGEND_STATUSES } from '#agent/utils/agentStatus';
 import { inFirstLaunch } from '#agent/utils/firstLaunch';
+import type { AgentMenuAction } from '#agent/utils/agentMenu';
+import type { IAgentData } from '#agent/domain';
 import {
   effectiveOwnerFilter,
   filterByOwner,
@@ -247,6 +249,52 @@ function onSelect(id: string) {
   if (id === props.id) return;
   void navigateTo(localePath(`/agents/${id}`));
 }
+
+/* ── An agent's menu on the orbit, and deleting (RANCH-69) ──────────────── */
+
+// The agent whose deletion is being asked, from its menu or from the sheet.
+const deleting = ref<IAgentData | null>(null);
+// What a menu action could not do, said under the map; the menu itself has
+// closed by then. Keys and the agent's name, never text built here.
+const menuFailed = ref<{ actionKey: string; name: string; message: string } | null>(null);
+
+const ACTION_KEYS: Record<Exclude<AgentMenuAction, 'open' | 'delete'>, string> = {
+  pin: 'sheet.pin',
+  unpin: 'sheet.unpin',
+  start: 'sheet.start',
+  stop: 'sheet.stop',
+  restart: 'chat.restart',
+};
+
+async function onAct(action: AgentMenuAction, id: string) {
+  const target = agentStore.byId(id);
+  if (!target) return;
+  menuFailed.value = null;
+  if (action === 'open') return onSelect(id);
+  if (action === 'delete') {
+    deleting.value = target;
+    return;
+  }
+  try {
+    if (action === 'pin' || action === 'unpin') {
+      await agentStore.setPinned(id, action === 'pin');
+    } else if (action === 'start') await agentStore.start(id);
+    else if (action === 'stop') await agentStore.stop(id);
+    else await agentStore.restart(id);
+  } catch (err) {
+    menuFailed.value = {
+      actionKey: ACTION_KEYS[action],
+      name: target.name,
+      message: (err as Error).message || '',
+    };
+  }
+}
+
+function onDeleted(id: string) {
+  deleting.value = null;
+  // The open agent is gone: the workspace goes back to the agents.
+  if (id === props.id) void navigateTo(localePath('/agents'));
+}
 </script>
 
 <template>
@@ -362,8 +410,18 @@ function onSelect(id: string) {
           :search="search"
           :mine-only="shownOwnerFilter === 'mine'"
           @select="onSelect"
+          @act="onAct"
         />
       </div>
+
+      <p
+        v-if="menuFailed"
+        class="relative z-10 shrink-0 px-4 pb-2 text-xs text-rose-700 dark:text-rose-400"
+        role="alert"
+        data-orbit-menu-failed
+      >
+        {{ $t('orbit.menu_failed', { action: $t(menuFailed.actionKey), name: menuFailed.name }) }}<template v-if="menuFailed.message"> {{ menuFailed.message }}</template>
+      </p>
 
       <div
         v-if="newAgent.state !== 'hidden'"
@@ -444,6 +502,7 @@ function onSelect(id: string) {
         :view="panelView.kind"
         @to-chat="toChat"
         @to-list="toList"
+        @delete="deleting = agent ?? null"
       />
 
       <div class="min-h-0 flex-1" data-agent-pane>
@@ -496,6 +555,8 @@ function onSelect(id: string) {
         />
       </div>
     </div>
+
+    <AgentDeleteConfirm :agent="deleting" @close="deleting = null" @deleted="onDeleted" />
   </div>
 </template>
 

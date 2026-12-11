@@ -113,10 +113,12 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     return this.execute(async () => {
       // `wipeS3` is required by the SDK type; default to non-destructive so a
       // plain delete never wipes the agent's S3 data.
-      await AgentsService.agentControllerRemove({
+      // The client never throws (RANCH-69): a refusal is in `res.error`.
+      const res = await AgentsService.agentControllerRemove({
         path: { id },
         query: { wipeS3: 'false' },
       });
+      unwrapOrThrow(res);
     });
   }
 

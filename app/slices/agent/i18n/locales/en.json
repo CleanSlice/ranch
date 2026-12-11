@@ -17,7 +17,13 @@
     "resources": "Resources",
     "resources_value": "CPU: {cpu} / Memory: {memory}",
     "loading": "Loading agent...",
-    "load_error": "Error loading agent"
+    "load_error": "Error loading agent",
+    "delete": "Delete",
+    "deleting": "Deleting…",
+    "delete_cancel": "Cancel",
+    "delete_title": "Delete {name}?",
+    "delete_body": "Its pod stops and it leaves your orbit and every list. If it counts toward your agents, its place is free again.",
+    "delete_failed": "Could not delete the agent. Try again."
   },
   "chat": {
     "loading": "Loading…",
@@ -97,7 +103,10 @@
     "view_orbit": "Orbit",
     "view_list": "List",
     "legend": "closer to the hub: more CPU and memory · outer ring: no pod",
-    "legend_links": "closer to the hub: more CPU and memory · outer ring: no pod · lines: agents that can ask each other"
+    "legend_links": "closer to the hub: more CPU and memory · outer ring: no pod · lines: agents that can ask each other",
+    "menu_open": "Open chat",
+    "menu_delete": "Delete…",
+    "menu_failed": "{action} failed for {name}."
   },
   "turn": {
     "no_connection": "No connection",
@@ -166,7 +175,8 @@
     "view_label": "What the panel shows",
     "view_chat": "Chat",
     "view_history": "History",
-    "view_history_count": "History, no closed conversations | History, {count} closed conversation | History, {count} closed conversations"
+    "view_history_count": "History, no closed conversations | History, {count} closed conversation | History, {count} closed conversations",
+    "delete": "Delete agent"
   },
   "ownership": {
     "mine": "Created by you",

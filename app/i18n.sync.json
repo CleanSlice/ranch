@@ -168,6 +168,17 @@
       "turn.working": "a92f0449a9f7",
       "turn.writing": "a8bfae3eee94"
     },
+    "analytics:ru": {
+      "analytics.consent.allow": "e213c161d5ce",
+      "analytics.consent.decline": "a2d285b35287",
+      "analytics.consent.label": "d38493540d72",
+      "analytics.consent.more": "bef04e58c3f6",
+      "analytics.consent.settingsLink": "606b6f735ae1",
+      "analytics.consent.statusAccepted": "5cc56a46bce1",
+      "analytics.consent.statusDeclined": "b788cea3b63d",
+      "analytics.consent.switchLabel": "2f050a07553c",
+      "analytics.consent.text": "bf3f82df38c7"
+    },
     "bridle:ru": {
       "bridle.limit.reached": "1c6de9189198",
       "bridle.limit.ready": "b1405d1c1215",

@@ -2,6 +2,7 @@
 const localePath = useLocalePath();
 const authStore = useAuthStore();
 const { enabled, refresh, loading } = useRegistrationEnabled();
+const { track } = useAnalytics();
 
 // In the browser only (RANCH-46): the sign-up page renders on the server.
 await useAsyncData('app-auth-registration-enabled', () => refresh(), { server: false });
@@ -22,7 +23,10 @@ async function onSubmit(values: {
   errorKey.value = null;
   failed.value = false;
   try {
+    // The funnel's steps, never the form's values (spec 047).
+    track('signup_submitted');
     await authStore.register(values.name, values.email, values.password);
+    track('signup_completed');
     await navigateTo(localePath('/agents'));
   } catch (err: unknown) {
     // The gateway maps every failure to an AuthError: what the API said, as

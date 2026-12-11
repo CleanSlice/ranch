@@ -271,6 +271,7 @@ async function onLogout() {
           />
           <ProfileCapabilities :role="user.role" />
           <ProfileSession @logout="onLogout" />
+          <AnalyticsConsentSwitch />
         </div>
       </div>
     </div>

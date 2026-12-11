@@ -1,0 +1,15 @@
+{
+  "analytics": {
+    "consent": {
+      "label": "Analytics choice",
+      "text": "We count visits to improve Ranch. May we remember this browser between visits? Without it, visits are counted anonymously and nothing is stored.",
+      "allow": "Allow",
+      "decline": "Decline",
+      "more": "What we collect",
+      "settingsLink": "Analytics settings",
+      "switchLabel": "Product analytics",
+      "statusAccepted": "This browser is remembered between visits.",
+      "statusDeclined": "Visits are counted anonymously; nothing is stored in this browser."
+    }
+  }
+}

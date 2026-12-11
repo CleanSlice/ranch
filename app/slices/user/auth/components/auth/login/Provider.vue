@@ -25,6 +25,7 @@ async function onSubmit(values: { email: string; password: string }) {
   failed.value = false;
   try {
     await authStore.login(values.email, values.password);
+    useAnalytics().track('login_completed');
     const target =
       typeof route.query.redirect === 'string' &&
       route.query.redirect.startsWith('/') &&

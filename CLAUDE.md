@@ -85,6 +85,12 @@ real DSN anywhere in the repo: destinations live in a cluster secret, so a
 fork that merges this code reports nowhere. Never print a DSN into a file, a
 ticket or a PR.
 
+**Product analytics (`app`):** read `docs/operations/analytics.md` before
+counting anything new. A new event is one line in the closed catalogue
+`app/slices/analytics/domain/events.ts`, sent with `trackEvent()` from the
+store action that owns it, with no free-text property; no analytics host or
+key is ever committed (`bun run test:scripts` fails on one).
+
 **Agent tools (`api`):** read `docs/agent-tools.md` before adding or changing
 any admin-console capability. The console is a window, the chat is the hands:
 a module is not done until the Ranch agent has a tool for what the console

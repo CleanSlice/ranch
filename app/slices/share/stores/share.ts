@@ -1,5 +1,6 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
 import { buildShareUrl, resolveAppOrigin } from '#share/domain';
+import { trackEvent } from '#analytics/composables/useAnalytics';
 import type {
   IShareLinkState,
   IShareResolved,
@@ -145,8 +146,10 @@ export const useShareStore = defineStore('share', () => {
   }
 
   /** Idempotent server-side: an agent that is already shared keeps its link. */
-  function share(agentId: string) {
-    return run(agentId, (service) => service.share(agentId));
+  async function share(agentId: string) {
+    const state = await run(agentId, (service) => service.share(agentId));
+    if (state) trackEvent('agent_shared'); // spec 047; a no-op with analytics off
+    return state;
   }
 
   function regenerate(agentId: string) {

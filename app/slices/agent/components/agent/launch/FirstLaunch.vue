@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
-import { launchStepNumber } from '#agent/utils/firstLaunch';
-import type { LaunchStep } from '#agent/utils/launchSteps';
 
 /**
  * An agent's first launch as the prototype of specs/049 draws it (RANCH-64,
@@ -26,6 +24,14 @@ const emit = defineEmits<{ 'open-chat': []; leave: [] }>();
 const agentStore = useAgentStore();
 const offerStore = useAgentOfferStore();
 
+// The New agent page put this launch's column on screen already (RANCH-73):
+// it is drawn in place, not brought in a second time. Let go once read.
+const handover = useLaunchHandover();
+const enterSide = handover.value !== props.agent.id;
+onMounted(() => {
+  if (handover.value === props.agent.id) handover.value = null;
+});
+
 const agentRef = computed(() => agentStore.byId(props.agent.id) ?? props.agent);
 const restarting = ref(false);
 const restartFailed = ref(false);
@@ -33,7 +39,6 @@ const { launch, expectLaunch } = useAgentLaunch(props.agent.id, agentRef, restar
 
 const view = computed(() => launch.value?.view ?? null);
 const outcome = computed(() => view.value?.outcome ?? 'running');
-const stepOf = computed(() => (view.value ? launchStepNumber(view.value) : null));
 
 const orbitState = computed(() =>
   outcome.value === 'ready' ? 'ready' : outcome.value === 'failed' ? 'failed' : 'launching',
@@ -47,8 +52,6 @@ const titleKey = computed(() =>
       ? 'launch.first_failed_title'
       : 'launch.first_title',
 );
-const stepKey = (step: LaunchStep) =>
-  `launch.step_${step.id}_${step.state === 'done' ? 'done' : 'doing'}`;
 
 const own = computed(() =>
   props.agents.filter((a) => a.createdByMe && a.id !== props.agent.id),
@@ -96,78 +99,16 @@ async function onRestart() {
         />
       </div>
 
-      <div class="agent-first-launch__side flex min-w-0 flex-col gap-5">
-        <div class="flex flex-col gap-2">
-          <p
-            v-if="stepOf"
-            class="font-mono text-[11px] uppercase tracking-wider text-primary"
-            data-first-launch-step
-          >
-            {{ $t('launch.step_of', { step: stepOf.step, total: stepOf.total }) }}
-          </p>
-          <h1 class="text-2xl font-semibold tracking-tight" aria-live="polite">
-            {{ $t(titleKey, { name: agentRef.name }) }}
-          </h1>
-        </div>
-
-        <ol
-          v-if="view"
-          class="flex flex-col gap-0.5 rounded-2xl border bg-card p-2"
-          :aria-label="$t('launch.steps_label')"
-        >
-          <li
-            v-for="step in view.steps"
-            :key="step.id"
-            class="flex items-start gap-3 rounded-xl px-3 py-2.5"
-            :class="step.state === 'current' && 'bg-muted/60'"
-            :data-step="step.id"
-            :data-step-state="step.state"
-            :aria-current="step.state === 'current' ? 'step' : undefined"
-          >
-            <span
-              class="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full border"
-              :class="{
-                'border-primary bg-primary text-primary-foreground': step.state === 'done',
-                'border-primary text-primary': step.state === 'current',
-                'border-rose-500 bg-rose-500/15 text-rose-500': step.state === 'failed',
-                'border-muted-foreground/30': step.state === 'upcoming',
-              }"
-              aria-hidden="true"
-            >
-              <Icon v-if="step.state === 'done'" name="check" :size="11" :stroke-width="3" />
-              <Icon v-else-if="step.state === 'failed'" name="x" :size="11" :stroke-width="3" />
-              <span
-                v-else-if="step.state === 'current'"
-                class="h-1.5 w-1.5 animate-pulse rounded-full bg-primary motion-reduce:animate-none"
-              />
-            </span>
-            <span class="flex min-w-0 flex-col gap-0.5">
-              <span
-                class="text-sm"
-                :class="step.state === 'upcoming' ? 'text-muted-foreground' : 'font-medium'"
-              >
-                {{ $t(stepKey(step)) }}
-              </span>
-              <!-- The server's own words, shown as received. -->
-              <span
-                v-if="step.state === 'failed'"
-                class="break-words font-mono text-[11.5px] text-rose-600 dark:text-rose-400"
-              >
-                {{ step.reason ?? $t('launch.no_reason') }}
-              </span>
-            </span>
-          </li>
-        </ol>
-        <p v-if="launch?.stale" class="text-xs text-muted-foreground">{{ $t('launch.stale') }}</p>
-
-        <div class="rounded-2xl border bg-card/60 p-4">
-          <AgentCreateSummary
-            :template-name="templateName"
-            :resources="agentRef.resources"
-            :is-public="agentRef.isPublic"
-          />
-        </div>
-
+      <AgentLaunchSide
+        :view="view"
+        :name="agentRef.name"
+        :title-key="titleKey"
+        :template-name="templateName"
+        :resources="agentRef.resources"
+        :is-public="agentRef.isPublic"
+        :stale="!!launch?.stale"
+        :enter="enterSide"
+      >
         <p v-if="restartFailed" class="text-xs text-rose-600 dark:text-rose-400" role="alert">
           {{ $t('chat.restart_failed') }}
         </p>
@@ -212,30 +153,7 @@ async function onRestart() {
         <p v-if="outcome === 'running'" class="text-xs text-muted-foreground">
           {{ $t('launch.first_note') }}
         </p>
-      </div>
+      </AgentLaunchSide>
     </div>
   </section>
 </template>
-
-<style scoped>
-/* RANCH-70: the orbit arrives from the create page already in place; the
-   steps come in beside it. Nothing moves for a person who asked for less. */
-.agent-first-launch__side {
-  animation: first-launch-side-in 450ms cubic-bezier(0.22, 0.7, 0.2, 1) both;
-}
-@keyframes first-launch-side-in {
-  from {
-    opacity: 0;
-    transform: translateX(24px);
-  }
-  to {
-    opacity: 1;
-    transform: none;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .agent-first-launch__side {
-    animation: none;
-  }
-}
-</style>

@@ -2,7 +2,26 @@
 // (RANCH-64, research R7). Pure on purpose: no Vue, no Nuxt aliases, so
 // `bun test` runs it.
 
-import type { LaunchView } from './launchSteps';
+import { launchStepIds, type LaunchView } from './launchSteps';
+
+/**
+ * A first launch that has only been asked for (RANCH-73): Put on the orbit is
+ * pressed and the server has not answered yet. The first step is under way
+ * and every other is still to come, which is what the steps say once the
+ * agent exists too, so the launch screen takes over from this one step on.
+ */
+export function pendingLaunch(): LaunchView {
+  return {
+    kind: 'initial',
+    steps: launchStepIds('initial').map((id, i) => ({
+      id,
+      state: i === 0 ? 'current' : 'upcoming',
+      reason: null,
+    })),
+    outcome: 'running',
+    reached: -1,
+  };
+}
 
 export interface IFirstLaunchAgent {
   status: string;

@@ -27,7 +27,9 @@ const props = defineProps<{
 
 defineEmits<{ restart: []; remove: [] }>();
 
-const { locked } = useBuiltFrom(() => props.template);
+const builtFrom = useBuiltFrom(() => props.template);
+// Somebody else's template is theirs and the Owner's to change (RANCH-61).
+const locked = computed(() => builtFrom.locked.value || !props.template.canManage);
 
 const cpu = computed(() => cpuLabel(props.template.defaultResources.cpu));
 const memory = computed(() => memoryLabel(props.template.defaultResources.memory));

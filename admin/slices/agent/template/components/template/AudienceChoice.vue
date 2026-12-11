@@ -18,10 +18,25 @@ const props = defineProps<{
 const emit = defineEmits<{ 'update:modelValue': [value: TemplateAudienceTypes] }>();
 
 const name = useId();
+const fieldset = ref<HTMLFieldSetElement | null>(null);
+
+/**
+ * The radio a person clicks checks itself at once, before the parent has
+ * saved anything; a change the API refuses or asks about (lowering from
+ * users) would leave it showing an audience that was never saved. So the
+ * choice is put back to what is saved, and moves when the parent's value does.
+ */
+async function pick(audience: TemplateAudienceTypes) {
+  emit('update:modelValue', audience);
+  await nextTick();
+  for (const input of fieldset.value?.querySelectorAll('input') ?? []) {
+    input.checked = input.value === props.modelValue;
+  }
+}
 </script>
 
 <template>
-  <fieldset class="flex flex-col gap-2" :disabled="disabled" data-template-audience-choice>
+  <fieldset ref="fieldset" class="flex flex-col gap-2" :disabled="disabled" data-template-audience-choice>
     <legend class="mb-2 text-sm font-medium">Who sees it</legend>
     <div class="inline-flex flex-wrap self-start rounded-lg border bg-background p-[3px]">
       <label
@@ -36,7 +51,7 @@ const name = useId();
           :value="audience"
           :checked="props.modelValue === audience"
           :data-audience-option="audience"
-          @change="emit('update:modelValue', audience)"
+          @change="pick(audience)"
         />
         {{ TEMPLATE_AUDIENCE_LABEL[audience] }}
       </label>

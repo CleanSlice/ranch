@@ -347,7 +347,9 @@ onBeforeUnmount(() => {
           <div class="land-dock__who">
             <b class="land-dock__name">{{ agent.name }}</b>
             <span class="land-dock__online" :class="`is-${status}`">
-              {{ statusLabel }} · {{ $t('stage.agent_line') }}
+              <!-- The text in a box of its own: an ellipsis needs a block, and the
+                   line is a flex row for the dot (RANCH-63). -->
+              <span class="truncate">{{ statusLabel }} · {{ $t('stage.agent_line') }}</span>
             </span>
           </div>
           <button
@@ -401,7 +403,9 @@ onBeforeUnmount(() => {
               <div class="land-dock__who">
                 <b class="land-dock__name">{{ agent.name }}</b>
                 <span class="land-dock__online" :class="`is-${status}`">
-                  {{ statusLabel }} · {{ $t('stage.agent_line') }}
+                  <!-- The text in a box of its own: an ellipsis needs a block, and the
+                       line is a flex row for the dot (RANCH-63). -->
+                  <span class="truncate">{{ statusLabel }} · {{ $t('stage.agent_line') }}</span>
                 </span>
               </div>
               <!-- What the page offers beside the conversation (RANCH-60):
@@ -607,7 +611,6 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--land-text-2);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .land-dock__online::before {

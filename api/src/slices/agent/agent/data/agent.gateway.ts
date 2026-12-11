@@ -57,6 +57,11 @@ export class AgentGateway extends IAgentGateway {
     return records.map((r) => this.mapper.toEntity(r));
   }
 
+  async countOwnedBy(userId: string): Promise<number> {
+    if (!userId) return 0;
+    return this.prisma.agent.count({ where: { createdById: userId } });
+  }
+
   async hasCreatedBy(userId: string): Promise<boolean> {
     if (!userId) return false;
     const record = await this.prisma.agent.findFirst({

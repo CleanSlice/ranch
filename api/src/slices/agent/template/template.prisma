@@ -2,6 +2,7 @@ import { Agent } from "../agent/agent"
 import { Skill } from "../../skill/skill"
 import { McpServer } from "../../mcpServer/mcpServer"
 import { PaddockScenario } from "../../paddock/scenario/scenario"
+import { UserTemplateEntry } from "../../user/templateAccess/templateAccess"
 
 model Template {
   id                  String            @id @default(uuid())
@@ -37,6 +38,8 @@ model Template {
   skills              Skill[]
   mcpServers          McpServer[]
   paddockScenarios    PaddockScenario[]
+  // Per-user exceptions that name it (RANCH-62); they go with it.
+  userEntries         UserTemplateEntry[]
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
 

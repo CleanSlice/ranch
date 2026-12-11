@@ -19,7 +19,7 @@ description: "Tasks for 049: a User creates an agent of their own"
 
 ## Phase 1: Setup
 
-- [ ] T001 In worktree `ranch-61` on `feat/RANCH-64-user-create-agent` (rebased on main after 0.3.157): fetch `origin/main`, rebase if it moved; `cd api && bunx prisma generate && bun run generate`; `cd app && npx nuxt prepare`
+- [X] T001 In worktree `ranch-61` on `feat/RANCH-64-user-create-agent` (rebased on main after 0.3.157): fetch `origin/main`, rebase if it moved; `cd api && bunx prisma generate && bun run generate`; `cd app && npx nuxt prepare`
 
 ---
 
@@ -88,11 +88,11 @@ description: "Tasks for 049: a User creates an agent of their own"
 
 ## Phase 8: Polish
 
-- [ ] T025 [P] e2e `specs/049-user-create-agent/e2e/user-create.mjs` running quickstart checks 1, 4–9 against a local stack (seed from 047, quota and offer from 048)
-- [ ] T026 Visual check with Playwright at 390 px and 1440 px: `/agents/create` as User (form, preview, every closed state, `NAME_TAKEN`, `NO_ROOM`), the first launch screen, the agents list with New agent enabled / disabled / absent, as Admin; reduced motion; console and network clean; screenshots in the scratchpad; one line on RANCH-64
-- [ ] T027 Lint and format only the changed API files; app files patched by hand (no Prettier on app)
-- [ ] T028 Release bump in the root `package.json`
-- [ ] T029 Whole suites once: api jest, `cd admin && bun test`, `cd app && bun test`, `bun run test:scripts`; then the PR, with the twin-console note (plan.md, Principle II) and that `create_agent` stays operator-only
+- [X] T025 [P] e2e `specs/049-user-create-agent/e2e/user-create.mjs` running quickstart checks 1, 4–9 against a local stack (seed from 047, quota and offer from 048)
+- [X] T026 Visual check with Playwright at 390 px and 1440 px: `/agents/create` as User (form, preview, every closed state, `NAME_TAKEN`, `NO_ROOM`), the first launch screen, the agents list with New agent enabled / disabled / absent, as Admin; reduced motion; console and network clean; screenshots in the scratchpad; one line on RANCH-64
+- [X] T027 Lint and format only the changed API files; app files patched by hand (no Prettier on app)
+- [X] T028 Release bump in the root `package.json`
+- [X] T029 Whole suites once: api jest, `cd admin && bun test`, `cd app && bun test`, `bun run test:scripts`; then the PR, with the twin-console note (plan.md, Principle II) and that `create_agent` stays operator-only
 
 ---
 

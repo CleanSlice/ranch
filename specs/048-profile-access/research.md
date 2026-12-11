@@ -61,9 +61,12 @@ with this reason.
 TEMPLATE_REMOVAL_HAS_AGENTS` with the agents (inside the editor's view)
 whenever the change newly takes away a template the account owns agents
 built from and the body has no `agents` decision. The body then carries
-`agents: 'keep' | 'deny'`. With `deny`, the same transaction puts those agents
-in the account's denied list through `AgentAccessService` (a new `denyInTx`,
-on the transaction handle `replace` already uses).
+`agents: 'keep' | 'deny'`. With `deny`, those agents go into the account's
+denied list through `AgentAccessService.adjust(editor, userId, { deny })`,
+the call RANCH-61 (specs/047) already uses for the same decision on a
+template's audience; the denial goes first and the exceptions after, so a
+denial that fails leaves the exceptions as they were (updated after 047
+shipped: no new `denyInTx` is needed).
 
 **Rationale**: the "asks once" pattern of agent access
 (`ACCESS_OPEN_NEEDS_CONFIRM`) and of the assistant's role card (the loss

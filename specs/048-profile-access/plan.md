@@ -96,11 +96,11 @@ api/src/slices/user/
 │   ├── domain/ (types, gateway, service: quotaOf(), owned())
 │   ├── data/
 │   └── dtos/
-└── agentAccess/domain/agentAccess.service.ts   # gains denyInTx(), used by templateAccess
+└── agentAccess/domain/agentAccess.service.ts   # adjust() as is, as specs/047 uses it
 
 api/src/slices/agent/
-├── template/domain/template.gateway.ts         # visibility of specs/047, reused for the ceiling
-└── agent/domain/agent.gateway.ts               # gains countOwnedBy(), ownedBuiltFrom()
+├── template/domain/templateVisibility.service.ts  # specs/047's rule, reused for the ceiling (listFor, find)
+└── agent/domain/agent.gateway.ts               # gains countOwnedBy(); findByTemplateId exists
 
 admin/slices/user/
 ├── templateAccess/  (domain, data, stores/templateAccess.ts, components/templateAccess/{Card,Editor,AgentsWarning}.vue)

@@ -1,11 +1,15 @@
 import type {
   CreateAgentDto,
+  CreateMyAgentDto,
   UpdateAgentDto,
 } from '#api/data/repositories/api/types.gen';
 import type {
   IAgentCreateInput,
+  IAgentCreateMineInput,
   IAgentCreator,
   IAgentData,
+  IAgentOffer,
+  IAgentOfferTemplate,
   IAgentLinkData,
   IAgentToolServer,
   IAgentToolState,
@@ -65,6 +69,8 @@ export class AgentMapper {
           ? o.launchContext
           : null,
       statusReason: typeof o.statusReason === 'string' ? o.statusReason : null,
+      firstDeployedAt:
+        typeof o.firstDeployedAt === 'string' ? o.firstDeployedAt : null,
       createdAt: typeof o.createdAt === 'string' ? o.createdAt : '',
       updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : '',
     };
@@ -116,6 +122,49 @@ export class AgentMapper {
       since: typeof o.since === 'string' ? o.since : '',
       servers,
     };
+  }
+
+  /**
+   * The offer (RANCH-64), strictly: an answer without `canCreate` or a
+   * template list is not an offer, and null tells the store so. A template
+   * without an id or a name is dropped; a reason this console does not know
+   * reads as none, and `canCreate` still says whether the form opens.
+   */
+  toOffer(raw: unknown): IAgentOffer | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const o = raw as Record<string, unknown>;
+    if (typeof o.canCreate !== 'boolean' || !Array.isArray(o.templates)) return null;
+    const reason =
+      o.reason === 'quota_zero' ||
+      o.reason === 'quota_reached' ||
+      o.reason === 'no_templates'
+        ? o.reason
+        : null;
+    const q = o.quota as Record<string, unknown> | null | undefined;
+    const quota =
+      q && typeof q.quota === 'number' && typeof q.owned === 'number'
+        ? { quota: q.quota, owned: q.owned }
+        : null;
+    const templates: IAgentOfferTemplate[] = [];
+    for (const item of o.templates) {
+      const t = item as Record<string, unknown> | null;
+      if (!t || typeof t.id !== 'string' || typeof t.name !== 'string') continue;
+      templates.push({
+        id: t.id,
+        name: t.name,
+        description: typeof t.description === 'string' ? t.description : '',
+        cpu: typeof t.cpu === 'string' ? t.cpu : '',
+        memory: typeof t.memory === 'string' ? t.memory : '',
+        skills: typeof t.skills === 'number' ? t.skills : 0,
+        mcpServers: typeof t.mcpServers === 'number' ? t.mcpServers : 0,
+        knowledgeBases: typeof t.knowledgeBases === 'number' ? t.knowledgeBases : 0,
+      });
+    }
+    return { canCreate: o.canCreate, reason, quota, templates };
+  }
+
+  toCreateMineDto(input: IAgentCreateMineInput): CreateMyAgentDto {
+    return { templateId: input.templateId, name: input.name };
   }
 
   toCreateDto(input: IAgentCreateInput): CreateAgentDto {

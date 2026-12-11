@@ -1,6 +1,8 @@
 import type {
   IAgentCreateInput,
+  IAgentCreateMineInput,
   IAgentData,
+  IAgentOffer,
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
@@ -40,4 +42,15 @@ export abstract class IAgentGateway {
    * manager of the agent only; null when it gave no answer.
    */
   abstract getToolState(id: string): Promise<IAgentToolState | null>;
+  /**
+   * Whether the signed-in person may create an agent of their own, and from
+   * which templates (RANCH-64). Throws when the API gave no answer: a
+   * refused or unreachable offer is not "nothing offered".
+   */
+  abstract getOffer(): Promise<IAgentOffer>;
+  /**
+   * Create an agent of the signed-in person's own (RANCH-64). Throws
+   * `CreateMineRefused` with the server's reason when it refuses.
+   */
+  abstract createMine(input: IAgentCreateMineInput): Promise<IAgentData | null>;
 }

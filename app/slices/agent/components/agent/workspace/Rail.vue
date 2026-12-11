@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
+import type { INewAgentEntry } from '#agent/utils/agentCreate';
 import { canPinAgent } from '#agent/utils/agentAccess';
 import { railOrder } from '#agent/utils/railOrder';
 import {
@@ -14,10 +15,10 @@ const props = defineProps<{
   activeId: string;
   /** Initial load only — a refresh keeps the existing rows visible. */
   pending: boolean;
-  /** Owner/Admin only — everyone else gets no create action, the rule the
-   *  cards screen already applied. The cluster's free slots are not shown in
-   *  the app (RANCH-62): they are the cluster's, not the person's. */
-  canCreate: boolean;
+  /** How New agent is shown (RANCH-64): from the person's offer, the
+   *  operators' as before. The cluster's free slots are not shown in the app
+   *  (RANCH-62): they are the cluster's, not the person's. */
+  newAgent: INewAgentEntry;
   /** "All" or "Mine" (CLEAN-259). View state of the workspace, which owns
    *  it, so the list on a phone and the one beside the chat agree. */
   ownerFilter: OwnerFilterTypes;
@@ -166,14 +167,12 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
 
     <!-- Pinned to the floor: creating an agent belongs with the list of
          agents. -->
-    <div v-if="canCreate" class="shrink-0 border-t pt-2">
-      <NuxtLinkLocale
-        to="/agents/create"
-        class="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
-      >
-        <Icon name="plus" :size="13" />
-        {{ $t('list.create') }}
-      </NuxtLinkLocale>
+    <div v-if="newAgent.state !== 'hidden'" class="shrink-0 border-t pt-2">
+      <AgentCreateEntry
+        :entry="newAgent"
+        label-key="list.create"
+        button-class="inline-flex w-full items-center justify-center gap-1.5 rounded-full bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+      />
     </div>
   </div>
 </template>

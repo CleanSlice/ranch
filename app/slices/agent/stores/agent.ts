@@ -3,6 +3,7 @@ import { trackEvent } from '#analytics/composables/useAnalytics';
 import type {
   AgentService,
   IAgentCreateInput,
+  IAgentCreateMineInput,
   IAgentData,
   IAgentLinkData,
   IAgentToolState,
@@ -240,6 +241,18 @@ export const useAgentStore = defineStore('agent', () => {
     return created;
   }
 
+  // A person's own agent (RANCH-64): the server's answer is stored before it
+  // is handed back, like every create. A refusal is thrown as received
+  // (`CreateMineRefused`), for the page to tell.
+  async function createMine(input: IAgentCreateMineInput) {
+    const generation = accountGeneration;
+    const created = await getService().createMine(input);
+    if (!created || generation !== accountGeneration) return null;
+    upsert(created);
+    trackEvent('agent_created'); // spec 047; a no-op with analytics off
+    return created;
+  }
+
   async function update(id: string, input: IAgentUpdateInput) {
     const updated = await getService().update(id, input);
     if (updated) upsert(updated);
@@ -347,6 +360,7 @@ export const useAgentStore = defineStore('agent', () => {
     toolStateFor,
     fetchToolState,
     create,
+    createMine,
     update,
     setPinned,
     remove,

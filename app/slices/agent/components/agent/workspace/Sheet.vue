@@ -28,7 +28,7 @@ const props = defineProps<{
   /** What stands under the sheet (CLEAN-248); the switch shows and sets it. */
   view: PanelView['kind'];
 }>();
-defineEmits<{ 'to-chat': []; 'to-list': [] }>();
+defineEmits<{ 'to-chat': []; 'to-list': []; delete: [] }>();
 
 const SHEET_KEY = 'agent:sheetOpen';
 
@@ -535,6 +535,20 @@ const failedKey = computed(() => {
         >
           <SharePanelProvider :agent-id="agent.id" />
         </span>
+        <!-- Delete (RANCH-69): for whoever may manage it, a User on an agent
+             they created included; never the Ranch assistant. The workspace
+             asks first. -->
+        <button
+          v-if="canManage && !agent.isAdmin"
+          type="button"
+          class="agent-sheet__btn"
+          :title="$t('sheet.delete')"
+          data-sheet-delete
+          @click="$emit('delete')"
+        >
+          <Icon name="trash-2" :size="13" />
+          <span class="sr-only">{{ $t('sheet.delete') }}</span>
+        </button>
       </div>
 
       <button

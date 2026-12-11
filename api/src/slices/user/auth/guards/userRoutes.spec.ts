@@ -54,6 +54,13 @@ const EXPECTED_USER_ROUTES = [
   // names another.
   'GET /me/agent-offer',
   'POST /me/agents',
+  // Managing an agent they created (RANCH-69): its menu on the orbit and
+  // its header in the user console. @ManagesAgent lets in, among Users, only
+  // the agent's creator (canManage); anybody else's agent answers 403.
+  'POST /agents/:id/restart',
+  'POST /agents/:id/stop',
+  'POST /agents/:id/start',
+  'DELETE /agents/:id',
   // The chat's limit notice: one boolean, no numbers.
   'GET /agents/:agentId/limits/enabled',
   // Their own pins, on agents they reach (CLEAN-231). Called by the agent

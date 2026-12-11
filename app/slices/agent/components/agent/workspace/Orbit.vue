@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
+import type { AgentMenuAction } from '#agent/utils/agentMenu';
 import { orbitLayout, orbitLinks, taperedCurve } from '#agent/utils/orbitLayout';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
 import { kindMeta } from '#agent/utils/activityKinds';
@@ -32,7 +33,11 @@ const props = defineProps<{
   links?: ReadonlyArray<{ agentId: string; peerAgentId: string }>;
 }>();
 
-const emit = defineEmits<{ select: [id: string] }>();
+// `act`: a choice from a node's menu (RANCH-69), run by the workspace.
+const emit = defineEmits<{
+  select: [id: string];
+  act: [action: AgentMenuAction, id: string];
+}>();
 
 // What the feed says about each agent (CLEAN-285), read here only for the
 // two things the map decides as a whole: which nodes may breathe, and
@@ -439,6 +444,9 @@ function onKeydown(event: KeyboardEvent) {
     </template>
 
     <template v-for="(node, index) in nodes" :key="node.id">
+      <!-- The node's menu (RANCH-69): right click, long press, or the menu
+           key on a focused node. The node stays the button it was. -->
+      <AgentWorkspaceNodeMenu :agent="node.agent" @act="(action) => emit('act', action, node.agent.id)">
       <button
         type="button"
         data-orbit-node
@@ -501,6 +509,7 @@ function onKeydown(event: KeyboardEvent) {
           :may-move="node.active || movingIds.has(node.agent.id)"
         />
       </button>
+      </AgentWorkspaceNodeMenu>
 
       <!-- The label is outside the button so the name never fights the
            initials for the hit area; the button's aria-label carries it. -->

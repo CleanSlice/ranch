@@ -23,7 +23,8 @@ import {
  * visitor goes from the landing to the install guide. Nothing is rendered,
  * and no byte of the film is asked for, until the video is first opened.
  */
-const FILM = '/landing/showcase-1080.mp4';
+// Through the route that answers in pieces, which Safari needs to play it.
+const FILM = '/media/showcase-1080.mp4';
 const POSTER = '/landing/showcase-poster.jpg';
 const CAPTIONS = '/landing/showcase-en.vtt';
 /** Where the mini player was left: a convenience of this browser only. */

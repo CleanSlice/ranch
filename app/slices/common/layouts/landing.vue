@@ -12,6 +12,9 @@
          flying panel, the bubble and its window. Inside `.landing` for the
          page's tokens, outside every section so none of them clips it. -->
     <div id="land-float" />
+    <!-- The product video (RANCH-60): here and not in a page, so its mini
+         player stays while the visitor goes from one page to the next. -->
+    <LandingVideoProvider />
   </div>
 </template>
 

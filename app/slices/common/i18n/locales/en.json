@@ -76,9 +76,20 @@
     "widget_label": "Chat with {name}",
     "widget_foot": "The same chat, on any site"
   },
+  "video": {
+    "cta": "Video",
+    "open": "Watch the product video",
+    "title": "Ranch in 60 seconds",
+    "region": "Product video",
+    "fold": "Fold into a mini player",
+    "expand": "Open large",
+    "close": "Close the video",
+    "move": "Move the player: drag it, or use the arrow keys",
+    "resize": "Resize the player: drag the corner, or use the arrow keys",
+    "captions": "English"
+  },
   "embed": {
     "cta": "Put it on your site",
-    "cta_tag": "Embed",
     "region": "Embed widget",
     "title": "Your agent on your site",
     "lede": "One script tag from Bridle. The preview is {name}; the code points to your Ranch.",

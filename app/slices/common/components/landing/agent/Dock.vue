@@ -404,6 +404,9 @@ onBeforeUnmount(() => {
                   {{ statusLabel }} · {{ $t('stage.agent_line') }}
                 </span>
               </div>
+              <!-- What the page offers beside the conversation (RANCH-60):
+                   the hero puts the video and the embed panel here. -->
+              <slot name="actions" />
             </header>
             <div class="land-dock__home" data-dock-home>
               <!-- The chat. Its home is the panel; while the window is open it is

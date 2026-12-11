@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { inFirstLaunch, launchStepNumber } from './firstLaunch';
+import { inFirstLaunch, launchStepNumber, pendingLaunch } from './firstLaunch';
 import { deriveLaunch, type LaunchFacts } from './launchSteps';
 
 const row = (
@@ -44,6 +44,22 @@ const facts = (over: Partial<LaunchFacts>): LaunchFacts => ({
   wentDown: true,
   tools: null,
   ...over,
+});
+
+// RANCH-73: what the New agent page shows while the create is on its way.
+describe('pendingLaunch', () => {
+  test('is the first launch on its first step, every other to come', () => {
+    const view = pendingLaunch();
+    expect(view.steps.map((s) => `${s.id}:${s.state}`)).toEqual([
+      'accepted:current',
+      'scheduled:upcoming',
+      'container:upcoming',
+      'online:upcoming',
+      'ready:upcoming',
+    ]);
+    expect(launchStepNumber(view)).toEqual({ step: 1, total: 5 });
+    expect(view.outcome).toBe('running');
+  });
 });
 
 describe('launchStepNumber', () => {

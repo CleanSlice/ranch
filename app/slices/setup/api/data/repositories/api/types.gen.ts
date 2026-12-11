@@ -218,6 +218,10 @@ export type TemplateDto = {
    */
   audience: "private" | "admins" | "users";
   /**
+   * The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.
+   */
+  llmCredentialId: string | null;
+  /**
    * Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.
    */
   createdBy: TemplateCreatorDto | null;
@@ -244,6 +248,9 @@ export type CreateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -255,6 +262,10 @@ export type CreateTemplateDto = {
    * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
    */
   audience?: "private" | "admins" | "users";
+  /**
+   * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
+   */
+  llmCredentialId?: string | null;
 };
 
 export type UpdateTemplateDto = {
@@ -264,6 +275,9 @@ export type UpdateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -271,6 +285,10 @@ export type UpdateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+  /**
+   * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
+   */
+  llmCredentialId?: string | null;
 };
 
 export type SetTemplateAudienceDto = {
@@ -690,6 +708,9 @@ export type CreateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -717,6 +738,9 @@ export type UpdateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -1110,6 +1134,37 @@ export type ProposalRemoveConflictDto = {
    * Files replace mode would delete.
    */
   remove: number;
+};
+
+export type IdentityFileDto = {
+  name: "SOUL.md" | "USER.md" | "HEARTBEAT.md";
+  /**
+   * The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.
+   */
+  content: string;
+  /**
+   * When the stored file last changed; null when there is none.
+   */
+  updatedAt: string | null;
+  /**
+   * Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.
+   */
+  limit: number | null;
+  /**
+   * Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).
+   */
+  reserved: number;
+};
+
+export type SaveIdentityFileDto = {
+  /**
+   * The person’s text, the whole of it.
+   */
+  content: string;
+  /**
+   * Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).
+   */
+  ifUnmodifiedSince?: string;
 };
 
 export type BridleTextPartDto = {
@@ -5078,6 +5133,13 @@ export type TemplateControllerCreateData = {
   url: "/templates";
 };
 
+export type TemplateControllerCreateErrors = {
+  /**
+   * `llmCredentialId` names no credential, or one that cannot chat.
+   */
+  400: unknown;
+};
+
 export type TemplateControllerCreateResponses = {
   200: TemplateDto;
 };
@@ -5123,9 +5185,19 @@ export type TemplateControllerUpdateData = {
   url: "/templates/{id}";
 };
 
-export type TemplateControllerUpdateResponses = {
-  200: unknown;
+export type TemplateControllerUpdateErrors = {
+  /**
+   * `llmCredentialId` names no credential, or one that cannot chat.
+   */
+  400: unknown;
 };
+
+export type TemplateControllerUpdateResponses = {
+  200: TemplateDto;
+};
+
+export type TemplateControllerUpdateResponse =
+  TemplateControllerUpdateResponses[keyof TemplateControllerUpdateResponses];
 
 export type TemplateControllerSetAudienceData = {
   body: SetTemplateAudienceDto;
@@ -6027,6 +6099,39 @@ export type SkipAgentFileProposalResponses = {
 
 export type SkipAgentFileProposalResponse =
   SkipAgentFileProposalResponses[keyof SkipAgentFileProposalResponses];
+
+export type IdentityControllerListData = {
+  body?: never;
+  path: {
+    agentId: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity";
+};
+
+export type IdentityControllerListResponses = {
+  200: Array<IdentityFileDto>;
+};
+
+export type IdentityControllerListResponse =
+  IdentityControllerListResponses[keyof IdentityControllerListResponses];
+
+export type IdentityControllerSaveData = {
+  body: SaveIdentityFileDto;
+  path: {
+    agentId: string;
+    name: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity/{name}";
+};
+
+export type IdentityControllerSaveResponses = {
+  200: IdentityFileDto;
+};
+
+export type IdentityControllerSaveResponse =
+  IdentityControllerSaveResponses[keyof IdentityControllerSaveResponses];
 
 export type SendBridleMessageData = {
   body: SendMessageDto;

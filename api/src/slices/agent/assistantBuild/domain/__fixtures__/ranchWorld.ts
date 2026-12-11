@@ -163,6 +163,8 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     skillIds: [of.skill],
     mcpServerIds: [of.mcpServer],
     toolAllowlist: null,
+    createdById: null,
+    audience: 'admins',
     createdAt: AT,
     updatedAt: AT,
     ...extra,

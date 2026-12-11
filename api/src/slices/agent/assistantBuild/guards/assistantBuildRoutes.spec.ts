@@ -46,6 +46,7 @@ import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 import { TemplateController } from '#/agent/template/template.controller';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { TemplateFileController } from '#/agent/templateFile/templateFile.controller';
 import { ManifestGateway } from '#/agent/templateInstall/data/manifest.gateway';
 import { TemplateInstallService } from '#/agent/templateInstall/domain/templateInstall.service';
@@ -169,6 +170,7 @@ const FILED: Record<string, Filed> = {
       'a new template under a new id (the DTO has none): no agent is on it, and no route moves the assistant to it',
   },
   'PUT /templates/:id': template,
+  'PUT /templates/:id/audience': template,
   'PUT /templates/:id/skills': template,
   'PUT /templates/:id/mcps': template,
   'PUT /templates/:id/tools': template,
@@ -519,7 +521,16 @@ const controllers = () => {
     files: [],
   };
   return {
-    templates: new TemplateController(world.templates, world.build),
+    templates: new TemplateController(
+      world.templates,
+      world.build,
+      // No person on these calls: the template visibility rule (RANCH-61)
+      // does not restrict them, so the assistant's ingredients read as before.
+      new TemplateVisibilityService(world.templates, {
+        findById: () => Promise.resolve(null),
+      } as never),
+      {} as never,
+    ),
     templateFiles: new TemplateFileController(
       world.templates,
       world.templateFiles,

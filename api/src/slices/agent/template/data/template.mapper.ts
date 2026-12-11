@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import { Template, Prisma } from '@prisma/client';
-import { ITemplateData, ICreateTemplateData } from '../domain';
+import {
+  ITemplateData,
+  ICreateTemplateData,
+  isTemplateAudience,
+} from '../domain';
 
 type TemplateWithRelations = Template & {
   skills?: { id: string }[];
@@ -35,6 +39,9 @@ export class TemplateMapper {
             (n): n is string => typeof n === 'string',
           )
         : null,
+      createdById: record.createdById ?? null,
+      // An unknown value reads as the narrowest audience, never a wider one.
+      audience: isTemplateAudience(record.audience) ? record.audience : 'private',
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };
@@ -65,6 +72,8 @@ export class TemplateMapper {
         manifestJson: data.manifestJson as unknown as Prisma.InputJsonValue,
       }),
       ...(data.version !== undefined && { version: data.version }),
+      createdById: data.createdById ?? null,
+      audience: data.audience ?? 'private',
     };
   }
 }

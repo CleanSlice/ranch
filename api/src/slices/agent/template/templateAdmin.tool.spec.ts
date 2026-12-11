@@ -33,6 +33,8 @@ const templateRow = (
   skillIds: [],
   mcpServerIds: [],
   toolAllowlist: null,
+  createdById: null,
+  audience: 'admins',
   createdAt: new Date('2026-09-17T10:00:00.000Z'),
   updatedAt: new Date('2026-09-17T10:00:00.000Z'),
   ...overrides,

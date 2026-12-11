@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsOptional, IsObject, IsArray } from 'class-validator';
+import { IsString, IsOptional, IsObject, IsArray, IsIn } from 'class-validator';
+import { TEMPLATE_AUDIENCES, type TemplateAudienceTypes } from '../domain/template.types';
 
 export class CreateTemplateDto {
   @ApiProperty()
@@ -34,4 +35,13 @@ export class CreateTemplateDto {
   @IsArray()
   @IsString({ each: true })
   defaultKnowledgeIds?: string[];
+
+  @ApiPropertyOptional({
+    enum: TEMPLATE_AUDIENCES,
+    description:
+      'Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).',
+  })
+  @IsOptional()
+  @IsIn(TEMPLATE_AUDIENCES as unknown as string[])
+  audience?: TemplateAudienceTypes;
 }

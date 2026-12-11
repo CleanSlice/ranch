@@ -24,10 +24,22 @@ model Template {
   sourceType          String?
   manifestJson        Json?
   version             String?
+  // Who created or installed it (RANCH-61): a bare user id, no relation, the
+  // repo convention for User (see session.prisma). Null for templates older
+  // than the field and for the Ranch assistant's own.
+  createdById         String?
+  // Who sees it (RANCH-61): 'private' (its creator and the Owner), 'admins'
+  // (every Administrator), 'users' (also what the User role gets). New
+  // templates start private; the migration made every older one 'admins',
+  // so nobody lost a template and no User gained one.
+  audience            String            @default("private")
   agents              Agent[]
   skills              Skill[]
   mcpServers          McpServer[]
   paddockScenarios    PaddockScenario[]
   createdAt           DateTime          @default(now())
   updatedAt           DateTime          @updatedAt
+
+  @@index([audience])
+  @@index([createdById])
 }

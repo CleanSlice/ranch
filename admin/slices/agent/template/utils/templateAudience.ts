@@ -1,4 +1,5 @@
 import type { TemplateAudienceTypes } from '../domain/template.types';
+import { ownerMark, type OwnerMarkTypes } from '#agent/utils/agentOwnership';
 
 /**
  * The words for who sees a template (RANCH-61). Admin is English-only; the
@@ -50,4 +51,20 @@ export function notYoursText(t: {
   return name
     ? `Only ${name} or the Owner can change this template.`
     : 'Only the Owner can change this template.';
+}
+
+/**
+ * The creator mark on a template's tile: the agents' mark, except that a
+ * template the Owner created carries none for anybody. It is the
+ * installation's own, not somebody's personal one (RANCH-61).
+ */
+export function templateMark(
+  t: {
+    createdByOwner?: boolean;
+    createdByMe?: boolean;
+    createdBy?: { name: string | null; email: string | null } | null;
+  },
+  viewerRole: string | null | undefined,
+): OwnerMarkTypes | null {
+  return t.createdByOwner ? null : ownerMark(t, viewerRole);
 }

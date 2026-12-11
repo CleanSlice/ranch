@@ -526,6 +526,11 @@ export const TemplateDtoSchema = {
       type: "boolean",
       description: "True when the reader created it.",
     },
+    createdByOwner: {
+      type: "boolean",
+      description:
+        "True when the creator holds the Owner role: the installation's own template, shown with no creator mark (RANCH-61).",
+    },
     canManage: {
       type: "boolean",
       description:
@@ -555,6 +560,7 @@ export const TemplateDtoSchema = {
     "audience",
     "createdBy",
     "createdByMe",
+    "createdByOwner",
     "canManage",
     "createdAt",
     "updatedAt",

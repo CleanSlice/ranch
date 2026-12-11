@@ -58,6 +58,7 @@ export class TemplateMapper {
         : 'private',
       createdBy: 'createdBy' in o ? this.toCreator(o.createdBy) : undefined,
       createdByMe: 'createdByMe' in o ? o.createdByMe === true : undefined,
+      createdByOwner: o.createdByOwner === true,
       // An older API build sends none: every operator could change it.
       canManage: 'canManage' in o ? o.canManage === true : true,
       createdAt: str(o.createdAt),

@@ -78,6 +78,12 @@ export class TemplateDto {
 
   @ApiProperty({
     description:
+      "True when the creator holds the Owner role: the installation's own template, shown with no creator mark (RANCH-61).",
+  })
+  createdByOwner: boolean;
+
+  @ApiProperty({
+    description:
       'True when the reader may change it: its creator or the Owner (RANCH-61).',
   })
   canManage: boolean;

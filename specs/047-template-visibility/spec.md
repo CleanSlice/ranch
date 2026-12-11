@@ -61,6 +61,10 @@ created or installed it.
 - Q: When a template is taken away from Users while some of them have agents
   built from it, what happens to those agents? → A: They stay. On saving, the
   Administrator is warned, with a button to deny those agents.
+- Q: Does a template the Owner created carry the Owner's mark for
+  Administrators? → A: No. A template the Owner created carries no creator
+  mark for anybody: it is the installation's own. Administrators' templates
+  are marked as agents are.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -210,7 +214,7 @@ templates have no mark. The All / Mine filter is not offered.
 2. **Given** a template the Owner created, **When** the Owner looks at it,
    **Then** it has no creator mark.
 3. **Given** a template the Owner created, **When** an Administrator looks at it,
-   **Then** it carries the Owner's mark, as any other creator's would.
+   **Then** it carries no creator mark either: it is the installation's own.
 4. **Given** any template, **When** the Owner changes its audience, **Then** it
    takes effect, with the same warning as in Story 3, and the creator stays
    the creator.
@@ -267,8 +271,8 @@ templates have no mark. The All / Mine filter is not offered.
   and their access unchanged.
 - **FR-010**: Each template MUST carry the creator mark already used for agents:
   the viewer's own, someone else's by name, or none when the creator is not
-  recorded or removed. A template the Owner created MUST carry no mark when the
-  Owner views it.
+  recorded or removed. A template the Owner created MUST carry no mark for
+  anybody.
 - **FR-011**: The list MUST offer All / Mine with counts to an Administrator who
   has at least one template of their own, and MUST NOT offer it to the Owner.
 - **FR-012**: A template's page and its list row MUST state its audience.

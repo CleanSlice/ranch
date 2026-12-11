@@ -1,5 +1,6 @@
 import { describe, expect, test as it } from 'bun:test';
 import {
+  templateMark,
   lowersFromUsers,
   notYoursText,
   TEMPLATE_AUDIENCE_ORDER,
@@ -34,5 +35,13 @@ describe('template audience words (RANCH-61)', () => {
       'Only Anna or the Owner can change this template.',
     );
     expect(notYoursText({ createdBy: null })).toBe('Only the Owner can change this template.');
+  });
+
+  it('marks no template the Owner created, for anybody', () => {
+    const anna = { name: 'Anna Kovacs', email: null };
+    expect(templateMark({ createdByOwner: true, createdBy: anna }, 'Admin')).toBe(null);
+    expect(templateMark({ createdByOwner: true, createdByMe: true }, 'Owner')).toBe(null);
+    expect(templateMark({ createdBy: anna }, 'Admin')?.kind).toBe('other');
+    expect(templateMark({ createdByMe: true }, 'Admin')?.kind).toBe('mine');
   });
 });

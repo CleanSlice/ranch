@@ -54,6 +54,7 @@ function world() {
     ['t-anna-private', tpl('t-anna-private', 'private', 'anna')],
     ['t-anna-users', tpl('t-anna-users', 'users', 'anna')],
     ['t-old', tpl('t-old', 'admins', null)],
+    ['t-olga', tpl('t-olga', 'admins', 'olga')],
   ]);
   const gateway = {
     findAll: () => Promise.resolve([...templates.values()]),
@@ -79,6 +80,12 @@ function world() {
               name: 'Boris',
               email: 'b@example.test',
               role: UserRoleTypes.Admin,
+            },
+            olga: {
+              id: 'olga',
+              name: 'Olga',
+              email: 'o@example.test',
+              role: UserRoleTypes.Owner,
             },
             ursula: {
               id: 'ursula',
@@ -122,11 +129,13 @@ describe('TemplateVisibilityService (RANCH-61)', () => {
     expect((await visibility.listFor(boris)).map((t) => t.id).sort()).toEqual([
       't-anna-users',
       't-old',
+      't-olga',
     ]);
     expect((await visibility.listFor(anna)).map((t) => t.id).sort()).toEqual([
       't-anna-private',
       't-anna-users',
       't-old',
+      't-olga',
     ]);
   });
 
@@ -166,7 +175,20 @@ describe('TemplateVisibilityService (RANCH-61)', () => {
     });
     const [old] = await visibility.present(anna, [templates.get('t-old')!]);
     expect(old.createdBy).toBe(null);
+    expect(old.createdByOwner).toBe(false);
     expect(old.canManage).toBe(false);
+  });
+});
+
+describe('the installation’s own templates (RANCH-61)', () => {
+  it('says a template the Owner created is the Owner’s, for every reader', async () => {
+    const { visibility, templates } = world();
+    for (const reader of [anna, boris]) {
+      const [view] = await visibility.present(reader, [
+        templates.get('t-olga')!,
+      ]);
+      expect(view.createdByOwner).toBe(true);
+    }
   });
 });
 

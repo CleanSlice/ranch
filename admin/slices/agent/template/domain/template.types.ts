@@ -44,6 +44,8 @@ export interface ITemplateData {
   createdBy?: ITemplateCreator | null;
   /** The reader created it. */
   createdByMe?: boolean;
+  /** Its creator is the Owner: the installation's own, with no mark. */
+  createdByOwner?: boolean;
   /** The reader may change it: its creator or the Owner. */
   canManage: boolean;
   version?: string;

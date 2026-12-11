@@ -16,8 +16,7 @@ import TemplateTile from '../Tile.vue';
 import TemplateItemOverview from './Overview.vue';
 import TemplateItemUnsavedBar from './UnsavedBar.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
-import { ownerMark } from '#agent/utils/agentOwnership';
-import { notYoursText, templateCreatorText } from '#template/utils/templateAudience';
+import { notYoursText, templateCreatorText, templateMark } from '#template/utils/templateAudience';
 import {
   TemplateAudienceHasUserAgents,
   type ITemplateUserAgent,
@@ -119,7 +118,7 @@ const note = computed(() =>
 // ------------------------------------------------------------------ who sees it
 
 const auth = useAuthStore();
-const mark = computed(() => (template.value ? ownerMark(template.value, auth.user?.role) : null));
+const mark = computed(() => (template.value ? templateMark(template.value, auth.user?.role) : null));
 const creatorLine = computed(() => (template.value ? templateCreatorText(template.value) : ''));
 const savingAudience = ref(false);
 const audienceError = ref<string | null>(null);

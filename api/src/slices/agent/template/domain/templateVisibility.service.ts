@@ -24,6 +24,11 @@ export interface ITemplateCreator {
 export interface ITemplateCallerFacts {
   createdBy: ITemplateCreator | null;
   createdByMe: boolean;
+  /**
+   * The creator holds the Owner role (RANCH-61): the installation's own
+   * template, which carries no creator mark for anybody.
+   */
+  createdByOwner: boolean;
   canManage: boolean;
 }
 
@@ -102,15 +107,15 @@ export class TemplateVisibilityService {
       ),
     ];
     const creators = new Map<string, ITemplateCreator>();
+    const owners = new Set<string>();
     await Promise.all(
       ids.map(async (id) => {
-        const user = names
-          ? await this.users.findById(id).catch(() => null)
-          : null;
+        const user = await this.users.findById(id).catch(() => null);
+        if (user?.role === UserRoleTypes.Owner) owners.add(id);
         creators.set(id, {
           id,
-          name: user?.name ?? null,
-          email: user?.email ?? null,
+          name: names ? (user?.name ?? null) : null,
+          email: names ? (user?.email ?? null) : null,
         });
       }),
     );
@@ -118,6 +123,7 @@ export class TemplateVisibilityService {
       ...t,
       createdBy: t.createdById ? (creators.get(t.createdById) ?? null) : null,
       createdByMe: isTemplateCreator(caller, t),
+      createdByOwner: !!t.createdById && owners.has(t.createdById),
       canManage: canManageTemplate(caller, t),
     }));
   }

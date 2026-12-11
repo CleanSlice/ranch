@@ -11,7 +11,7 @@ import { formatDate } from '#common/utils/format';
 import TemplateTile from '../Tile.vue';
 import TemplateListActions from './Actions.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
-import { ownerMark } from '#agent/utils/agentOwnership';
+import { templateMark } from '#template/utils/templateAudience';
 import TemplateAudienceBadge from '../AudienceBadge.vue';
 
 /**
@@ -40,7 +40,7 @@ const tag = computed(() => imageTag(props.template.image));
 
 // Whose it is (RANCH-61): the agents' mark, none for the Owner's own.
 const auth = useAuthStore();
-const mark = computed(() => ownerMark(props.template, auth.user?.role));
+const mark = computed(() => templateMark(props.template, auth.user?.role));
 </script>
 
 <template>

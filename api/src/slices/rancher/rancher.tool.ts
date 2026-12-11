@@ -39,6 +39,7 @@ import { IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
+import { agentResourceProblems } from '#/agent/pod/domain';
 import {
   templateForTool,
   templatesForTool,
@@ -707,7 +708,10 @@ export class RancherTool {
       defaultConfig: z.record(z.unknown()).optional(),
       defaultResources: z
         .object({ cpu: z.string(), memory: z.string() })
-        .optional(),
+        .optional()
+        .describe(
+          'CPU and memory as Kubernetes quantities, at least 100m and 512Mi; an agent that uses the browser needs about 2Gi',
+        ),
       paddockConfig: z.record(z.unknown()).optional(),
       llmCredentialId: z
         .string()
@@ -747,6 +751,13 @@ export class RancherTool {
       template.name,
     );
     if (builtFrom) return builtFrom;
+    // A pod set below the request floor would never start (RANCH-67).
+    const resourceProblems = patch.defaultResources
+      ? agentResourceProblems(patch.defaultResources)
+      : [];
+    if (resourceProblems.length > 0) {
+      return ok({ error: resourceProblems.join(' ') });
+    }
     const modelRefusal = await templateModelRefusal(
       this.llms,
       patch.llmCredentialId,

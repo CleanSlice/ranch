@@ -9,6 +9,7 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { SetAgentLimitsDto } from '#/agent/limit/dtos';
+import { IsAgentResources } from './agentResources.validator';
 
 class AgentResourcesDto {
   @ApiProperty({ example: '500m' })
@@ -39,10 +40,14 @@ export class CreateAgentDto {
   @IsObject()
   config?: Record<string, unknown>;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      'The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.',
+  })
   @IsOptional()
   @ValidateNested()
   @Type(() => AgentResourcesDto)
+  @IsAgentResources()
   resources?: AgentResourcesDto;
 
   @ApiPropertyOptional({

@@ -15,6 +15,7 @@ import {
 import { Observable, Subject } from 'rxjs';
 import { IPodGateway } from '../domain/pod.gateway';
 import { formatKubeError } from '../domain/kubeError';
+import { parseCpuToMilli, parseMemoryToBytes } from '../domain/quantity';
 import { IInfraConfigGateway } from '#/setting/domain';
 import {
   AGENT_SLOT_CPU_MILLI,
@@ -540,51 +541,4 @@ function effectivePodRequests(pod: V1Pod): {
     );
   }
   return { cpuMilli, memBytes };
-}
-
-// Kubernetes resource quantity parsers — handles the forms the agent manifest
-// and the metrics API emit. Not a full spec implementation; just enough for
-// CPU (cores/m/n/u) and memory (decimal + binary suffixes).
-function parseCpuToMilli(value: string | undefined): number | null {
-  if (!value) return null;
-  const match = /^(\d+(?:\.\d+)?)([a-zA-Z]*)$/.exec(value);
-  if (!match) return null;
-  const num = parseFloat(match[1]);
-  switch (match[2]) {
-    case '':
-      return Math.round(num * 1000);
-    case 'm':
-      return Math.round(num);
-    case 'u':
-      return Math.round(num / 1000);
-    case 'n':
-      return Math.round(num / 1_000_000);
-    default:
-      return null;
-  }
-}
-
-function parseMemoryToBytes(value: string | undefined): number | null {
-  if (!value) return null;
-  const match = /^(\d+(?:\.\d+)?)([a-zA-Z]*)$/.exec(value);
-  if (!match) return null;
-  const num = parseFloat(match[1]);
-  const SUFFIX: Record<string, number> = {
-    '': 1,
-    K: 1e3,
-    M: 1e6,
-    G: 1e9,
-    T: 1e12,
-    P: 1e15,
-    E: 1e18,
-    Ki: 1024,
-    Mi: 1024 ** 2,
-    Gi: 1024 ** 3,
-    Ti: 1024 ** 4,
-    Pi: 1024 ** 5,
-    Ei: 1024 ** 6,
-  };
-  const mult = SUFFIX[match[2]];
-  if (mult === undefined) return null;
-  return Math.round(num * mult);
 }

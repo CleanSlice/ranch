@@ -1,6 +1,6 @@
 {
   "name": "ranch",
-  "version": "0.3.164",
+  "version": "0.3.165",
   "private": true,
   "license": "Apache-2.0",
   "packageManager": "bun@1.4.4",

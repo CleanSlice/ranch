@@ -30,6 +30,14 @@ const props = defineProps<{
 }>();
 defineEmits<{ 'to-chat': []; 'to-list': []; delete: []; identity: [] }>();
 
+// The template's name, from the templates the person is offered (RANCH-64);
+// null when the offer does not hold it, and the id is shown as before.
+const offerStore = useAgentOfferStore();
+const templateName = computed(() => {
+  const id = props.agent?.templateId;
+  return id ? (offerStore.offer?.templates.find((t) => t.id === id)?.name ?? null) : null;
+});
+
 const SHEET_KEY = 'agent:sheetOpen';
 
 // Folded by default: the chat is what the page is for, and the actions are in
@@ -614,7 +622,12 @@ const failedKey = computed(() => {
       <dl class="agent-sheet__rows text-[12.5px]">
         <div>
           <dt>{{ $t('sheet.template') }}</dt>
-          <dd class="font-mono text-[11.5px]" :title="agent.templateId">
+          <!-- The template's name when the offer knows it (RANCH-72): a
+               User cannot read templates, and saw only the id. -->
+          <dd v-if="templateName" :title="agent.templateId" data-sheet-template-name>
+            {{ templateName }}
+          </dd>
+          <dd v-else class="font-mono text-[11.5px]" :title="agent.templateId">
             {{ agent.templateId }}
           </dd>
         </div>
@@ -811,6 +824,17 @@ html[data-motion='off'] .agent-sheet__turn-flip {
 .agent-sheet__btn:disabled {
   opacity: 0.6;
 }
+/* The actions never get less room than their buttons (RANCH-72): with all
+   of them (restart, stop, pin, Personality, share, delete) they ran over
+   New chat on a 700 to 860 px sheet. Half and half while there is room, so
+   the conversation group stays on the feed's axis (CLEAN-248); the name
+   gives way first, and keeps a minimum before the line wraps instead. */
+.agent-sheet__actions {
+  min-width: max-content;
+}
+.agent-sheet__identity {
+  min-width: 9rem;
+}
 .agent-sheet__tools .agent-sheet__btn {
   width: 32px;
   height: 32px;
@@ -920,6 +944,30 @@ html[data-motion='off'] .agent-sheet__turn-flip {
      the middle of a narrow sheet it would run off the left edge. */
   .agent-sheet__talk {
     position: static;
+  }
+}
+
+/* The whole set of an agent's controls (its creator's, or an operator's)
+   needs about 160 px more than the four the 700 px line was set for
+   (RANCH-72): below 860 px the conversation group gives up its words, as
+   it does below 700 px for everybody. */
+@container (max-width: 860px) {
+  .agent-sheet:has([data-sheet-delete]) .agent-sheet__seg {
+    padding: 0 10px;
+  }
+  .agent-sheet:has([data-sheet-delete]) .agent-sheet__seg-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .agent-sheet:has([data-sheet-delete]) .agent-sheet__newchat :deep(button[aria-haspopup='dialog']) {
+    width: 32px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
   }
 }
 

@@ -1,9 +1,4 @@
 <script setup lang="ts">
-const resourceFields = [
-  { group: 'agent_defaults', name: 'cpu', label: 'CPU', placeholder: '500m' },
-  { group: 'agent_defaults', name: 'memory', label: 'Memory', placeholder: '512Mi' },
-];
-
 // The kill switch for CLEAN-105. Off means an agent asked in the chat to
 // connect a colleague answers that it cannot, and the operator does it here
 // or through the operator agent.
@@ -31,11 +26,6 @@ const isOwner = computed(() => authStore.user?.role === 'Owner');
 <template>
   <div class="flex flex-col gap-8">
     <AgentQuotaRoleCard v-if="isOwner" />
-    <SettingForm
-      title="Default agent resources"
-      description="Applied when a template does not specify its own."
-      :fields="resourceFields"
-    />
     <SettingForm
       title="Agent-to-agent"
       description="What agents may do about their own colleagues."

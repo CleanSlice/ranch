@@ -56,6 +56,8 @@ export class TemplateMapper {
       audience: AUDIENCES.includes(o.audience as TemplateAudienceTypes)
         ? (o.audience as TemplateAudienceTypes)
         : 'private',
+      // An older API build sends none: the creation picks the model.
+      llmCredentialId: typeof o.llmCredentialId === 'string' ? o.llmCredentialId : null,
       createdBy: 'createdBy' in o ? this.toCreator(o.createdBy) : undefined,
       createdByMe: 'createdByMe' in o ? o.createdByMe === true : undefined,
       createdByOwner: o.createdByOwner === true,
@@ -94,6 +96,7 @@ export class TemplateMapper {
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
       audience: input.audience,
+      llmCredentialId: input.llmCredentialId,
     };
   }
 
@@ -123,6 +126,7 @@ export class TemplateMapper {
       defaultConfig: input.defaultConfig,
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
+      llmCredentialId: input.llmCredentialId,
     };
   }
 

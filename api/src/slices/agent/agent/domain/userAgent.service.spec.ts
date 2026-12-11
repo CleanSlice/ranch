@@ -2,7 +2,11 @@ import { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
 import { canSeeTemplate } from '#/agent/template/domain/templateVisibility';
 import type { ICreateAgentData, IAgentData } from './agent.types';
-import { UserAgentService, pickModel } from './userAgent.service';
+import {
+  UserAgentService,
+  pickModel,
+  pickTemplateModel,
+} from './userAgent.service';
 import { UserAgentError, UserAgentErrorCodes } from './userAgent.types';
 
 const ulla = { userId: 'ulla', role: UserRoleTypes.User };
@@ -38,9 +42,16 @@ function template(
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 
-function world(opts: { quota?: number; free?: number | null } = {}) {
+function world(
+  opts: {
+    quota?: number;
+    free?: number | null;
+    /** The model the offered template names (RANCH-64). */
+    templateLlm?: string | null;
+  } = {},
+) {
   const templates = [
-    template('t-offered'),
+    template('t-offered', { llmCredentialId: opts.templateLlm ?? null }),
     template('t-hidden', { audience: 'private', createdById: 'other' }),
   ];
   const offered = new Set(['t-offered']);
@@ -112,6 +123,18 @@ function world(opts: { quota?: number; free?: number | null } = {}) {
           status: 'active',
           supportsChat: true,
           createdAt: new Date(2),
+        },
+        {
+          id: 'llm-template',
+          status: 'active',
+          supportsChat: true,
+          createdAt: new Date(3),
+        },
+        {
+          id: 'llm-failing',
+          status: 'error',
+          supportsChat: true,
+          createdAt: new Date(1),
         },
       ]),
   };
@@ -275,6 +298,25 @@ describe('UserAgentService.create (RANCH-64)', () => {
     ).toBe(UserAgentErrorCodes.NoRoom);
   });
 
+  it('the agent runs on the model the template names when it is active and can chat', async () => {
+    const w = world({ templateLlm: 'llm-template' });
+    await w.service.create(ulla, { templateId: 't-offered', name: 'Mine' });
+    expect(w.created[0].llmCredentialId).toBe('llm-template');
+  });
+
+  it('a template model that is not active, or gone, falls back to the Rancher’s', async () => {
+    const failing = world({ templateLlm: 'llm-failing' });
+    await failing.service.create(ulla, {
+      templateId: 't-offered',
+      name: 'Mine',
+    });
+    expect(failing.created[0].llmCredentialId).toBe('llm-rancher');
+
+    const gone = world({ templateLlm: 'llm-deleted' });
+    await gone.service.create(ulla, { templateId: 't-offered', name: 'Mine' });
+    expect(gone.created[0].llmCredentialId).toBe('llm-rancher');
+  });
+
   it('refuses an empty name or one longer than 64', async () => {
     const w = world();
     expect(
@@ -374,5 +416,32 @@ describe('pickModel', () => {
     );
     expect(pickModel([c('e', 1, 'active', false)], null)).toBeNull();
     expect(pickModel([], null)).toBeNull();
+  });
+});
+
+describe('pickTemplateModel (RANCH-64)', () => {
+  const c = (
+    id: string,
+    at: number,
+    status = 'active',
+    supportsChat = true,
+  ) => ({
+    id,
+    status,
+    supportsChat,
+    createdAt: new Date(at),
+  });
+
+  it('the template’s when usable, else what pickModel picks', () => {
+    const all = [c('a', 1), c('r', 2), c('t', 3)];
+    expect(pickTemplateModel(all, 't', 'r')).toBe('t');
+    expect(pickTemplateModel(all, null, 'r')).toBe('r');
+    expect(pickTemplateModel(all, 'missing', 'r')).toBe('r');
+    expect(pickTemplateModel([c('a', 1), c('t', 3, 'error')], 't', null)).toBe(
+      'a',
+    );
+    expect(
+      pickTemplateModel([c('a', 1), c('t', 3, 'active', false)], 't', null),
+    ).toBe('a');
   });
 });

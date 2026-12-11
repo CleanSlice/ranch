@@ -34,6 +34,8 @@ export interface ITemplateData {
   /** Bare user id of whoever created or installed it; null when unknown. */
   createdById: string | null;
   audience: TemplateAudienceTypes;
+  /** The model its agents run on (RANCH-64); null leaves it to the creation. */
+  llmCredentialId: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -54,6 +56,8 @@ export interface ICreateTemplateData {
   createdById?: string | null;
   /** Default 'private'. */
   audience?: TemplateAudienceTypes;
+  /** The model its agents run on (RANCH-64). */
+  llmCredentialId?: string | null;
 }
 
 export interface IUpdateTemplateData {
@@ -68,4 +72,6 @@ export interface IUpdateTemplateData {
   sourceType?: string | null;
   manifestJson?: Record<string, unknown> | null;
   version?: string | null;
+  /** null clears it: the creation picks the model again (RANCH-64). */
+  llmCredentialId?: string | null;
 }

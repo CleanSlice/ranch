@@ -170,7 +170,7 @@ export class UserAgentService {
     const agent = await this.deploy.createAgent({
       name,
       templateId: template.id,
-      llmCredentialId: await this.modelFor(),
+      llmCredentialId: await this.modelFor(template),
       config: { ...(template.defaultConfig ?? {}) },
       resources: { ...template.defaultResources },
       knowledgeIds: [...(template.defaultKnowledgeIds ?? [])],
@@ -212,17 +212,29 @@ export class UserAgentService {
   }
 
   /**
-   * A template carries no model credential, so the agent gets the one an
-   * operator's New agent form starts on (RANCH-31, admin `defaultLlm`): the
-   * Rancher's when it is active and can chat, otherwise the earliest such
-   * credential. None connected: none, as the form would.
+   * The template's model when it names one that is active and can chat
+   * (RANCH-64, "model from the template"). Otherwise the one an operator's
+   * New agent form starts on (RANCH-31, admin `defaultLlm`): the Rancher's
+   * when it is active and can chat, else the earliest such credential. None
+   * connected: none, as the form would.
    */
-  private async modelFor(): Promise<string | null> {
+  private async modelFor(template: ITemplateData): Promise<string | null> {
     const [credentials, rancher] = await Promise.all([
       this.llms.findAll(),
       this.agents.findAdmin(),
     ]);
-    return pickModel(credentials, rancher?.llmCredentialId ?? null);
+    const wanted = template.llmCredentialId ?? null;
+    const picked = pickTemplateModel(
+      credentials,
+      wanted,
+      rancher?.llmCredentialId ?? null,
+    );
+    if (wanted && picked !== wanted) {
+      this.logger.warn(
+        `Template ${template.id} names model ${wanted}, which is not active or cannot chat; the agent gets ${picked ?? 'none'}`,
+      );
+    }
+    return picked;
   }
 
   private serialized<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -262,6 +274,31 @@ function toOfferTemplate(t: ITemplateData): IAgentOfferTemplate {
     mcpServers: t.mcpServerIds?.length ?? 0,
     knowledgeBases: t.defaultKnowledgeIds?.length ?? 0,
   };
+}
+
+/**
+ * The template's credential when it is active and can chat; otherwise
+ * `pickModel`'s choice. A template's model is checked when it is saved, but
+ * a credential can stop working afterwards, and an agent that cannot answer
+ * is worse than one on another model.
+ */
+export function pickTemplateModel(
+  credentials: Pick<
+    ILlmCredentialData,
+    'id' | 'status' | 'supportsChat' | 'createdAt'
+  >[],
+  templateLlmId: string | null,
+  rancherLlmId: string | null,
+): string | null {
+  if (
+    templateLlmId &&
+    credentials.some(
+      (c) => c.id === templateLlmId && c.status === 'active' && c.supportsChat,
+    )
+  ) {
+    return templateLlmId;
+  }
+  return pickModel(credentials, rancherLlmId);
 }
 
 export function pickModel(

@@ -5,6 +5,7 @@ import { TONE } from '#agent/composables/useAgentRailEntries';
 import type { IMcpServerData } from '#mcpServer/domain';
 import type { ISkillData } from '#skill/domain';
 import type { ITemplateData } from '#template/domain';
+import type { ILlmCredentialData } from '#llm/domain';
 import {
   AGENT_REFERENCE_CPU_MILLI,
   AGENT_REFERENCE_MEMORY_MI,
@@ -25,6 +26,11 @@ const props = defineProps<{
   agents: IAgentData[];
   skills: ISkillData[];
   mcps: IMcpServerData[];
+  /**
+   * The credential `template.llmCredentialId` names (RANCH-64): undefined
+   * while the list loads, null when it names none or one that is gone.
+   */
+  llm?: ILlmCredentialData | null;
   /** Shown to look at (CLEAN-271): the links open the tabs to read. */
   readOnly?: boolean;
 }>();
@@ -44,6 +50,24 @@ const memory = computed(() => {
   return {
     ...memoryStat(mem),
     share: resourceShare(memoryMi(mem), AGENT_REFERENCE_MEMORY_MI),
+  };
+});
+
+// What the Model row says (RANCH-64).
+const model = computed<{ text: string; note: string | null; mono: boolean }>(() => {
+  const id = props.template.llmCredentialId;
+  if (!id) {
+    return { text: 'Picked when an agent is created', note: "The Rancher's model, or the earliest active one", mono: false };
+  }
+  if (props.llm === undefined) return { text: '…', note: null, mono: false };
+  if (props.llm === null) {
+    return { text: id, note: 'Credential not found: agents get another model', mono: true };
+  }
+  const l = props.llm;
+  return {
+    text: `${l.provider} · ${l.model}${l.label ? ` (${l.label})` : ''}`,
+    note: l.status === 'active' ? null : `Status ${l.status}: agents get another model until it is active`,
+    mono: false,
   };
 });
 
@@ -105,6 +129,13 @@ onBeforeUnmount(() => {
             <div class="h-[5px] overflow-hidden rounded-full bg-muted">
               <div class="h-full rounded-full bg-primary" :style="{ width: `${memory.share}%` }" />
             </div>
+          </div>
+        </div>
+        <div class="flex items-start gap-3 rounded-[10px] border p-3.5" data-template-model>
+          <div class="text-[12.5px] text-muted-foreground">Model</div>
+          <div class="ml-auto flex min-w-0 flex-col items-end gap-0.5 text-right">
+            <span class="truncate text-[13px]" :class="model.mono ? 'font-mono text-[12.5px]' : 'font-medium'">{{ model.text }}</span>
+            <span v-if="model.note" class="text-xs text-muted-foreground/70">{{ model.note }}</span>
           </div>
         </div>
         <div class="text-xs text-muted-foreground/70">

@@ -530,6 +530,8 @@ const controllers = () => {
         findById: () => Promise.resolve(null),
       } as never),
       {} as never,
+      // No call here names a model, so the credential check never runs.
+      {} as never,
     ),
     templateFiles: new TemplateFileController(
       world.templates,

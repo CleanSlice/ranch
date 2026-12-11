@@ -103,6 +103,9 @@ export class TemplateGateway extends ITemplateGateway {
               : (data.manifestJson as unknown as Prisma.InputJsonValue),
         }),
         ...(data.version !== undefined && { version: data.version }),
+        ...(data.llmCredentialId !== undefined && {
+          llmCredentialId: data.llmCredentialId,
+        }),
       },
       include: {
         skills: { select: { id: true } },

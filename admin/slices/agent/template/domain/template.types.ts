@@ -40,6 +40,8 @@ export interface ITemplateData {
   assistantDependency: boolean;
   /** Who sees it (RANCH-61). */
   audience: TemplateAudienceTypes;
+  /** The LLM credential its agents run on; null when each creation picks one (RANCH-64). */
+  llmCredentialId: string | null;
   /** Null when no creator is recorded; undefined from an older API build. */
   createdBy?: ITemplateCreator | null;
   /** The reader created it. */
@@ -62,6 +64,8 @@ export interface ICreateTemplateData {
   defaultKnowledgeIds?: string[];
   /** Default private (RANCH-61). */
   audience?: TemplateAudienceTypes;
+  /** Null: each creation picks one (RANCH-64). */
+  llmCredentialId?: string | null;
 }
 
 export interface IUpdateTemplateData {
@@ -71,6 +75,8 @@ export interface IUpdateTemplateData {
   defaultConfig?: Record<string, unknown>;
   defaultResources?: ITemplateResources;
   defaultKnowledgeIds?: string[];
+  /** Null clears it: each creation picks one again (RANCH-64). */
+  llmCredentialId?: string | null;
 }
 
 /** Result of restarting every agent that uses a template. */

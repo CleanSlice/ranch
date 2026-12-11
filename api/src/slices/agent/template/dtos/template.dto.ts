@@ -66,6 +66,14 @@ export class TemplateDto {
   audience: 'private' | 'admins' | 'users';
 
   @ApiProperty({
+    type: String,
+    nullable: true,
+    description:
+      'The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.',
+  })
+  llmCredentialId: string | null;
+
+  @ApiProperty({
     type: TemplateCreatorDto,
     nullable: true,
     description:

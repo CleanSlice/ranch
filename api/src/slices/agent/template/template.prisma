@@ -3,6 +3,7 @@ import { Skill } from "../../skill/skill"
 import { McpServer } from "../../mcpServer/mcpServer"
 import { PaddockScenario } from "../../paddock/scenario/scenario"
 import { UserTemplateEntry } from "../../user/templateAccess/templateAccess"
+import { LlmCredential } from "../../llm/llm"
 
 model Template {
   id                  String            @id @default(uuid())
@@ -34,6 +35,12 @@ model Template {
   // templates start private; the migration made every older one 'admins',
   // so nobody lost a template and no User gained one.
   audience            String            @default("private")
+  // The model an agent created from it runs on (RANCH-64): a person who
+  // creates their own agent names a template and nothing more. Null, and
+  // a credential that is gone, inactive or cannot chat, leave the choice to
+  // the creation (the Rancher's model, else the earliest usable one).
+  llmCredentialId     String?
+  llmCredential       LlmCredential?    @relation(fields: [llmCredentialId], references: [id], onDelete: SetNull)
   agents              Agent[]
   skills              Skill[]
   mcpServers          McpServer[]

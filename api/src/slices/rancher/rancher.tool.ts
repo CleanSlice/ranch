@@ -43,7 +43,10 @@ import {
   templateForTool,
   templatesForTool,
 } from '#/agent/template/templateToolAccess';
-import { ITemplateGateway } from '#/agent/template/domain';
+import {
+  ITemplateGateway,
+  templateModelRefusal,
+} from '#/agent/template/domain';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { ILlmGateway, llmAsRead } from '#/llm/domain';
 import { ISkillGateway, SKILL_GROUPS, type SkillGroup } from '#/skill/domain';
@@ -692,7 +695,9 @@ export class RancherTool {
     description:
       'Update template fields in place. Pass only the fields you want to change. ' +
       'Useful for editing defaultConfig, paddockConfig (passThreshold, scenarios, ' +
-      'maxIterations, etc.), name, description, image, or defaultResources. ' +
+      'maxIterations, etc.), name, description, image, defaultResources, or ' +
+      'llmCredentialId (the model agents created from it run on; null lets ' +
+      'each creation pick one). ' +
       BUILT_FROM_NOTE,
     parameters: z.object({
       id: z.string(),
@@ -704,6 +709,11 @@ export class RancherTool {
         .object({ cpu: z.string(), memory: z.string() })
         .optional(),
       paddockConfig: z.record(z.unknown()).optional(),
+      llmCredentialId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('LLM credential id — pick from list_llms; null clears it'),
     }),
   })
   async updateTemplate(
@@ -718,6 +728,7 @@ export class RancherTool {
       defaultConfig?: Record<string, unknown>;
       defaultResources?: { cpu: string; memory: string };
       paddockConfig?: Record<string, unknown>;
+      llmCredentialId?: string | null;
     },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },
@@ -736,6 +747,11 @@ export class RancherTool {
       template.name,
     );
     if (builtFrom) return builtFrom;
+    const modelRefusal = await templateModelRefusal(
+      this.llms,
+      patch.llmCredentialId,
+    );
+    if (modelRefusal) return ok({ error: modelRefusal });
     const updated = await this.templates.update(id, patch);
     return ok(updated);
   }

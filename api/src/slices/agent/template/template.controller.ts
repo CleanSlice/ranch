@@ -7,6 +7,7 @@ import {
   Body,
   Param,
   Req,
+  BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
@@ -14,6 +15,7 @@ import {
   ApiTags,
   ApiOperation,
   ApiOkResponse,
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiNotFoundResponse,
@@ -22,10 +24,12 @@ import type { Request } from 'express';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { accessCallerOf } from '#/user/agentAccess/guards/agentAccess.guard';
+import { ILlmGateway } from '#/llm/domain/llm.gateway';
 import {
   ITemplateGateway,
   ITemplateData,
   TemplateVisibilityService,
+  templateModelRefusal,
 } from './domain';
 import {
   TemplateAudienceError,
@@ -66,6 +70,7 @@ export class TemplateController {
     private build: AssistantBuildService,
     private visibility: TemplateVisibilityService,
     private audience: TemplateAudienceService,
+    private llms: ILlmGateway,
   ) {}
 
   @Get()
@@ -96,7 +101,12 @@ export class TemplateController {
       'Create a new agent template. The caller is its creator; `audience` defaults to private (RANCH-61).',
   })
   @ApiOkResponse({ type: TemplateDto })
+  @ApiBadRequestResponse({
+    description:
+      '`llmCredentialId` names no credential, or one that cannot chat.',
+  })
   async create(@Body() dto: CreateTemplateDto, @Req() req?: Request) {
+    await this.checkModel(dto.llmCredentialId);
     const template = await this.templateGateway.create({
       ...dto,
       createdById: creatorOf(req),
@@ -112,11 +122,17 @@ export class TemplateController {
     summary:
       'Update a template. Its creator or the Owner only (RANCH-61). A template the Ranch assistant is built from is the Owner’s to change: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271); so are its skills, MCP servers, tools, files and its deletion.',
   })
+  @ApiOkResponse({ type: TemplateDto })
+  @ApiBadRequestResponse({
+    description:
+      '`llmCredentialId` names no credential, or one that cannot chat.',
+  })
   async update(
     @Param('id') id: string,
     @Body() dto: UpdateTemplateDto,
     @Req() req?: Request,
   ) {
+    await this.checkModel(dto.llmCredentialId);
     return this.show(req, await this.templateGateway.update(id, dto));
   }
 
@@ -230,6 +246,12 @@ export class TemplateController {
     }
     await this.templateGateway.delete(id);
     return { id };
+  }
+
+  /** 400 for a model a template cannot carry (RANCH-64). */
+  private async checkModel(id: string | null | undefined): Promise<void> {
+    const refusal = await templateModelRefusal(this.llms, id);
+    if (refusal) throw new BadRequestException(refusal);
   }
 
   /** The guard has proved it exists and is visible; a race may still remove it. */

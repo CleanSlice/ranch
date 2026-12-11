@@ -46,6 +46,7 @@ const skillStore = useSkillStore();
 const mcpServerStore = useMcpServerStore();
 const knowledgeStore = useKnowledgeStore();
 const rancherStore = useRancherStore();
+const llmStore = useLlmStore();
 const templateFileStore = useTemplateFileStore();
 const paddockScenarioStore = usePaddockScenarioStore();
 const confirmStore = useConfirmStore();
@@ -75,6 +76,10 @@ useAsyncData('admin-templates-agents', () => agentStore.fetchAll(), { lazy: true
 useAsyncData('admin-template-skills-list', () => skillStore.fetchAll(), { lazy: true });
 useAsyncData('admin-template-mcps-list', () => mcpServerStore.fetchAll(), { lazy: true });
 useAsyncData('admin-template-rancher-status', () => rancherStore.fetchStatus(), { lazy: true });
+// The template's model, named on the Overview (RANCH-64).
+const { status: llmsStatus } = useAsyncData('admin-template-llms', () => llmStore.fetchAll(), {
+  lazy: true,
+});
 const { status: filesStatus } = useAsyncData(
   `admin-template-files-count-${props.id}`,
   () => templateFileStore.fetchList(props.id),
@@ -265,6 +270,14 @@ const tabs = computed<{ id: TabId; label: string; count: number | null | undefin
 const attachedSkills = computed(() => {
   const ids = new Set(template.value?.skillIds ?? []);
   return skillStore.items.filter((s) => ids.has(s.id));
+});
+// Undefined while the credentials load; null when the template names none
+// or one that is gone.
+const templateLlm = computed(() => {
+  const id = template.value?.llmCredentialId;
+  if (!id) return null;
+  if (llmsStatus.value !== 'success') return undefined;
+  return llmStore.items.find((l) => l.id === id) ?? null;
 });
 const attachedMcps = computed(() => {
   const ids = new Set(template.value?.mcpServerIds ?? []);
@@ -552,6 +565,7 @@ async function onRemove() {
         :agents="templateAgents"
         :skills="attachedSkills"
         :mcps="attachedMcps"
+        :llm="templateLlm"
         :read-only="locked"
         @manage-skills="selectTab('skills')"
         @manage-mcps="selectTab('mcp')"

@@ -512,6 +512,12 @@ export const TemplateDtoSchema = {
       enum: ["private", "admins", "users"],
       description: "Who sees the template (RANCH-61).",
     },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.",
+    },
     createdBy: {
       nullable: true,
       description:
@@ -558,6 +564,7 @@ export const TemplateDtoSchema = {
     "mcpServerIds",
     "assistantDependency",
     "audience",
+    "llmCredentialId",
     "createdBy",
     "createdByMe",
     "createdByOwner",
@@ -601,6 +608,12 @@ export const CreateTemplateDtoSchema = {
       description:
         "Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).",
     },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.",
+    },
   },
   required: ["name", "description", "image"],
 } as const;
@@ -632,6 +645,12 @@ export const UpdateTemplateDtoSchema = {
       items: {
         type: "string",
       },
+    },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.",
     },
   },
 } as const;
@@ -5929,6 +5948,112 @@ export const RoleOfferDtoSchema = {
     },
   },
   required: ["quota", "version", "templatesForUsers", "differing"],
+} as const;
+
+export const AgentOfferQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description: "How many agents the account may own",
+    },
+    owned: {
+      type: "number",
+      description: "How many it owns now",
+    },
+  },
+  required: ["quota", "owned"],
+} as const;
+
+export const AgentOfferTemplateDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    description: {
+      type: "string",
+    },
+    cpu: {
+      type: "string",
+      example: "1000m",
+    },
+    memory: {
+      type: "string",
+      example: "2Gi",
+    },
+    skills: {
+      type: "number",
+      description: "How many skills the template brings",
+    },
+    mcpServers: {
+      type: "number",
+      description: "How many tool servers the template brings",
+    },
+    knowledgeBases: {
+      type: "number",
+      description: "How many knowledge bases the template binds",
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "description",
+    "cpu",
+    "memory",
+    "skills",
+    "mcpServers",
+    "knowledgeBases",
+  ],
+} as const;
+
+export const AgentOfferDtoSchema = {
+  type: "object",
+  properties: {
+    canCreate: {
+      type: "boolean",
+    },
+    reason: {
+      type: "string",
+      nullable: true,
+      enum: ["quota_zero", "quota_reached", "no_templates"],
+      description: "Why the form is closed; null when it is open.",
+    },
+    quota: {
+      nullable: true,
+      description: "Null for an Owner or Admin: their agents are not counted.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentOfferQuotaDto",
+        },
+      ],
+    },
+    templates: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentOfferTemplateDto",
+      },
+    },
+  },
+  required: ["canCreate", "reason", "quota", "templates"],
+} as const;
+
+export const CreateMyAgentDtoSchema = {
+  type: "object",
+  properties: {
+    templateId: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      minLength: 1,
+      maxLength: 64,
+    },
+  },
+  required: ["templateId", "name"],
 } as const;
 
 export const AssistantRefDtoSchema = {

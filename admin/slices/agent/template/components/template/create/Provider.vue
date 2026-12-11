@@ -4,6 +4,7 @@ import TemplateAudienceChoice from '../AudienceChoice.vue';
 
 const templateStore = useTemplateStore();
 const knowledgeStore = useKnowledgeStore();
+const llmStore = useLlmStore();
 const submitting = ref(false);
 // Private first (RANCH-61): sharing a template is a choice, not a default.
 const audience = ref<TemplateAudienceTypes>('private');
@@ -18,6 +19,8 @@ const { data: knowledges } = useAsyncData(
 useAsyncData('template-create-knowledge-status', () => knowledgeStore.fetchStatus(), {
   lazy: true,
 });
+// The models the template can name (RANCH-64).
+useAsyncData('template-create-llms', () => llmStore.fetchAll(), { lazy: true });
 
 async function onSubmit(values: ICreateTemplateData): Promise<void> {
   submitting.value = true;
@@ -44,6 +47,7 @@ function onCancel(): void {
 
     <TemplateItemForm
       :knowledges="knowledges ?? []"
+      :llms="llmStore.items"
       :knowledge-service-enabled="knowledgeStore.enabled"
       :submitting="submitting"
       submit-label="Create template"

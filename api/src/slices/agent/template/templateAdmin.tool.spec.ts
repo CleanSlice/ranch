@@ -35,6 +35,7 @@ const templateRow = (
   toolAllowlist: null,
   createdById: null,
   audience: 'admins',
+  llmCredentialId: null,
   createdAt: new Date('2026-09-17T10:00:00.000Z'),
   updatedAt: new Date('2026-09-17T10:00:00.000Z'),
   ...overrides,
@@ -89,6 +90,15 @@ function harness(): Harness {
       .mockResolvedValue([{ id: 'agent-a' }, { id: 'agent-b' }]),
   };
   const deploy = { restartAgent: jest.fn().mockResolvedValue(undefined) };
+  // Two credentials: one that chats, one that only embeds (RANCH-64).
+  const credentials = [
+    { id: 'llm-chat', supportsChat: true },
+    { id: 'llm-embed', supportsChat: false },
+  ];
+  const llms = {
+    findById: (id: string) =>
+      Promise.resolve(credentials.find((c) => c.id === id) ?? null),
+  };
 
   const tool = new TemplateAdminTool(
     templates as unknown as ITemplateGateway,
@@ -97,6 +107,9 @@ function harness(): Harness {
     // The real rule over this spec's agents: `canManage` reads the rows
     // `findByTemplateId` hands back and looks nothing up.
     permissionOver(agents),
+    undefined,
+    undefined,
+    llms as never,
   );
   return { tool, templates, agents, deploy };
 }
@@ -160,6 +173,32 @@ describe('create_template', () => {
     expect(text).toContain('"id": "tpl-new"');
     expect(text).toContain('Sales Template');
     expect(text).toContain('create_agent with templateId=tpl-new');
+  });
+
+  it('takes a model that can chat, and refuses one that is missing or cannot (RANCH-64)', async () => {
+    const { tool, templates } = harness();
+    const base = { name: 'T', description: '', image: 'img' };
+    await tool.createTemplate(
+      { ...base, llmCredentialId: 'llm-chat' },
+      null,
+      operator(),
+    );
+    expect(templates.create).toHaveBeenCalledWith(
+      expect.objectContaining({ llmCredentialId: 'llm-chat' }),
+    );
+    templates.create.mockClear();
+
+    for (const id of ['llm-gone', 'llm-embed']) {
+      const text = textOf(
+        await tool.createTemplate(
+          { ...base, llmCredentialId: id },
+          null,
+          operator(),
+        ),
+      );
+      expect(text).toContain(id);
+    }
+    expect(templates.create).not.toHaveBeenCalled();
   });
 });
 

@@ -52,6 +52,7 @@ import type {
   TemplateControllerFindByIdData,
   TemplateControllerFindByIdResponse,
   TemplateControllerUpdateData,
+  TemplateControllerUpdateResponse,
   TemplateControllerSetAudienceData,
   TemplateControllerSetAudienceResponse,
   TemplateControllerSetSkillsData,
@@ -324,6 +325,10 @@ import type {
   GetRoleOfferResponse,
   SetRoleAgentQuotaData,
   SetRoleAgentQuotaResponse,
+  GetMyAgentOfferData,
+  GetMyAgentOfferResponse,
+  CreateMyAgentData,
+  CreateMyAgentResponse,
   GetAssistantAccessData,
   GetAssistantAccessResponse,
   GetAssistantCatalogData,
@@ -1011,7 +1016,7 @@ export class TemplatesService {
     options: Options<TemplateControllerUpdateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).put<
-      unknown,
+      TemplateControllerUpdateResponse,
       unknown,
       ThrowOnError
     >({
@@ -1846,6 +1851,42 @@ export class AgentsService {
       ThrowOnError
     >({
       url: "/agents/{id}/channels",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Whether the caller can create an agent of their own, and from which templates (RANCH-64). A User gets the templates offered to them (RANCH-62) and their quota; an Owner or Admin gets the templates they see and `quota: null`. `reason` says why the form is closed: quota_zero, quota_reached or no_templates. Template name, description, size and counts only.
+   */
+  public static getMyAgentOffer<ThrowOnError extends boolean = false>(
+    options?: Options<GetMyAgentOfferData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetMyAgentOfferResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/agent-offer",
+      ...options,
+    });
+  }
+
+  /**
+   * Create an agent of the caller’s own from a template and a name (RANCH-64). Everything else comes from the template; the agent is private and the caller is its creator. 404 for a template not offered to the caller (or not visible to an operator), 409 QUOTA_REACHED, NAME_TAKEN (one of the caller’s agents has this name, case-insensitive) or NO_ROOM (the cluster has no free slot), 400 for an empty name or one longer than 64. Owner and Admin are not counted.
+   */
+  public static createMyAgent<ThrowOnError extends boolean = false>(
+    options: Options<CreateMyAgentData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      CreateMyAgentResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/agents",
       ...options,
       headers: {
         "Content-Type": "application/json",

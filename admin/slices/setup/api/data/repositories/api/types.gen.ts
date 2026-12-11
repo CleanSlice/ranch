@@ -218,6 +218,10 @@ export type TemplateDto = {
    */
   audience: "private" | "admins" | "users";
   /**
+   * The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.
+   */
+  llmCredentialId: string | null;
+  /**
    * Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.
    */
   createdBy: TemplateCreatorDto | null;
@@ -255,6 +259,10 @@ export type CreateTemplateDto = {
    * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
    */
   audience?: "private" | "admins" | "users";
+  /**
+   * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
+   */
+  llmCredentialId?: string | null;
 };
 
 export type UpdateTemplateDto = {
@@ -271,6 +279,10 @@ export type UpdateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+  /**
+   * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
+   */
+  llmCredentialId?: string | null;
 };
 
 export type SetTemplateAudienceDto = {
@@ -2737,6 +2749,55 @@ export type RoleOfferDto = {
   differing: Array<RoleOfferUserDto>;
 };
 
+export type AgentOfferQuotaDto = {
+  /**
+   * How many agents the account may own
+   */
+  quota: number;
+  /**
+   * How many it owns now
+   */
+  owned: number;
+};
+
+export type AgentOfferTemplateDto = {
+  id: string;
+  name: string;
+  description: string;
+  cpu: string;
+  memory: string;
+  /**
+   * How many skills the template brings
+   */
+  skills: number;
+  /**
+   * How many tool servers the template brings
+   */
+  mcpServers: number;
+  /**
+   * How many knowledge bases the template binds
+   */
+  knowledgeBases: number;
+};
+
+export type AgentOfferDto = {
+  canCreate: boolean;
+  /**
+   * Why the form is closed; null when it is open.
+   */
+  reason: "quota_zero" | "quota_reached" | "no_templates";
+  /**
+   * Null for an Owner or Admin: their agents are not counted.
+   */
+  quota: AgentOfferQuotaDto | null;
+  templates: Array<AgentOfferTemplateDto>;
+};
+
+export type CreateMyAgentDto = {
+  templateId: string;
+  name: string;
+};
+
 export type AssistantRefDto = {
   id: string;
   name: string;
@@ -5029,6 +5090,13 @@ export type TemplateControllerCreateData = {
   url: "/templates";
 };
 
+export type TemplateControllerCreateErrors = {
+  /**
+   * `llmCredentialId` names no credential, or one that cannot chat.
+   */
+  400: unknown;
+};
+
 export type TemplateControllerCreateResponses = {
   200: TemplateDto;
 };
@@ -5074,9 +5142,19 @@ export type TemplateControllerUpdateData = {
   url: "/templates/{id}";
 };
 
-export type TemplateControllerUpdateResponses = {
-  200: unknown;
+export type TemplateControllerUpdateErrors = {
+  /**
+   * `llmCredentialId` names no credential, or one that cannot chat.
+   */
+  400: unknown;
 };
+
+export type TemplateControllerUpdateResponses = {
+  200: TemplateDto;
+};
+
+export type TemplateControllerUpdateResponse =
+  TemplateControllerUpdateResponses[keyof TemplateControllerUpdateResponses];
 
 export type TemplateControllerSetAudienceData = {
   body: SetTemplateAudienceDto;
@@ -8183,6 +8261,49 @@ export type SetRoleAgentQuotaResponses = {
 
 export type SetRoleAgentQuotaResponse =
   SetRoleAgentQuotaResponses[keyof SetRoleAgentQuotaResponses];
+
+export type GetMyAgentOfferData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/me/agent-offer";
+};
+
+export type GetMyAgentOfferResponses = {
+  200: AgentOfferDto;
+};
+
+export type GetMyAgentOfferResponse =
+  GetMyAgentOfferResponses[keyof GetMyAgentOfferResponses];
+
+export type CreateMyAgentData = {
+  body: CreateMyAgentDto;
+  path?: never;
+  query?: never;
+  url: "/me/agents";
+};
+
+export type CreateMyAgentErrors = {
+  /**
+   * Name empty or longer than 64
+   */
+  400: unknown;
+  /**
+   * Template not found
+   */
+  404: unknown;
+  /**
+   * QUOTA_REACHED, NAME_TAKEN or NO_ROOM
+   */
+  409: unknown;
+};
+
+export type CreateMyAgentResponses = {
+  201: AgentDto;
+};
+
+export type CreateMyAgentResponse =
+  CreateMyAgentResponses[keyof CreateMyAgentResponses];
 
 export type GetAssistantAccessData = {
   body?: never;

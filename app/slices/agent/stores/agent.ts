@@ -1,4 +1,5 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
+import { trackEvent } from '#analytics/composables/useAnalytics';
 import type {
   AgentService,
   IAgentCreateInput,
@@ -248,7 +249,10 @@ export const useAgentStore = defineStore('agent', () => {
 
   async function create(input: IAgentCreateInput) {
     const created = await getService().create(input);
-    if (created) upsert(created);
+    if (created) {
+      upsert(created);
+      trackEvent('agent_created'); // spec 047; a no-op with analytics off
+    }
     // Fire-and-forget: the new agent reserves a slot server-side the moment
     // create returns, so a refetch already sees the counter drop.
     void fetchCapacity();
@@ -273,6 +277,7 @@ export const useAgentStore = defineStore('agent', () => {
     const rollback = patch(id, { pinned });
     try {
       await getService().setPinned(id, pinned);
+      if (pinned) trackEvent('agent_pinned'); // spec 047; unpinning is not counted
       return byId(id) ?? null;
     } catch (err) {
       rollback();

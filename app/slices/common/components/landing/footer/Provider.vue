@@ -4,6 +4,9 @@
 const signedIn = useSignedInView();
 const year = new Date().getFullYear();
 const version = useRuntimeConfig().public.ranchVersion;
+// The way back to the analytics question (RANCH-56); only where it exists.
+const { enabled: analyticsOn } = useAnalytics();
+const consent = useAnalyticsConsent();
 </script>
 
 <template>
@@ -17,6 +20,17 @@ const version = useRuntimeConfig().public.ranchVersion;
         <NuxtLinkLocale to="/agents">{{ $t('nav.agents') }}</NuxtLinkLocale>
         <NuxtLinkLocale to="/templates">{{ $t('nav.templates') }}</NuxtLinkLocale>
         <NuxtLinkLocale v-if="!signedIn" to="/login">{{ $t('auth.sign_in') }}</NuxtLinkLocale>
+        <ClientOnly>
+          <button
+            v-if="analyticsOn"
+            type="button"
+            class="land-footer__link"
+            data-testid="analytics-consent-settings"
+            @click="consent.reopen()"
+          >
+            {{ $t('analytics.consent.settingsLink') }}
+          </button>
+        </ClientOnly>
       </nav>
       <div class="land-footer__meta">
         <span>{{ $t('footer.note', { year }) }}</span>
@@ -53,14 +67,23 @@ const version = useRuntimeConfig().public.ranchVersion;
   display: flex;
   gap: 1.25rem;
 }
-.land-footer__nav a {
+.land-footer__nav a,
+.land-footer__link {
   color: var(--land-text-2);
   text-decoration: none;
   min-height: 2.75rem;
   display: inline-flex;
   align-items: center;
 }
-.land-footer__nav a:hover {
+.land-footer__link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.land-footer__nav a:hover,
+.land-footer__link:hover {
   color: var(--land-text);
 }
 .land-footer__meta {

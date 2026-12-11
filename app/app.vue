@@ -16,4 +16,7 @@ useHead({ htmlAttrs: { lang: locale } });
   <NuxtLayout>
     <NuxtPage />
   </NuxtLayout>
+  <!-- The analytics question (RANCH-56): here once, so every layout has it;
+       renders nothing on an install without analytics. -->
+  <AnalyticsConsentBanner />
 </template>

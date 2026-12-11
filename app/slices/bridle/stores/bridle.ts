@@ -83,6 +83,7 @@ import {
   type IDraftStorage,
 } from '#bridle/utils/composerDraft';
 import type { ITurnFacts, ITurnStepFact } from '#bridle/utils/turnPhase';
+import { trackEvent } from '#analytics/composables/useAnalytics';
 import {
   canTake,
   held as queueHeld,
@@ -2983,6 +2984,7 @@ export const useBridleStore = defineStore('bridle', () => {
       // answer and has done the work; emptying twice could take a message
       // sent in between with it.
       if (epochFor(key) === epoch) applyReset(conv);
+      trackEvent('chat_started'); // spec 047; a no-op with analytics off
     } catch (err) {
       if (generation !== accountGeneration) return;
       const response = (

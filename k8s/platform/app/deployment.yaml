@@ -34,6 +34,22 @@ spec:
                   name: ranch-error-tracking
                   key: APP_SENTRY_DSN
                   optional: true
+            # Product analytics (RANCH-56). Same rule: the destination and the
+            # project's ingest key live in the cluster, never in this file;
+            # without the secret, analytics is off and nothing is loaded.
+            # See docs/operations/analytics.md.
+            - name: NUXT_PUBLIC_ANALYTICS_HOST
+              valueFrom:
+                secretKeyRef:
+                  name: ranch-analytics
+                  key: HOST
+                  optional: true
+            - name: NUXT_PUBLIC_ANALYTICS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ranch-analytics
+                  key: APP_KEY
+                  optional: true
           readinessProbe:
             tcpSocket:
               port: 3000

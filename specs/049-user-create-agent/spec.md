@@ -34,7 +34,7 @@ shows the launch, step by step, until the agent is online.
 | Sample agents on the preview and a client's name as the name placeholder | The User's own agents, and a neutral placeholder | The repository is public; no client names in it |
 | Its own palette and fonts (Geist, Unbounded, DotGothic16) | The app console's theme, components and type | One look across the console |
 | Russian copy | English source, Russian generated (docs/i18n.md) | The app's i18n rule |
-| A new launch screen | The launch steps the app already has (specs/037), on the agent's own page | One launch view, already built and tested |
+| The launch screen: the orbit with the new agent lighting up, "Step N of 5", the steps, the summary, Open chat | The same screen, as drawn, driven by the launch the app already tracks (specs/037: the same five steps, each ticked by a reported fact, never by a timer). It adds what the prototype leaves out: a failed or stalled launch and the way forward from it | The prototype's steps are those of specs/037; one source of launch state, not a second one that could disagree |
 | Room on the cluster not considered | "No room right now" when the cluster is full, decided on submit, no number shown | The app no longer shows cluster slots (specs/048) |
 
 ## Clarifications
@@ -206,8 +206,13 @@ same page, with the templates they can see (specs/047) and no quota.
   message that names no number, and the form MUST keep its input.
 - **FR-009**: The orbit preview MUST place the new agent with the same layout
   rules as the orbit map, among the User's own agents.
-- **FR-010**: After creation, the agent's page MUST show the existing launch
-  steps until the agent is online.
+- **FR-010**: After creation, the agent's page MUST show the launch screen of
+  the prototype (the orbit with the new agent lighting up as it comes online,
+  "Step N of 5", the steps, the summary of template, resources and access,
+  Open chat once ready, Back to agents) until the first launch ends. Its steps
+  and their state MUST come from the launch tracking of specs/037. A failed
+  or stalled launch MUST say so on the same screen, with the way forward
+  specs/037 gives. Later restarts keep the overlay on the chat.
 - **FR-011**: The orbit map and the preview MUST drift gently and MUST stand
   still under reduced motion; nodes MUST stay clickable where drawn.
 - **FR-012**: The preview's centre MUST be the logo the orbit map's hub uses.
@@ -244,7 +249,9 @@ same page, with the templates they can see (specs/047) and no quota.
   today does not change.
 - "No room right now" is decided by the deploy step that already refuses when
   the cluster is full; no number reaches the app.
-- The launch view is the one built for specs/037; this spec adds no new
-  launch steps.
+- The launch screen reuses the launch tracking of specs/037 and adds no new
+  steps; only its look is new, and only for an agent's first launch.
+- The page may be closed during the launch: the launch goes on, and the agent
+  lights up on the orbit map when it is online.
 - Users cannot delete their own agents in this feature; that, and a page to
   manage them, come later.

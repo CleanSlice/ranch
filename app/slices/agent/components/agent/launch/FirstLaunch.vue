@@ -96,7 +96,7 @@ async function onRestart() {
         />
       </div>
 
-      <div class="flex min-w-0 flex-col gap-5">
+      <div class="agent-first-launch__side flex min-w-0 flex-col gap-5">
         <div class="flex flex-col gap-2">
           <p
             v-if="stepOf"
@@ -216,3 +216,26 @@ async function onRestart() {
     </div>
   </section>
 </template>
+
+<style scoped>
+/* RANCH-70: the orbit arrives from the create page already in place; the
+   steps come in beside it. Nothing moves for a person who asked for less. */
+.agent-first-launch__side {
+  animation: first-launch-side-in 450ms cubic-bezier(0.22, 0.7, 0.2, 1) both;
+}
+@keyframes first-launch-side-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-first-launch__side {
+    animation: none;
+  }
+}
+</style>

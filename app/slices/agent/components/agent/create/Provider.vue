@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CreateMineRefused } from '#agent/domain';
 import { AGENT_NAME_MAX, createMissingKey } from '#agent/utils/agentCreate';
+import { launchOrbitBox } from '#agent/utils/launchOrbitBox';
 
 /**
  * The New agent page (RANCH-64, specs/049): a template, a name and private
@@ -32,7 +33,13 @@ const offer = computed(() => offerStore.offer);
 const operator = computed(() => authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin));
 
 // The agents the person created: where the new one will stand among them.
-const own = computed(() => agentStore.agents.filter((a) => a.createdByMe));
+// The agent just created is not among them (RANCH-70): it is the dashed
+// node already, and drawn twice the others would move, and the launch
+// screen, which leaves it out the same way, would not match.
+const createdId = ref<string | null>(null);
+const own = computed(() =>
+  agentStore.agents.filter((a) => a.createdByMe && a.id !== createdId.value),
+);
 
 /* ── The form ──────────────────────────────────────────────────────────── */
 
@@ -74,12 +81,70 @@ const closedReason = computed(() => {
   return o.reason ?? 'no_templates';
 });
 
+// Set once the agent exists (RANCH-70): the page is on its way to the
+// launch, and the offer asked again on the way (now one agent fuller, maybe
+// at the limit) must not turn the form into the closed state under it.
+const handedOver = computed(() => createdId.value !== null);
+
 const state = computed(() => {
+  if (handedOver.value) return 'form' as const;
   if (closedReason.value) return 'closed' as const;
   if (offer.value) return 'form' as const;
   if (offerStore.failed && !offerPending.value) return 'failed' as const;
   return 'loading' as const;
 });
+
+/*
+ * The way into the first launch (RANCH-70). Once the agent is created, what
+ * was to be filled in fades and the preview's orbit moves to where the
+ * launch screen draws its own (`launchOrbitBox`), widening to its size; the
+ * page then changes under it, and the launch screen's steps come in on the
+ * right. On a narrow screen only the fading, and nothing moves for a person
+ * who asked for less motion: the page changes at once.
+ */
+const LEAVE_MS = 650;
+const leaving = ref(false);
+const fields = ref<HTMLElement | null>(null);
+const preview = ref<HTMLElement | null>(null);
+
+async function playLeave(): Promise<void> {
+  if (!import.meta.client) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  leaving.value = true;
+  const holder = preview.value;
+  const el = holder?.firstElementChild as HTMLElement | null | undefined;
+  if (!holder || !el || !window.matchMedia('(min-width: 1024px)').matches) {
+    await new Promise((resolve) => setTimeout(resolve, LEAVE_MS / 2));
+    return;
+  }
+  const from = el.getBoundingClientRect();
+  const bar = document.querySelector('header')?.getBoundingClientRect().bottom ?? 0;
+  const to = launchOrbitBox(window.innerWidth, window.innerHeight, Math.max(0, bar));
+  // The orbit leaves the card where it stands, and grows rather than scales:
+  // its rings widen while its nodes and names keep their size, as the launch
+  // screen draws them. The holder keeps its place, so nothing else moves.
+  holder.style.height = `${from.height}px`;
+  Object.assign(el.style, {
+    position: 'fixed',
+    left: `${from.left}px`,
+    top: `${from.top}px`,
+    width: `${from.width}px`,
+    margin: '0',
+  });
+  await el
+    .animate(
+      [
+        { left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px` },
+        {
+          left: `${to.cx - to.size / 2}px`,
+          top: `${to.cy - to.size / 2}px`,
+          width: `${to.size}px`,
+        },
+      ],
+      { duration: LEAVE_MS, easing: 'cubic-bezier(0.22, 0.7, 0.2, 1)', fill: 'forwards' },
+    )
+    .finished.catch(() => undefined);
+}
 
 async function onSubmit() {
   if (submitting.value || missingKey.value || !templateId.value) return;
@@ -92,8 +157,10 @@ async function onSubmit() {
       submitErrorKey.value = 'create.failed';
       return;
     }
+    createdId.value = created.id;
     // Owned is one more now; the buttons read the offer.
     void offerStore.refresh();
+    await playLeave();
     await navigateTo(localePath(`/agents/${created.id}`));
   } catch (err) {
     const code = err instanceof CreateMineRefused ? err.code : 'FAILED';
@@ -132,8 +199,12 @@ const submitLabelKey = computed(() => {
 </script>
 
 <template>
-  <div class="agent-create mx-auto flex w-full max-w-[1180px] flex-col gap-8 pb-10" :data-create-state="state">
-    <header class="flex flex-col gap-2">
+  <div
+    class="agent-create mx-auto flex w-full max-w-[1180px] flex-col gap-8 pb-10"
+    :data-create-state="state"
+    :data-leaving="leaving ? '' : undefined"
+  >
+    <header class="create-fade flex flex-col gap-2">
       <NuxtLinkLocale
         to="/agents"
         class="inline-flex w-fit items-center gap-1.5 text-xs text-muted-foreground transition hover:text-foreground"
@@ -205,7 +276,7 @@ const submitLabelKey = computed(() => {
       novalidate
       @submit.prevent="onSubmit"
     >
-      <div class="flex min-w-0 flex-col gap-9">
+      <div ref="fields" class="create-fade flex min-w-0 flex-col gap-9">
         <!-- 01 Template -->
         <section class="flex flex-col gap-4" aria-labelledby="create-template">
           <h2 id="create-template" class="flex items-baseline gap-3 text-lg font-semibold">
@@ -282,32 +353,36 @@ const submitLabelKey = computed(() => {
       </div>
 
       <!-- The aside: the preview, what the agent is made of, and the button. -->
-      <aside class="flex flex-col gap-5 rounded-2xl border bg-card/60 p-5 lg:sticky lg:top-6">
-        <h2 class="font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
+      <aside class="create-card flex flex-col gap-5 rounded-2xl border bg-card/60 p-5 lg:sticky lg:top-6">
+        <h2 class="create-fade font-mono text-[11px] uppercase tracking-wider text-muted-foreground">
           {{ $t('create.preview_title') }}
         </h2>
-        <AgentCreateOrbitPreview
-          :agents="own"
-          :resources="picked ? { cpu: picked.cpu, memory: picked.memory } : null"
-          :name="name"
-          state="draft"
-          :label="$t('create.preview_label')"
-        />
+        <!-- What moves to the launch screen's orbit (RANCH-70). -->
+        <div ref="preview" class="relative z-10">
+          <AgentCreateOrbitPreview
+            :agents="own"
+            :resources="picked ? { cpu: picked.cpu, memory: picked.memory } : null"
+            :name="name"
+            state="draft"
+            :label="$t('create.preview_label')"
+          />
+        </div>
         <AgentCreateSummary
+          class="create-fade"
           :template-name="picked?.name ?? null"
           :resources="picked ? { cpu: picked.cpu, memory: picked.memory } : null"
         />
 
         <p
           v-if="submitErrorKey"
-          class="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-400"
+          class="create-fade rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-400"
           role="alert"
           data-create-error
         >
           {{ $t(submitErrorKey) }}
         </p>
 
-        <div class="flex flex-col gap-2">
+        <div class="create-fade flex flex-col gap-2">
           <button
             type="submit"
             class="inline-flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-semibold transition"
@@ -337,3 +412,31 @@ const submitLabelKey = computed(() => {
     </form>
   </div>
 </template>
+
+<style scoped>
+/* RANCH-70: what was to be filled in fades as the agent leaves for its
+   launch; the card around the preview goes with it, the orbit stays. */
+.create-fade,
+.create-card {
+  transition:
+    opacity 300ms ease,
+    filter 300ms ease,
+    border-color 300ms ease,
+    background-color 300ms ease;
+}
+[data-leaving] .create-fade {
+  opacity: 0;
+  filter: blur(4px);
+  pointer-events: none;
+}
+[data-leaving] .create-card {
+  border-color: transparent;
+  background-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  .create-fade,
+  .create-card {
+    transition: none;
+  }
+}
+</style>

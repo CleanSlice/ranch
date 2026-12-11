@@ -1,0 +1,24 @@
+// How many agents a User may own (RANCH-62, specs/048).
+//
+// One row per role the Owner configured; no row means quota 0, so an upgrade
+// opens agent creation to nobody (the constant and its reason live in
+// agentQuota/domain/quotaRule.ts). Only 'User' in this feature.
+model RoleAgentQuota {
+  role        String   @id
+  quota       Int
+  updatedById String?
+  createdAt   DateTime @default(now())
+  // Also the `version` of the optimistic check on PUT /role-offer/quota.
+  updatedAt   DateTime @updatedAt
+}
+
+// One account's own number. Exists only while the account differs from its
+// role; deleting the row returns it to the role's number. Removed with the
+// account, explicitly (AgentQuotaService.removeUser).
+model UserAgentQuota {
+  userId      String   @id
+  quota       Int
+  updatedById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}

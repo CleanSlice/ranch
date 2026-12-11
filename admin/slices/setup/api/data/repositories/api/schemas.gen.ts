@@ -5716,6 +5716,221 @@ export const SetAgentAccessDtoSchema = {
   required: ["allowed", "denied", "version"],
 } as const;
 
+export const OfferedTemplateRowDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    source: {
+      type: "string",
+      enum: ["role", "added"],
+      description: "Why the user gets it.",
+    },
+  },
+  required: ["id", "name", "audience", "source"],
+} as const;
+
+export const TemplateEntryRowDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    needed: {
+      type: "boolean",
+      description:
+        "False when the exception no longer changes anything and may be cleared.",
+    },
+  },
+  required: ["id", "name", "audience", "needed"],
+} as const;
+
+export const TemplateAccessDtoSchema = {
+  type: "object",
+  properties: {
+    followsRole: {
+      type: "boolean",
+      description: "No exception inside the caller’s view.",
+    },
+    templates: {
+      description: "The templates the user gets, inside the caller’s view.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/OfferedTemplateRowDto",
+      },
+    },
+    added: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/TemplateEntryRowDto",
+      },
+    },
+    removed: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/TemplateEntryRowDto",
+      },
+    },
+    version: {
+      type: "string",
+      nullable: true,
+      description: "The optimistic version to send back with PUT.",
+    },
+  },
+  required: ["followsRole", "templates", "added", "removed", "version"],
+} as const;
+
+export const SetTemplateAccessDtoSchema = {
+  type: "object",
+  properties: {
+    added: {
+      description: "Templates added for this user, beyond the role’s.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    removed: {
+      description: "Templates the role gives that this user does not get.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    version: {
+      type: "string",
+      nullable: true,
+      description: "The version read; null when never edited.",
+    },
+    agents: {
+      type: "string",
+      enum: ["keep", "deny"],
+      description:
+        "Required after a 409 TEMPLATE_REMOVAL_HAS_AGENTS: keep the user’s agents built from the templates taken away, or deny them to the user.",
+    },
+  },
+  required: ["added", "removed"],
+} as const;
+
+export const AgentQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description: "How many agents the user may own.",
+    },
+    source: {
+      type: "string",
+      enum: ["role", "user"],
+      description: "From the User role, or set for this user.",
+    },
+    roleQuota: {
+      type: "number",
+      description: "The User role’s number.",
+    },
+    owned: {
+      type: "number",
+      description: "How many agents the user created.",
+    },
+    over: {
+      type: "number",
+      description: "How many more than the quota the user owns; 0 within it.",
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["quota", "source", "roleQuota", "owned", "over", "version"],
+} as const;
+
+export const SetAgentQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      minimum: 0,
+      maximum: 1000,
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["quota"],
+} as const;
+
+export const RoleOfferUserDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    email: {
+      type: "string",
+    },
+    quota: {
+      type: "number",
+      nullable: true,
+      description: "The user’s own number; null when they follow the role’s.",
+    },
+    added: {
+      type: "number",
+      description: "Templates added for the user.",
+    },
+    removed: {
+      type: "number",
+      description: "Templates taken away from the user.",
+    },
+  },
+  required: ["id", "name", "email", "quota", "added", "removed"],
+} as const;
+
+export const RoleOfferDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description:
+        "How many agents every user without their own number may own.",
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+    templatesForUsers: {
+      type: "number",
+      description: "How many templates have the Users audience.",
+    },
+    differing: {
+      description: "Every user whose quota or templates differ from the role.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/RoleOfferUserDto",
+      },
+    },
+  },
+  required: ["quota", "version", "templatesForUsers", "differing"],
+} as const;
+
 export const AssistantRefDtoSchema = {
   type: "object",
   properties: {

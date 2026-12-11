@@ -15,6 +15,8 @@ export abstract class IAgentGateway {
   // Whether this account created at least one agent that still exists. Asked
   // when deciding if a person below Admin is shown the manage-agent tools.
   abstract hasCreatedBy(userId: string): Promise<boolean>;
+  /** How many agents the account created: what its agent quota counts (RANCH-62). */
+  abstract countOwnedBy(userId: string): Promise<number>;
   abstract create(data: ICreateAgentData): Promise<IAgentData>;
   abstract update(id: string, data: IUpdateAgentData): Promise<IAgentData>;
   abstract updateStatus(

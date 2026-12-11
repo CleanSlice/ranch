@@ -1,0 +1,33 @@
+import { Template } from "../../agent/template/template"
+
+// Which templates one User gets beyond, or short of, what the User role gets
+// (RANCH-62, specs/048). The role's templates are those with the Users
+// audience (RANCH-61); these rows are the per-account exceptions.
+//
+// One header row per account whose exceptions were ever edited; no row means
+// "exactly what the role gives". `userId` is a bare id, the repo convention
+// for User (see session.prisma): removing an account cleans up explicitly,
+// through TemplateAccessService.removeUser.
+model UserTemplateAccess {
+  userId      String   @id
+  // Who made the last change.
+  updatedById String?
+  createdAt   DateTime @default(now())
+  // Also the `version` of the optimistic check on PUT /users/:id/template-access.
+  updatedAt   DateTime @updatedAt
+}
+
+// One row per account and template, carrying the list it is on. The primary
+// key is what makes "never in both lists" hold by construction: moving a
+// template is an update of `list`, as for UserAgentAccessEntry.
+model UserTemplateEntry {
+  userId     String
+  templateId String
+  template   Template @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  // 'added' | 'removed'
+  list       String
+  createdAt  DateTime @default(now())
+
+  @@id([userId, templateId])
+  @@index([templateId])
+}

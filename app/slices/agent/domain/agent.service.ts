@@ -5,7 +5,6 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
 } from './agent.types';
 
 /**
@@ -53,10 +52,6 @@ export class AgentService {
 
   start(id: string): Promise<IAgentData | null> {
     return this.gateway.start(id);
-  }
-
-  getCapacity(): Promise<IClusterCapacityData | null> {
-    return this.gateway.getCapacity();
   }
 
   getLinks(): Promise<IAgentLinkData[]> {

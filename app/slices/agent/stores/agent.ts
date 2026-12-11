@@ -7,7 +7,6 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
 } from '#agent/domain';
 
 // Re-export domain types so consumers importing them from `#agent/stores/agent`
@@ -29,7 +28,6 @@ export const useAgentStore = defineStore('agent', () => {
   // A separate projection on purpose: the landing page's public cards are a
   // different audience and a different query, not a view of `agents`.
   const publicAgents = ref<IAgentData[]>([]);
-  const capacity = ref<IClusterCapacityData | null>(null);
   // Agent-to-agent connections for the orbit map. Not part of an agent record:
   // a link belongs to a pair, so it lives beside the agents, once.
   const links = ref<IAgentLinkData[]>([]);
@@ -63,7 +61,6 @@ export const useAgentStore = defineStore('agent', () => {
   function resetForAccount() {
     accountGeneration += 1;
     agents.value = [];
-    capacity.value = null;
     links.value = [];
     limitsEnabled.value = {};
     toolStates.value = {};
@@ -112,20 +109,7 @@ export const useAgentStore = defineStore('agent', () => {
     };
   }
 
-  // Silent degradation on purpose: 403 (non-admin), K8s unreachable, or
-  // network failure all mean "no number to show" — never an error banner.
-  async function fetchCapacity() {
-    const generation = accountGeneration;
-    try {
-      const next = await getService().getCapacity();
-      if (generation === accountGeneration) capacity.value = next;
-    } catch {
-      if (generation === accountGeneration) capacity.value = null;
-    }
-    return capacity.value;
-  }
-
-  // Same silent degradation as capacity: a regular user is refused (403) and
+  // Silent degradation on purpose: a regular user is refused (403) and
   // simply sees a map without connections. A failed refresh keeps the links
   // already drawn rather than blinking them off.
   async function fetchLinks() {
@@ -144,7 +128,7 @@ export const useAgentStore = defineStore('agent', () => {
     return limitsEnabled.value[id];
   }
 
-  // Same silent degradation as capacity and links: no answer leaves what we
+  // Same silent degradation as links: no answer leaves what we
   // have — a failed refresh must not flip "limits on" to nothing on screen.
   async function fetchLimitsEnabled(id: string) {
     const generation = accountGeneration;
@@ -253,9 +237,6 @@ export const useAgentStore = defineStore('agent', () => {
       upsert(created);
       trackEvent('agent_created'); // spec 047; a no-op with analytics off
     }
-    // Fire-and-forget: the new agent reserves a slot server-side the moment
-    // create returns, so a refetch already sees the counter drop.
-    void fetchCapacity();
     return created;
   }
 
@@ -288,7 +269,6 @@ export const useAgentStore = defineStore('agent', () => {
   async function remove(id: string) {
     await getService().remove(id);
     agents.value = agents.value.filter((a) => a.id !== id);
-    void fetchCapacity();
   }
 
   // The API says this account does not reach the agent any more (the hub's
@@ -311,7 +291,6 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       const updated = await getService().restart(id);
       if (updated) upsert(updated);
-      void fetchCapacity();
       return updated;
     } catch (err) {
       rollback();
@@ -326,7 +305,6 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       const updated = await getService().stop(id);
       if (updated) upsert(updated);
-      void fetchCapacity();
       return updated;
     } catch (err) {
       rollback();
@@ -339,7 +317,6 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       const updated = await getService().start(id);
       if (updated) upsert(updated);
-      void fetchCapacity();
       return updated;
     } catch (err) {
       rollback();
@@ -355,7 +332,6 @@ export const useAgentStore = defineStore('agent', () => {
     patch,
     forget,
     resetForAccount,
-    capacity,
     links,
     loading,
     error,
@@ -363,7 +339,6 @@ export const useAgentStore = defineStore('agent', () => {
     fetchPublic,
     fetchById,
     refreshFailedFor,
-    fetchCapacity,
     fetchLinks,
     limitsEnabled,
     limitsEnabledFor,

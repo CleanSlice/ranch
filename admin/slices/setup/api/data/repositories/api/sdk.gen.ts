@@ -310,6 +310,20 @@ import type {
   GetUserAgentAccessResponse,
   SetUserAgentAccessData,
   SetUserAgentAccessResponse,
+  GetUserTemplateAccessData,
+  GetUserTemplateAccessResponse,
+  SetUserTemplateAccessData,
+  SetUserTemplateAccessResponse,
+  ResetUserAgentQuotaData,
+  ResetUserAgentQuotaResponse,
+  GetUserAgentQuotaData,
+  GetUserAgentQuotaResponse,
+  SetUserAgentQuotaData,
+  SetUserAgentQuotaResponse,
+  GetRoleOfferData,
+  GetRoleOfferResponse,
+  SetRoleAgentQuotaData,
+  SetRoleAgentQuotaResponse,
   GetAssistantAccessData,
   GetAssistantAccessResponse,
   GetAssistantCatalogData,
@@ -1326,6 +1340,130 @@ export class UsersService {
       ThrowOnError
     >({
       url: "/users/{id}/agent-access",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * One user's templates as the caller may see them: what the user gets, the templates added for them and those taken away, each saying whether it still changes anything.
+   */
+  public static getUserTemplateAccess<ThrowOnError extends boolean = false>(
+    options: Options<GetUserTemplateAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetUserTemplateAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/template-access",
+      ...options,
+    });
+  }
+
+  /**
+   * Replace the part of one user's template exceptions inside the caller's view; entries about templates the caller cannot see are kept. Taking away a template the user owns agents built from answers 409 TEMPLATE_REMOVAL_HAS_AGENTS and saves nothing until `agents` says keep or deny.
+   */
+  public static setUserTemplateAccess<ThrowOnError extends boolean = false>(
+    options: Options<SetUserTemplateAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetUserTemplateAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/template-access",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Return one user to the User role's agent quota.
+   */
+  public static resetUserAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<ResetUserAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).delete<
+      ResetUserAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-quota",
+      ...options,
+    });
+  }
+
+  /**
+   * One user's agent quota and how many agents they own.
+   */
+  public static getUserAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<GetUserAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetUserAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-quota",
+      ...options,
+    });
+  }
+
+  /**
+   * Set one user's own agent quota. Lower than what they own is saved; `over` says by how much, and nothing is stopped.
+   */
+  public static setUserAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<SetUserAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetUserAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-quota",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * What the User role gets: its agent quota, how many templates have the Users audience, and every user whose quota or templates differ. Owner only.
+   */
+  public static getRoleOffer<ThrowOnError extends boolean = false>(
+    options?: Options<GetRoleOfferData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetRoleOfferResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/role-offer",
+      ...options,
+    });
+  }
+
+  /**
+   * How many agents every user without their own number may own. Owner only.
+   */
+  public static setRoleAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<SetRoleAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetRoleAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/role-offer/quota",
       ...options,
       headers: {
         "Content-Type": "application/json",

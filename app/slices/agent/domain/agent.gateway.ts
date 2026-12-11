@@ -4,7 +4,6 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
 } from './agent.types';
 
 /**
@@ -29,7 +28,6 @@ export abstract class IAgentGateway {
   abstract restart(id: string): Promise<IAgentData | null>;
   abstract stop(id: string): Promise<IAgentData | null>;
   abstract start(id: string): Promise<IAgentData | null>;
-  abstract getCapacity(): Promise<IClusterCapacityData | null>;
   abstract getLinks(): Promise<IAgentLinkData[]>;
   /**
    * Whether the agent has at least one request limit (CLEAN-224). The one

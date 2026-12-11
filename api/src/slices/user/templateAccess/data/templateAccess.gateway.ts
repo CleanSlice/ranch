@@ -2,7 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { ITemplateAccessGateway } from '../domain/templateAccess.gateway';
 import type { ITemplateAccessState } from '../domain/templateAccess.types';
-import { isTemplateEntryList, type ITemplateEntry } from '../domain/templateOffer';
+import {
+  isTemplateEntryList,
+  type ITemplateEntry,
+} from '../domain/templateOffer';
 
 @Injectable()
 export class TemplateAccessGateway extends ITemplateAccessGateway {
@@ -19,7 +22,9 @@ export class TemplateAccessGateway extends ITemplateAccessGateway {
       updatedAt: header?.updatedAt ?? null,
       // A list value nobody wrote is not an exception.
       entries: rows.flatMap((r) =>
-        isTemplateEntryList(r.list) ? [{ templateId: r.templateId, list: r.list }] : [],
+        isTemplateEntryList(r.list)
+          ? [{ templateId: r.templateId, list: r.list }]
+          : [],
       ),
     };
   }
@@ -33,7 +38,11 @@ export class TemplateAccessGateway extends ITemplateAccessGateway {
       await tx.userTemplateEntry.deleteMany({ where: { userId } });
       if (entries.length) {
         await tx.userTemplateEntry.createMany({
-          data: entries.map((e) => ({ userId, templateId: e.templateId, list: e.list })),
+          data: entries.map((e) => ({
+            userId,
+            templateId: e.templateId,
+            list: e.list,
+          })),
         });
       }
       await tx.userTemplateAccess.upsert({
@@ -45,7 +54,9 @@ export class TemplateAccessGateway extends ITemplateAccessGateway {
     return this.load(userId);
   }
 
-  async countsByUser(): Promise<Map<string, { added: number; removed: number }>> {
+  async countsByUser(): Promise<
+    Map<string, { added: number; removed: number }>
+  > {
     const rows = await this.prisma.userTemplateEntry.groupBy({
       by: ['userId', 'list'],
       _count: { _all: true },

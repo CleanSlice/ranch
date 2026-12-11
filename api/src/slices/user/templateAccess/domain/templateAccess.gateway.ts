@@ -11,6 +11,8 @@ export abstract class ITemplateAccessGateway {
     updatedById: string | null,
   ): Promise<ITemplateAccessState>;
   /** Every account with at least one entry, with its counts per list. */
-  abstract countsByUser(): Promise<Map<string, { added: number; removed: number }>>;
+  abstract countsByUser(): Promise<
+    Map<string, { added: number; removed: number }>
+  >;
   abstract removeUser(userId: string): Promise<void>;
 }

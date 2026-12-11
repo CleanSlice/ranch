@@ -117,8 +117,13 @@ export class AgentQuotaService implements OnModuleInit {
   ): Promise<IAgentQuotaView> {
     await this.requireEditable(editor, userId);
     requireValid(quota);
-    const own = await this.prisma.userAgentQuota.findUnique({ where: { userId } });
-    if (version !== undefined && version !== (own?.updatedAt.toISOString() ?? null)) {
+    const own = await this.prisma.userAgentQuota.findUnique({
+      where: { userId },
+    });
+    if (
+      version !== undefined &&
+      version !== (own?.updatedAt.toISOString() ?? null)
+    ) {
       throw changed();
     }
     const updatedById = editor.kind === 'person' ? editor.userId : null;
@@ -132,7 +137,10 @@ export class AgentQuotaService implements OnModuleInit {
     return this.quotaOf(userId);
   }
 
-  async resetForUser(editor: IAccessEditor, userId: string): Promise<IAgentQuotaView> {
+  async resetForUser(
+    editor: IAccessEditor,
+    userId: string,
+  ): Promise<IAgentQuotaView> {
     await this.requireEditable(editor, userId);
     await this.prisma.userAgentQuota.deleteMany({ where: { userId } });
     return this.quotaOf(userId);
@@ -152,7 +160,11 @@ export class AgentQuotaService implements OnModuleInit {
       version: role?.updatedAt.toISOString() ?? null,
       templatesForUsers: all.filter((t) => t.audience === 'users').length,
       differing: users
-        .filter((u) => u.role === UserRoleTypes.User && (quotas.has(u.id) || entries.has(u.id)))
+        .filter(
+          (u) =>
+            u.role === UserRoleTypes.User &&
+            (quotas.has(u.id) || entries.has(u.id)),
+        )
         .map((u) => ({
           id: u.id,
           name: u.name,
@@ -171,8 +183,13 @@ export class AgentQuotaService implements OnModuleInit {
     version?: string | null,
   ): Promise<IRoleOfferView> {
     requireValid(quota);
-    const role = await this.prisma.roleAgentQuota.findUnique({ where: { role: USER_ROLE } });
-    if (version !== undefined && version !== (role?.updatedAt.toISOString() ?? null)) {
+    const role = await this.prisma.roleAgentQuota.findUnique({
+      where: { role: USER_ROLE },
+    });
+    if (
+      version !== undefined &&
+      version !== (role?.updatedAt.toISOString() ?? null)
+    ) {
       throw changed();
     }
     const updatedById = editor.kind === 'person' ? editor.userId : null;
@@ -184,15 +201,23 @@ export class AgentQuotaService implements OnModuleInit {
     return this.roleOffer();
   }
 
-  private async requireEditable(editor: IAccessEditor, userId: string): Promise<void> {
+  private async requireEditable(
+    editor: IAccessEditor,
+    userId: string,
+  ): Promise<void> {
     const target = await this.users.findById(userId);
-    if (!target) throw new AgentQuotaError(AgentQuotaErrorCodes.UserNotFound, 'User not found');
+    if (!target)
+      throw new AgentQuotaError(
+        AgentQuotaErrorCodes.UserNotFound,
+        'User not found',
+      );
     const refusal =
       refuseAccessEdit(editor, { id: target.id, role: target.role }) ??
       (target.role === UserRoleTypes.User
         ? null
         : 'Only a user account has an agent quota; administrators are not counted.');
-    if (refusal) throw new AgentQuotaError(AgentQuotaErrorCodes.NotEditable, refusal);
+    if (refusal)
+      throw new AgentQuotaError(AgentQuotaErrorCodes.NotEditable, refusal);
   }
 }
 

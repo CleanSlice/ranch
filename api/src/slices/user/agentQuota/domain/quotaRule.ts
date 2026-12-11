@@ -37,5 +37,9 @@ export function overBy(owned: number, quota: number): number {
 }
 
 export function isValidQuota(v: unknown): v is number {
-  return Number.isInteger(v) && (v as number) >= 0 && (v as number) <= MAX_AGENT_QUOTA;
+  return (
+    Number.isInteger(v) &&
+    (v as number) >= 0 &&
+    (v as number) <= MAX_AGENT_QUOTA
+  );
 }

@@ -19,7 +19,9 @@ describe('which templates a User gets (RANCH-62)', () => {
   it('knows when an entry no longer changes anything', () => {
     expect(entryNeeded({ templateId: 'a', list: 'added' }, true)).toBe(false);
     expect(entryNeeded({ templateId: 'a', list: 'added' }, false)).toBe(true);
-    expect(entryNeeded({ templateId: 'a', list: 'removed' }, false)).toBe(false);
+    expect(entryNeeded({ templateId: 'a', list: 'removed' }, false)).toBe(
+      false,
+    );
     expect(entryNeeded({ templateId: 'a', list: 'removed' }, true)).toBe(true);
   });
 });

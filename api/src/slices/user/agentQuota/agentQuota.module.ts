@@ -8,7 +8,12 @@ import { AgentQuotaService } from './domain';
 import { AgentQuotaTool } from './agentQuota.tool';
 
 @Module({
-  imports: [TemplateModule, UserModule, TemplateAccessModule, forwardRef(() => AgentModule)],
+  imports: [
+    TemplateModule,
+    UserModule,
+    TemplateAccessModule,
+    forwardRef(() => AgentModule),
+  ],
   controllers: [AgentQuotaController],
   providers: [AgentQuotaService, AgentQuotaTool],
   exports: [AgentQuotaService],

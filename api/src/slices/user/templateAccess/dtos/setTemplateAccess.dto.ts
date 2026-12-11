@@ -2,17 +2,27 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsArray, IsIn, IsOptional, IsString } from 'class-validator';
 
 export class SetTemplateAccessDto {
-  @ApiProperty({ type: [String], description: 'Templates added for this user, beyond the role’s.' })
+  @ApiProperty({
+    type: [String],
+    description: 'Templates added for this user, beyond the role’s.',
+  })
   @IsArray()
   @IsString({ each: true })
   added: string[];
 
-  @ApiProperty({ type: [String], description: 'Templates the role gives that this user does not get.' })
+  @ApiProperty({
+    type: [String],
+    description: 'Templates the role gives that this user does not get.',
+  })
   @IsArray()
   @IsString({ each: true })
   removed: string[];
 
-  @ApiPropertyOptional({ type: String, nullable: true, description: 'The version read; null when never edited.' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description: 'The version read; null when never edited.',
+  })
   @IsOptional()
   @IsString()
   version?: string | null;

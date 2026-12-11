@@ -118,15 +118,20 @@ export class AgentQuotaTool implements IConditionallyListedTool {
       return err('Only the Owner sets how many agents every user may create.');
     }
     try {
-      const offer = await this.quotas.setRoleQuota(editorOf(httpRequest), quota);
+      const offer = await this.quotas.setRoleQuota(
+        editorOf(httpRequest),
+        quota,
+      );
       const own = offer.differing.filter((d) => d.quota !== null).length;
       const keep = own ? `; ${own} user(s) keep their own number` : '';
-      return ok({ ...offer, message: `Users without their own number may now own ${offer.quota} agent(s)${keep}.` });
+      return ok({
+        ...offer,
+        message: `Users without their own number may now own ${offer.quota} agent(s)${keep}.`,
+      });
     } catch (e) {
       return refusal(e);
     }
   }
-
 }
 
 function refusal(e: unknown): ToolResult {

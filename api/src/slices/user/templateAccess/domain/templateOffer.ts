@@ -35,6 +35,9 @@ export function offeredIds(
  * anyway, or a taken-away one the role does not give, no longer does
  * (spec Story 1, scenario 5). The editor may clear it.
  */
-export function entryNeeded(entry: ITemplateEntry, givenByRole: boolean): boolean {
+export function entryNeeded(
+  entry: ITemplateEntry,
+  givenByRole: boolean,
+): boolean {
   return entry.list === 'added' ? !givenByRole : givenByRole;
 }

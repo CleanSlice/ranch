@@ -1,9 +1,4 @@
-import {
-  forwardRef,
-  Inject,
-  Injectable,
-  OnModuleInit,
-} from '@nestjs/common';
+import { forwardRef, Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { ITemplateGateway } from '#/agent/template/domain/template.gateway';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
@@ -67,7 +62,10 @@ export class TemplateAccessService implements OnModuleInit {
     return new Set([...got].filter((id) => live.has(id)));
   }
 
-  async view(editor: IAccessEditor, userId: string): Promise<ITemplateAccessView> {
+  async view(
+    editor: IAccessEditor,
+    userId: string,
+  ): Promise<ITemplateAccessView> {
     await this.requireEditable(editor, userId);
     const [visible, state] = await Promise.all([
       this.visibleTo(editor),
@@ -99,7 +97,10 @@ export class TemplateAccessService implements OnModuleInit {
     // A template the editor cannot see and one that does not exist are the
     // same unknown template (RANCH-61, FR-005).
     if ([...added, ...removed].some((id) => !inView.has(id))) {
-      throw new TemplateAccessError(TemplateAccessErrorCodes.NotFound, 'Template not found');
+      throw new TemplateAccessError(
+        TemplateAccessErrorCodes.NotFound,
+        'Template not found',
+      );
     }
     if (
       change.version !== undefined &&
@@ -115,7 +116,10 @@ export class TemplateAccessService implements OnModuleInit {
       // Entries about templates outside the editor's view stay as they are.
       ...state.entries.filter((e) => !inView.has(e.templateId)),
       ...added.map((templateId) => ({ templateId, list: 'added' as const })),
-      ...removed.map((templateId) => ({ templateId, list: 'removed' as const })),
+      ...removed.map((templateId) => ({
+        templateId,
+        list: 'removed' as const,
+      })),
     ];
 
     // What the account stops getting, and the agents it owns built from it.
@@ -123,7 +127,9 @@ export class TemplateAccessService implements OnModuleInit {
     const before = offeredIds(role, state.entries);
     const after = offeredIds(role, entries);
     const lost = [...before].filter((id) => !after.has(id));
-    const owned = lost.length ? await this.ownedBuiltFrom(editor, userId, lost) : [];
+    const owned = lost.length
+      ? await this.ownedBuiltFrom(editor, userId, lost)
+      : [];
     if (owned.length && !change.agents) {
       throw new TemplateAccessError(
         TemplateAccessErrorCodes.HasAgents,
@@ -156,10 +162,16 @@ export class TemplateAccessService implements OnModuleInit {
     return this.gateway.removeUser(userId);
   }
 
-  private async requireEditable(editor: IAccessEditor, userId: string): Promise<void> {
+  private async requireEditable(
+    editor: IAccessEditor,
+    userId: string,
+  ): Promise<void> {
     const target = await this.users.findById(userId);
     if (!target) {
-      throw new TemplateAccessError(TemplateAccessErrorCodes.UserNotFound, 'User not found');
+      throw new TemplateAccessError(
+        TemplateAccessErrorCodes.UserNotFound,
+        'User not found',
+      );
     }
     const refusal =
       refuseAccessEdit(editor, { id: target.id, role: target.role }) ??
@@ -167,7 +179,10 @@ export class TemplateAccessService implements OnModuleInit {
         ? null
         : 'Only a user account gets templates by exception; an administrator sees templates by their audience.');
     if (refusal) {
-      throw new TemplateAccessError(TemplateAccessErrorCodes.NotEditable, refusal);
+      throw new TemplateAccessError(
+        TemplateAccessErrorCodes.NotEditable,
+        refusal,
+      );
     }
   }
 
@@ -199,7 +214,9 @@ function roleIds(all: ITemplateData[]): string[] {
 }
 
 function uniq(ids: readonly string[] | undefined): string[] {
-  return [...new Set((ids ?? []).filter((id) => typeof id === 'string' && id !== ''))];
+  return [
+    ...new Set((ids ?? []).filter((id) => typeof id === 'string' && id !== '')),
+  ];
 }
 
 /** The editor as the visibility and reach rules read a caller. */
@@ -209,12 +226,21 @@ function callerOf(editor: IAccessEditor): ICallerParty {
     : { kind: 'guest' };
 }
 
-function toView(visible: ITemplateData[], state: ITemplateAccessState): ITemplateAccessView {
+function toView(
+  visible: ITemplateData[],
+  state: ITemplateAccessState,
+): ITemplateAccessView {
   const byId = new Map(visible.map((t) => [t.id, t]));
-  const row = (t: ITemplateData) => ({ id: t.id, name: t.name, audience: t.audience });
+  const row = (t: ITemplateData) => ({
+    id: t.id,
+    name: t.name,
+    audience: t.audience,
+  });
   const entries = state.entries.filter((e) => byId.has(e.templateId));
   const got = offeredIds(roleIds(visible), entries);
-  const addedIds = new Set(entries.filter((e) => e.list === 'added').map((e) => e.templateId));
+  const addedIds = new Set(
+    entries.filter((e) => e.list === 'added').map((e) => e.templateId),
+  );
   const entryRows = (list: 'added' | 'removed') =>
     entries
       .filter((e) => e.list === list)
@@ -228,7 +254,10 @@ function toView(visible: ITemplateData[], state: ITemplateAccessState): ITemplat
       .filter((t) => got.has(t.id))
       .map((t) => ({
         ...row(t),
-        source: addedIds.has(t.id) && t.audience !== 'users' ? ('added' as const) : ('role' as const),
+        source:
+          addedIds.has(t.id) && t.audience !== 'users'
+            ? ('added' as const)
+            : ('role' as const),
       })),
     added: entryRows('added'),
     removed: entryRows('removed'),

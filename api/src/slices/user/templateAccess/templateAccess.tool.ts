@@ -26,7 +26,10 @@ function editorOf(httpRequest: Request): IAccessEditor {
 }
 
 const ids = (what: string) =>
-  z.array(z.string()).optional().describe(`Template ids ${what} (list_templates has them)`);
+  z
+    .array(z.string())
+    .optional()
+    .describe(`Template ids ${what} (list_templates has them)`);
 
 /**
  * Which templates one User gets (RANCH-62): the console's Templates card on a
@@ -90,7 +93,10 @@ export class TemplateAccessTool implements IConditionallyListedTool {
       remove: ids('to take away from the user'),
       clear: ids('whose exception to drop'),
       agents: z.enum(['keep', 'deny']).optional(),
-      confirm: z.boolean().optional().describe('Set true only after the person confirmed denying agents.'),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe('Set true only after the person confirmed denying agents.'),
     }),
   })
   async setUserTemplates(
@@ -114,7 +120,11 @@ export class TemplateAccessTool implements IConditionallyListedTool {
     const editor = editorOf(httpRequest);
     try {
       const current = await this.access.view(editor, args.userId);
-      const moved = new Set([...(args.add ?? []), ...(args.remove ?? []), ...(args.clear ?? [])]);
+      const moved = new Set([
+        ...(args.add ?? []),
+        ...(args.remove ?? []),
+        ...(args.clear ?? []),
+      ]);
       const added = [
         ...current.added.map((t) => t.id).filter((id) => !moved.has(id)),
         ...(args.add ?? []),

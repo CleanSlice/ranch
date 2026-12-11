@@ -23,11 +23,20 @@ function tool(replace: jest.Mock) {
 describe('set_user_templates (RANCH-62)', () => {
   it('merges the change onto what the user has, with its version', async () => {
     const replace = jest.fn(() => Promise.resolve({ ok: true }));
-    await tool(replace).setUserTemplates({ userId: 'u', add: ['t-b'], remove: ['t-c'] }, null, req);
+    await tool(replace).setUserTemplates(
+      { userId: 'u', add: ['t-b'], remove: ['t-c'] },
+      null,
+      req,
+    );
     expect(replace).toHaveBeenCalledWith(
       { kind: 'person', userId: 'anna', role: UserRoleTypes.Admin },
       'u',
-      { added: ['t-a', 't-b'], removed: ['t-c'], version: 'v1', agents: undefined },
+      {
+        added: ['t-a', 't-b'],
+        removed: ['t-c'],
+        version: 'v1',
+        agents: undefined,
+      },
     );
   });
 
@@ -39,14 +48,22 @@ describe('set_user_templates (RANCH-62)', () => {
         ]),
       ),
     );
-    const out = await tool(replace).setUserTemplates({ userId: 'u', clear: ['t-a'] }, null, req);
+    const out = await tool(replace).setUserTemplates(
+      { userId: 'u', clear: ['t-a'] },
+      null,
+      req,
+    );
     expect(text(out)).toContain('Ursula bot');
     expect(text(out)).toContain('keep');
   });
 
   it('asks to confirm before denying', async () => {
     const replace = jest.fn();
-    const out = await tool(replace).setUserTemplates({ userId: 'u', remove: ['t-a'], agents: 'deny' }, null, req);
+    const out = await tool(replace).setUserTemplates(
+      { userId: 'u', remove: ['t-a'], agents: 'deny' },
+      null,
+      req,
+    );
     expect(replace).not.toHaveBeenCalled();
     expect(text(out)).toContain('confirm: true');
   });

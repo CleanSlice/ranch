@@ -77,9 +77,15 @@ export class TemplateAccessController {
       "One user's templates as the caller may see them: what the user gets, the templates added for them and those taken away, each saying whether it still changes anything.",
   })
   @ApiOkResponse({ type: TemplateAccessDto })
-  @ApiForbiddenResponse({ description: '`ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.' })
+  @ApiForbiddenResponse({
+    description:
+      '`ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.',
+  })
   @ApiNotFoundResponse({ description: 'No user with this id.' })
-  async get(@Param('id') id: string, @Req() req: Request): Promise<TemplateAccessDto> {
+  async get(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ): Promise<TemplateAccessDto> {
     try {
       return await this.access.view(templateEditorOf(req), id);
     } catch (err) {
@@ -96,9 +102,12 @@ export class TemplateAccessController {
   @ApiOkResponse({ type: TemplateAccessDto })
   @ApiBadRequestResponse({ description: '`ACCESS_LISTS_OVERLAP`.' })
   @ApiForbiddenResponse({ description: '`ACCESS_NOT_EDITABLE`.' })
-  @ApiNotFoundResponse({ description: 'No such user, or `Template not found`.' })
+  @ApiNotFoundResponse({
+    description: 'No such user, or `Template not found`.',
+  })
   @ApiConflictResponse({
-    description: '`TEMPLATE_REMOVAL_HAS_AGENTS` with `agents: [{ id, name, templateId }]`, or `ACCESS_CHANGED`.',
+    description:
+      '`TEMPLATE_REMOVAL_HAS_AGENTS` with `agents: [{ id, name, templateId }]`, or `ACCESS_CHANGED`.',
   })
   async set(
     @Param('id') id: string,

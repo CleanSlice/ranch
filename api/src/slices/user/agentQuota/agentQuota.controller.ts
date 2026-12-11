@@ -23,7 +23,11 @@ import type { Request } from 'express';
 import { Roles } from '#/user/auth/guards';
 import { UserRoleTypes } from '#/user/user/domain';
 import { templateEditorOf } from '#/user/templateAccess/templateAccess.controller';
-import { AgentQuotaError, AgentQuotaErrorCodes, AgentQuotaService } from './domain';
+import {
+  AgentQuotaError,
+  AgentQuotaErrorCodes,
+  AgentQuotaService,
+} from './domain';
 import { AgentQuotaDto, RoleOfferDto, SetAgentQuotaDto } from './dtos';
 
 function toHttp(err: unknown): never {
@@ -55,10 +59,19 @@ export class AgentQuotaController {
 
   @Get('users/:id/agent-quota')
   @Roles(UserRoleTypes.Admin)
-  @ApiOperation({ operationId: 'getUserAgentQuota', summary: "One user's agent quota and how many agents they own." })
+  @ApiOperation({
+    operationId: 'getUserAgentQuota',
+    summary: "One user's agent quota and how many agents they own.",
+  })
   @ApiOkResponse({ type: AgentQuotaDto })
-  @ApiForbiddenResponse({ description: '`ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.' })
-  async get(@Param('id') id: string, @Req() req: Request): Promise<AgentQuotaDto> {
+  @ApiForbiddenResponse({
+    description:
+      '`ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.',
+  })
+  async get(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ): Promise<AgentQuotaDto> {
     try {
       return await this.quotas.view(templateEditorOf(req), id);
     } catch (err) {
@@ -74,14 +87,21 @@ export class AgentQuotaController {
       "Set one user's own agent quota. Lower than what they own is saved; `over` says by how much, and nothing is stopped.",
   })
   @ApiOkResponse({ type: AgentQuotaDto })
-  @ApiConflictResponse({ description: '`ACCESS_CHANGED`: `version` is not current.' })
+  @ApiConflictResponse({
+    description: '`ACCESS_CHANGED`: `version` is not current.',
+  })
   async set(
     @Param('id') id: string,
     @Body() dto: SetAgentQuotaDto,
     @Req() req: Request,
   ): Promise<AgentQuotaDto> {
     try {
-      return await this.quotas.setForUser(templateEditorOf(req), id, dto.quota, dto.version);
+      return await this.quotas.setForUser(
+        templateEditorOf(req),
+        id,
+        dto.quota,
+        dto.version,
+      );
     } catch (err) {
       return toHttp(err);
     }
@@ -89,9 +109,15 @@ export class AgentQuotaController {
 
   @Delete('users/:id/agent-quota')
   @Roles(UserRoleTypes.Admin)
-  @ApiOperation({ operationId: 'resetUserAgentQuota', summary: "Return one user to the User role's agent quota." })
+  @ApiOperation({
+    operationId: 'resetUserAgentQuota',
+    summary: "Return one user to the User role's agent quota.",
+  })
   @ApiOkResponse({ type: AgentQuotaDto })
-  async reset(@Param('id') id: string, @Req() req: Request): Promise<AgentQuotaDto> {
+  async reset(
+    @Param('id') id: string,
+    @Req() req: Request,
+  ): Promise<AgentQuotaDto> {
     try {
       return await this.quotas.resetForUser(templateEditorOf(req), id);
     } catch (err) {
@@ -115,13 +141,23 @@ export class AgentQuotaController {
   @Roles(UserRoleTypes.Owner)
   @ApiOperation({
     operationId: 'setRoleAgentQuota',
-    summary: 'How many agents every user without their own number may own. Owner only.',
+    summary:
+      'How many agents every user without their own number may own. Owner only.',
   })
   @ApiOkResponse({ type: RoleOfferDto })
-  @ApiConflictResponse({ description: '`ACCESS_CHANGED`: `version` is not current.' })
-  async setRoleQuota(@Body() dto: SetAgentQuotaDto, @Req() req: Request): Promise<RoleOfferDto> {
+  @ApiConflictResponse({
+    description: '`ACCESS_CHANGED`: `version` is not current.',
+  })
+  async setRoleQuota(
+    @Body() dto: SetAgentQuotaDto,
+    @Req() req: Request,
+  ): Promise<RoleOfferDto> {
     try {
-      return await this.quotas.setRoleQuota(templateEditorOf(req), dto.quota, dto.version);
+      return await this.quotas.setRoleQuota(
+        templateEditorOf(req),
+        dto.quota,
+        dto.version,
+      );
     } catch (err) {
       return toHttp(err);
     }

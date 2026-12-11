@@ -167,6 +167,10 @@ describe('every route asks for a role', () => {
         // from it, and applying the current ones (CLEAN-271).
         'GET /rancher/settings',
         'POST /rancher/settings/apply',
+        // What the whole User role gets: its agent quota and who differs
+        // from it (RANCH-62). An Admin sets a number for single Users only.
+        'GET /role-offer',
+        'PUT /role-offer/quota',
       ].sort(),
     );
   });

@@ -219,7 +219,9 @@ describe('AgentDeployService.createAgent', () => {
       templateId: 'tpl-1',
     });
     expect(mocks.seedFromTemplate).toHaveBeenCalledWith('agent-new', 'tpl-1');
-    expect(syncSkills).toHaveBeenCalledWith('agent-new', 'tpl-1');
+    // The creator rides along for the limits of a User's own agent
+    // (RANCH-71); this agent has none recorded.
+    expect(syncSkills).toHaveBeenCalledWith('agent-new', 'tpl-1', undefined);
     expect(deploy).toHaveBeenCalledWith('agent-new');
     expect(result).toEqual(agent());
     // seed must precede deploy — the pod pulls S3 at boot.

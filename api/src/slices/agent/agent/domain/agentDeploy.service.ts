@@ -1,4 +1,9 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { IAgentGateway } from './agent.gateway';
 import {
   IAgentData,
@@ -13,6 +18,8 @@ import { ISkillGateway } from '#/skill/domain';
 import { IPodGateway } from '#/agent/pod/domain';
 import { DeployTracker } from './deployTracker';
 import { RUNTIME_ACCESS_PATH, storeWithCreatorActive } from './creatorAccess';
+import { carriesOwnAgentGuard, OWN_AGENT_GUARD_SKILL } from './ownAgentGuard';
+import { IUserGateway } from '#/user/user/domain/user.gateway';
 import { captureBackgroundError } from '#/setup/sentry';
 import { servingAssistant } from '#/setting/domain';
 
@@ -29,6 +36,10 @@ export class AgentDeployService {
     private readonly skillGateway: ISkillGateway,
     private readonly podGateway: IPodGateway,
     private readonly deployTracker: DeployTracker,
+    // Who created an agent, for the limits of a User's own agent (RANCH-71).
+    // Optional so a bench that builds the service by hand needs no user
+    // store: without one, no agent gets the limits.
+    @Optional() private readonly users?: IUserGateway,
   ) {}
 
   // Full restart sequence: pull latest template-owned files, cancel the
@@ -73,7 +84,11 @@ export class AgentDeployService {
       );
     }
 
-    await this.syncSkillsFromTemplate(agentId, agent.templateId);
+    await this.syncSkillsFromTemplate(
+      agentId,
+      agent.templateId,
+      agent.createdById,
+    );
 
     await this.detachAndCancelWorkflow(agentId, agent.workflowId);
 
@@ -110,7 +125,11 @@ export class AgentDeployService {
           `Template seed skipped for agent ${agent.id}: ${(err as Error).message}`,
         );
       }
-      await this.syncSkillsFromTemplate(agent.id, agent.templateId);
+      await this.syncSkillsFromTemplate(
+        agent.id,
+        agent.templateId,
+        agent.createdById,
+      );
     });
     if (opts.isAdmin === true) {
       const previous = await this.agentGateway.findAdmin();
@@ -326,9 +345,17 @@ export class AgentDeployService {
   // agent's S3 prefix as `.agent/skills/<name>/`. Always wipes the prefix
   // first so detached skills disappear too. Best-effort — a failure here
   // shouldn't block deploy / restart.
+  /** Whether the agent's creator is, today, a person of the User role. */
+  private async isUsersOwn(createdById?: string | null): Promise<boolean> {
+    if (!createdById || !this.users) return false;
+    const creator = await this.users.findById(createdById);
+    return carriesOwnAgentGuard(creator?.role);
+  }
+
   async syncSkillsFromTemplate(
     agentId: string,
     templateId: string,
+    createdById?: string | null,
   ): Promise<void> {
     try {
       const template = await this.templateGateway.findById(templateId);
@@ -342,6 +369,11 @@ export class AgentDeployService {
         body: s.body,
         files: s.files,
       }));
+      // A User's own agent carries its limits with its template's skills,
+      // written again on every create and start (RANCH-71).
+      if (await this.isUsersOwn(createdById)) {
+        bundles.push(OWN_AGENT_GUARD_SKILL);
+      }
       const written = await this.fileGateway.syncSkills(agentId, bundles);
       this.logger.log(
         `Synced ${skills.length} skill(s) into agent ${agentId} (${written} file(s) written)`,

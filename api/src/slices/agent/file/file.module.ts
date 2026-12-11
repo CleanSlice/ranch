@@ -7,6 +7,7 @@ import { BridleModule } from '#/bridle/bridle.module';
 import { FileController } from './file.controller';
 import { FileImportController } from './fileImport.controller';
 import { FileProposalController } from './fileProposal.controller';
+import { IdentityController } from './identity.controller';
 import { FileTool } from './file.tool';
 import { FileProposalRepository } from './data/fileProposal.repository';
 import { IFileProposalRepository } from './domain/fileProposal.types';
@@ -38,7 +39,13 @@ import { TranscriptReaderService } from './domain/transcriptReader.service';
       inject: [ConfigService],
     }),
   ],
-  controllers: [FileController, FileImportController, FileProposalController],
+  controllers: [
+    FileController,
+    FileImportController,
+    FileProposalController,
+    // SOUL.md, USER.md, HEARTBEAT.md for the user console (RANCH-71).
+    IdentityController,
+  ],
   providers: [
     {
       provide: IFileGateway,

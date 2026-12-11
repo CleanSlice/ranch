@@ -106,7 +106,8 @@
     "legend_links": "closer to the hub: more CPU and memory · outer ring: no pod · lines: agents that can ask each other",
     "menu_open": "Open chat",
     "menu_delete": "Delete…",
-    "menu_failed": "{action} failed for {name}."
+    "menu_failed": "{action} failed for {name}.",
+    "menu_identity": "Personality"
   },
   "turn": {
     "no_connection": "No connection",
@@ -176,7 +177,8 @@
     "view_chat": "Chat",
     "view_history": "History",
     "view_history_count": "History, no closed conversations | History, {count} closed conversation | History, {count} closed conversations",
-    "delete": "Delete agent"
+    "delete": "Delete agent",
+    "identity": "Personality"
   },
   "ownership": {
     "mine": "Created by you",
@@ -238,5 +240,31 @@
     "load_failed": "Could not load what you can create.",
     "retry": "Try again",
     "entry_full": "You have {owned} of {quota} agents | You have {owned} of {quota} agent | You have {owned} of {quota} agents"
+  },
+  "identity": {
+    "title": "Personality of {name}",
+    "description": "Its character, what it knows about you and its routine. Its skills and settings stay as an administrator set them.",
+    "close": "Close",
+    "files_label": "Files",
+    "soul": "Character",
+    "soul_hint": "Who the agent is and how it talks: its role, tone and what it cares about.",
+    "user": "About you",
+    "user_hint": "What the agent should know about you: your name, your work, how you like answers.",
+    "heartbeat": "Routine",
+    "heartbeat_hint": "What the agent does on its own at regular times, if anything.",
+    "unsaved": "Unsaved changes",
+    "loading": "Loading…",
+    "room": "{count} characters left",
+    "over": "{count} characters over the limit",
+    "applies_on_start": "The agent reads these when it starts.",
+    "save": "Save",
+    "save_restart": "Save and restart",
+    "saved": "Saved. The agent reads it on its next start.",
+    "saved_restarting": "Saved. The agent is restarting with it.",
+    "save_failed": "Could not save.",
+    "restart_failed": "Saved, but the restart failed.",
+    "changed_elsewhere": "This file changed since you opened it. Reload to see it, then make your change again.",
+    "load_failed": "Could not load the files.",
+    "reload": "Reload"
   }
 }

@@ -17,6 +17,7 @@ describe('agentMenuItems', () => {
       'pin',
       'stop',
       'restart',
+      'identity',
       'delete',
     ]);
   });
@@ -31,12 +32,13 @@ describe('agentMenuItems', () => {
         'open',
         'pin',
         'start',
+        'identity',
         'delete',
       ]);
     }
   });
 
-  test('the Ranch assistant: no pin, and never a delete', () => {
+  test('the Ranch assistant: no pin, and never a Personality or a delete', () => {
     expect(agentMenuItems('Owner', agent({ isAdmin: true }))).toEqual([
       'open',
       'stop',

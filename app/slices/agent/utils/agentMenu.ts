@@ -7,6 +7,7 @@ export type AgentMenuAction =
   | 'start'
   | 'stop'
   | 'restart'
+  | 'identity'
   | 'delete';
 
 /**
@@ -14,8 +15,8 @@ export type AgentMenuAction =
  * the order it is shown. The same rules as the agent's sheet: the pin is the
  * viewer's own (`canPinAgent`); start, stop and restart are for whoever may
  * manage it (`canManageAgent`: an operator, or the User who created it), and
- * so is delete, except on the Ranch assistant, which is never deleted from
- * here. A stopped or failed agent is started; anything else is stopped and
+ * so are its Personality and delete, except on the Ranch assistant, which is
+ * never edited or deleted from here. A stopped or failed agent is started; anything else is stopped and
  * may be restarted, as the sheet's controls do.
  */
 export function agentMenuItems(
@@ -32,6 +33,7 @@ export function agentMenuItems(
   if (!canManageAgent(viewerRole, agent)) return items;
   if (['stopped', 'failed'].includes(agent.status)) items.push('start');
   else items.push('stop', 'restart');
-  if (!agent.isAdmin) items.push('delete');
+  // Its Personality (RANCH-71) and delete: never on the Ranch assistant.
+  if (!agent.isAdmin) items.push('identity', 'delete');
   return items;
 }

@@ -33,6 +33,7 @@ const ICONS: Record<AgentMenuAction, string> = {
   start: 'play',
   stop: 'square',
   restart: 'rotate-cw',
+  identity: 'sparkles',
   delete: 'trash-2',
 };
 
@@ -44,6 +45,7 @@ const LABELS: Record<AgentMenuAction, string> = {
   start: 'sheet.start',
   stop: 'sheet.stop',
   restart: 'chat.restart',
+  identity: 'orbit.menu_identity',
   delete: 'orbit.menu_delete',
 };
 

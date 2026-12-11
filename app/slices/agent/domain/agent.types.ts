@@ -170,3 +170,20 @@ export class CreateMineRefused extends Error {
     this.name = 'CreateMineRefused';
   }
 }
+
+/** The files a person may edit on an agent they manage (RANCH-71), in order. */
+export const IDENTITY_FILE_NAMES = ['SOUL.md', 'USER.md', 'HEARTBEAT.md'] as const;
+export type IdentityFileName = (typeof IDENTITY_FILE_NAMES)[number];
+
+/**
+ * One of them as the API shows the person: without its administrators'
+ * blocks, which a save keeps. `limit` is the whole file's, `reserved` what
+ * those blocks take of it; null `updatedAt` when there is no such file yet.
+ */
+export interface IIdentityFile {
+  name: IdentityFileName;
+  content: string;
+  updatedAt: string | null;
+  limit: number | null;
+  reserved: number;
+}

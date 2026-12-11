@@ -6,6 +6,8 @@ import type {
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
+  IIdentityFile,
+  IdentityFileName,
 } from './agent.types';
 
 /**
@@ -53,4 +55,16 @@ export abstract class IAgentGateway {
    * `CreateMineRefused` with the server's reason when it refuses.
    */
   abstract createMine(input: IAgentCreateMineInput): Promise<IAgentData | null>;
+  /** SOUL.md, USER.md, HEARTBEAT.md as the person may see them (RANCH-71). Throws on a refusal. */
+  abstract listIdentity(id: string): Promise<IIdentityFile[]>;
+  /**
+   * Save one of them from the person's text. Throws with the server's
+   * message and status (412 when it changed since `ifUnmodifiedSince`).
+   */
+  abstract saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile>;
 }

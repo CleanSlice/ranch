@@ -254,11 +254,13 @@ function onSelect(id: string) {
 
 // The agent whose deletion is being asked, from its menu or from the sheet.
 const deleting = ref<IAgentData | null>(null);
+// The agent whose Personality is open (RANCH-71), from its menu or the sheet.
+const editingIdentity = ref<IAgentData | null>(null);
 // What a menu action could not do, said under the map; the menu itself has
 // closed by then. Keys and the agent's name, never text built here.
 const menuFailed = ref<{ actionKey: string; name: string; message: string } | null>(null);
 
-const ACTION_KEYS: Record<Exclude<AgentMenuAction, 'open' | 'delete'>, string> = {
+const ACTION_KEYS: Record<Exclude<AgentMenuAction, 'open' | 'delete' | 'identity'>, string> = {
   pin: 'sheet.pin',
   unpin: 'sheet.unpin',
   start: 'sheet.start',
@@ -273,6 +275,10 @@ async function onAct(action: AgentMenuAction, id: string) {
   if (action === 'open') return onSelect(id);
   if (action === 'delete') {
     deleting.value = target;
+    return;
+  }
+  if (action === 'identity') {
+    editingIdentity.value = target;
     return;
   }
   try {
@@ -420,7 +426,8 @@ function onDeleted(id: string) {
         role="alert"
         data-orbit-menu-failed
       >
-        {{ $t('orbit.menu_failed', { action: $t(menuFailed.actionKey), name: menuFailed.name }) }}<template v-if="menuFailed.message"> {{ menuFailed.message }}</template>
+        <!-- Joined here: a leading space inside a template is condensed away. -->
+        {{ [$t('orbit.menu_failed', { action: $t(menuFailed.actionKey), name: menuFailed.name }), menuFailed.message].filter(Boolean).join(' ') }}
       </p>
 
       <div
@@ -503,6 +510,7 @@ function onDeleted(id: string) {
         @to-chat="toChat"
         @to-list="toList"
         @delete="deleting = agent ?? null"
+        @identity="editingIdentity = agent ?? null"
       />
 
       <div class="min-h-0 flex-1" data-agent-pane>
@@ -557,6 +565,7 @@ function onDeleted(id: string) {
     </div>
 
     <AgentDeleteConfirm :agent="deleting" @close="deleting = null" @deleted="onDeleted" />
+    <AgentIdentityEditor :agent="editingIdentity" @close="editingIdentity = null" />
   </div>
 </template>
 

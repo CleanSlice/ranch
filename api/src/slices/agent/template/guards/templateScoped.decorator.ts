@@ -6,10 +6,10 @@ export const TEMPLATE_SCOPED_METADATA_KEY = 'templateScoped';
 /**
  * Where a route names its template (RANCH-61):
  *
- *  - `'id'`: the `:id` route parameter, always there.
+ *  - `'id'`, `'templateId'`: a route parameter, always there.
  *  - `'body.templateId'`: a field of the body, required by the route.
  */
-export type TemplateScopeSources = 'id' | 'body.templateId';
+export type TemplateScopeSources = 'id' | 'templateId' | 'body.templateId';
 
 export interface ITemplateScope {
   source: TemplateScopeSources;

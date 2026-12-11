@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString } from 'class-validator';
-import { TEMPLATE_AUDIENCES, type TemplateAudienceTypes } from '../domain/template.types';
+import {
+  TEMPLATE_AUDIENCES,
+  type TemplateAudienceTypes,
+} from '../domain/template.types';
 
 export class SetTemplateAudienceDto {
   @ApiProperty({ enum: TEMPLATE_AUDIENCES })
@@ -17,7 +20,8 @@ export class SetTemplateAudienceDto {
   agents?: 'keep' | 'deny';
 
   @ApiPropertyOptional({
-    description: 'The template’s updatedAt as read; a newer one answers 409 TEMPLATE_CHANGED.',
+    description:
+      'The template’s updatedAt as read; a newer one answers 409 TEMPLATE_CHANGED.',
   })
   @IsOptional()
   @IsString()

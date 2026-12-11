@@ -242,6 +242,9 @@ export class RancherService implements OnApplicationBootstrap {
       description: RANCHER_TEMPLATE_DEFAULTS.description,
       image: overrideImage || RANCHER_TEMPLATE_DEFAULTS.image,
       defaultResources: RANCHER_TEMPLATE_DEFAULTS.defaultResources,
+      // Everybody's before RANCH-61, and the Owner's to change anyway
+      // (CLEAN-271): every Administrator still sees it.
+      audience: 'admins',
     });
 
     // Auto-attach the built-in Ranch MCP so a freshly created Rancher agent

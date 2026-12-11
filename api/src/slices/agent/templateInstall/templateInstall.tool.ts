@@ -6,6 +6,8 @@ import {
   BUILT_FROM_NOTE,
   builtFromRefusal,
   callerIsOperator,
+  callerParty,
+  err,
   ok,
   requireOperator,
   stripSecrets,
@@ -15,6 +17,9 @@ import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-list
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { ITemplateGateway } from '#/agent/template/domain';
 import { TemplateInstallService } from './domain/templateInstall.service';
+import { previewAsSeenBy, refuseUpgrade } from './domain/installVisibility';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
+import { templateForTool } from '#/agent/template/templateToolAccess';
 import {
   IInstallParamValues,
   IInstallSecretValues,
@@ -72,6 +77,9 @@ export class TemplateInstallTool implements IConditionallyListedTool {
   constructor(
     private readonly installs: TemplateInstallService,
     private readonly templates: ITemplateGateway,
+    // Who sees and who changes a template (RANCH-61). Optional only so the
+    // specs that build this tool by hand keep compiling; Nest injects it.
+    private readonly visibility?: TemplateVisibilityService,
   ) {}
 
   async isListedForRequest(httpRequest: Request): Promise<boolean> {
@@ -106,10 +114,14 @@ export class TemplateInstallTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    const result = await this.installs.previewFromGit(
-      args.gitUrl,
-      args.gitRef,
-      args.params ?? {},
+    const result = await previewAsSeenBy(
+      this.visibility,
+      callerParty(httpRequest),
+      await this.installs.previewFromGit(
+        args.gitUrl,
+        args.gitRef,
+        args.params ?? {},
+      ),
     );
     // Same shape the controller returns. A manifest may carry a literal
     // credential where the author should have written `$secret:NAME`;
@@ -154,6 +166,12 @@ export class TemplateInstallTool implements IConditionallyListedTool {
             '— resolves $secret:NAME references in the manifest. Never ' +
             'echoed back.',
         ),
+      audience: z
+        .enum(['private', 'admins', 'users'])
+        .optional()
+        .describe(
+          'Who sees a newly created template: private (the default), admins or users. An upgrade keeps the audience it has.',
+        ),
     }),
   })
   async installTemplateFromGit(
@@ -162,6 +180,7 @@ export class TemplateInstallTool implements IConditionallyListedTool {
       gitRef?: string;
       params?: IInstallParamValues;
       secrets?: IInstallSecretValues;
+      audience?: 'private' | 'admins' | 'users';
     },
     _context: unknown,
     httpRequest: AuthedRequest,
@@ -180,12 +199,27 @@ export class TemplateInstallTool implements IConditionallyListedTool {
         args.gitRef,
         args.params ?? {},
         args.secrets ?? {},
-        (plan) => {
-          refused = builtFromRefusal(httpRequest, 'template', plan.templateId);
+        async (plan) => {
+          const upgrade = await refuseUpgrade(
+            this.visibility,
+            callerParty(httpRequest),
+            plan,
+          );
+          if (upgrade) refused = err(upgrade.message);
+          refused ??= builtFromRefusal(
+            httpRequest,
+            'template',
+            plan.templateId,
+          );
           for (const id of plan.createsMcpServerIds) {
             refused ??= builtFromRefusal(httpRequest, 'mcpServer', id);
           }
           if (refused) throw new Error('refused before anything was written');
+        },
+        {
+          // The person the call is made for owns what it creates (RANCH-61).
+          createdById: personId(httpRequest),
+          audience: args.audience ?? 'private',
         },
       );
     } catch (e) {
@@ -223,12 +257,14 @@ export class TemplateInstallTool implements IConditionallyListedTool {
     // The export service looks the template up the same way before it
     // builds the archive; checking here spares building a zip nobody
     // receives.
-    const template = await this.templates.findById(args.templateId);
-    if (!template) {
-      return ok({
-        error: `Template ${args.templateId} not found — call list_templates to find the id`,
-      });
-    }
+    const { template, refusal } = await templateForTool(
+      this.visibility,
+      httpRequest,
+      args.templateId,
+      'see',
+      (id) => this.templates.findById(id),
+    );
+    if (refusal) return refusal;
     return ok({
       templateId: template.id,
       name: template.name,
@@ -237,4 +273,10 @@ export class TemplateInstallTool implements IConditionallyListedTool {
       note: 'Open this path in the console (it needs your login) to download the zip.',
     });
   }
+}
+
+/** The person a call is made for, for `createdById`. */
+function personId(httpRequest: Request): string | null {
+  const party = callerParty(httpRequest);
+  return party.kind === 'person' ? party.userId : null;
 }

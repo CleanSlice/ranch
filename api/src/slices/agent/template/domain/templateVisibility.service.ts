@@ -28,12 +28,18 @@ export interface ITemplateCallerFacts {
 }
 
 /** A template as one caller sees it. */
-export type ITemplateView<T extends ITemplateData = ITemplateData> = T & ITemplateCallerFacts;
+export type ITemplateView<T extends ITemplateData = ITemplateData> = T &
+  ITemplateCallerFacts;
 
 export type TemplateFindResult =
   | { ok: true; template: ITemplateData }
   | { ok: false; reason: 'not_found' }
-  | { ok: false; reason: 'not_yours'; template: ITemplateData; creatorName: string | null };
+  | {
+      ok: false;
+      reason: 'not_yours';
+      template: ITemplateData;
+      creatorName: string | null;
+    };
 
 /** The 403 code of a template the caller sees but may not change. */
 export const TEMPLATE_NOT_YOURS = 'TEMPLATE_NOT_YOURS';
@@ -56,7 +62,9 @@ export class TemplateVisibilityService {
     private readonly users: IUserGateway,
   ) {}
 
-  async listFor(caller: ICallerParty | null | undefined): Promise<ITemplateData[]> {
+  async listFor(
+    caller: ICallerParty | null | undefined,
+  ): Promise<ITemplateData[]> {
     const all = await this.templates.findAll();
     return all.filter((t) => canSeeTemplate(caller, t));
   }
@@ -89,13 +97,21 @@ export class TemplateVisibilityService {
     // Names are for operators: a reader who is not one gets ids only.
     const names = isOperator(caller);
     const ids = [
-      ...new Set(templates.map((t) => t.createdById).filter((v): v is string => !!v)),
+      ...new Set(
+        templates.map((t) => t.createdById).filter((v): v is string => !!v),
+      ),
     ];
     const creators = new Map<string, ITemplateCreator>();
     await Promise.all(
       ids.map(async (id) => {
-        const user = names ? await this.users.findById(id).catch(() => null) : null;
-        creators.set(id, { id, name: user?.name ?? null, email: user?.email ?? null });
+        const user = names
+          ? await this.users.findById(id).catch(() => null)
+          : null;
+        creators.set(id, {
+          id,
+          name: user?.name ?? null,
+          email: user?.email ?? null,
+        });
       }),
     );
     return templates.map((t) => ({
@@ -122,5 +138,7 @@ export class TemplateVisibilityService {
 
 function isOperator(caller: ICallerParty | null | undefined): boolean {
   if (!caller || caller.kind !== 'person') return true;
-  return caller.role === UserRoleTypes.Owner || caller.role === UserRoleTypes.Admin;
+  return (
+    caller.role === UserRoleTypes.Owner || caller.role === UserRoleTypes.Admin
+  );
 }

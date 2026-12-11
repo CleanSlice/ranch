@@ -6,6 +6,8 @@ import {
   UploadedFile,
   UseInterceptors,
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
@@ -23,6 +25,15 @@ import {
   type InstallGuard,
 } from './domain/templateInstall.service';
 import { IInstallParamValues, manifestAsRead } from './domain';
+import {
+  isTemplateAudience,
+  TEMPLATE_NOT_YOURS,
+  TemplateVisibilityService,
+  type TemplateAudienceTypes,
+} from '#/agent/template/domain';
+import { accessCallerOf } from '#/user/agentAccess/guards/agentAccess.guard';
+import type { IInstallOwner } from './domain/templateInstall.service';
+import { previewAsSeenBy, refuseUpgrade } from './domain/installVisibility';
 import { InstallPreviewDto, InstallResultDto, InstallFromGitDto } from './dtos';
 
 interface UploadedFileLike {
@@ -38,6 +49,9 @@ export class TemplateInstallController {
   constructor(
     private readonly service: TemplateInstallService,
     private readonly build: AssistantBuildService,
+    // Optional only so specs that build the controller by hand compile;
+    // Nest injects it, and without it nothing is hidden (RANCH-61).
+    private readonly visibility?: TemplateVisibilityService,
   ) {}
 
   /**
@@ -50,6 +64,21 @@ export class TemplateInstallController {
    */
   private guardFor(req?: Request & { user?: IAuthTokenPayload }): InstallGuard {
     return async (plan) => {
+      // An upgrade changes the installed template: its creator or the Owner
+      // only. One the caller cannot see is "taken", nothing more (RANCH-61).
+      const refusal = await refuseUpgrade(
+        this.visibility,
+        accessCallerOf(req),
+        plan,
+      );
+      if (refusal?.kind === 'taken')
+        throw new ConflictException(refusal.message);
+      if (refusal?.kind === 'not_yours') {
+        throw new ForbiddenException({
+          code: TEMPLATE_NOT_YOURS,
+          message: refusal.message,
+        });
+      }
       await this.build.assertMayChange(req?.user, 'template', plan.templateId);
       await this.build.assertMayChange(
         req?.user,
@@ -85,9 +114,13 @@ export class TemplateInstallController {
   async preview(
     @UploadedFile() archive: UploadedFileLike | undefined,
     @Body('params') params?: string,
+    @Req() req?: Request & { user?: IAuthTokenPayload },
   ): Promise<InstallPreviewDto> {
     const buf = this.requireZip(archive);
-    const result = await this.service.preview(buf, this.parseParams(params));
+    const result = await this.asSeenBy(
+      req,
+      await this.service.preview(buf, this.parseParams(params)),
+    );
     return {
       // A literal credential in a manifest is not echoed (CLEAN-275).
       manifest: manifestAsRead(result.manifest),
@@ -131,6 +164,7 @@ export class TemplateInstallController {
     @Body('params') params?: string,
     @Body('secrets') secrets?: string,
     @Req() req?: Request & { user?: IAuthTokenPayload },
+    @Body('audience') audience?: string,
   ): Promise<InstallResultDto> {
     const buf = this.requireZip(archive);
     return this.service.install(
@@ -138,6 +172,7 @@ export class TemplateInstallController {
       this.parseParams(params),
       this.parseSecrets(secrets),
       this.guardFor(req),
+      this.ownerFor(req, audience),
     );
   }
 
@@ -150,11 +185,15 @@ export class TemplateInstallController {
   @ApiOkResponse({ type: InstallPreviewDto })
   async previewFromGit(
     @Body() dto: InstallFromGitDto,
+    @Req() req?: Request & { user?: IAuthTokenPayload },
   ): Promise<InstallPreviewDto> {
-    const result = await this.service.previewFromGit(
-      dto.gitUrl,
-      dto.gitRef,
-      dto.params ?? {},
+    const result = await this.asSeenBy(
+      req,
+      await this.service.previewFromGit(
+        dto.gitUrl,
+        dto.gitRef,
+        dto.params ?? {},
+      ),
     );
     return {
       // A literal credential in a manifest is not echoed (CLEAN-275).
@@ -184,7 +223,44 @@ export class TemplateInstallController {
       dto.params ?? {},
       dto.secrets ?? {},
       this.guardFor(req),
+      this.ownerFor(req, dto.audience),
     );
+  }
+
+  /** The installer owns what it creates; private unless it says otherwise. */
+  private ownerFor(
+    req: (Request & { user?: IAuthTokenPayload }) | undefined,
+    audience: unknown,
+  ): IInstallOwner {
+    if (
+      audience !== undefined &&
+      audience !== '' &&
+      !isTemplateAudience(audience)
+    ) {
+      throw new BadRequestException(
+        'audience must be private, admins or users',
+      );
+    }
+    const caller = accessCallerOf(req);
+    return {
+      createdById: caller.kind === 'person' ? caller.userId : null,
+      audience: (audience as TemplateAudienceTypes | undefined) || 'private',
+    };
+  }
+
+  /** A preview names an installed template only to whoever can see it (RANCH-61). */
+  private asSeenBy<
+    T extends {
+      willCreate: boolean;
+      willUpgrade: boolean;
+      existingTemplateId?: string;
+      warnings: string[];
+    },
+  >(
+    req: (Request & { user?: IAuthTokenPayload }) | undefined,
+    result: T,
+  ): Promise<T> {
+    return previewAsSeenBy(this.visibility, accessCallerOf(req), result);
   }
 
   private requireZip(file: UploadedFileLike | undefined): Buffer {

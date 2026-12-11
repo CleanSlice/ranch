@@ -22,7 +22,11 @@ import type { Request } from 'express';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { accessCallerOf } from '#/user/agentAccess/guards/agentAccess.guard';
-import { ITemplateGateway, ITemplateData, TemplateVisibilityService } from './domain';
+import {
+  ITemplateGateway,
+  ITemplateData,
+  TemplateVisibilityService,
+} from './domain';
 import {
   TemplateAudienceError,
   TemplateAudienceErrorCodes,
@@ -128,7 +132,9 @@ export class TemplateController {
     description:
       '`TEMPLATE_AUDIENCE_HAS_USER_AGENTS` with `agents: [{ id, name, ownerId, ownerName }]`, or `TEMPLATE_CHANGED` when `version` is stale.',
   })
-  @ApiForbiddenResponse({ description: '`TEMPLATE_NOT_YOURS` or `ASSISTANT_BUILT_FROM`.' })
+  @ApiForbiddenResponse({
+    description: '`TEMPLATE_NOT_YOURS` or `ASSISTANT_BUILT_FROM`.',
+  })
   @ApiNotFoundResponse({ description: 'Template not found.' })
   async setAudience(
     @Param('id') id: string,
@@ -148,7 +154,9 @@ export class TemplateController {
         throw new ConflictException({
           code: e.code,
           message: e.message,
-          ...(e.code === TemplateAudienceErrorCodes.HasUserAgents && { agents: e.agents }),
+          ...(e.code === TemplateAudienceErrorCodes.HasUserAgents && {
+            agents: e.agents,
+          }),
         });
       }
       throw e;
@@ -167,7 +175,10 @@ export class TemplateController {
     @Body() dto: SetTemplateSkillsDto,
     @Req() req?: Request,
   ) {
-    return this.show(req, await this.templateGateway.setSkills(id, dto.skillIds));
+    return this.show(
+      req,
+      await this.templateGateway.setSkills(id, dto.skillIds),
+    );
   }
 
   @Put(':id/mcps')
@@ -182,7 +193,10 @@ export class TemplateController {
     @Body() dto: SetTemplateMcpsDto,
     @Req() req?: Request,
   ) {
-    return this.show(req, await this.templateGateway.setMcps(id, dto.mcpServerIds));
+    return this.show(
+      req,
+      await this.templateGateway.setMcps(id, dto.mcpServerIds),
+    );
   }
 
   @Put(':id/tools')

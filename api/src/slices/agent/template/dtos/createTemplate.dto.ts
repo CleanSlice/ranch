@@ -1,6 +1,9 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsString, IsOptional, IsObject, IsArray, IsIn } from 'class-validator';
-import { TEMPLATE_AUDIENCES, type TemplateAudienceTypes } from '../domain/template.types';
+import {
+  TEMPLATE_AUDIENCES,
+  type TemplateAudienceTypes,
+} from '../domain/template.types';
 
 export class CreateTemplateDto {
   @ApiProperty()

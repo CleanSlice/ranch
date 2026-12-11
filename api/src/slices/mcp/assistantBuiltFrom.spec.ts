@@ -59,6 +59,7 @@ import {
 } from '#/agent/assistantBuild/domain/__fixtures__/ranchWorld';
 import { AgentAdminTool } from '#/agent/agent/agentAdmin.tool';
 import { TemplateAdminTool } from '#/agent/template/templateAdmin.tool';
+import { TemplateAudienceService } from '#/agent/template/domain/templateAudience.service';
 import { ManifestGateway } from '#/agent/templateInstall/data/manifest.gateway';
 import { TemplateInstallService } from '#/agent/templateInstall/domain/templateInstall.service';
 import { TemplateInstallTool } from '#/agent/templateInstall/templateInstall.tool';
@@ -397,6 +398,18 @@ const instances = new Map<unknown, unknown>([
       world.agents,
       agentDeploy as never,
       permission,
+      undefined,
+      // Who sees a template (RANCH-61); nobody here owns an agent, so a
+      // lowered audience has no Users' agents to ask about.
+      new TemplateAudienceService(
+        world.templates,
+        world.agents,
+        { findById: () => Promise.resolve(null) } as never,
+        {
+          reaches: () => Promise.resolve(true),
+          adjust: () => Promise.resolve(),
+        } as never,
+      ),
     ),
   ],
   [TemplateInstallTool, new TemplateInstallTool(installs, world.templates)],
@@ -798,6 +811,13 @@ const WRITES: IWrite[] = [
     onRanch: { id: OF_RANCH.template, toolNames: ['query_attachment'] },
     thing: 'The template «Rancher»',
     onOther: { id: OF_ALPHA.template, toolNames: ['query_attachment'] },
+  },
+  // Who sees the template (RANCH-61): changing it is changing the template.
+  {
+    tool: 'set_template_audience',
+    onRanch: { id: OF_RANCH.template, audience: 'private' },
+    thing: 'The template «Rancher»',
+    onOther: { id: OF_ALPHA.template, audience: 'private' },
   },
   {
     tool: 'write_template_file',

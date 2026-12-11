@@ -21,6 +21,8 @@ import {
   type ToolResult,
 } from '#/mcp/tooling';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
+import { templateForTool } from '#/agent/template/templateToolAccess';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import {
   IPaddockScenarioGateway,
@@ -82,7 +84,40 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     private readonly scenarios: IPaddockScenarioGateway,
     private readonly generator: IPaddockScenarioGeneratorGateway,
     private readonly access: AgentAccessService,
+    // Who sees and who changes a template (RANCH-61). Optional only so the
+    // specs that build this tool by hand keep compiling; Nest injects it.
+    private readonly templateVisibility?: TemplateVisibilityService,
   ) {}
+
+  /** Whether a template's scenarios are out of this party's view (RANCH-61). */
+  private async hiddenTemplates(
+    httpRequest: Request,
+  ): Promise<(templateId: string | null | undefined) => boolean> {
+    if (!this.templateVisibility) return () => false;
+    const visible = new Set(
+      (await this.templateVisibility.listFor(callerParty(httpRequest))).map(
+        (t) => t.id,
+      ),
+    );
+    return (templateId) =>
+      typeof templateId === 'string' && !visible.has(templateId);
+  }
+
+  /** A refusal when this party may not write the template's scenarios. */
+  private async templateWriteRefusal(
+    httpRequest: Request,
+    templateId: string | null | undefined,
+  ): Promise<ToolResult | null> {
+    if (!this.templateVisibility || !templateId) return null;
+    const { refusal } = await templateForTool(
+      this.templateVisibility,
+      httpRequest,
+      templateId,
+      'manage',
+      () => Promise.resolve(null),
+    );
+    return refusal ?? null;
+  }
 
   /**
    * The agents whose scenarios the party this call is made for may read and
@@ -106,6 +141,7 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
   private async reachedScenario(
     httpRequest: Request,
     id: string,
+    need: 'see' | 'manage' = 'see',
   ): Promise<
     | {
         scenario: NonNullable<
@@ -119,6 +155,16 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     const scenario = await this.scenarios.findById(id);
     if (!scenario) return { refusal: notFound };
     if (!scenario.agentId) {
+      if ((await this.hiddenTemplates(httpRequest))(scenario.templateId)) {
+        return { refusal: notFound };
+      }
+      if (need === 'manage') {
+        const refusal = await this.templateWriteRefusal(
+          httpRequest,
+          scenario.templateId,
+        );
+        if (refusal) return { refusal };
+      }
       // Scoped to a template. One the assistant is built from holds what
       // the Owner tests the assistant with, and what is sent to it when
       // they do (CLEAN-271): the Owner's to read and to change.
@@ -188,10 +234,12 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     );
     // The scenarios of a template the assistant is built from are left
     // out for anybody but the Owner, and the result says so (CLEAN-271).
+    const hidden = await this.hiddenTemplates(httpRequest);
     const shown = reached.filter(
       (scenario) =>
         scenario.agentId ||
-        !isBuiltIntoAssistant(httpRequest, 'template', scenario.templateId),
+        (!isBuiltIntoAssistant(httpRequest, 'template', scenario.templateId) &&
+          !hidden(scenario.templateId)),
     );
     return ok({
       scenarios: shown,
@@ -239,11 +287,17 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     }
     // An ordinary agent may sit on a template the assistant is built
     // from; that template's scenarios stay the Owner's (CLEAN-271).
+    const hidden = await this.hiddenTemplates(httpRequest);
     return ok(
       (await this.scenarios.findForAgent(agentId)).filter(
         (scenario) =>
           scenario.agentId ||
-          !isBuiltIntoAssistant(httpRequest, 'template', scenario.templateId),
+          (!isBuiltIntoAssistant(
+            httpRequest,
+            'template',
+            scenario.templateId,
+          ) &&
+            !hidden(scenario.templateId)),
       ),
     );
   }
@@ -310,6 +364,11 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     }
     // Before anything is written: a scenario of a template the assistant
     // is built from is sent to the assistant when the Owner evaluates it.
+    const notYours = await this.templateWriteRefusal(
+      httpRequest,
+      input.templateId,
+    );
+    if (notYours) return notYours;
     const ofTemplate = builtFromScenariosRefusal(httpRequest, input.templateId);
     if (ofTemplate) return ofTemplate;
     const data: ICreatePaddockScenarioData = {
@@ -354,7 +413,7 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     httpRequest: Request,
   ) {
     requireOperator(httpRequest);
-    const found = await this.reachedScenario(httpRequest, id);
+    const found = await this.reachedScenario(httpRequest, id, 'manage');
     if (found.refusal) return found.refusal;
     return ok(await this.scenarios.update(id, patch));
   }
@@ -381,7 +440,7 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
   ) {
     requireOperator(httpRequest);
     const { id } = args;
-    const found = await this.reachedScenario(httpRequest, id);
+    const found = await this.reachedScenario(httpRequest, id, 'manage');
     if (found.refusal) return found.refusal;
     const existing = found.scenario;
     const refusal = confirmed(
@@ -453,6 +512,11 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
     }
     // A draft is written to be saved: none for a template whose scenarios
     // are the Owner's (CLEAN-271).
+    const notYours = await this.templateWriteRefusal(
+      httpRequest,
+      input.templateId,
+    );
+    if (notYours) return notYours;
     const ofTemplate = builtFromScenariosRefusal(httpRequest, input.templateId);
     if (ofTemplate) return ofTemplate;
     // The generator drafts one scenario per call; the console asks for one at

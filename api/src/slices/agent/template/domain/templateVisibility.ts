@@ -55,5 +55,7 @@ export function isTemplateCreator(
   template: TemplateLike,
 ): boolean {
   const person = personOf(caller);
-  return !!person && !!template.createdById && template.createdById === person.userId;
+  return (
+    !!person && !!template.createdById && template.createdById === person.userId
+  );
 }

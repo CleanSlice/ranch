@@ -1,5 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsObject, IsOptional, IsString, MaxLength } from 'class-validator';
+import {
+  IsIn,
+  IsObject,
+  IsOptional,
+  IsString,
+  MaxLength,
+} from 'class-validator';
 
 export class InstallFromGitDto {
   @ApiProperty({
@@ -41,4 +47,14 @@ export class InstallFromGitDto {
   @IsObject()
   @IsOptional()
   secrets?: Record<string, string>;
+
+  @ApiProperty({
+    description:
+      'Who sees the installed template (RANCH-61): private (the default), admins or users. Ignored on an upgrade, which keeps the audience it has.',
+    required: false,
+    enum: ['private', 'admins', 'users'],
+  })
+  @IsOptional()
+  @IsIn(['private', 'admins', 'users'])
+  audience?: 'private' | 'admins' | 'users';
 }

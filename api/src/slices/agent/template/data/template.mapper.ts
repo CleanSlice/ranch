@@ -41,7 +41,9 @@ export class TemplateMapper {
         : null,
       createdById: record.createdById ?? null,
       // An unknown value reads as the narrowest audience, never a wider one.
-      audience: isTemplateAudience(record.audience) ? record.audience : 'private',
+      audience: isTemplateAudience(record.audience)
+        ? record.audience
+        : 'private',
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };

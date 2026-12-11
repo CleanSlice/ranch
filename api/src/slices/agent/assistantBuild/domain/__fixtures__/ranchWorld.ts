@@ -428,6 +428,8 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       state.templates.set(id, { ...row, toolAllowlist });
       return Promise.resolve(state.templates.get(id)!);
     },
+    setAudience: (id: string, audience: ITemplateData['audience']) =>
+      patchTemplate(id, { audience }),
     touch: (id: string) => Promise.resolve(state.templates.get(id)!),
     countAgents: (id: string) =>
       Promise.resolve(

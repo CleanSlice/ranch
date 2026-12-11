@@ -68,7 +68,10 @@ export class TemplateAudienceService {
   ): Promise<IUserAgentOfTemplate[]> {
     const built = await this.agents.findByTemplateId(templateId);
     const out: IUserAgentOfTemplate[] = [];
-    const owners = new Map<string, { role: UserRoleTypes; name: string | null } | null>();
+    const owners = new Map<
+      string,
+      { role: UserRoleTypes; name: string | null } | null
+    >();
     for (const agent of built) {
       const ownerId = agent.createdById;
       if (!ownerId) continue;
@@ -76,14 +79,21 @@ export class TemplateAudienceService {
         const user = await this.users.findById(ownerId).catch(() => null);
         owners.set(
           ownerId,
-          user ? { role: user.role, name: user.name?.trim() || user.email || null } : null,
+          user
+            ? { role: user.role, name: user.name?.trim() || user.email || null }
+            : null,
         );
       }
       const owner = owners.get(ownerId);
       if (!owner || owner.role !== UserRoleTypes.User) continue;
       // Never name an agent the caller does not reach (spec 032, FR-008).
       if (caller && !(await this.access.reaches(caller, agent.id))) continue;
-      out.push({ id: agent.id, name: agent.name, ownerId, ownerName: owner.name });
+      out.push({
+        id: agent.id,
+        name: agent.name,
+        ownerId,
+        ownerName: owner.name,
+      });
     }
     return out;
   }
@@ -122,7 +132,11 @@ export class TemplateAudienceService {
           byOwner.set(a.ownerId, [...(byOwner.get(a.ownerId) ?? []), a.id]);
         }
         for (const [ownerId, agentIds] of byOwner) {
-          await this.access.adjust(editor, ownerId, { allow: [], deny: agentIds, clear: [] });
+          await this.access.adjust(editor, ownerId, {
+            allow: [],
+            deny: agentIds,
+            clear: [],
+          });
         }
       }
     }

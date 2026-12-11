@@ -6,13 +6,32 @@ import {
   isTemplateCreator,
 } from './templateVisibility';
 
-const owner: ICallerParty = { kind: 'person', userId: 'o', role: UserRoleTypes.Owner };
-const anna: ICallerParty = { kind: 'person', userId: 'a', role: UserRoleTypes.Admin };
-const boris: ICallerParty = { kind: 'person', userId: 'b', role: UserRoleTypes.Admin };
-const user: ICallerParty = { kind: 'person', userId: 'u', role: UserRoleTypes.User };
+const owner: ICallerParty = {
+  kind: 'person',
+  userId: 'o',
+  role: UserRoleTypes.Owner,
+};
+const anna: ICallerParty = {
+  kind: 'person',
+  userId: 'a',
+  role: UserRoleTypes.Admin,
+};
+const boris: ICallerParty = {
+  kind: 'person',
+  userId: 'b',
+  role: UserRoleTypes.Admin,
+};
+const user: ICallerParty = {
+  kind: 'person',
+  userId: 'u',
+  role: UserRoleTypes.User,
+};
 const guest: ICallerParty = { kind: 'guest' };
 
-const t = (audience: 'private' | 'admins' | 'users', createdById: string | null) => ({
+const t = (
+  audience: 'private' | 'admins' | 'users',
+  createdById: string | null,
+) => ({
   audience,
   createdById,
 });

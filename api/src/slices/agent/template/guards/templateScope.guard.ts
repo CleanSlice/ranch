@@ -26,9 +26,8 @@ function templateIdOf(req: unknown, scope: ITemplateScope): unknown {
       ? (value as Record<string, unknown>)
       : {};
   const r = bag(req);
-  return scope.source === 'body.templateId'
-    ? bag(r.body).templateId
-    : bag(r.params).id;
+  if (scope.source === 'body.templateId') return bag(r.body).templateId;
+  return bag(r.params)[scope.source];
 }
 
 /**
@@ -51,17 +50,26 @@ export class TemplateScopeGuard implements CanActivate {
       targets,
     );
     if (!scope) return true;
-    if (this.reflector.getAllAndOverride<boolean>(PUBLIC_METADATA_KEY, targets)) {
+    if (
+      this.reflector.getAllAndOverride<boolean>(PUBLIC_METADATA_KEY, targets)
+    ) {
       return true;
     }
     const req = context.switchToHttp().getRequest<unknown>();
     const raw = templateIdOf(req, scope);
     // A body without the field is the handler's 400 to give.
-    if (scope.source === 'body.templateId' && (raw === undefined || raw === null)) {
+    if (
+      scope.source === 'body.templateId' &&
+      (raw === undefined || raw === null)
+    ) {
       return true;
     }
     const id = typeof raw === 'string' ? raw : '';
-    const found = await this.visibility.find(accessCallerOf(req as object), id, scope.need);
+    const found = await this.visibility.find(
+      accessCallerOf(req as object),
+      id,
+      scope.need,
+    );
     if (found.ok) return true;
     if (found.reason === 'not_yours') {
       throw new ForbiddenException({

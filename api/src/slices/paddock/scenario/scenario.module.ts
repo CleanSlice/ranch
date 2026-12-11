@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { TemplateModule } from '#/agent/template/template.module';
 import { LlmModule } from '#/llm/llm.module';
 import { PaddockScenarioController } from './scenario.controller';
 import { PaddockScenarioTool } from './scenario.tool';
@@ -10,7 +11,7 @@ import { PaddockScenarioGeneratorGateway } from './data/scenarioGenerator.gatewa
 import { PaddockScenarioMapper } from './data/scenario.mapper';
 
 @Module({
-  imports: [LlmModule],
+  imports: [LlmModule, TemplateModule],
   controllers: [PaddockScenarioController],
   providers: [
     PaddockScenarioMapper,

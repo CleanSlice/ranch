@@ -57,6 +57,8 @@ whose it is. Same split as `AgentAccessGuard` (404) and `AgentManageGuard`.
 | `POST /templates/install/preview`, `…/from-git/preview` | a manifest id that names an invisible template reads "id taken", nothing more |
 | `POST /templates/install`, `…/from-git` | new: creator = caller, audience from body; an upgrade of an existing one: manage |
 | `POST /agents` (`templateId` in body) | see |
+| `POST /agents/restart-by-template/:templateId` | manage (found in implementation) |
+| `/paddock-scenarios` (a scenario scoped to a template) | list and read: see; create, generate, update, delete: manage (found in implementation: a template's scenarios are as hidden as the template) |
 
 `@TemplateScoped({ source: 'id' | 'body.templateId', need: 'see' | 'manage' })`
 with `TemplateScopeGuard`; `templateRoutes.spec.ts` walks the controllers'
@@ -83,8 +85,12 @@ When `audience` goes from `users` to anything lower and there are agents
 with `templateId = id` whose creator holds the User role, and `agents` is
 absent: 409 `TEMPLATE_AUDIENCE_HAS_USER_AGENTS` with
 `[{ id, name, ownerId, ownerName }]`. With `agents: 'deny'`, each owner gets
-the agent in their denied list via a new `AgentAccessService.denyInTx(tx,
-userId, agentIds)`, in the same transaction as the audience change.
+the agent in their denied list through the existing
+`AgentAccessService.adjust(editor, userId, { deny })` — the same call the
+agent access editor makes, with its ceiling and its "a limited account does
+not turn open unconfirmed" rule. Not one transaction with the audience: the
+denials go first and the audience after, so a denial that fails leaves the
+audience as it was (changed in implementation from a planned `denyInTx`).
 
 Today no User owns an agent (RANCH-64 opens that), so the 409 never fires in
 practice yet; it is built here because the rule belongs to the audience, and

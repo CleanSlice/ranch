@@ -8,7 +8,10 @@ export const TEMPLATE_AUDIENCES: readonly TemplateAudienceTypes[] = [
 ];
 
 export function isTemplateAudience(v: unknown): v is TemplateAudienceTypes {
-  return typeof v === 'string' && (TEMPLATE_AUDIENCES as readonly string[]).includes(v);
+  return (
+    typeof v === 'string' &&
+    (TEMPLATE_AUDIENCES as readonly string[]).includes(v)
+  );
 }
 
 export interface ITemplateData {

@@ -64,7 +64,9 @@ describe('analytics destinations', () => {
       }
     }
     expect(offenders).toEqual([]);
-  });
+    // This test reads every file of the repository first (the others reuse
+    // it); on a cold disk cache that took over bun's default 5 s once.
+  }, 30_000);
 
   test('no manifest gives the analytics host a value', () => {
     const offenders: string[] = [];

@@ -34,6 +34,8 @@ useFxPause(fxRoot);
 // The panel dresses the Bridle widget and gives the code; while it is open
 // the demo's place holds the preview and the real chat is put aside.
 const { open: embedOpen, show: showEmbed } = useEmbedPanel();
+// The product video (RANCH-60); the player itself is in the layout.
+const { show: showVideo } = useShowcaseVideo();
 
 // Status vocabulary is the console's (`status.*` keys live in the agent slice).
 const statusLabel = computed(() => {
@@ -74,7 +76,37 @@ function openEmbed() {
          dock: it leaves this place for the corner as the page scrolls on
          (RANCH-47). -->
     <div v-if="agent" class="land-stage__slot">
-      <LandingAgentDock :agent="agent" :held="embedOpen" @embed="openEmbed" />
+      <LandingAgentDock :agent="agent" :held="embedOpen" @embed="openEmbed">
+        <!-- Beside the agent's name, the two things a visitor can do other
+             than talk: watch the product video, and put this chat on a
+             site of their own (RANCH-60). On a phone, the icons alone. -->
+        <template #actions>
+          <div class="land-stage__acts">
+            <button
+              type="button"
+              class="land-stage__act"
+              :aria-label="$t('video.open')"
+              :title="$t('video.open')"
+              data-video-open
+              @click="showVideo"
+            >
+              <Icon name="play" :size="14" />
+              <span>{{ $t('video.cta') }}</span>
+            </button>
+            <button
+              type="button"
+              class="land-stage__act land-stage__act--lit"
+              :aria-label="$t('embed.cta')"
+              :title="$t('embed.cta')"
+              data-embed-open
+              @click="openEmbed"
+            >
+              <Icon name="code" :size="15" />
+              <span>{{ $t('embed.cta') }}</span>
+            </button>
+          </div>
+        </template>
+      </LandingAgentDock>
       <LandingEmbedPreview v-if="embedOpen" :status="statusLabel" />
     </div>
 
@@ -100,18 +132,6 @@ function openEmbed() {
       <span>{{ $t('stage.where_pod') }}</span>
       <span data-stage-resources>{{ resourcesText }}</span>
       <a class="land-stage__link" href="#how">{{ $t('stage.how_link') }} →</a>
-      <!-- The way to the embed panel (RANCH-48). -->
-      <button
-        type="button"
-        class="land-stage__embed"
-        :disabled="embedOpen"
-        data-embed-open
-        @click="openEmbed"
-      >
-        <Icon name="code" :size="15" />
-        {{ $t('embed.cta') }}
-        <b>{{ $t('embed.cta_tag') }}</b>
-      </button>
     </p>
 
     <LandingEmbedProvider v-if="agent" :name="agent.name" :copy="embedCopy" />
@@ -243,44 +263,64 @@ function openEmbed() {
 .land-stage__link:hover {
   color: var(--land-text);
 }
-/* The entry to the embed panel: a lit pill among the quiet caption. */
-.land-stage__embed {
-  display: inline-flex;
+/* The actions in the agent block's bar: quiet pills, the embed one lit. */
+.land-stage__acts {
+  display: flex;
   align-items: center;
   gap: 8px;
-  align-self: center;
-  border: 1px solid rgba(245, 161, 107, 0.45);
-  background: rgba(245, 161, 107, 0.1);
-  color: #ffd9bd;
+  flex: none;
+}
+.land-stage__act {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  border: 1px solid var(--land-border-2);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--land-text);
   border-radius: 999px;
-  padding: 6px 12px 6px 9px;
+  padding: 0 13px 0 10px;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
-  box-shadow: 0 0 24px -6px rgba(245, 161, 107, 0.5);
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color 0.3s var(--land-ease),
-    opacity 0.3s var(--land-ease);
+    border-color 0.3s var(--land-ease);
 }
-.land-stage__embed:hover {
+.land-stage__act:hover {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.land-stage__act--lit {
+  border-color: rgba(245, 161, 107, 0.45);
+  background: rgba(245, 161, 107, 0.1);
+  color: #ffd9bd;
+  box-shadow: 0 0 24px -6px rgba(245, 161, 107, 0.5);
+}
+.land-stage__act--lit:hover {
   background: rgba(245, 161, 107, 0.18);
+  border-color: rgba(245, 161, 107, 0.6);
 }
-.land-stage__embed:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.land-stage__embed b {
-  font: 600 10px/1 var(--land-mono);
-  text-transform: uppercase;
-  color: #1a1421;
-  background: var(--land-orange);
-  border-radius: 4px;
-  padding: 2px 4px;
-}
-.land-stage__embed:focus-visible {
+.land-stage__act:focus-visible {
   outline: 2px solid var(--land-orange);
   outline-offset: 2px;
+}
+/* A narrow bar has room for the name or for the labels, not both. */
+@media (max-width: 640px) {
+  .land-stage__acts {
+    gap: 6px;
+  }
+  .land-stage__act {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    justify-content: center;
+  }
+  .land-stage__act span {
+    display: none;
+  }
 }
 .land-stage__slot {
   position: relative;

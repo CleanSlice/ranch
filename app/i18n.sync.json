@@ -431,7 +431,6 @@
       "embed.css_empty": "067175dacdee",
       "embed.css_label": "9d3b9a0e78ea",
       "embed.cta": "aca6d601b68b",
-      "embed.cta_tag": "7512561d2f68",
       "embed.delay_label": "bdfd8b57a933",
       "embed.delay_value": "fde82d3dd95e",
       "embed.empty_avatar_label": "18a20f99701c",
@@ -706,7 +705,17 @@
       "unit.b": "4d41026686f2",
       "unit.kb": "c32c026ccf4c",
       "unit.mb": "5d688607191d",
-      "value.unknown": "b764cdc0eab7"
+      "value.unknown": "b764cdc0eab7",
+      "video.captions": "ba118bf7fc9c",
+      "video.close": "01f70e43e66e",
+      "video.cta": "d534be829e32",
+      "video.expand": "ad11ee8b09b4",
+      "video.fold": "cfb7bbbb80ea",
+      "video.move": "94e0a67f4549",
+      "video.open": "fe8f2e9f5161",
+      "video.region": "62772cc61920",
+      "video.resize": "6972523267be",
+      "video.title": "60889ae1f77f"
     },
     "profile:ru": {
       "profile.account": "7e1b0d5641f2",

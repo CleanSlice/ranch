@@ -10,6 +10,8 @@ import { formatDate } from '#common/utils/format';
 import TemplateTile from '../Tile.vue';
 import TemplateListActions from './Actions.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { ownerMark } from '#agent/utils/agentOwnership';
+import TemplateAudienceBadge from '../AudienceBadge.vue';
 
 /**
  * One template in the table view (CLEAN-130): the same facts as the card,
@@ -30,6 +32,10 @@ const { locked } = useBuiltFrom(() => props.template);
 const cpu = computed(() => cpuLabel(props.template.defaultResources.cpu));
 const memory = computed(() => memoryLabel(props.template.defaultResources.memory));
 const agents = computed(() => agentsLabel(props.running));
+
+// Whose it is (RANCH-61): the agents' mark, none for the Owner's own.
+const auth = useAuthStore();
+const mark = computed(() => ownerMark(props.template, auth.user?.role));
 const capabilities = computed(() =>
   capabilitiesLabel(props.template.skillIds.length, props.template.mcpServerIds.length),
 );
@@ -39,7 +45,10 @@ const capabilities = computed(() =>
   <TableRow class="cursor-pointer" @click="navigateTo(`/templates/${template.id}`)">
     <TableCell class="max-w-md whitespace-normal">
       <div class="flex min-w-0 items-center gap-3">
-        <TemplateTile :id="template.id" :name="template.name" size="sm" />
+        <span class="relative shrink-0" style="--owner-mark-shift: -5px">
+          <TemplateTile :id="template.id" :name="template.name" size="sm" />
+          <AgentOwnerMark :mark="mark" />
+        </span>
         <div class="flex min-w-0 flex-col gap-0.5">
           <div class="flex items-center gap-1.5">
             <NuxtLink :to="`/templates/${template.id}`" class="truncate text-sm font-medium" @click.stop>
@@ -48,6 +57,7 @@ const capabilities = computed(() =>
             <Badge v-if="managed" variant="outline" class="shrink-0 border-violet-200 bg-violet-50 px-1.5 text-[10.5px] text-violet-700 dark:border-violet-900 dark:bg-violet-950 dark:text-violet-300">
               Managed
             </Badge>
+            <TemplateAudienceBadge :audience="template.audience" />
           </div>
           <div class="truncate text-[12.5px] text-muted-foreground">{{ template.description }}</div>
         </div>

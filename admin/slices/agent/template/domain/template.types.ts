@@ -5,6 +5,25 @@ export interface ITemplateResources {
   memory: string;
 }
 
+/** Who sees a template (RANCH-61). */
+export type TemplateAudienceTypes = 'private' | 'admins' | 'users';
+
+/** Who created a template, as the API names them to an operator. */
+export interface ITemplateCreator {
+  id: string;
+  /** Null for an account that has since been removed. */
+  name: string | null;
+  email: string | null;
+}
+
+/** An agent a User built from the template, named when its audience is lowered. */
+export interface ITemplateUserAgent {
+  id: string;
+  name: string;
+  ownerId: string;
+  ownerName: string | null;
+}
+
 export interface ITemplateData {
   id: string;
   name: string;
@@ -19,6 +38,14 @@ export interface ITemplateData {
   toolAllowlist: string[] | null;
   /** The Ranch assistant is built from it: read-only to anybody but the Owner (CLEAN-271). */
   assistantDependency: boolean;
+  /** Who sees it (RANCH-61). */
+  audience: TemplateAudienceTypes;
+  /** Null when no creator is recorded; undefined from an older API build. */
+  createdBy?: ITemplateCreator | null;
+  /** The reader created it. */
+  createdByMe?: boolean;
+  /** The reader may change it: its creator or the Owner. */
+  canManage: boolean;
   version?: string;
   createdAt: string;
   updatedAt: string;
@@ -31,6 +58,8 @@ export interface ICreateTemplateData {
   defaultConfig?: Record<string, unknown>;
   defaultResources?: ITemplateResources;
   defaultKnowledgeIds?: string[];
+  /** Default private (RANCH-61). */
+  audience?: TemplateAudienceTypes;
 }
 
 export interface IUpdateTemplateData {
@@ -47,4 +76,15 @@ export interface IRestartAgentsResult {
   restarted: number;
   failed: number;
   total: number;
+}
+
+/**
+ * Lowering a template from Users while Users own agents built from it: the
+ * API saved nothing and names the agents, so the person decides (RANCH-61).
+ */
+export class TemplateAudienceHasUserAgents extends Error {
+  constructor(readonly agents: ITemplateUserAgent[]) {
+    super('Users have agents built from this template.');
+    this.name = 'TemplateAudienceHasUserAgents';
+  }
 }

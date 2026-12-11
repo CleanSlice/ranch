@@ -20,6 +20,8 @@ const t = (
   mcpServerIds: [],
   toolAllowlist: null,
   assistantDependency: false,
+  audience: 'admins',
+  canManage: true,
   createdAt,
   updatedAt: createdAt,
 });

@@ -179,6 +179,12 @@ export type LlmHealthCheckResultDto = {
   error?: string;
 };
 
+export type TemplateCreatorDto = {
+  id: string;
+  name: string | null;
+  email: string | null;
+};
+
 export type TemplateDto = {
   id: string;
   name: string;
@@ -207,6 +213,22 @@ export type TemplateDto = {
    * True when the Ranch assistant is built from this resource (CLEAN-271): only the Owner can change it, and a console shows it read-only to anybody else.
    */
   assistantDependency: boolean;
+  /**
+   * Who sees the template (RANCH-61).
+   */
+  audience: "private" | "admins" | "users";
+  /**
+   * Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.
+   */
+  createdBy: TemplateCreatorDto | null;
+  /**
+   * True when the reader created it.
+   */
+  createdByMe: boolean;
+  /**
+   * True when the reader may change it: its creator or the Owner (RANCH-61).
+   */
+  canManage: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -225,6 +247,10 @@ export type CreateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+  /**
+   * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
+   */
+  audience?: "private" | "admins" | "users";
 };
 
 export type UpdateTemplateDto = {
@@ -241,6 +267,18 @@ export type UpdateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+};
+
+export type SetTemplateAudienceDto = {
+  audience: "private" | "admins" | "users";
+  /**
+   * Required after a 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS: keep the Users’ agents built from it, or deny each to its owner.
+   */
+  agents?: "keep" | "deny";
+  /**
+   * The template’s updatedAt as read; a newer one answers 409 TEMPLATE_CHANGED.
+   */
+  version?: string;
 };
 
 export type SetTemplateSkillsDto = {
@@ -262,6 +300,58 @@ export type SetTemplateToolsDto = {
    * Full list of Documents MCP tool names agents of this template may list and call; replaces any prior list. `null` restores every tool (the default).
    */
   toolNames: Array<string> | null;
+};
+
+export enum AgentAccessOutcomeKinds {
+  ALL = "all",
+  ALL_EXCEPT = "all_except",
+  ONLY = "only",
+  NONE = "none",
+}
+
+export type AgentAccessSummaryDto = {
+  kind: AgentAccessOutcomeKinds;
+  /**
+   * True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.
+   */
+  needsReview: boolean;
+};
+
+export type UserDto = {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRoleTypes;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.
+   */
+  agentAccess?: AgentAccessSummaryDto;
+};
+
+export enum AssignableUserRoleTypes {
+  ADMIN = "Admin",
+  USER = "User",
+}
+
+export type CreateUserDto = {
+  name: string;
+  email: string;
+  password: string;
+  role?: AssignableUserRoleTypes;
+};
+
+export type UpdateUserDto = {
+  name?: string;
+  email?: string;
+  password?: string;
+  status?: "active" | "invited" | "disabled";
+};
+
+export type UpdateUserRoleDto = {
+  role: AssignableUserRoleTypes;
 };
 
 export type AgentCreatorDto = {
@@ -335,7 +425,7 @@ export type AgentDto = {
    */
   debugEnabled: boolean;
   /**
-   * When true, the agent is visible on the public landing page to unauthenticated visitors.
+   * When true, visitors on an allowed origin talk to the agent without signing in, and it is listed by GET /agents/public. The landing page shows only the featured one (isFeatured).
    */
   isPublic: boolean;
   /**
@@ -1997,58 +2087,6 @@ export type UpdateSkillDto = {
   group?: SkillGroup | null;
 };
 
-export enum AgentAccessOutcomeKinds {
-  ALL = "all",
-  ALL_EXCEPT = "all_except",
-  ONLY = "only",
-  NONE = "none",
-}
-
-export type AgentAccessSummaryDto = {
-  kind: AgentAccessOutcomeKinds;
-  /**
-   * True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.
-   */
-  needsReview: boolean;
-};
-
-export type UserDto = {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRoleTypes;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-  /**
-   * What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.
-   */
-  agentAccess?: AgentAccessSummaryDto;
-};
-
-export enum AssignableUserRoleTypes {
-  ADMIN = "Admin",
-  USER = "User",
-}
-
-export type CreateUserDto = {
-  name: string;
-  email: string;
-  password: string;
-  role?: AssignableUserRoleTypes;
-};
-
-export type UpdateUserDto = {
-  name?: string;
-  email?: string;
-  password?: string;
-  status?: "active" | "invited" | "disabled";
-};
-
-export type UpdateUserRoleDto = {
-  role: AssignableUserRoleTypes;
-};
-
 export type ChatPersonDto = {
   /**
    * Null once the account no longer exists.
@@ -2376,6 +2414,10 @@ export type InstallFromGitDto = {
   secrets?: {
     [key: string]: unknown;
   };
+  /**
+   * Who sees the installed template (RANCH-61): private (the default), admins or users. Ignored on an upgrade, which keeps the audience it has.
+   */
+  audience?: "private" | "admins" | "users";
 };
 
 export type CreatePaddockScenarioMessageDto = {
@@ -4865,8 +4907,11 @@ export type TemplateControllerCreateData = {
 };
 
 export type TemplateControllerCreateResponses = {
-  201: unknown;
+  200: TemplateDto;
 };
+
+export type TemplateControllerCreateResponse =
+  TemplateControllerCreateResponses[keyof TemplateControllerCreateResponses];
 
 export type TemplateControllerRemoveData = {
   body?: never;
@@ -4910,6 +4955,37 @@ export type TemplateControllerUpdateResponses = {
   200: unknown;
 };
 
+export type TemplateControllerSetAudienceData = {
+  body: SetTemplateAudienceDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/templates/{id}/audience";
+};
+
+export type TemplateControllerSetAudienceErrors = {
+  /**
+   * `TEMPLATE_NOT_YOURS` or `ASSISTANT_BUILT_FROM`.
+   */
+  403: unknown;
+  /**
+   * Template not found.
+   */
+  404: unknown;
+  /**
+   * `TEMPLATE_AUDIENCE_HAS_USER_AGENTS` with `agents: [{ id, name, ownerId, ownerName }]`, or `TEMPLATE_CHANGED` when `version` is stale.
+   */
+  409: unknown;
+};
+
+export type TemplateControllerSetAudienceResponses = {
+  200: TemplateDto;
+};
+
+export type TemplateControllerSetAudienceResponse =
+  TemplateControllerSetAudienceResponses[keyof TemplateControllerSetAudienceResponses];
+
 export type TemplateControllerSetSkillsData = {
   body: SetTemplateSkillsDto;
   path: {
@@ -4946,6 +5022,89 @@ export type TemplateControllerSetToolsData = {
 };
 
 export type TemplateControllerSetToolsResponses = {
+  200: unknown;
+};
+
+export type UserControllerFindAllData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/users";
+};
+
+export type UserControllerFindAllResponses = {
+  200: Array<UserDto>;
+};
+
+export type UserControllerFindAllResponse =
+  UserControllerFindAllResponses[keyof UserControllerFindAllResponses];
+
+export type UserControllerCreateData = {
+  body: CreateUserDto;
+  path?: never;
+  query?: never;
+  url: "/users";
+};
+
+export type UserControllerCreateResponses = {
+  200: UserDto;
+};
+
+export type UserControllerCreateResponse =
+  UserControllerCreateResponses[keyof UserControllerCreateResponses];
+
+export type UserControllerRemoveData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}";
+};
+
+export type UserControllerRemoveResponses = {
+  200: unknown;
+};
+
+export type UserControllerFindByIdData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}";
+};
+
+export type UserControllerFindByIdResponses = {
+  200: UserDto;
+};
+
+export type UserControllerFindByIdResponse =
+  UserControllerFindByIdResponses[keyof UserControllerFindByIdResponses];
+
+export type UserControllerUpdateData = {
+  body: UpdateUserDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}";
+};
+
+export type UserControllerUpdateResponses = {
+  200: unknown;
+};
+
+export type UserControllerUpdateRoleData = {
+  body: UpdateUserRoleDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/role";
+};
+
+export type UserControllerUpdateRoleResponses = {
   200: unknown;
 };
 
@@ -7062,89 +7221,6 @@ export type FindDependentAgentsData = {
 };
 
 export type FindDependentAgentsResponses = {
-  200: unknown;
-};
-
-export type UserControllerFindAllData = {
-  body?: never;
-  path?: never;
-  query?: never;
-  url: "/users";
-};
-
-export type UserControllerFindAllResponses = {
-  200: Array<UserDto>;
-};
-
-export type UserControllerFindAllResponse =
-  UserControllerFindAllResponses[keyof UserControllerFindAllResponses];
-
-export type UserControllerCreateData = {
-  body: CreateUserDto;
-  path?: never;
-  query?: never;
-  url: "/users";
-};
-
-export type UserControllerCreateResponses = {
-  200: UserDto;
-};
-
-export type UserControllerCreateResponse =
-  UserControllerCreateResponses[keyof UserControllerCreateResponses];
-
-export type UserControllerRemoveData = {
-  body?: never;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}";
-};
-
-export type UserControllerRemoveResponses = {
-  200: unknown;
-};
-
-export type UserControllerFindByIdData = {
-  body?: never;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}";
-};
-
-export type UserControllerFindByIdResponses = {
-  200: UserDto;
-};
-
-export type UserControllerFindByIdResponse =
-  UserControllerFindByIdResponses[keyof UserControllerFindByIdResponses];
-
-export type UserControllerUpdateData = {
-  body: UpdateUserDto;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}";
-};
-
-export type UserControllerUpdateResponses = {
-  200: unknown;
-};
-
-export type UserControllerUpdateRoleData = {
-  body: UpdateUserRoleDto;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}/role";
-};
-
-export type UserControllerUpdateRoleResponses = {
   200: unknown;
 };
 

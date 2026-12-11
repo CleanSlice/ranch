@@ -5,6 +5,7 @@ import type {
   IInstallResult,
   IInstallSecretValues,
 } from './templateInstall.types';
+import type { TemplateAudienceTypes } from '#template/domain';
 
 /**
  * Domain service for template installation. Stateless — the store is a thin
@@ -24,8 +25,9 @@ export class TemplateInstallService {
     archive: File,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult> {
-    return this.gateway.installFromZip(archive, params, secrets);
+    return this.gateway.installFromZip(archive, params, secrets, audience);
   }
 
   previewFromGit(
@@ -41,7 +43,8 @@ export class TemplateInstallService {
     gitRef: string | undefined,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult> {
-    return this.gateway.installFromGit(gitUrl, gitRef, params, secrets);
+    return this.gateway.installFromGit(gitUrl, gitRef, params, secrets, audience);
   }
 }

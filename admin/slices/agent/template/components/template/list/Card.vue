@@ -11,6 +11,8 @@ import { formatDate } from '#common/utils/format';
 import TemplateTile from '../Tile.vue';
 import TemplateListActions from './Actions.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { ownerMark } from '#agent/utils/agentOwnership';
+import TemplateAudienceBadge from '../AudienceBadge.vue';
 
 /**
  * One template in the cards view (CLEAN-130): who it is, what it gives an
@@ -33,6 +35,10 @@ const capabilities = computed(() =>
   capabilitiesLabel(props.template.skillIds.length, props.template.mcpServerIds.length),
 );
 const tag = computed(() => imageTag(props.template.image));
+
+// Whose it is (RANCH-61): the agents' mark, none for the Owner's own.
+const auth = useAuthStore();
+const mark = computed(() => ownerMark(props.template, auth.user?.role));
 </script>
 
 <template>
@@ -41,13 +47,17 @@ const tag = computed(() => imageTag(props.template.image));
     class="flex min-h-[200px] flex-col gap-3.5 rounded-[14px] border bg-card p-[18px] text-card-foreground shadow-xs transition-[box-shadow,border-color,transform] duration-150 hover:-translate-y-px hover:border-foreground/20 hover:shadow-[0_8px_24px_-8px_rgba(0,0,0,.14)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
   >
     <div class="flex items-start gap-3">
-      <TemplateTile :id="template.id" :name="template.name" />
+      <span class="relative shrink-0">
+        <TemplateTile :id="template.id" :name="template.name" />
+        <AgentOwnerMark :mark="mark" />
+      </span>
       <div class="flex min-w-0 flex-1 flex-col gap-0.5 pt-px">
         <div class="flex items-center gap-1.5">
           <span class="truncate text-[14.5px] font-semibold tracking-tight">{{ template.name }}</span>
           <Badge v-if="managed" variant="outline" class="shrink-0 border-violet-200 bg-violet-50 px-1.5 text-[10.5px] text-violet-700 dark:border-violet-900 dark:bg-violet-950 dark:text-violet-300">
             Managed
           </Badge>
+          <TemplateAudienceBadge :audience="template.audience" />
         </div>
         <div class="text-xs text-muted-foreground">Created {{ formatDate(template.createdAt) }}</div>
       </div>

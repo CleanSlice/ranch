@@ -7,8 +7,10 @@ import {
   choiceOf,
   filterByName,
   managedByLine,
+  managedBySummary,
   OUTSIDE_VIEW_TEXT,
   outcomeSentence,
+  outcomeSummary,
   predictOutcome,
   type IAccessStored,
 } from './outcome';
@@ -212,5 +214,30 @@ describe('the filter and the list marks', () => {
       needsReview: true,
     });
     expect(accessBadges(null)).toEqual({ restricted: false, needsReview: false });
+  });
+});
+
+describe('the profile card values (RANCH-65)', () => {
+  test('the outcome without "these": the card does not list the agents', () => {
+    expect(outcomeSummary({ kind: 'all', count: 0 })).toBe('Reaches every agent');
+    expect(outcomeSummary({ kind: 'all_except', count: 2 })).toBe('Reaches every agent except 2');
+    expect(outcomeSummary({ kind: 'only', count: 1 })).toBe('Reaches only 1');
+    expect(outcomeSummary({ kind: 'none', count: 0 })).toBe('Reaches none — needs review');
+  });
+
+  test('about the agents the viewer can see when there is more', () => {
+    expect(outcomeSummary({ kind: 'all', count: 0 }, true)).toBe('Reaches every agent you can see');
+    expect(outcomeSummary({ kind: 'all_except', count: 1 }, true)).toBe(
+      'Reaches every agent you can see except 1',
+    );
+    expect(outcomeSummary({ kind: 'only', count: 2 }, true)).toBe('Reaches only 2 you can see');
+    expect(outcomeSummary({ kind: 'only', count: 0 }, true)).toBe('Reaches none you can see');
+  });
+
+  test('who manages it, where the viewer may not edit', () => {
+    expect(managedBySummary('owner')).toBe('Every agent');
+    expect(managedBySummary('self')).toBe('Managed by the Owner');
+    expect(managedBySummary('other_admin')).toBe('Managed by the Owner');
+    expect(managedBySummary('none')).toBe('Managed by an administrator');
   });
 });

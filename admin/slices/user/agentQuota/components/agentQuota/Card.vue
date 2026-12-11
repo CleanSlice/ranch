@@ -1,12 +1,6 @@
 <script setup lang="ts">
+import { Gauge } from 'lucide-vue-next';
 import { Button } from '#theme/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '#theme/components/ui/card';
 import { Input } from '#theme/components/ui/input';
 import { Label } from '#theme/components/ui/label';
 import {
@@ -24,7 +18,7 @@ import { agentQuotaOverLine, parseAgentQuota } from '#agentQuota/utils/agentQuot
  * The Agents card of a User's Access section (RANCH-62, specs/048 Story 3,
  * contracts/ui.md "Agents"): how many agents the account owns of how many it
  * may, and where that number comes from. Opening it shows the number field
- * in a side sheet.
+ * in a side sheet. The face is the profile's shared access card (RANCH-65).
  */
 const props = defineProps<{ userId: string; firstName: string }>();
 
@@ -70,6 +64,26 @@ const overLine = computed(() =>
     : null,
 );
 
+const rows = computed(() => {
+  if (!quota.value) {
+    const value = loading.value ? 'Loading…' : (loadError.value ?? 'The agent quota could not be read.');
+    return [{ label: 'Quota', value, key: 'count' }];
+  }
+  return [
+    {
+      label: 'Quota',
+      value: `${formatNumber(quota.value.owned)} of ${formatNumber(quota.value.quota)}`,
+      key: 'count',
+      tone: quota.value.over > 0 ? ('warning' as const) : undefined,
+    },
+    {
+      label: 'Set by',
+      value: quota.value.source === 'user' ? 'This account' : 'The User role',
+      key: 'source',
+    },
+  ];
+});
+
 const messageOf = (err: unknown, fallback: string) =>
   err instanceof Error && err.message ? err.message : fallback;
 
@@ -104,91 +118,72 @@ async function useRole() {
 </script>
 
 <template>
-  <Card data-agent-quota-card>
-    <CardHeader>
-      <CardTitle>Agents</CardTitle>
-      <CardDescription>How many agents {{ firstName }} may create.</CardDescription>
-    </CardHeader>
-    <CardContent class="flex flex-col gap-3">
-      <p v-if="!quota && loading" class="text-sm text-muted-foreground">Loading…</p>
-      <p v-else-if="!quota" class="text-sm text-destructive" role="alert">
-        {{ loadError ?? 'The agent quota could not be read.' }}
-      </p>
-      <template v-else>
-        <div class="flex flex-col gap-0.5">
-          <p class="text-sm font-medium tabular-nums" data-agent-quota-count>
-            {{ formatNumber(quota.owned) }} of {{ formatNumber(quota.quota) }}
-          </p>
-          <p class="text-sm text-muted-foreground" data-agent-quota-source>
-            {{ quota.source === 'user' ? `Set for ${firstName}` : 'From the User role' }}
+  <UserItemAccessCard
+    title="Agents"
+    :description="`How many agents ${firstName} may create.`"
+    open-label="Open agent quota"
+    tone="sky"
+    :rows="rows"
+    data-agent-quota-card
+    @open="open = true"
+  >
+    <template #icon><Gauge /></template>
+  </UserItemAccessCard>
+
+  <Sheet v-model:open="open">
+    <SheetContent side="right" class="w-full gap-0 overflow-y-auto sm:max-w-md" data-agent-quota-sheet>
+      <SheetHeader>
+        <SheetTitle>Agents for {{ firstName }}</SheetTitle>
+        <SheetDescription>
+          How many agents {{ firstName }} may create. Agents over the number
+          keep running; only new ones are refused.
+        </SheetDescription>
+      </SheetHeader>
+      <form v-if="quota" class="flex flex-col gap-4 px-4 pb-6" @submit.prevent="save">
+        <p class="text-sm tabular-nums">
+          {{ firstName }} has {{ formatNumber(quota.owned) }}
+          {{ quota.owned === 1 ? 'agent' : 'agents' }}. The User role's number is
+          {{ formatNumber(quota.roleQuota) }}.
+        </p>
+        <div class="grid gap-2">
+          <Label for="agent-quota-value">Agents {{ firstName }} may create</Label>
+          <Input
+            id="agent-quota-value"
+            v-model="value"
+            type="number"
+            inputmode="numeric"
+            :min="AGENT_QUOTA_MIN"
+            :max="AGENT_QUOTA_MAX"
+            step="1"
+            class="w-32"
+            :aria-invalid="invalid || undefined"
+            aria-describedby="agent-quota-hint"
+            data-agent-quota-input
+          />
+          <p id="agent-quota-hint" class="text-xs" :class="invalid ? 'text-destructive' : 'text-muted-foreground'">
+            A whole number from {{ AGENT_QUOTA_MIN }} to {{ formatNumber(AGENT_QUOTA_MAX) }}.
           </p>
         </div>
-        <p v-if="overLine" class="text-xs text-amber-700 dark:text-amber-300" data-agent-quota-over>
-          {{ overLine }}
-        </p>
-        <div>
-          <Button variant="outline" size="sm" data-agent-quota-open @click="open = true">
-            Change number
+        <div class="flex flex-wrap items-center gap-2">
+          <Button type="submit" :disabled="!changed || saving" data-agent-quota-save>
+            {{ saving ? 'Saving…' : 'Save' }}
+          </Button>
+          <Button
+            v-if="quota.source === 'user'"
+            type="button"
+            variant="ghost"
+            :disabled="saving"
+            data-agent-quota-reset
+            @click="useRole"
+          >
+            Use the role's number
           </Button>
         </div>
-      </template>
-    </CardContent>
-
-    <Sheet v-model:open="open">
-      <SheetContent side="right" class="w-full gap-0 overflow-y-auto sm:max-w-md" data-agent-quota-sheet>
-        <SheetHeader>
-          <SheetTitle>Agents for {{ firstName }}</SheetTitle>
-          <SheetDescription>
-            How many agents {{ firstName }} may create. Agents over the number
-            keep running; only new ones are refused.
-          </SheetDescription>
-        </SheetHeader>
-        <form v-if="quota" class="flex flex-col gap-4 px-4 pb-6" @submit.prevent="save">
-          <p class="text-sm tabular-nums">
-            {{ firstName }} has {{ formatNumber(quota.owned) }}
-            {{ quota.owned === 1 ? 'agent' : 'agents' }}. The User role's number is
-            {{ formatNumber(quota.roleQuota) }}.
-          </p>
-          <div class="grid gap-2">
-            <Label for="agent-quota-value">Agents {{ firstName }} may create</Label>
-            <Input
-              id="agent-quota-value"
-              v-model="value"
-              type="number"
-              inputmode="numeric"
-              :min="AGENT_QUOTA_MIN"
-              :max="AGENT_QUOTA_MAX"
-              step="1"
-              class="w-32"
-              :aria-invalid="invalid || undefined"
-              aria-describedby="agent-quota-hint"
-              data-agent-quota-input
-            />
-            <p id="agent-quota-hint" class="text-xs" :class="invalid ? 'text-destructive' : 'text-muted-foreground'">
-              A whole number from {{ AGENT_QUOTA_MIN }} to {{ formatNumber(AGENT_QUOTA_MAX) }}.
-            </p>
-          </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <Button type="submit" :disabled="!changed || saving" data-agent-quota-save>
-              {{ saving ? 'Saving…' : 'Save' }}
-            </Button>
-            <Button
-              v-if="quota.source === 'user'"
-              type="button"
-              variant="ghost"
-              :disabled="saving"
-              data-agent-quota-reset
-              @click="useRole"
-            >
-              Use the role's number
-            </Button>
-          </div>
-          <p v-if="overLine" class="text-sm text-amber-700 dark:text-amber-300" role="status">
-            {{ overLine }}
-          </p>
-          <p v-if="saveError" class="text-sm text-destructive" role="alert">{{ saveError }}</p>
-        </form>
-      </SheetContent>
-    </Sheet>
-  </Card>
+        <p v-if="overLine" class="text-sm text-amber-700 dark:text-amber-300" role="status">
+          {{ overLine }}
+        </p>
+        <p v-if="saveError" class="text-sm text-destructive" role="alert">{{ saveError }}</p>
+      </form>
+    </SheetContent>
+  </Sheet>
 </template>

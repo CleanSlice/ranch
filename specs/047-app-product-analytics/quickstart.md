@@ -60,9 +60,21 @@ cd app && npx nuxt typecheck
 bun run i18n:check && bun run locale:check && bun run route:check
 ```
 
-The e2e script in `specs/047-app-product-analytics/e2e/` runs 1–3 with
-Playwright against a stub collector on localhost that records request
-bodies, and fails on any body containing an id, a token, an email or a `@`.
+The e2e scripts in `specs/047-app-product-analytics/e2e/` run against
+`collector.mjs`, a stand-in for the service on localhost that records every
+event it receives:
+
+- `analytics.mjs off` (app started without the two variables): run 1;
+- `analytics.mjs on` (app started with `NUXT_PUBLIC_ANALYTICS_HOST` pointing at
+  the collector): run 2 and the consent half of run 3;
+- `signedin.mjs`: the signed-in half of run 3, against the local stack of
+  `specs/041-agent-turn-indicators/e2e` (API on a scratch `e2e` database,
+  its `seed.mjs`, `specs/036-agent-history-switch/e2e/seed.mjs` for storage,
+  so that New chat is accepted, and `scriptedRuntime.mjs`).
+
+They fail on any event that carries an agent id, a share token, an email or
+an at sign. The SDK drops events from a browser that says it is automated,
+so the scripts launch Chrome with `--disable-blink-features=AutomationControlled`.
 
 ## 6. Visual check (mandatory for UI)
 

@@ -15,12 +15,47 @@ const MORE_URL = 'https://github.com/CleanSlice/ranch/blob/main/docs/operations/
 // A chat's composer sits at the bottom of these pages; the banner rises above
 // it instead of covering it.
 const overComposer = computed(() => /^(\/[a-z]{2})?\/(chats|agents)\//.test(route.path));
+
+// While the banner is open the page gets room at its bottom as tall as the
+// banner, so whatever it would cover (the sign-in button on a phone) can be
+// scrolled above it: the question never hides the page's main action.
+const root = ref<HTMLElement | null>(null);
+let observer: ResizeObserver | null = null;
+const SPACE_VAR = '--analytics-consent-space';
+const OPEN_CLASS = 'analytics-consent-open';
+
+function reserve(height: number) {
+  const html = document.documentElement;
+  html.style.setProperty(SPACE_VAR, `${Math.ceil(height) + 32}px`);
+  html.classList.add(OPEN_CLASS);
+}
+
+function release() {
+  observer?.disconnect();
+  observer = null;
+  const html = document.documentElement;
+  html.classList.remove(OPEN_CLASS);
+  html.style.removeProperty(SPACE_VAR);
+}
+
+watch(root, (el) => {
+  release();
+  if (!el) return;
+  reserve(el.getBoundingClientRect().height);
+  observer = new ResizeObserver(([entry]) => {
+    if (entry) reserve(entry.target.getBoundingClientRect().height);
+  });
+  observer.observe(el);
+});
+
+onBeforeUnmount(release);
 </script>
 
 <template>
   <ClientOnly>
     <section
       v-if="consent.visible.value"
+      ref="root"
       class="analytics-consent"
       :class="{ 'analytics-consent--raised': overComposer }"
       role="region"
@@ -93,5 +128,21 @@ const overComposer = computed(() => /^(\/[a-z]{2})?\/(chats|agents)\//.test(rout
 .analytics-consent__btn:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+@media (max-width: 479px) {
+  .analytics-consent {
+    padding: 12px 14px;
+  }
+  .analytics-consent p {
+    font-size: 0.8125rem;
+    line-height: 1.45;
+  }
+}
+</style>
+
+<style>
+/* Room under the page while the banner is open (see `reserve` above). */
+html.analytics-consent-open body {
+  padding-bottom: var(--analytics-consent-space, 0px);
 }
 </style>

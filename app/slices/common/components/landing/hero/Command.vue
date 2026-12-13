@@ -265,7 +265,10 @@ p.land-hero-cmd__line .land-hero-cmd__mark {
   max-width: 40rem;
   font-size: 0.8125rem;
   line-height: 1.5;
-  color: var(--land-text-3);
+  /* Over the hero's light: the brighter text tone and a soft shadow keep it
+     readable where the beam crosses it. */
+  color: var(--land-text-2);
+  text-shadow: 0 1px 10px rgba(11, 8, 14, 0.9);
   text-align: center;
   text-wrap: balance;
 }

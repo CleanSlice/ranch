@@ -1,5 +1,12 @@
 import { describe, expect, test } from 'bun:test';
-import { devTerminal, installCommand, localAddresses, LOCAL_PORTS, quickStartCommand } from './installSetup';
+import {
+  agentPromptParams,
+  devTerminal,
+  installCommand,
+  localAddresses,
+  LOCAL_PORTS,
+  quickStartCommand,
+} from './installSetup';
 
 describe('installSetup', () => {
   test('installs the CLI globally with either package manager', () => {
@@ -35,5 +42,21 @@ describe('the one line on the landing', () => {
   test('installs the CLI globally and starts Ranch, with either package manager', () => {
     expect(quickStartCommand('bun')).toBe('bun add -g @cleanslice/ranch && ranch dev');
     expect(quickStartCommand('npm')).toBe('npm install -g @cleanslice/ranch && ranch dev');
+  });
+
+  test('the agent prompt clones first, then starts inside the clone', () => {
+    const p = agentPromptParams();
+    expect(p.clone).toBe('git clone https://github.com/CleanSlice/ranch.git && cd ranch');
+    expect(p.start).toBe('bun add -g @cleanslice/ranch && ranch dev');
+    expect(p.guide).toBe('https://github.com/CleanSlice/ranch/blob/main/AGENTS.md#run-ranch-locally');
+  });
+
+  test('the agent prompt waits for the same three addresses as the page', () => {
+    const p = agentPromptParams({ console: 4000, admin: 4001, api: 4333 });
+    expect([p.admin, p.console, p.api]).toEqual([
+      'http://localhost:4001',
+      'http://localhost:4000',
+      'http://localhost:4333/api',
+    ]);
   });
 });

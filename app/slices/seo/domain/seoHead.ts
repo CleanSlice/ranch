@@ -32,6 +32,8 @@ export const SEO_IMAGE = { path: '/og-image.jpg', width: 1200, height: 630 };
 /** The square mark search engines show next to the site's name. */
 export const SEO_LOGO = { path: '/logo-512.png', size: 512 };
 export const SEO_REPOSITORY = 'https://github.com/CleanSlice/ranch';
+/** The core's licence (`LICENSE`, `docs/adr/open-core-licence.md`). */
+export const SEO_LICENSE = 'https://www.apache.org/licenses/LICENSE-2.0';
 /**
  * What people also call the product. It goes into the structured data only,
  * as `alternateName`: a search engine reads it when it picks the site's name
@@ -123,8 +125,10 @@ function productSchema(
         publisher: { '@id': organization },
       },
       {
-        // No `offers` and no rating: the licence is proprietary and nobody
-        // has rated it, and structured data must not claim what is not so.
+        // The core is Apache-2.0 and free to use (RANCH-76). Still no
+        // `offers` and no rating: a price of 0 would also cover `ee/`, which
+        // is under a commercial licence, nobody has rated it, and structured
+        // data must not claim what is not so.
         '@type': 'SoftwareApplication',
         name,
         alternateName: SEO_ALTERNATE_NAME,
@@ -133,6 +137,8 @@ function productSchema(
         image: `${siteUrl}${SEO_IMAGE.path}`,
         applicationCategory: 'DeveloperApplication',
         operatingSystem: 'Kubernetes',
+        license: SEO_LICENSE,
+        isAccessibleForFree: true,
         publisher: { '@id': organization },
       },
     ],

@@ -119,6 +119,33 @@ The structured data of the home page also carries an alternate name, `Ranch
 AI` (`SEO_ALTERNATE_NAME` in `seoHead.ts`, RANCH-51). It is there for search
 engines only: the visible title and `og:site_name` stay the product's name.
 
+## Size and caching
+
+Page speed is a ranking signal, and most of it is bytes (RANCH-75). Both
+consoles compress what they send themselves, with nothing required in front
+of them: every rendered page goes out as brotli or gzip, whichever the
+browser asks for (`setup/compression`, the same slice in `admin` and `app`),
+and the scripts, stylesheets and other text files are compressed once at
+build time. The landing's HTML is about 27 KB instead of 172.
+
+Caching, in `routeRules` of `app/nuxt.config.ts`:
+
+| What | `Cache-Control` |
+|---|---|
+| pages, `robots.txt`, `sitemap.xml`, the manifest | `no-cache` |
+| `/_nuxt/**`, named by hash | a year, `immutable` |
+| landing media, fonts, icons, `og-image.jpg` | a day, then a week of `stale-while-revalidate` |
+
+Those files have no hash in their name, so a replaced one reaches everyone
+within a day; one that must show at once gets a new name. Both consoles send
+`Strict-Transport-Security` for a year, without `includeSubDomains`.
+
+Check after a release:
+
+```bash
+curl -sI -H 'Accept-Encoding: br' https://<site>/ | grep -i 'content-encoding\|strict-transport'
+```
+
 ## Adding a public page
 
 1. Add the page to `SEO_PAGES` in `seoPages.ts`.

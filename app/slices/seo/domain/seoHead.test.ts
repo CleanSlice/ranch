@@ -126,6 +126,14 @@ describe('buildSeoHead', () => {
     expect(json.includes('aggregateRating')).toBe(false);
   });
 
+  test('the product schema names the core licence and says it is free to use', () => {
+    const head = buildSeoHead({ path: '/', siteUrl: SITE, t });
+    const graph = (head.jsonLd[0] as { '@graph': Record<string, unknown>[] })['@graph'];
+    const app = graph.find((node) => node['@type'] === 'SoftwareApplication')!;
+    expect(app.license).toBe('https://www.apache.org/licenses/LICENSE-2.0');
+    expect(app.isAccessibleForFree).toBe(true);
+  });
+
   test('the install page is its own canonical with a breadcrumb back home', () => {
     const head = buildSeoHead({ path: '/install/', siteUrl: SITE, t });
     expect(head.title).toBe(t('seo.install_title'));

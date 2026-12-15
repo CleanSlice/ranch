@@ -75,7 +75,7 @@ const ADMIN_SHOT = {
           <dl class="land-inst__addr">
             <div v-for="a in addresses" :key="a.key">
               <dt>{{ $t(`install.address_${a.key}`) }}</dt>
-              <dd><a :href="a.url" target="_blank" rel="noopener">{{ a.url.replace('http://', '') }}</a></dd>
+              <dd><a :href="a.url" target="_blank" rel="noopener nofollow">{{ a.url.replace('http://', '') }}</a></dd>
             </div>
           </dl>
         </div>
@@ -95,7 +95,7 @@ const ADMIN_SHOT = {
           <h2 class="land-inst__h">{{ $t('install.step3_title') }}</h2>
           <p>
             <i18n-t scope="global" keypath="install.step3_body" tag="span">
-              <template #url><a :href="adminUrl" target="_blank" rel="noopener" class="land-inst__link">{{ adminUrl.replace('http://', '') }}</a></template>
+              <template #url><a :href="adminUrl" target="_blank" rel="noopener nofollow" class="land-inst__link">{{ adminUrl.replace('http://', '') }}</a></template>
             </i18n-t>
           </p>
         </div>
@@ -128,7 +128,7 @@ const ADMIN_SHOT = {
           <h2 class="land-inst__h">{{ $t('install.step4_title') }}</h2>
           <p>
             <i18n-t scope="global" keypath="install.step4_body" tag="span">
-              <template #url><a :href="consoleUrl" target="_blank" rel="noopener" class="land-inst__link">{{ consoleUrl.replace('http://', '') }}</a></template>
+              <template #url><a :href="consoleUrl" target="_blank" rel="noopener nofollow" class="land-inst__link">{{ consoleUrl.replace('http://', '') }}</a></template>
             </i18n-t>
           </p>
         </div>

@@ -65,6 +65,9 @@ export default defineNuxtConfig({
       headers: {
         'Cache-Control': 'no-cache',
         'X-Robots-Tag': 'noindex, nofollow',
+        // HTTPS only, for a year (RANCH-75); ignored over plain http. The
+        // same rule as the app console's.
+        'Strict-Transport-Security': 'max-age=31536000',
       },
     },
     '/_nuxt/**': {

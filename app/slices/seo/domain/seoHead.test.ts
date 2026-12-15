@@ -95,7 +95,11 @@ describe('buildSeoHead', () => {
   test('the home page of a published install carries absolute addresses', () => {
     const head = buildSeoHead({ path: '/', siteUrl: `${SITE}/`, t });
     expect(metaContent(head, 'robots')).toBe('index, follow, max-image-preview:large');
-    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/` }, ...alternates('/', '/ru')]);
+    expect(head.link).toEqual([
+      { rel: 'canonical', href: `${SITE}/` },
+      ...alternates('/', '/ru'),
+      { rel: 'alternate', type: 'text/markdown', href: `${SITE}/ai.md` },
+    ]);
     expect(metaContent(head, 'og:url')).toBe(`${SITE}/`);
     expect(metaContent(head, 'og:locale')).toBe('en_US');
     expect(metaContent(head, 'og:image')).toBe(`${SITE}/og-image.jpg`);
@@ -168,7 +172,11 @@ describe('buildSeoHead in Russian (RANCH-46)', () => {
   test('the Russian landing lives at /ru', () => {
     const head = buildSeoHead({ path: '/ru', siteUrl: SITE, t: tRu });
     expect(head.link[0]).toEqual({ rel: 'canonical', href: `${SITE}/ru` });
-    expect(head.link.slice(1)).toEqual(alternates('/', '/ru'));
+    // The Markdown version is one, in English, whatever the landing's language.
+    expect(head.link.slice(1)).toEqual([
+      ...alternates('/', '/ru'),
+      { rel: 'alternate', type: 'text/markdown', href: `${SITE}/ai.md` },
+    ]);
     const graph = (head.jsonLd[0] as { '@graph': { '@type': string; inLanguage?: string }[] })[
       '@graph'
     ];

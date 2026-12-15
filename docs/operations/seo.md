@@ -146,6 +146,38 @@ Check after a release:
 curl -sI -H 'Accept-Encoding: br' https://<site>/ | grep -i 'content-encoding\|strict-transport'
 ```
 
+## For AI assistants
+
+A published install also answers two plain-text documents (RANCH-77), for an
+assistant that is handed the site's address and would otherwise read the
+designed landing:
+
+| Address | What |
+|---|---|
+| `/llms.txt` | the index in the [llmstxt.org](https://llmstxt.org) format: a summary and links |
+| `/ai.md` | Ranch in Markdown: what it is, when to use it and when not, install, how an agent can act on it (the MCP server, the HTTP API), how it works, licence |
+
+Both come from `app/slices/seo/domain/aiSheet.ts`, in English only, and both
+answer 404 on an install with no published address, like the sitemap. The
+install commands and local addresses are read from `installSetup`, the module
+the install guide renders, so the two cannot disagree. `/ai.md` sends
+`Link: <home>; rel="canonical"`, so search engines keep the landing as the
+page to list, and the home page names it with
+`<link rel="alternate" type="text/markdown">`.
+
+It is `/ai.md` and not `/ai`: an address without an extension is a page in
+every language under the address rules (`/ru/ai`), and llmstxt.org puts the
+Markdown version of a page at `<page>.md`.
+
+Google does not read `llms.txt`; this changes nothing in search ranking. It is
+for assistants that fetch the page. Whether they do shows in the access log:
+requests to `/ai.md` and `/llms.txt` by user agent (`GPTBot`, `ClaudeBot`,
+`PerplexityBot`, `ChatGPT-User`, `Claude-User`).
+
+The text states facts and nothing else. A product change that makes a line
+wrong (a new way in, a requirement, the licence) changes `aiSheet.ts` in the
+same pull request.
+
 ## Adding a public page
 
 1. Add the page to `SEO_PAGES` in `seoPages.ts`.

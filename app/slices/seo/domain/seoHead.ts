@@ -40,6 +40,12 @@ export const SEO_LICENSE = 'https://www.apache.org/licenses/LICENSE-2.0';
  * and matches a query, and the visible title stays the product's own name.
  */
 export const SEO_ALTERNATE_NAME = 'Ranch AI';
+/**
+ * Ranch in plain Markdown for AI assistants (RANCH-77, `aiSheet.ts`). Here
+ * and not there because the home page's head names it, and `aiSheet.ts`
+ * already reads this module.
+ */
+export const AI_SHEET_PATH = '/ai.md';
 
 const NOINDEX = 'noindex, nofollow';
 const INDEX = 'index, follow, max-image-preview:large';
@@ -252,7 +258,15 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
   return {
     title,
     meta,
-    link: [{ rel: 'canonical', href: url }, ...languageAlternates(siteUrl, page.path)],
+    link: [
+      { rel: 'canonical', href: url },
+      ...languageAlternates(siteUrl, page.path),
+      // The home page names its plain Markdown version, so an assistant that
+      // reads the head finds it without guessing an address (RANCH-77).
+      ...(page.path === '/'
+        ? [{ rel: 'alternate', type: 'text/markdown', href: absoluteUrl(siteUrl, AI_SHEET_PATH) }]
+        : []),
+    ],
     jsonLd: [
       page.schema === 'product'
         ? productSchema(siteUrl, description, name, language)

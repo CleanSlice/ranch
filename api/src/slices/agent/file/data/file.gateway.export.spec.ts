@@ -124,3 +124,51 @@ describe('S3FileGateway.exportZip with a skip rule (RANCH-8)', () => {
     expect(Object.keys(await entriesOf(buffer))).toHaveLength(6);
   });
 });
+
+describe('S3FileGateway.exportZip with an omit rule (RANCH-79)', () => {
+  const ATTACHMENT = 'data/attachments/0b53c9a4-7f4e-4bb1-a6b1-6a1f2f9c8f21';
+  const objects = {
+    'notes.md': 'ordinary',
+    [ATTACHMENT]: 'PNG BYTES',
+    'data/secrets/a1.json': `{"API_KEY":"${MARK}"}`,
+  };
+  const omit = (path: string) => path.startsWith('data/attachments/');
+
+  it('leaves the entries out, unread, and does not count them as skipped', async () => {
+    const { gateway, read } = buildGateway(objects);
+    const { buffer, skipped } = await gateway.exportZip('a1', undefined, {
+      omit,
+      skip: isSecretStorePath,
+      note: NOTE,
+    });
+    const entries = await entriesOf(buffer);
+    expect(Object.keys(entries).sort()).toEqual(
+      [SECRET_STORES_NOTE_PATH, 'notes.md'].sort(),
+    );
+    expect(skipped).toBe(1);
+    expect(read).toEqual(['notes.md']);
+  });
+
+  it('adds no note when the omitted entries are all that was left out', async () => {
+    const { gateway } = buildGateway({
+      'notes.md': 'x',
+      [ATTACHMENT]: 'PNG BYTES',
+    });
+    const { buffer, skipped } = await gateway.exportZip('a1', undefined, {
+      omit,
+      skip: isSecretStorePath,
+      note: NOTE,
+    });
+    expect(Object.keys(await entriesOf(buffer))).toEqual(['notes.md']);
+    expect(skipped).toBe(0);
+  });
+
+  it('leaves them out of a selection that names their folder', async () => {
+    const { gateway, read } = buildGateway(objects);
+    const { buffer } = await gateway.exportZip('a1', ['data/attachments'], {
+      omit,
+    });
+    expect(Object.keys(await entriesOf(buffer))).toEqual([]);
+    expect(read).toEqual([]);
+  });
+});

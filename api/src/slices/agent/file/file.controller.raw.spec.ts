@@ -9,11 +9,13 @@ import { WorkspaceFiles } from './domain/workspaceFiles';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IBridleGateway } from '#/bridle/domain';
 import type { SyncGuardService } from './domain/syncGuard.service';
-import { isActiveContentType, rawResponseHeaders } from './domain/rawHeaders';
 
 // The raw route (CLEAN-112) serves whatever an agent wrote — including
 // .html / .js / .svg — from the API origin. These specs pin the headers that
-// keep such a file from ever running as active content.
+// keep such a file from ever running as active content. The route sends by
+// the one rule of `#/setup/browserContent` (RANCH-79): a file that reads as
+// text goes out as plain text, anything else as a download under no type of
+// its own, because no type is kept with a workspace file.
 
 interface FakeRes {
   headers: Record<string, string>;
@@ -114,7 +116,7 @@ describe('GET /agents/:id/files/raw — headers', () => {
     expect(res.statusCode).toBe(200);
     expect(res.headers['Content-Type']).toBe('text/plain; charset=utf-8');
     expect(res.headers['Content-Disposition']).toBe(
-      'inline; filename="SOUL.md"',
+      'inline; filename="SOUL.md"; filename*=UTF-8\'\'SOUL.md',
     );
     expect(res.headers['Content-Length']).toBe('13');
     expectHardening(res);
@@ -126,30 +128,33 @@ describe('GET /agents/:id/files/raw — headers', () => {
     await controller.raw('agent-1', token, res);
     expect(res.headers['Content-Type']).toBe('text/plain; charset=utf-8');
     expect(res.headers['Content-Disposition']).toBe(
-      'inline; filename="page.html"',
+      'inline; filename="page.html"; filename*=UTF-8\'\'page.html',
     );
     expectHardening(res);
   });
 
-  it('serves a binary file as an attachment with its stored type', async () => {
+  it('serves a binary file as a download, under no type worked out from its name', async () => {
     const { token } = openLinks.mint('agent-1', 'data/photo.png', 'binary');
     const res = fakeResponse();
     await controller.raw('agent-1', token, res);
-    expect(res.headers['Content-Type']).toBe('image/png');
+    expect(res.headers['Content-Type']).toBe('application/octet-stream');
     expect(res.headers['Content-Disposition']).toBe(
-      'attachment; filename="photo.png"',
+      'attachment; filename="photo.png"; filename*=UTF-8\'\'photo.png',
     );
+    expect(res.headers['Content-Length']).toBe('13');
+    expect(res.piped).toBe(true);
     expectHardening(res);
   });
 
-  it('downgrades renderable binary types (svg) to octet-stream', async () => {
+  it('serves a renderable binary type (svg) as a download too', async () => {
     const { token } = openLinks.mint('agent-1', 'data/logo.svgz', 'binary');
     const res = fakeResponse();
     await controller.raw('agent-1', token, res);
     expect(res.headers['Content-Type']).toBe('application/octet-stream');
     expect(res.headers['Content-Disposition']).toBe(
-      'attachment; filename="logo.svgz"',
+      'attachment; filename="logo.svgz"; filename*=UTF-8\'\'logo.svgz',
     );
+    expectHardening(res);
   });
 
   it('answers 401 for a token minted for another agent', async () => {
@@ -204,21 +209,5 @@ describe('POST /agents/:id/files/open-link', () => {
     await expect(
       controller.openLink('nope', { path: 'SOUL.md' }),
     ).rejects.toThrow(NotFoundException);
-  });
-});
-
-describe('rawResponseHeaders', () => {
-  it('flags active content types', () => {
-    expect(isActiveContentType('image/svg+xml')).toBe(true);
-    expect(isActiveContentType('text/html; charset=utf-8')).toBe(true);
-    expect(isActiveContentType('application/xhtml+xml')).toBe(true);
-    expect(isActiveContentType('text/javascript')).toBe(true);
-    expect(isActiveContentType('image/png')).toBe(false);
-    expect(isActiveContentType('application/pdf')).toBe(false);
-  });
-
-  it('sanitises the filename', () => {
-    const h = rawResponseHeaders('a/b"c\n.txt', 'text', 'text/plain', 1);
-    expect(h['Content-Disposition']).toBe('inline; filename="b_c_.txt"');
   });
 });

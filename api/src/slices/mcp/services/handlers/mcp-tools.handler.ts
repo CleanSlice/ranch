@@ -39,6 +39,7 @@ import {
   type IPeerPartyResolver,
 } from '../../interfaces/peer-party.interface';
 import { ToolCatalogService } from '../tool-catalog.service';
+import { parseToolArguments } from '../../tool-arguments';
 import {
   audienceAllows,
   callerAgentId,
@@ -46,6 +47,7 @@ import {
   callerIsOwner,
   callerParty,
   callerPerson,
+  err,
   manageCaller,
   setCalledTool,
   setCallerAssistantBuild,
@@ -534,9 +536,29 @@ export class McpToolsHandler extends McpHandlerBase {
             if (!listedForCaller) return notAvailable();
           }
 
+          // Last, what the call carries (RANCH-79). The tool is handed what
+          // its own schema declares and nothing else: an undeclared key is
+          // dropped, a declared one of the wrong shape refuses the call here,
+          // before the method runs. After the locks above, so that a caller
+          // the tool is not for learns nothing about its arguments.
+          const parsed = parseToolArguments(
+            toolInfo.metadata,
+            request.params.arguments,
+          );
+          if (!parsed.ok) {
+            // The names of the arguments only: what they held stays out of
+            // the log.
+            this.logger.warn(
+              `[MCP Tools] Arguments refused: ${request.params.name} (${
+                parsed.named.join(', ') || 'no schema'
+              })`,
+            );
+            return err(parsed.text);
+          }
+
           const result = await toolInstance[toolInfo.methodName].call(
             toolInstance,
-            request.params.arguments,
+            parsed.args,
             context,
             callRequest,
           );

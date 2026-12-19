@@ -7,10 +7,15 @@ import {
 } from './file.types';
 import { IImportStageMeta } from './import.types';
 
-/** What an export leaves out, and what it says about it (RANCH-8). */
+/**
+ * What an export leaves out. `skip` is said in the archive: when anything
+ * was skipped, `note` is added (RANCH-8). `omit` is not: those entries are
+ * not part of an export at all.
+ */
 export interface IExportOptions {
   skip?: (relativePath: string) => boolean;
   note?: { path: string; content: string };
+  omit?: (relativePath: string) => boolean;
 }
 
 export abstract class IFileGateway {

@@ -30,7 +30,6 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { pipeline } from 'stream/promises';
 import { SourceContentQueryDto } from '#/reins/source/dtos/sourceContent.query.dto';
 import {
   ApiTags,
@@ -52,6 +51,7 @@ import {
 } from '@nestjs/swagger';
 import { JwtService } from '@nestjs/jwt';
 import { Public } from '#/user/auth/guards';
+import { sendStoredContent } from '#/setup/browserContent';
 import { FileProposalService } from '#/agent/file/domain/fileProposal.service';
 import type { FileChangeProposalDto } from '#/agent/file/dtos';
 import {
@@ -59,7 +59,6 @@ import {
   IBridleGateway,
   BridleAttachmentService,
   SourceAccessService,
-  contentTypeForBrowser,
   BridleResetErrorCodes,
   BridleChannelErrorCodes,
   MAX_ATTACHMENT_BYTES,
@@ -137,23 +136,6 @@ interface IUploadedFile {
 }
 
 /**
- * Strip anything that could break out of the quoted `filename=` parameter or
- * smuggle a header. Display-only — the stored object's key never contains any
- * part of the user-supplied name.
- */
-/** Document types a browser may render inline from this origin (CLEAN-138). */
-const INLINE_SAFE_TYPES = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/gif',
-  'image/webp',
-  'text/plain',
-  'text/markdown',
-  'text/csv',
-]);
-
-/**
  * Who a requester is to the agent's request limits (CLEAN-224). A verified
  * JWT that carries an administrator's role belongs to an Owner or Admin, who
  * must be able to reach an agent that is at its limit. Everyone else —
@@ -194,10 +176,6 @@ function tooManyRequests(
     },
     HttpStatus.TOO_MANY_REQUESTS,
   );
-}
-
-function sanitizeFilename(name: string): string {
-  return name.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'attachment';
 }
 
 /**
@@ -839,16 +817,15 @@ export class BridleController {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     }
 
-    res.setHeader('Content-Type', stored.mimeType);
-    res.setHeader('Content-Length', stored.size);
-    // `inline` so images render in a bubble and PDFs open in the viewer; the
-    // browser still offers "save as". `private` keeps it out of shared caches.
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${sanitizeFilename(stored.name)}"`,
-    );
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.end(stored.body);
+    // The type is the one the upload recorded. An image, a PDF or plain text
+    // may be shown; every other accepted type is a download the browser will
+    // not interpret.
+    await sendStoredContent(res, {
+      body: stored.body,
+      storedType: stored.mimeType,
+      filename: stored.name,
+      wantInline: true,
+    });
   }
 
   // ── Sources (CLEAN-138) ───────────────────────────────────────
@@ -893,39 +870,15 @@ export class BridleController {
       n,
       this.sourceViewer(req),
     );
-    // A knowledge source is whatever someone uploaded. Only types a browser
-    // renders harmlessly are shown inline; an HTML or SVG document served
-    // inline from this origin would run as this origin, so everything else
-    // is a download with a type the browser will not interpret.
-    const inlineSafe = INLINE_SAFE_TYPES.has(
-      content.contentType.split(';')[0].trim().toLowerCase(),
-    );
-    const inline = (query.disposition ?? 'inline') === 'inline' && inlineSafe;
-    res.setHeader(
-      'Content-Type',
-      inlineSafe
-        ? contentTypeForBrowser(content.contentType)
-        : 'application/octet-stream',
-    );
-    res.setHeader(
-      'Content-Disposition',
-      `${inline ? 'inline' : 'attachment'}; filename="${sanitizeFilename(content.filename)}"`,
-    );
-    if (content.contentLength !== null) {
-      res.setHeader('Content-Length', content.contentLength.toString());
-    }
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-    // pipeline() tears the S3 stream down when the client aborts; once the
-    // headers are out an error can only cut the download short.
-    try {
-      await pipeline(content.body, res);
-    } catch (err) {
-      if (!res.headersSent) throw err;
-      res.destroy();
-    }
+    // A knowledge source is whatever someone uploaded: shown only when its
+    // type is one a browser renders harmlessly, a download otherwise.
+    await sendStoredContent(res, {
+      body: content.body,
+      storedType: content.contentType,
+      filename: content.filename,
+      wantInline: (query.disposition ?? 'inline') === 'inline',
+      contentLength: content.contentLength,
+    });
   }
 
   @ApiOperation({

@@ -1081,6 +1081,9 @@ describe('the Ranch admin agent is the Owner’s, and a person who has it is tol
     key: 'KEY',
     value: 'value',
     secrets: {},
+    // replace_agent_secrets calls it `store`, and a call without it is
+    // refused for its arguments before the tool looks at the agent (RANCH-79).
+    store: {},
     channels: [],
     // preview_agent_card takes a colleague of this Ranch or an address, not
     // both, and says so before it looks at the agent.
@@ -1359,7 +1362,7 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
   });
 
   it('every manage-agent tool that answers an unknown agent with not found answers not_covered on bravo', async () => {
-    const naming = (id: string) => ({
+    const naming = (id: string, tool: string) => ({
       id,
       agentId: id,
       agent: id,
@@ -1371,6 +1374,13 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
       key: 'KEY',
       value: 'value',
       secrets: {},
+      // What two of the tools require besides the agent (RANCH-79): a call
+      // without them is refused for its arguments before the tool looks at
+      // the agent, and would drop out of this walk unseen.
+      store: {},
+      ...(tool === 'import_external_agent'
+        ? { url: 'https://other.example' }
+        : {}),
       channels: [],
       card: '{}',
       open: true,
@@ -1382,9 +1392,15 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
     for (const name of MANAGE_AGENT) {
       pickBy(USER2.id, [name], ADMIN.id);
       const { call } = session();
-      const ghost = await call(name, naming(GHOST), as('user2'));
+      const ghost = await call(name, naming(GHOST, name), as('user2'));
+      // A tool is left out for what it says about the agent, never because
+      // the call did not get as far as the tool.
+      expect({ name, ghost }).toEqual({
+        name,
+        ghost: expect.not.stringContaining('was not run'),
+      });
       if (!/not found/.test(ghost)) continue;
-      const said = await call(name, naming(B), as('user2'));
+      const said = await call(name, naming(B, name), as('user2'));
       let parsed: { reason?: string; error?: string } | null = null;
       try {
         parsed = JSON.parse(said) as { reason?: string; error?: string };

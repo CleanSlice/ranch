@@ -5,6 +5,7 @@ import {
   type IBridleConversation,
 } from '#bridle/stores/bridle';
 import { useFormat } from '#common/composables/useFormat';
+import { isViewableImage } from '#bridle/utils/viewableTypes';
 
 const props = defineProps<{
   attachments: IBridleAttachment[];
@@ -40,6 +41,15 @@ function markMissing(id: string) {
   missing.value = new Set(missing.value).add(id);
 }
 
+/**
+ * Attachments marked as images whose bytes did not arrive as a raster image.
+ * The mark travels with the message; the type travels with the bytes, and it
+ * decides: the image link opens the blob in a tab as a page of this console's
+ * origin, so anything off the image list (`#bridle/utils/viewableTypes`) is
+ * shown as a file to save instead.
+ */
+const notDrawable = ref<Set<string>>(new Set());
+
 async function resolve(attachment: IBridleAttachment) {
   if (objectUrls.value[attachment.id] || missing.value.has(attachment.id)) {
     return;
@@ -49,6 +59,12 @@ async function resolve(attachment: IBridleAttachment) {
       props.conversation,
       attachment.id,
     );
+    if (
+      attachment.kind === BridleAttachmentKinds.Image &&
+      !isViewableImage(blob.type)
+    ) {
+      notDrawable.value = new Set(notDrawable.value).add(attachment.id);
+    }
     objectUrls.value = {
       ...objectUrls.value,
       [attachment.id]: URL.createObjectURL(blob),
@@ -74,10 +90,16 @@ watch(
 onBeforeUnmount(revokeAll);
 
 const images = computed(() =>
-  props.attachments.filter((a) => a.kind === BridleAttachmentKinds.Image),
+  props.attachments.filter(
+    (a) =>
+      a.kind === BridleAttachmentKinds.Image && !notDrawable.value.has(a.id),
+  ),
 );
 const files = computed(() =>
-  props.attachments.filter((a) => a.kind !== BridleAttachmentKinds.Image),
+  props.attachments.filter(
+    (a) =>
+      a.kind !== BridleAttachmentKinds.Image || notDrawable.value.has(a.id),
+  ),
 );
 
 function iconFor(attachment: IBridleAttachment): string {

@@ -7,6 +7,7 @@ import type { ConsoleReachService } from './domain';
 import type {
   IAttachmentRequester,
   IBridleAttachment,
+  IBridleStoredAttachment,
   BridlePart,
 } from './domain';
 import type { IChatAuthRequest } from './guards/bridleChatAuth.guard';
@@ -53,6 +54,8 @@ interface IStubs {
    * console session manages the agent, nobody else does.
    */
   manages?: (session: unknown, agentId: string) => Promise<boolean>;
+  /** What the attachment store answers for a download; default: nothing. */
+  storedAttachment?: IBridleStoredAttachment;
 }
 
 function makeController(stubs: IStubs = {}) {
@@ -150,7 +153,7 @@ function makeController(stubs: IStubs = {}) {
       requester: IAttachmentRequester,
     ) => {
       fetchCalls.push(requester);
-      return null;
+      return stubs.storedAttachment ?? null;
     },
   } as unknown as BridleAttachmentService;
 
@@ -720,6 +723,94 @@ describe('BridleController — attachment routes read the guard verdict', () => 
     ).rejects.toMatchObject({ status: 401 });
 
     expect(fetchCalls).toHaveLength(0);
+  });
+});
+
+/**
+ * The attachment route sends by the one rule of `#/setup/browserContent`
+ * (RANCH-79): an image, a PDF or plain text may be shown, everything else is
+ * a download, and every answer tells the browser not to guess the type, to
+ * sandbox it and not to keep it.
+ */
+describe('BridleController — an attachment is sent by the shared rule', () => {
+  const ATTACHMENT_ID = '0b53c9a4-7f4e-4bb1-a6b1-6a1f2f9c8f21';
+  const reader = {
+    chatAuth: { clientId: 'admin', kind: 'jwt' },
+  } as unknown as IChatAuthRequest;
+
+  function fakeResponse() {
+    const headers: Record<string, string> = {};
+    let body: Buffer | null = null;
+    const res = {
+      headers,
+      setHeader: (name: string, value: string | number) => {
+        headers[name] = String(value);
+      },
+      end: (chunk: Buffer) => {
+        body = chunk;
+      },
+      body: () => body,
+    };
+    return res;
+  }
+
+  async function download(stored: Partial<IBridleStoredAttachment>) {
+    const bytes = Buffer.from('<script>alert(document.domain)</script>');
+    const { controller } = makeController({
+      storedAttachment: {
+        id: ATTACHMENT_ID,
+        name: 'a.txt',
+        mimeType: 'text/plain',
+        size: bytes.length,
+        body: bytes,
+        ...stored,
+      },
+    });
+    const res = fakeResponse();
+    await controller.downloadAttachment(
+      AGENT,
+      ATTACHMENT_ID,
+      reader,
+      res as never,
+    );
+    return { headers: res.headers, body: res.body(), bytes };
+  }
+
+  function expectGuarded(headers: Record<string, string>) {
+    expect(headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(headers['Content-Security-Policy']).toBe(
+      "sandbox; default-src 'none'",
+    );
+    expect(headers['Cache-Control']).toBe('private, no-store');
+  }
+
+  it('shows an image under its own type', async () => {
+    const { headers, body, bytes } = await download({
+      name: 'скрин.png',
+      mimeType: 'image/png',
+    });
+    expect(headers['Content-Type']).toBe('image/png');
+    expect(headers['Content-Disposition']).toMatch(/^inline; /);
+    expect(headers['Content-Disposition']).toContain(
+      `filename*=UTF-8''${encodeURIComponent('скрин.png')}`,
+    );
+    expect(headers['Content-Length']).toBe(String(bytes.length));
+    expectGuarded(headers);
+    expect(body).toBe(bytes);
+  });
+
+  it('sends a type a browser is not shown as a download it will not interpret', async () => {
+    for (const mimeType of [
+      'application/json',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'image/svg+xml',
+    ]) {
+      const { headers } = await download({ name: 'file', mimeType });
+      expect(headers['Content-Type']).toBe('application/octet-stream');
+      expect(headers['Content-Disposition']).toMatch(/^attachment; /);
+      expectGuarded(headers);
+    }
   });
 });
 

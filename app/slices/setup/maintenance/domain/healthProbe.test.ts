@@ -47,8 +47,25 @@ describe('probeHealth tells an update from everything else (RANCH-84)', () => {
     expect(res.verdict).toBe('unreachable');
   });
 
-  test('the marker on another status is not maintenance', async () => {
-    const res = await probeHealth(API, answer(502, { code: 'MAINTENANCE' }));
+  test('the marker on 502 or 504 is maintenance too: the edge keeps the caught status', async () => {
+    for (const status of [502, 504]) {
+      const res = await probeHealth(
+        API,
+        answer(status, { statusCode: 503, code: 'MAINTENANCE' }, { 'X-Ranch-Maintenance': '1' }),
+      );
+      expect(res.verdict).toBe('maintenance');
+    }
+  });
+
+  test('the marker outside the gateway statuses is not maintenance', async () => {
+    for (const status of [500, 501, 505]) {
+      const res = await probeHealth(API, answer(status, { code: 'MAINTENANCE' }));
+      expect(res.verdict).toBe('unreachable');
+    }
+  });
+
+  test('a bare 502 without the marker is not called maintenance', async () => {
+    const res = await probeHealth(API, answer(502, 'Bad Gateway'));
     expect(res.verdict).toBe('unreachable');
   });
 

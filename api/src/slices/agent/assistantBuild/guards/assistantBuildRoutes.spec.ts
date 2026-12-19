@@ -1346,7 +1346,7 @@ describe('GET /templates/:id/download: the archive of the assistant’s template
     } as never,
     world.build,
   );
-  const res = { setHeader: () => undefined, send: () => undefined } as never;
+  const res = { setHeader: () => undefined, end: () => undefined } as never;
   beforeEach(() => {
     asked.length = 0;
   });

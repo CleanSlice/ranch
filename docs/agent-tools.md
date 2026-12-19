@@ -329,7 +329,7 @@ about the tool at hand by the time the hook runs.
 
 **A grant is not an operator's power.** A person let in by the fourth line
 may do to the agent what the tool is named for, and is still not an Owner or
-Admin. Three things follow, and a `manage-agent` tool has to hold all three
+Admin. Four things follow, and a `manage-agent` tool has to hold all four
 (`managesByGrantOnly(httpRequest, agent)` says whether the caller is such a
 person; `operatorOnly(httpRequest, agent, what)` is the refusal):
 
@@ -341,6 +341,11 @@ person; `operatorOnly(httpRequest, agent, what)` is the refusal):
   admin agent (`PeerService.connect`, `locate`, `setVisitors`).
 - Its reply holds no more than a reader gets: `toGrantedView(agent)` in
   place of the row, and nothing from inside the pod.
+- What other people said to the agent is not theirs to read: the
+  conversation transcripts in its workspace (`sessions/`,
+  `data/sessions/`, matched by `isTranscriptPath` however the path is
+  spelled) are left out of what they are listed and refused by path
+  (RANCH-79).
 
 | Tool | For a person the setting let in |
 |---|---|
@@ -352,6 +357,11 @@ person; `operatorOnly(httpRequest, agent, what)` is the refusal):
 | `set_agent_visibility` | refused: public or private, and for which sites, is access |
 | `import_external_agent`, `import_agent_from_card` | refused: an outside peer added by a manager serves everybody who talks to the agent. Their own is `import_my_peer_by_address` |
 | `connect_agent_peer`, `refresh_agent_peer`, `remove_agent_peer`, `set_agent_peer_visitors` | allowed for a peer they reach; the Ranch admin agent at the other end is not found |
+| `list_agent_files`, `export_agent_files` | the workspace without the transcript folders; the listing says so in `leftOut` |
+| `read_agent_file`, `write_agent_file`, `create_agent_file` | a transcript path is refused, a write before a proposal is made (its card would show the present text); accepting a pending proposal that writes one is refused too |
+| `delete_agent_file` | a transcript, and a folder that could hold one (`data`, the root), is refused before the confirmation is asked |
+| `import_agent_files` | `includeSessions` is refused; without it an import skips the transcript folders by itself |
+| `sync_agent_files` | allowed; a transcript at risk is counted (`transcriptsAtRisk`), not named |
 
 The refused tools stay listed for a person whose setting holds them, and
 answer with the refusal. An operator, and the person who created the agent,

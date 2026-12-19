@@ -404,7 +404,9 @@ export class PaddockScenarioTool implements IConditionallyListedTool {
       expectedBehavior: z.string().optional(),
       messages: z.array(messageSchema).optional(),
       successCriteria: z.array(criterionSchema).optional(),
-      setup: setupSchema,
+      // null clears the stored setup; the dispatcher reads a null as "not
+      // sent" unless the schema says null means something.
+      setup: setupSchema.nullable(),
     }),
   })
   async update(

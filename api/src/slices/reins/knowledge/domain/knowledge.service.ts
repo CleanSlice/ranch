@@ -31,6 +31,12 @@ import {
 import { SourceService } from '../../source/domain/source.service';
 import { ISourceCounts, ISourceData } from '../../source/domain/source.types';
 import { staleIndexAfterMs } from '../../source/domain/indexBudget';
+import {
+  assertMayForceDelete,
+  IDeleteKnowledgeOptions,
+  IDeleteKnowledgeOutcome,
+  indexDeleteUnconfirmed,
+} from '../../source/domain/indexDeletion';
 import { deriveIndexStatus } from './knowledge.status';
 import { MAX_FACTS, MAX_FACT_CHARS } from './knowledgeContext';
 import { summarizeFailures } from './failureSummary';
@@ -346,15 +352,39 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
     };
   }
 
-  async delete(id: string): Promise<void> {
+  /**
+   * The index first, and the base only when the index confirmed for every
+   * source (RANCH-79). A failed removal used to be a log line, after which
+   * the instance was stopped and the row deleted: the documents stayed in
+   * the index's database with nothing left to delete them by.
+   *
+   * Now the base, its instance and its files stay until the index holds
+   * nothing of it, and the refusal says why. Deleting a large base is
+   * therefore two steps when the index takes its time: the first request
+   * starts the removal and reports it unfinished, a later one finds nothing
+   * left and removes the base. `force` is the Owner's way out for an index
+   * that will never answer again; the outcome and the log say that the index
+   * was not cleaned.
+   */
+  async delete(
+    id: string,
+    options: IDeleteKnowledgeOptions = {},
+  ): Promise<IDeleteKnowledgeOutcome> {
+    assertMayForceDelete(options);
     const record = await this.requireRecord(id);
+    const sources = await this.sources.findByKnowledge(id);
     // Order matters: the area's content is removed while the instance can
     // still serve the delete calls, then the instance goes.
-    try {
-      await this.sources.removeAllByKnowledge(id);
-    } catch (err) {
+    const removed = await this.sources.removeAllByKnowledge(id);
+    if (!removed.confirmed) {
+      if (options.force !== true) {
+        throw indexDeleteUnconfirmed(
+          `The knowledge base «${record.name}»`,
+          removed.reason,
+        );
+      }
       this.logger.warn(
-        `removeAllByKnowledge(${id}) failed: ${errorMessage(err)}`,
+        `Knowledge ${id} («${record.name}», ${sources.length} source(s)) deleted by the Owner without the index's confirmation: ${removed.reason ?? 'no reason given'}. What the index still holds of it stays there.`,
       );
     }
     // Even with isolation switched back off, an instance provisioned while it
@@ -370,6 +400,10 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
       }
     }
     await this.gateway.delete(id);
+    // After the rows: a file that could not be removed is a log line, a row
+    // pointing at a removed file is a broken source.
+    await this.sources.deleteStoredFilesOf(sources);
+    return { indexConfirmed: removed.confirmed, reason: removed.reason };
   }
 
   /**

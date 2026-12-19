@@ -28,6 +28,9 @@ import {
   ILightragRuntimeConfig,
   IDocumentRecord,
   IPipelineStatus,
+  IIndexDeleteResult,
+  IIndexPoolDeleteResult,
+  IndexPoolTypes,
   LightragClientError,
   LightragTimeoutError,
 } from '../domain/lightrag.types';
@@ -48,9 +51,36 @@ const READ_TIMEOUT_MS = 30_000;
 const QUERY_TIMEOUT_MS = 50_000;
 const GRAPH_TIMEOUT_MS = 60_000;
 const WRITE_TIMEOUT_MS = 120_000;
-// Deleting a large document recomputes the descriptions of every entity it
-// touched; minutes are normal.
-const DELETE_TIMEOUT_MS = 300_000;
+
+/**
+ * One deletion, from the first question to the answer, every pool included
+ * (RANCH-79). Somebody is waiting on it: the console's request, or a tool
+ * call, which the MCP client cuts at 60 s; and before it gets here a
+ * deletion may have waited twice for an upload in flight (`DELETION_WAIT_MS`
+ * in source/domain/indexDeletion.ts, 10 s each). 35 s leaves the answer
+ * inside that minute.
+ *
+ * It is not the time a deletion takes. The index answers a deletion at once
+ * and does the work afterwards, and removing a large document recomputes the
+ * descriptions of every entity it touched: minutes are normal. A deletion
+ * that was accepted and is not done inside this time is reported as exactly
+ * that, and deleting the same item again later finishes it.
+ */
+const DELETE_BUDGET_MS = 35_000;
+/** How often to look whether an accepted deletion is done. */
+const DELETE_POLL_MS = 2_000;
+/**
+ * Status reads made side by side when many handles are deleted at once (a
+ * whole base): enough to ask about a few hundred sources inside the budget,
+ * few enough not to pile onto an index that is busy.
+ */
+const DELETE_STATUS_CONCURRENCY = 8;
+
+/** How a pool is named in a reason a person reads. */
+const POOL_LABELS: Record<IndexPoolTypes, string> = {
+  shared: 'the shared index',
+  own: "the base's own index",
+};
 
 /**
  * Retrieval without generation (CLEAN-184). The 50 s above paid for the
@@ -103,6 +133,12 @@ export interface ILightragCallContext {
 export type LightragConfigResolver = (
   ctx?: ILightragCallContext,
 ) => Promise<LightragRequestConfig>;
+
+/** One pool a base's documents can be in, and how to reach it. */
+export interface ILightragPool {
+  pool: IndexPoolTypes;
+  config: LightragRequestConfig;
+}
 
 export interface LightragHttpClientOptions {
   resolveConfig: LightragConfigResolver;
@@ -415,40 +451,218 @@ export class LightragHttpClient extends ILightragClient {
     }
   }
 
-  async deleteDocumentsByTrackIds(
+  async deleteDocuments(
     knowledgeId: string,
-    trackIds: string[],
-  ): Promise<void> {
-    if (trackIds.length === 0) return;
-    const cfg = await this.requireEnabled({ knowledgeId, intent: 'write' });
-    const docIds: string[] = [];
-    for (const trackId of trackIds) {
-      const ids = await this.resolveDocIdsByTrackId(cfg, trackId);
-      docIds.push(...ids);
+    handles: string[],
+  ): Promise<IIndexDeleteResult> {
+    const wanted = [...new Set(handles.filter((h) => h.length > 0))];
+    if (wanted.length === 0) {
+      return { confirmed: true, reason: null, pools: [] };
     }
-    if (docIds.length === 0) return;
-    await this.bounded(
-      '/documents/delete_document',
-      DELETE_TIMEOUT_MS,
+    const deadline = Date.now() + DELETE_BUDGET_MS;
+    const pools = await this.poolsOf(knowledgeId);
+    if (pools.length === 0) {
+      return {
+        confirmed: false,
+        reason: 'no index answers for this knowledge base any more',
+        pools: [],
+      };
+    }
+    // Every pool is asked, side by side, whatever another one answers: a
+    // pool that is down must not be the reason the other keeps its copy.
+    const answers = await Promise.all(
+      pools.map((pool) => this.deleteFromPool(pool, wanted, deadline)),
+    );
+    const refused = answers.filter((a) => !a.confirmed);
+    return {
+      confirmed: refused.length === 0,
+      reason:
+        refused.length === 0 ? null : refused.map((a) => a.reason).join('; '),
+      pools: answers,
+    };
+  }
+
+  /** The pools a base's documents can be in. */
+  private async poolsOf(knowledgeId: string): Promise<ILightragPool[]> {
+    return [
+      {
+        pool: 'shared',
+        config: await this.resolveConfig({ knowledgeId, intent: 'write' }),
+      },
+    ];
+  }
+
+  /**
+   * One pool's part of a deletion. What the index does, as far as this code
+   * was written against it (the repository holds no copy of its API, and the
+   * image is `:latest` for the shared pool): `DELETE
+   * /documents/delete_document` answers 200 at once with `{ status }` and
+   * removes the documents afterwards; `busy` and `not_allowed` are refusals
+   * inside that 200. So neither the HTTP status nor "accepted" is taken for
+   * "gone": after an accepted request the pool is asked what it still holds
+   * until it holds nothing, or the time is up. An index that deletes before
+   * it answers, or sends no body, passes the same check on the first look.
+   */
+  private async deleteFromPool(
+    pool: ILightragPool,
+    handles: string[],
+    deadline: number,
+  ): Promise<IIndexPoolDeleteResult> {
+    const label = POOL_LABELS[pool.pool];
+    const yes: IIndexPoolDeleteResult = {
+      pool: pool.pool,
+      confirmed: true,
+      reason: null,
+    };
+    const no = (reason: string): IIndexPoolDeleteResult => ({
+      pool: pool.pool,
+      confirmed: false,
+      reason: `${label} ${reason}`,
+    });
+    if (!pool.config.enabled || !pool.config.url) {
+      return no('is not available');
+    }
+    const cfg: ResolvedRequestConfig = {
+      baseUrl: pool.config.url.replace(/\/+$/, ''),
+      apiKey: pool.config.apiKey,
+    };
+    try {
+      let held = await this.heldUnder(cfg, handles, deadline);
+      // Nothing there: never indexed in this pool, or an earlier deletion
+      // finished since. Confirmed without asking for anything.
+      if (held.length === 0) return yes;
+      const refusal = await this.requestDeletion(cfg, held, deadline);
+      if (refusal !== null) return no(refusal);
+      for (;;) {
+        const wait = Math.min(DELETE_POLL_MS, deadline - Date.now());
+        if (wait <= 0) break;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (deadline - Date.now() <= 0) break;
+        held = await this.heldUnder(cfg, handles, deadline);
+        if (held.length === 0) return yes;
+      }
+      return no(
+        `accepted the deletion and has not finished it yet (${held.length} document(s) left)`,
+      );
+    } catch (err) {
+      // A call that failed or ran out of time says nothing about what the
+      // pool holds, so it is never read as "nothing".
+      return no(
+        `did not answer the deletion (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+
+  /**
+   * The document ids a pool holds under these handles. A track id is asked
+   * of the track status, which is empty once its documents are gone. A
+   * handle that is already a document id is looked up in the pool's
+   * listing: the same reading `listDocuments` callers make, that a document
+   * absent from the listing is not in the pool.
+   */
+  private async heldUnder(
+    cfg: ResolvedRequestConfig,
+    handles: string[],
+    deadline: number,
+  ): Promise<string[]> {
+    const held = new Set<string>();
+    const tracks = handles.filter((h) => !h.startsWith('doc-'));
+    const documents = handles.filter((h) => h.startsWith('doc-'));
+    for (let i = 0; i < tracks.length; i += DELETE_STATUS_CONCURRENCY) {
+      const statuses = await Promise.all(
+        tracks
+          .slice(i, i + DELETE_STATUS_CONCURRENCY)
+          .map((track) =>
+            this.fetchTrackStatus(
+              cfg,
+              track,
+              this.timeLeft(
+                deadline,
+                READ_TIMEOUT_MS,
+                '/documents/track_status',
+              ),
+            ),
+          ),
+      );
+      for (const status of statuses) {
+        for (const doc of status.documents) held.add(doc.id);
+      }
+    }
+    if (documents.length > 0) {
+      const listed = new Set(
+        (
+          await this.fetchDocuments(
+            cfg,
+            this.timeLeft(deadline, READ_TIMEOUT_MS, '/documents'),
+          )
+        ).map((d) => d.id),
+      );
+      for (const id of documents) if (listed.has(id)) held.add(id);
+    }
+    return [...held];
+  }
+
+  /** Null when the pool took the request; otherwise why it did not. */
+  private async requestDeletion(
+    cfg: ResolvedRequestConfig,
+    docIds: string[],
+    deadline: number,
+  ): Promise<string | null> {
+    const path = '/documents/delete_document';
+    return this.bounded(
+      path,
+      this.timeLeft(deadline, READ_TIMEOUT_MS, path),
       async (signal) => {
-        const res = await this.fetchImpl(
-          `${cfg.baseUrl}/documents/delete_document`,
-          {
-            method: 'DELETE',
-            headers: this.headers(cfg.apiKey, {
-              'content-type': 'application/json',
-            }),
-            body: JSON.stringify({
-              doc_ids: docIds,
-              delete_file: false,
-              delete_llm_cache: false,
-            }),
-            signal,
-          },
-        );
-        await this.ensureOk(res, '/documents/delete_document');
+        const res = await this.fetchImpl(`${cfg.baseUrl}${path}`, {
+          method: 'DELETE',
+          headers: this.headers(cfg.apiKey, {
+            'content-type': 'application/json',
+          }),
+          body: JSON.stringify({
+            doc_ids: docIds,
+            delete_file: false,
+            delete_llm_cache: false,
+          }),
+          signal,
+        });
+        await this.ensureOk(res, path);
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch {
+          // No body to read: what the pool still holds decides.
+        }
+        const status =
+          isRecord(body) && typeof body.status === 'string'
+            ? body.status
+            : null;
+        if (
+          status === null ||
+          status === 'deletion_started' ||
+          status === 'success'
+        ) {
+          return null;
+        }
+        if (status === 'busy') {
+          return 'is busy with other documents and refused the deletion for now';
+        }
+        if (status === 'not_allowed') {
+          return 'does not allow deleting documents';
+        }
+        const message =
+          isRecord(body) && typeof body.message === 'string'
+            ? `: ${body.message}`
+            : '';
+        return `answered "${status}" to the deletion${message}`;
       },
     );
+  }
+
+  /** What is left of a deletion's time for one call, at most `cap`. */
+  private timeLeft(deadline: number, cap: number, path: string): number {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new LightragTimeoutError(path, DELETE_BUDGET_MS);
+    return Math.min(cap, left);
   }
 
   /**
@@ -474,7 +688,14 @@ export class LightragHttpClient extends ILightragClient {
    */
   async listDocuments(knowledgeId: string): Promise<IDocumentRecord[]> {
     const cfg = await this.requireEnabled({ knowledgeId, intent: 'write' });
-    return this.bounded('/documents', READ_TIMEOUT_MS, async (signal) => {
+    return this.fetchDocuments(cfg);
+  }
+
+  private async fetchDocuments(
+    cfg: ResolvedRequestConfig,
+    timeoutMs: number = READ_TIMEOUT_MS,
+  ): Promise<IDocumentRecord[]> {
+    return this.bounded('/documents', timeoutMs, async (signal) => {
       const res = await this.fetchImpl(`${cfg.baseUrl}/documents`, {
         method: 'GET',
         headers: this.headers(cfg.apiKey),
@@ -489,9 +710,10 @@ export class LightragHttpClient extends ILightragClient {
   private async fetchTrackStatus(
     cfg: ResolvedRequestConfig,
     trackId: string,
+    timeoutMs: number = READ_TIMEOUT_MS,
   ): Promise<ITrackStatus> {
     const path = `/documents/track_status/${trackId}`;
-    return this.bounded(path, READ_TIMEOUT_MS, async (signal) => {
+    return this.bounded(path, timeoutMs, async (signal) => {
       const res = await this.fetchImpl(
         `${cfg.baseUrl}/documents/track_status/${encodeURIComponent(trackId)}`,
         {

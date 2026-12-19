@@ -34,6 +34,14 @@ import {
   listIngestableEntries,
 } from '../data/archive.extractor';
 import { captureBackgroundError } from '#/setup/sentry';
+import { IIndexDeleteResult } from '../../lightrag/domain/lightrag.types';
+import {
+  assertMayForceDelete,
+  IDeleteKnowledgeOptions,
+  IDeleteKnowledgeOutcome,
+  indexDeleteUnconfirmed,
+  unconfirmedBecause,
+} from './indexDeletion';
 
 export interface IAddFromSitemapResult {
   added: number;
@@ -250,27 +258,71 @@ export class SourceService {
    * is not found. The route names the base in its path and the access rule
    * is asked about that base (CLEAN-271), so the two must agree.
    */
-  async deleteIn(knowledgeId: string, sourceId: string): Promise<void> {
+  async deleteIn(
+    knowledgeId: string,
+    sourceId: string,
+    options: IDeleteKnowledgeOptions = {},
+  ): Promise<IDeleteKnowledgeOutcome> {
+    assertMayForceDelete(options);
     const source = await this.gateway.findById(sourceId);
     if (!source || source.knowledgeId !== knowledgeId) {
       throw new NotFoundException(`Source ${sourceId} not found`);
     }
-    await this.delete(sourceId);
+    return this.delete(sourceId, options);
   }
 
-  async delete(id: string): Promise<void> {
+  /**
+   * The index first, and the row only when the index confirmed (RANCH-79).
+   * A failed removal used to be a log line under a row that was deleted
+   * anyway, which left text agents could still find and nothing in the
+   * console to delete it by. Now the row and its file stay, and the refusal
+   * says why and what to do. Asking again later finishes the deletion: a
+   * handle the index no longer knows counts as confirmed.
+   *
+   * `force` is the Owner's way out for an index that will never answer
+   * again. The index is still asked, since it may have answered this time;
+   * the row then goes whatever it said, and the outcome and the log say
+   * that the index was not cleaned.
+   */
+  async delete(
+    id: string,
+    options: IDeleteKnowledgeOptions = {},
+  ): Promise<IDeleteKnowledgeOutcome> {
+    assertMayForceDelete(options);
     const source = await this.gateway.findById(id);
     if (!source) throw new NotFoundException(`Source ${id} not found`);
-    try {
-      // No-ops when the source was never handed to the retrieval service.
-      await this.gateway.removeFromIndex(source);
-    } catch (err) {
-      this.logger.warn(`removeFromIndex(${id}) failed: ${errorMessage(err)}`);
+    const removed = await this.removeFromIndex(source);
+    if (!removed.confirmed) {
+      if (options.force !== true) {
+        throw indexDeleteUnconfirmed(
+          `The source «${source.name}»`,
+          removed.reason,
+        );
+      }
+      this.logger.warn(
+        `Source ${id} («${source.name}», knowledge ${source.knowledgeId}) deleted by the Owner without the index's confirmation: ${removed.reason ?? 'no reason given'}. What the index still holds of it stays there.`,
+      );
     }
+    // The row before its files: a file that could not be removed is a log
+    // line, a row pointing at a removed file is a broken source.
+    await this.gateway.delete(id);
     if (source.type === 'file' && source.url) {
       await this.deleteStoredFiles(source);
     }
-    await this.gateway.delete(id);
+    return { indexConfirmed: removed.confirmed, reason: removed.reason };
+  }
+
+  /** The gateway's answer; a call that threw is an answer too, never "done". */
+  private async removeFromIndex(
+    source: ISourceData,
+  ): Promise<IIndexDeleteResult> {
+    try {
+      return await this.gateway.removeFromIndex(source);
+    } catch (err) {
+      return unconfirmedBecause(
+        `the index could not be asked (${errorMessage(err)})`,
+      );
+    }
   }
 
   /** The file and, for a scanned PDF, the recognised text stored next to it. */
@@ -590,15 +642,25 @@ export class SourceService {
     return { added: toCreate.length, discovered: urls.length };
   }
 
-  async removeAllByKnowledge(knowledgeId: string): Promise<void> {
-    const sources = await this.gateway.findByKnowledgeId(knowledgeId);
+  /**
+   * Ask the index to remove every source of a base, and hand back what it
+   * said (RANCH-79). It used to log a failure, remove the stored files and
+   * return as if done. Nothing else is touched here: the caller removes the
+   * base only when this is confirmed, and the stored files after it
+   * (`deleteStoredFilesOf`).
+   */
+  async removeAllByKnowledge(knowledgeId: string): Promise<IIndexDeleteResult> {
     try {
-      await this.gateway.removeAllByKnowledge(knowledgeId);
+      return await this.gateway.removeAllByKnowledge(knowledgeId);
     } catch (err) {
-      this.logger.warn(
-        `removeAllByKnowledge(${knowledgeId}) lightrag cleanup failed: ${errorMessage(err)}`,
+      return unconfirmedBecause(
+        `the index could not be asked (${errorMessage(err)})`,
       );
     }
+  }
+
+  /** The stored files of sources whose rows are gone. Best effort, logged. */
+  async deleteStoredFilesOf(sources: ISourceData[]): Promise<void> {
     for (const source of sources) {
       if (source.type === 'file' && source.url) {
         await this.deleteStoredFiles(source);

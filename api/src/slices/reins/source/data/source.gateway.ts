@@ -14,6 +14,7 @@ import { ILightragClient } from '../../lightrag/domain/lightrag.client';
 import {
   IDocumentProcessingStatus,
   IDocumentRecord,
+  IIndexDeleteResult,
   LightragTimeoutError,
 } from '../../lightrag/domain/lightrag.types';
 import { ISourceGateway } from '../domain/source.gateway';
@@ -128,6 +129,13 @@ interface IDocumentSnapshot {
    */
   hung: string | null;
 }
+
+/** A deletion with nothing to ask the index about: confirmed as it stands. */
+const NOTHING_IN_THE_INDEX: IIndexDeleteResult = {
+  confirmed: true,
+  reason: null,
+  pools: [],
+};
 
 function normalizeName(name: string): string {
   return name.trim().toLowerCase();
@@ -1458,13 +1466,14 @@ export class SourceGateway extends ISourceGateway {
     return this.mapper.toEntity(record);
   }
 
-  async removeFromIndex(source: ISourceData): Promise<void> {
+  async removeFromIndex(source: ISourceData): Promise<IIndexDeleteResult> {
     const record = await this.prisma.source.findUnique({
       where: { id: source.id },
       select: { lightragDocId: true },
     });
-    if (!record?.lightragDocId) return;
-    await this.lightrag.deleteDocumentsByTrackIds(source.knowledgeId, [
+    // Never handed over: there is nothing to ask the index about.
+    if (!record?.lightragDocId) return NOTHING_IN_THE_INDEX;
+    return this.lightrag.deleteDocuments(source.knowledgeId, [
       record.lightragDocId,
     ]);
   }
@@ -1488,22 +1497,29 @@ export class SourceGateway extends ISourceGateway {
       indexRequeuedOverAt: null,
     });
     if (docId !== null) {
-      await this.lightrag.deleteDocumentsByTrackIds(source.knowledgeId, [
+      const removed = await this.lightrag.deleteDocuments(source.knowledgeId, [
         docId,
       ]);
+      if (!removed.confirmed) {
+        // The row is already back in the queue, which is what this is for.
+        // What the index kept is said here, since no row points at it now.
+        this.logger.warn(
+          `resetIndexClaim(${source.id}): the index did not confirm removing ${docId} of knowledge ${source.knowledgeId}: ${removed.reason ?? 'no reason given'}`,
+        );
+      }
     }
   }
 
-  async removeAllByKnowledge(knowledgeId: string): Promise<void> {
+  async removeAllByKnowledge(knowledgeId: string): Promise<IIndexDeleteResult> {
     const records = await this.prisma.source.findMany({
       where: { knowledgeId, lightragDocId: { not: null } },
       select: { lightragDocId: true },
     });
-    const trackIds = records
+    const handles = records
       .map((r) => r.lightragDocId)
       .filter((v): v is string => v !== null);
-    if (trackIds.length === 0) return;
-    await this.lightrag.deleteDocumentsByTrackIds(knowledgeId, trackIds);
+    if (handles.length === 0) return NOTHING_IN_THE_INDEX;
+    return this.lightrag.deleteDocuments(knowledgeId, handles);
   }
 
   private async ingestByType(source: ISourceData): Promise<string> {

@@ -7,10 +7,18 @@ import {
   Body,
   Param,
   Query,
+  Req,
   HttpCode,
   ServiceUnavailableException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiOkResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiOkResponse,
+  ApiQuery,
+} from '@nestjs/swagger';
+import type { Request } from 'express';
+import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { KnowledgeService } from './domain/knowledge.service';
@@ -203,11 +211,33 @@ export class KnowledgeController {
 
   @Delete(':id')
   @ChangesAssistantIngredient('knowledge', 'id')
-  @ApiOperation({ summary: 'Delete knowledge', operationId: 'deleteKnowledge' })
+  @ApiOperation({
+    summary:
+      'Delete knowledge. The base is deleted only when the retrieval index confirmed that it holds nothing of its sources any more; otherwise 503 INDEX_DELETE_UNCONFIRMED with the reason, and the base, its instance and its files stay (RANCH-79). A large base usually takes two requests: the first starts the removal. `force=true` deletes without that confirmation and is the Owner’s alone: 403 FORCED_DELETE_OWNER_ONLY for anybody else.',
+    operationId: 'deleteKnowledge',
+  })
+  @ApiQuery({
+    name: 'force',
+    required: false,
+    type: Boolean,
+    description:
+      'Owner only. Delete the base even when the index did not confirm; what the index still holds stays there.',
+  })
   @HttpCode(204)
-  async remove(@Param('id') id: string) {
-    await this.requireEnabled();
-    await this.service.delete(id);
+  async remove(
+    @Param('id') id: string,
+    @Req() req: Request & { user?: IAuthTokenPayload },
+    @Query('force') force?: string,
+  ) {
+    const forced = force === 'true';
+    // A knowledge service that is switched off is an index that will not
+    // answer: exactly what the forced delete is for. The service refuses it
+    // to anybody but the Owner.
+    if (!forced) await this.requireEnabled();
+    await this.service.delete(id, {
+      force: forced,
+      byOwner: AssistantBuildService.isOwner(req.user),
+    });
   }
 
   @Post(':id/index')

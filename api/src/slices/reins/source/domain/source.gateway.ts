@@ -16,6 +16,7 @@ import {
   ISourceTextStatePatch,
   SourceTextStateTypes,
 } from './source.types';
+import { IIndexDeleteResult } from '../../lightrag/domain/lightrag.types';
 
 export abstract class ISourceGateway {
   abstract findByKnowledgeId(knowledgeId: string): Promise<ISourceData[]>;
@@ -101,10 +102,14 @@ export abstract class ISourceGateway {
     patch: ISourceTextStatePatch,
   ): Promise<void>;
   /** Rows in one text state across every knowledge - the boot-time requeue. */
-  abstract findByTextState(
-    state: SourceTextStateTypes,
-  ): Promise<ISourceData[]>;
-  abstract removeFromIndex(source: ISourceData): Promise<void>;
+  abstract findByTextState(state: SourceTextStateTypes): Promise<ISourceData[]>;
+  /**
+   * Ask the index to remove what it holds of this source, and say whether
+   * it is gone (RANCH-79). Confirmed at once for a source that was never
+   * handed over. Never throws for what the index did: the caller keeps the
+   * row unless this says confirmed.
+   */
+  abstract removeFromIndex(source: ISourceData): Promise<IIndexDeleteResult>;
   /**
    * Forget what the retrieval service holds for this source and put the row
    * back to queued, so the next index run sends it again. For when what
@@ -112,5 +117,8 @@ export abstract class ISourceGateway {
    * row that was indexed from the file).
    */
   abstract resetIndexClaim(source: ISourceData): Promise<void>;
-  abstract removeAllByKnowledge(knowledgeId: string): Promise<void>;
+  /** `removeFromIndex` for every source of a base, as one answer. */
+  abstract removeAllByKnowledge(
+    knowledgeId: string,
+  ): Promise<IIndexDeleteResult>;
 }

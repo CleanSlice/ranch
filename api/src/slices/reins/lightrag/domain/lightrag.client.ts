@@ -13,6 +13,7 @@ import {
   ITrackStatus,
   IDocumentRecord,
   IPipelineStatus,
+  IIndexDeleteResult,
 } from './lightrag.types';
 
 export abstract class ILightragClient {
@@ -26,11 +27,23 @@ export abstract class ILightragClient {
    * references, in the service's order (CLEAN-184). `query` above stays for
    * the console, which wants a written answer.
    */
-  abstract retrieveContext(input: IRetrieveContextInput): Promise<IContextResult>;
-  abstract deleteDocumentsByTrackIds(
+  abstract retrieveContext(
+    input: IRetrieveContextInput,
+  ): Promise<IContextResult>;
+  /**
+   * Ask the index to delete what it holds under these handles, and say
+   * whether it is gone (RANCH-79). A handle is what a source row stores: a
+   * track id from an ingest, or a document id.
+   *
+   * Never throws for something the index did or failed to do: the answer
+   * says "not confirmed" and why. A handle the index does not know is
+   * confirmed without a deletion, so asking twice is safe and a second
+   * delete finishes the first.
+   */
+  abstract deleteDocuments(
     knowledgeId: string,
-    trackIds: string[],
-  ): Promise<void>;
+    handles: string[],
+  ): Promise<IIndexDeleteResult>;
   abstract getTrackStatus(
     knowledgeId: string,
     trackId: string,

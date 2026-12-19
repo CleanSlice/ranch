@@ -212,3 +212,34 @@ export class LightragTimeoutError extends LightragClientError {
     this.name = 'LightragTimeoutError';
   }
 }
+
+/**
+ * Where a base's documents can be: the pool every base shared before bases
+ * had instances of their own, and the base's own instance. During a move
+ * off the shared pool a base has documents in both.
+ */
+export type IndexPoolTypes = 'shared' | 'own';
+
+/** What one pool answered to a deletion. */
+export interface IIndexPoolDeleteResult {
+  pool: IndexPoolTypes;
+  /** The pool holds nothing under the handles any more. */
+  confirmed: boolean;
+  /** Why not, in words an operator can act on; null when confirmed. */
+  reason: string | null;
+}
+
+/**
+ * Whether the index still holds anything of what it was asked to delete
+ * (RANCH-79). `confirmed` is true only when every pool that still answers
+ * for the base said it holds nothing any more: an accepted request, a 200
+ * with "busy" in it, a status call that failed and a pool that is switched
+ * off are all "not confirmed", each with its reason. Deleting is never an
+ * exception to catch and log: the caller gets this and decides what stays.
+ */
+export interface IIndexDeleteResult {
+  confirmed: boolean;
+  /** The reasons of the pools that did not confirm; null when confirmed. */
+  reason: string | null;
+  pools: IIndexPoolDeleteResult[];
+}

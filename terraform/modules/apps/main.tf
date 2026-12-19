@@ -53,6 +53,29 @@ variable "jwt_secret" {
     condition     = !startswith(lower(trimspace(var.jwt_secret)), "generate-with")
     error_message = "jwt_secret still holds the placeholder of terraform.tfvars.example. Generate one with: openssl rand -hex 32"
   }
+
+  # Every value this repository prints where the signing secret goes: the list
+  # the API refuses to start on (PRINTED_SIGNING_SECRETS in
+  # api/src/slices/setup/startChecks/signingSecret.ts). The two are held
+  # together by scripts/signing-secret-twin.test.ts. A plan that passes this
+  # is also how an installation learns its secret is private without anyone
+  # reading it.
+  validation {
+    condition = !contains([
+      "dev-secret-change-me",
+      "bridle-dev-secret",
+      "ranch-dev-secret",
+      "generate-with: openssl rand -hex 32",
+      "MARKER-281-jwt",
+      "test",
+      "a2a-test",
+      "handover-test-secret",
+      "acting-party-test-secret",
+      "not-ours",
+      "not-the-api-secret",
+    ], trimspace(var.jwt_secret))
+    error_message = "jwt_secret is a value printed in the Ranch repository, which anyone can read. Generate one with: openssl rand -hex 32"
+  }
 }
 
 variable "bridle_api_key" {

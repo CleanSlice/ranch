@@ -36,9 +36,23 @@ variable "database_url" {
   sensitive = true
 }
 
+# The API's signing secret (JWT_SECRET in ranch-secrets). A released API does
+# not start without a private one, so what would stop it is refused here, at
+# plan, before anything is applied. Length is not checked: changing a secret
+# that works ends every token it signed.
 variable "jwt_secret" {
   type      = string
   sensitive = true
+
+  validation {
+    condition     = trimspace(var.jwt_secret) != ""
+    error_message = "jwt_secret is empty. Generate one with: openssl rand -hex 32"
+  }
+
+  validation {
+    condition     = !startswith(lower(trimspace(var.jwt_secret)), "generate-with")
+    error_message = "jwt_secret still holds the placeholder of terraform.tfvars.example. Generate one with: openssl rand -hex 32"
+  }
 }
 
 variable "bridle_api_key" {

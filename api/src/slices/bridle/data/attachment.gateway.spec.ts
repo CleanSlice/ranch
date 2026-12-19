@@ -246,7 +246,7 @@ describe('BridleAttachmentGateway — only what an upload stored is served', () 
     expect(s3.downloadWithMetadata).not.toHaveBeenCalled();
   });
 
-  it('does not find an object without the type an upload records', async () => {
+  it('gives back an object without the type an upload records as plain bytes', async () => {
     // What a workspace write leaves: the bytes and a type worked out from
     // the path, no `mime` metadata.
     const { gateway, s3 } = makeGateway();
@@ -256,10 +256,14 @@ describe('BridleAttachmentGateway — only what an upload stored is served', () 
       metadata: { origin: 'ranch' },
     });
 
-    await expect(gateway.fetch('agent-1', PLANTED_ID)).resolves.toBeNull();
+    // Still the person's file (an archive made before RANCH-79 brings
+    // attachments in this way), and never under the type the object carries.
+    const fetched = await gateway.fetch('agent-1', PLANTED_ID);
+    expect(fetched!.mimeType).toBe('application/octet-stream');
+    expect(fetched!.body).toEqual(page);
   });
 
-  it('does not find an object whose recorded type no upload accepts', async () => {
+  it('gives back an object whose recorded type no upload accepts as plain bytes', async () => {
     const { gateway, s3 } = makeGateway();
     for (const mime of ['text/html', 'image/svg+xml', 'IMAGE/PNG', '']) {
       s3.objects.set(BridleAttachmentGateway.keyFor('agent-1', PLANTED_ID), {
@@ -267,7 +271,8 @@ describe('BridleAttachmentGateway — only what an upload stored is served', () 
         contentType: 'image/png',
         metadata: { name: 'a.png', mime },
       });
-      await expect(gateway.fetch('agent-1', PLANTED_ID)).resolves.toBeNull();
+      const fetched = await gateway.fetch('agent-1', PLANTED_ID);
+      expect(fetched!.mimeType).toBe('application/octet-stream');
     }
   });
 

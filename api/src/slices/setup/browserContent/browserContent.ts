@@ -64,14 +64,17 @@ export function isInlineSafeType(
  * shown `text/plain` alone guesses the encoding from its locale: a Cyrillic
  * document opened in a new tab came out as mojibake. Everything this API
  * stores as text is UTF-8, so say so.
+ *
+ * Only the type that was checked goes out, and for text its charset. Any
+ * other parameter of a stored type is dropped, and so is anything after a
+ * comma: a browser handed two types in one header takes the last, which is
+ * not the one this file looked at.
  */
 export function contentTypeForBrowser(contentType: string): string {
-  const [type] = contentType.split(';');
-  const bare = type.trim().toLowerCase();
-  const hasCharset = /;\s*charset=/i.test(contentType);
-  return bare.startsWith('text/') && !hasCharset
-    ? `${bare}; charset=utf-8`
-    : contentType;
+  const bare = bareType(contentType);
+  if (!bare.startsWith('text/')) return bare;
+  const charset = /;\s*charset=([\w.:+-]+)/i.exec(contentType)?.[1];
+  return `${bare}; charset=${charset ?? 'utf-8'}`;
 }
 
 /**

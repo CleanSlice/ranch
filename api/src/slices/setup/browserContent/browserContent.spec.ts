@@ -332,4 +332,15 @@ describe('contentTypeForBrowser', () => {
     );
     expect(contentTypeForBrowser('application/pdf')).toBe('application/pdf');
   });
+
+  it('sends the type that was checked and nothing after it', () => {
+    // A browser given a comma list takes the last type in it.
+    expect(contentTypeForBrowser('application/pdf;x=y, text/html')).toBe(
+      'application/pdf',
+    );
+    expect(contentTypeForBrowser('text/plain; charset=utf-8, text/html')).toBe(
+      'text/plain; charset=utf-8',
+    );
+    expect(contentTypeForBrowser('IMAGE/PNG; foo=bar')).toBe('image/png');
+  });
 });

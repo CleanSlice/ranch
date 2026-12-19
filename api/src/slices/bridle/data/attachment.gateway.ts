@@ -34,6 +34,9 @@ import type { IBridleStoredAttachment } from '../domain/bridle.types';
  * attachment (the download route, message expansion, the tools) comes
  * through `fetch`, so the rule holds for all of them.
  */
+/** What an attachment with no recorded type is given back as: bytes to save. */
+export const UNRECORDED_MIME_TYPE = 'application/octet-stream';
+
 @Injectable()
 export class BridleAttachmentGateway extends IBridleAttachmentGateway {
   private readonly logger = new Logger(BridleAttachmentGateway.name);
@@ -87,10 +90,16 @@ export class BridleAttachmentGateway extends IBridleAttachmentGateway {
     try {
       const stored = await this.s3.downloadWithMetadata({ bucket, key });
       // The type `store` recorded, and only a type an upload accepts. An
-      // object without it was put here some other way; the type the object
-      // itself carries is never used in its place.
-      const mimeType = stored.metadata.mime;
-      if (!mimeType || !ALLOWED_MIME_TYPES.includes(mimeType)) return null;
+      // object without it was put here some other way: a workspace loaded
+      // from an archive made before RANCH-79 carries its attachments so.
+      // It is still the person's file, so it is given back as plain bytes,
+      // which every route sends as a download. The type the object itself
+      // carries is never used.
+      const recorded = stored.metadata.mime;
+      const mimeType =
+        recorded && ALLOWED_MIME_TYPES.includes(recorded)
+          ? recorded
+          : UNRECORDED_MIME_TYPE;
       return {
         id: attachmentId,
         name: decodeMeta(stored.metadata.name) || attachmentId,

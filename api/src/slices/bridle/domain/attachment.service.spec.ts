@@ -10,6 +10,7 @@ import {
   type IBridleStoredAttachment,
 } from './bridle.types';
 import type { IAttachmentRequester } from './chatIdentity';
+import type { ConsoleReachService } from './consoleReach.service';
 import {
   MAX_ATTACHMENT_BYTES,
   MAX_EXTRACTED_TEXT_CHARS,
@@ -55,13 +56,41 @@ class StubGateway extends IBridleAttachmentGateway {
 
 const AGENT = 'agent-1';
 
-/** A console caller: reads any object, which is what the expansion tests
- *  below are about. Ownership itself is covered in its own describe. */
-const JWT: IAttachmentRequester = { clientId: 'admin', kind: 'jwt' };
+/** A console session, as `consoleSessionOf` reads it off a person's token. */
+const SESSION = { userId: 'user-owner', sid: 'session-1', role: 'Owner' };
 
-function makeService(): { service: BridleAttachmentService; gw: StubGateway } {
+/** A console caller who manages the agent: reads any object of it, which is
+ *  what the expansion tests below are about. Ownership itself is covered in
+ *  its own describe. */
+const JWT: IAttachmentRequester = {
+  clientId: 'admin',
+  kind: 'jwt',
+  console: SESSION,
+};
+
+/**
+ * `manages` stands in for `ConsoleReachService.manages`. Default: a console
+ * session manages the agent, nobody else does, which is what the real one
+ * answers for a caller with no session.
+ */
+function makeService(
+  manages: (session: unknown, agentId: string) => Promise<boolean> = (
+    session,
+  ) => Promise.resolve(!!session),
+): {
+  service: BridleAttachmentService;
+  gw: StubGateway;
+  manages: jest.Mock;
+} {
   const gw = new StubGateway();
-  return { service: new BridleAttachmentService(gw), gw };
+  const asked = jest.fn(manages);
+  return {
+    service: new BridleAttachmentService(gw, {
+      manages: asked,
+    } as unknown as ConsoleReachService),
+    gw,
+    manages: asked,
+  };
 }
 
 describe('BridleAttachmentService — upload validation', () => {
@@ -558,14 +587,73 @@ describe('BridleAttachmentService — ownership', () => {
     ).resolves.toBeNull();
   });
 
-  it('never owner-checks a JWT caller', async () => {
+  it('gives a console session that manages the agent any object of it', async () => {
     // The console's history views read attachments uploaded by anyone.
-    const { service } = makeService();
+    const { service, manages } = makeService();
     const id = await seedOwned(service, VISITOR.clientId!);
 
     const stored = await service.fetchFor(AGENT, id, JWT);
 
     expect(stored?.name).toBe('notes.md');
+    expect(manages).toHaveBeenCalledWith(SESSION, AGENT);
+  });
+
+  // A signed token used to read every object of the agent (RANCH-79): the
+  // rule was "is a JWT". A file a share visitor attached is the visitor's,
+  // and a manager's.
+  it.each<[string, IAttachmentRequester]>([
+    [
+      'another agent’s service token',
+      { clientId: 'agent:agent-a', kind: 'jwt' },
+    ],
+    ['an embed token', { clientId: 'wslid-A1234567', kind: 'jwt' }],
+    [
+      'an embed token minted with an administrator’s role',
+      { clientId: 'kiosk', kind: 'jwt', isAdmin: true },
+    ],
+  ])('hides a share visitor’s file from %s', async (_name, requester) => {
+    const { service } = makeService();
+    const id = await seedOwned(service, VISITOR.clientId!);
+
+    await expect(service.fetchFor(AGENT, id, requester)).resolves.toBeNull();
+  });
+
+  it('hides it from a console session that does not manage the agent, an Admin’s included', async () => {
+    const { service, manages } = makeService(() => Promise.resolve(false));
+    const id = await seedOwned(service, VISITOR.clientId!);
+    const session = { userId: 'user-1', sid: 'session-2', role: 'Admin' };
+
+    await expect(
+      service.fetchFor(AGENT, id, {
+        clientId: 'user-1',
+        kind: 'jwt',
+        isAdmin: true,
+        console: session,
+      }),
+    ).resolves.toBeNull();
+    expect(manages).toHaveBeenCalledWith(session, AGENT);
+  });
+
+  it('gives a signed caller back what they uploaded themselves, managing or not', async () => {
+    const { service, manages } = makeService(() => Promise.resolve(false));
+    const own = await seedOwned(service, 'user-1');
+    const embedded = await seedOwned(service, 'wslid-A1234567');
+
+    await expect(
+      service.fetchFor(AGENT, own, {
+        clientId: 'user-1',
+        kind: 'jwt',
+        console: { userId: 'user-1', sid: 'session-2', role: 'User' },
+      }),
+    ).resolves.not.toBeNull();
+    await expect(
+      service.fetchFor(AGENT, embedded, {
+        clientId: 'wslid-A1234567',
+        kind: 'jwt',
+      }),
+    ).resolves.not.toBeNull();
+    // Their own: nobody had to be asked.
+    expect(manages).not.toHaveBeenCalled();
   });
 
   it('still serves legacy objects that carry no owner to a JWT caller', async () => {
@@ -704,7 +792,7 @@ describe('BridleAttachmentService — ownership on message expansion', () => {
     expect(out.attachments).toHaveLength(1);
   });
 
-  it('inlines anything for a JWT sender', async () => {
+  it('inlines anything of the agent for a console sender who manages it', async () => {
     const { service, gw } = makeService();
     seedOwned(gw, 'a1', 'share-visitor-7');
     seedOwned(gw, 'a2');
@@ -712,5 +800,19 @@ describe('BridleAttachmentService — ownership on message expansion', () => {
     const out = await service.expand(AGENT, 'read them', ['a1', 'a2'], JWT);
 
     expect(out.attachments).toHaveLength(2);
+  });
+
+  it('refuses a share visitor’s id to a signed sender who does not manage the agent, exactly like a deleted one', async () => {
+    // Pasting a known id into a message is a read (RANCH-79): another
+    // agent's token must not have the hub inline a visitor's file for it.
+    const { service, gw } = makeService();
+    seedOwned(gw, 'a1', 'share-visitor-7');
+
+    await expect(
+      service.expand(AGENT, 'read it', ['a1'], {
+        clientId: 'agent:agent-a',
+        kind: 'jwt',
+      }),
+    ).rejects.toThrow(/no longer available/i);
   });
 });

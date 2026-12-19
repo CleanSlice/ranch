@@ -608,6 +608,32 @@ describe('BridleClientWsHandler — requester forwarded to expand', () => {
     });
   });
 
+  it('hands over the console session of a signed-in person, so the same rule decides as on the HTTP routes', async () => {
+    // "Any object of this agent" is for a console session that manages it
+    // (RANCH-79). The attachment service asks; the socket has to say who.
+    const expand = spyExpand();
+    const { handler } = makeHandler(
+      expand as unknown as BridleAttachmentService['expand'],
+    );
+    const session = { userId: 'u1', sid: 'session-1', role: 'Admin' };
+
+    await handler.handleMessage(
+      socket({
+        clientId: 'u1',
+        agentId: 'agent-1',
+        kind: 'jwt',
+        console: session,
+      }),
+      { text: 'hi', attachmentIds: ['a1'] },
+    );
+
+    expect(expand).toHaveBeenCalledWith('agent-1', 'hi', ['a1'], {
+      clientId: 'u1',
+      kind: 'jwt',
+      console: session,
+    });
+  });
+
   it('forwards the share kind unchanged for a share-link visitor', async () => {
     const expand = spyExpand();
     const { handler } = makeHandler(

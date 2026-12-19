@@ -944,7 +944,6 @@ export class BridleGateway extends IBridleGateway {
     return {
       ok: true,
       agentConnected: this.agents.size > 0,
-      browserClients: [...this.sockets()].length,
     };
   }
 

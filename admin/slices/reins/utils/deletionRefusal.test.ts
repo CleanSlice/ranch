@@ -18,7 +18,7 @@ function refusalOf(run: () => void): DeletionRefused {
 
 describe('a deletion the API refused', () => {
   const SENTENCE =
-    'The source «handbook.pdf» was not deleted: the shared index is busy with other documents and refused the deletion for now. It stays listed, with its file, until the index confirms. Try again in a few minutes.';
+    'The source «handbook.pdf» was not deleted: the shared index is busy with other documents and refused the deletion for now. It stays listed, files included, until the index confirms. Try again in a few minutes.';
 
   test('a deletion that went through is not a refusal', () => {
     expect(throwIfDeletionRefused({ response: { status: 204 } }, 'The source')).toBe(undefined);

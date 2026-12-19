@@ -122,7 +122,7 @@ export function indexDeleteUnconfirmed(
     code: INDEX_DELETE_UNCONFIRMED_CODE,
     message:
       `${what} was not deleted: ${reason ?? 'the index did not confirm removing it'}. ` +
-      'It stays listed, with its file, until the index confirms: otherwise agents could still find text that nobody can see or delete here. ' +
+      'It stays listed, files included, until the index confirms: otherwise agents could still find text that nobody can see or delete here. ' +
       'Try again in a few minutes. If the index will never answer again, the Owner can delete it without the index’s confirmation.',
   });
 }

@@ -18,10 +18,30 @@
 // stored is the Ranch's addresses, the chosen console, the long-lived
 // `integration:cookies` token for the "all my agents" push (with whose it
 // is), the catalogue and the last labels.
+//
+// What may be sent and which page may connect is decided in `lib/ranch.js`,
+// which has no browser in it and is tested (`lib/ranch.test.ts`). This file
+// draws, and talks to Chrome and the API.
+
+import {
+  CONSOLES,
+  LABEL_RE,
+  connectOffer,
+  consoleOfUrl,
+  consolesOf,
+  deriveApiUrl,
+  detectService,
+  hostOf,
+  isLocal,
+  namesUncheckedRanch,
+  normalize,
+  readSiteCookies,
+  suggestLabel,
+  withConsole,
+} from './lib/ranch.js';
 
 const STORE_KEY = 'ranch-cookies:v3';
 const LEGACY_STORE_KEY = 'ranch-cookies:v2';
-const CONSOLES = ['app', 'admin'];
 const CONSOLE_HEADER = 'X-Ranch-Console';
 const CATALOGUE_TTL_MS = 24 * 60 * 60 * 1000;
 const PROD_CONSOLE = 'https://ranch.cleanslice.org';
@@ -73,112 +93,7 @@ async function clearState() {
   await chrome.storage.local.remove([STORE_KEY, LEGACY_STORE_KEY]);
 }
 
-// ── addresses ────────────────────────────────────────────────────────
-
-function normalize(raw) {
-  const text = (raw ?? '').trim();
-  if (!text) return null;
-  try {
-    const url = new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`);
-    return /^https?:$/.test(url.protocol) ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-// A Ranch deploy serves the API on `api.` of the domain: the admin console
-// is `admin.<domain>`, the app the domain itself (ranch.cleanslice.org ↔
-// api.ranch.cleanslice.org). Localhost has no such rule — the API has its
-// own port, and the person types it.
-function deriveApiUrl(consoleOrigin) {
-  try {
-    const url = new URL(consoleOrigin);
-    if (url.hostname === 'localhost' || /^[\d.]+$/.test(url.hostname)) {
-      return consoleOrigin;
-    }
-    const host = url.hostname.startsWith('admin.')
-      ? url.hostname.slice('admin.'.length)
-      : url.hostname.replace(/^(app|www)\./, '');
-    url.hostname = `api.${host}`;
-    return url.origin;
-  } catch {
-    return consoleOrigin;
-  }
-}
-
-/**
- * The two consoles of one Ranch, from its API address: `api.<domain>`
- * serves the app at `<domain>` and the admin console at `admin.<domain>`.
- * Empty for a local stack, where each console has a port of its own and is
- * learnt from its tab.
- */
-function consolesOf(apiUrl) {
-  try {
-    const url = new URL(apiUrl);
-    if (isLocal(url.hostname) || !url.hostname.startsWith('api.')) return {};
-    const domain = url.hostname.slice('api.'.length);
-    const at = (host) => {
-      const u = new URL(url.origin);
-      u.hostname = host;
-      return u.origin;
-    };
-    return { app: at(domain), admin: at(`admin.${domain}`) };
-  } catch {
-    return {};
-  }
-}
-
-/** Which console an address is, when nothing says: `admin.` is the admin's. */
-function consoleOfUrl(origin) {
-  try {
-    return new URL(origin).hostname.startsWith('admin.') ? 'admin' : 'app';
-  } catch {
-    return 'app';
-  }
-}
-
-/** The consoles with one address set, as the console it is. */
-function withConsole(consoles, origin, name = consoleOfUrl(origin)) {
-  return origin ? { ...consoles, [name]: origin } : { ...consoles };
-}
-
 const CONSOLE_NAMES = { app: 'the app', admin: 'the admin console' };
-
-function isLocal(hostname) {
-  return hostname === 'localhost' || /^[\d.]+$/.test(hostname) || hostname.endsWith('.localhost');
-}
-
-// The site a host belongs to, approximated by its last two labels. Enough to
-// tell ranch.cleanslice.org's API from a stranger's: no public-suffix list
-// here, so a two-label suffix (co.uk) only makes the check stricter.
-function siteOf(hostname) {
-  return isLocal(hostname) ? hostname : hostname.split('.').slice(-2).join('.');
-}
-
-/**
- * Whether a page may name this API (CLEAN-243). Any page can carry a
- * `ranch-api-url` meta; trusting it would send the next site's cookies
- * wherever that page says. Only an API of the page's own site, over https
- * unless it is a local stack.
- */
-function trustedApiFor(pageOrigin, apiUrl) {
-  try {
-    const page = new URL(pageOrigin);
-    const api = new URL(apiUrl);
-    if (api.protocol !== 'https:' && !isLocal(api.hostname)) return false;
-    return siteOf(api.hostname) === siteOf(page.hostname);
-  } catch {
-    return false;
-  }
-}
-
-function hostOf(origin) {
-  try {
-    return new URL(origin).host;
-  } catch {
-    return origin ?? '';
-  }
-}
 
 // ── Ranch HTTP ───────────────────────────────────────────────────────
 
@@ -304,113 +219,14 @@ async function catalogueOf(state) {
 
 // ── the page's cookies ───────────────────────────────────────────────
 
-function normalizeSameSite(value) {
-  switch ((value ?? '').toLowerCase()) {
-    case 'strict':
-      return 'Strict';
-    case 'no_restriction':
-    case 'none':
-      return 'None';
-    default:
-      return 'Lax';
-  }
-}
-
-function toStorageStateCookie(c) {
-  return {
-    name: c.name,
-    value: c.value,
-    domain: c.domain,
-    path: c.path,
-    expires: typeof c.expirationDate === 'number' ? Math.floor(c.expirationDate) : -1,
-    httpOnly: !!c.httpOnly,
-    secure: !!c.secure,
-    sameSite: normalizeSameSite(c.sameSite),
-  };
-}
-
 /**
- * Whether the browser sends cookie `c` to `url`'s host, on some path: a
- * host-only cookie to its own host, a domain cookie to that domain and
- * everything under it, a secure one over https only. The path is left out
- * on purpose — a sign-in cookie often lives on `/api/auth` alone and is
- * still what the site's session stands on.
+ * The cookies of the site in this tab that a hand-over carries, and how
+ * many of Ranch's own were left out of it (`readSiteCookies`). One list for
+ * the count, the names on hover and both ways of sending.
  */
-function sentToHost(c, url) {
-  if (c.secure && url.protocol !== 'https:') return false;
-  const host = url.hostname.toLowerCase();
-  const domain = c.domain.replace(/^\./, '').toLowerCase();
-  if (c.hostOnly) return host === domain;
-  return host === domain || host.endsWith(`.${domain}`);
+function readSite(tab, state) {
+  return readSiteCookies(tab?.url, state.apiUrl, (query) => chrome.cookies.getAll(query));
 }
-
-/**
- * Every cookie the site's session may stand on: every one the browser sends
- * to this host on any path — parent domains included, where sign-ins like
- * `.google.com` live — and the ones of the site's own subdomains.
- *
- * Asked of Chrome per domain the host is under, then matched here
- * (CLEAN-243): asking by the page's URL leaves out a cookie scoped to
- * another path, and asking by the host's domain leaves out the parent
- * domains, so a `.example.com` cookie on `/api/auth` — the sign-in of a site
- * whose API shares its host — was in neither. Chrome never stores a cookie
- * on a public suffix, so walking up to the last two labels finds nothing
- * foreign; whatever a parent-domain query returns about sibling hosts is
- * dropped by `sentToHost`.
- */
-async function readSite(tab) {
-  if (!tab?.url) return { host: null, cookies: [] };
-  let url;
-  try {
-    url = new URL(tab.url);
-  } catch {
-    return { host: null, cookies: [] };
-  }
-  if (!/^https?:$/.test(url.protocol)) return { host: null, cookies: [] };
-  const host = url.hostname.toLowerCase();
-  const family = host.replace(/^www\./, '');
-  const labels = host.split('.');
-  const domains = isLocal(host)
-    ? [host]
-    : labels.slice(0, -1).map((_, i) => labels.slice(i).join('.'));
-  const found = (await Promise.all(domains.map((domain) => chrome.cookies.getAll({ domain })))).flat();
-  const seen = new Map();
-  for (const c of found) {
-    const domain = c.domain.replace(/^\./, '').toLowerCase();
-    const ownSubdomain = domain.endsWith(`.${family}`) && (!c.secure || url.protocol === 'https:');
-    if (sentToHost(c, url) || ownSubdomain) seen.set(`${c.domain}|${c.path}|${c.name}`, c);
-  }
-  return { host: url.hostname, cookies: [...seen.values()].map(toStorageStateCookie) };
-}
-
-// Catalogue entries claim domains; a page belongs to the one whose domain
-// it is or is under.
-function detectService(catalogue, hostname) {
-  if (!hostname) return null;
-  const host = hostname.toLowerCase().replace(/^www\./, '');
-  for (const item of catalogue ?? []) {
-    if (item.mechanism !== 'browser' || !Array.isArray(item.domains)) continue;
-    if (item.domains.some((d) => host === d || host.endsWith(`.${d}`))) return item;
-  }
-  return null;
-}
-
-// A label guessed from the page title, else the domain's first word.
-// Labels allow [a-zA-Z0-9_:.-].
-function suggestLabel(title, host) {
-  const apex = (host ?? '').replace(/^www\./, '').split('.')[0] ?? '';
-  const guess = (title ?? '')
-    .replace(/^\(\d+\)\s*/, '')
-    .split(/[|/·•—–-]/)[0]
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9_:.-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  const junk = new Set(['', 'home', 'login', 'log-in', 'signin', 'sign-in', 'dashboard', 'feed', 'inbox']);
-  return junk.has(guess) ? apex : guess.slice(0, 60);
-}
-
-const LABEL_RE = /^[a-zA-Z0-9_:.-]+$/;
 
 // ── ui helpers ───────────────────────────────────────────────────────
 
@@ -477,6 +293,9 @@ function setHeader(state) {
     state.consoles?.app && `App ${state.consoles.app}`,
     state.consoles?.admin && `Admin ${state.consoles.admin}`,
     `API ${state.apiUrl}`,
+    // Installed by hand, so it does not update itself: the build is said
+    // here, for "which one do I have".
+    `Extension ${chrome.runtime.getManifest().version}`,
   ]
     .filter(Boolean)
     .join('\n');
@@ -520,11 +339,11 @@ async function startup() {
   // addresses are derived, and a page must never get to say where the
   // sign-in button leads.
   if (isLocal(new URL(state.apiUrl).hostname) && (!state.consoles?.app || !state.consoles?.admin)) {
-    const found = await detectRanchTab();
+    const seen = await readRanchTab();
+    const found = seen && connectOffer(seen.tabUrl, seen.meta);
     if (found?.apiUrl === state.apiUrl && isLocal(new URL(found.consoleUrl).hostname)) {
-      const name = found.console ?? consoleOfUrl(found.consoleUrl);
-      if (state.consoles?.[name] !== found.consoleUrl) {
-        state.consoles = withConsole(state.consoles ?? {}, found.consoleUrl, name);
+      if (state.consoles?.[found.console] !== found.consoleUrl) {
+        state.consoles = withConsole(state.consoles ?? {}, found.consoleUrl, found.console);
         await saveState({ consoles: state.consoles });
       }
     }
@@ -546,9 +365,9 @@ async function startup() {
   try {
     session = await signIn(state, chosen);
   } catch (err) {
-    // The API itself is unreachable or answers garbage: the address is
-    // what to fix.
-    return goSetup(err.message);
+    // The API itself is unreachable or answers garbage: try again, or fix
+    // the address. The saved Ranch stays the saved Ranch (RANCH-79).
+    return goSetup(err.message, { failed: true });
   }
   setTabs(chosen, { ...signedIn, [chosen]: !!session });
   if (!session) return goLogin(state, chosen, signedIn);
@@ -559,10 +378,13 @@ async function startup() {
 // ── setup ────────────────────────────────────────────────────────────
 
 /**
- * A Ranch console advertises its API in `<meta name="ranch-api-url">` and
- * names itself in `<meta name="ranch-console">`. Null for any other page.
+ * What the page in this tab says about itself: a Ranch console advertises
+ * its API in `<meta name="ranch-api-url">` and names itself in
+ * `<meta name="ranch-console">`. Any page can say the same, so this is only
+ * read here; what it is worth is `connectOffer`'s call. Null for a tab that
+ * is not a website, or cannot be read.
  */
-async function detectRanchTab() {
+async function readRanchTab() {
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
     if (!tab?.id || !/^https?:/.test(tab.url ?? '')) return null;
@@ -573,21 +395,13 @@ async function detectRanchTab() {
         console: document.querySelector('meta[name="ranch-console"]')?.content || null,
       }),
     });
-    const found = injected?.result;
-    const consoleUrl = new URL(tab.url).origin;
-    const apiUrl = normalize(found?.apiUrl);
-    if (!apiUrl || !trustedApiFor(consoleUrl, apiUrl)) return null;
-    return {
-      consoleUrl,
-      apiUrl,
-      console: CONSOLES.includes(found.console) ? found.console : null,
-    };
+    return { tabUrl: tab.url, meta: injected?.result ?? null };
   } catch {
     return null;
   }
 }
 
-async function goSetup(error) {
+async function goSetup(error, { failed = false } = {}) {
   session = null;
   const state = await loadState();
   setHeader(null);
@@ -598,23 +412,43 @@ async function goSetup(error) {
   $('setup-advanced').open = apiUrlEdited;
   showError($('setup-error'), error);
   $('detect-card').hidden = true;
+  $('setup-unchecked').hidden = true;
+  $('setup-tip').hidden = false;
+  // A saved Ranch that did not answer (RANCH-79): the ways on are to try it
+  // again, or to type another address. No Connect card here — a failure
+  // must never be what puts "connect to this page" in front of the person,
+  // on whatever page happens to be open.
+  $('setup-retry').hidden = !failed;
   showScreen('setup');
+  if (failed) {
+    $('setup-tip').hidden = true;
+    return;
+  }
 
-  const found = await detectRanchTab();
+  const seen = await readRanchTab();
+  const found = seen && connectOffer(seen.tabUrl, seen.meta);
   if (!found) {
     if (!$('setup-url').value) $('setup-url').placeholder = PROD_CONSOLE;
+    // A page that says it is a Ranch console, at an address the extension
+    // cannot check: say that the form is the way, not the one-click tip.
+    const unchecked = !!seen && namesUncheckedRanch(seen.tabUrl, seen.meta);
+    $('setup-unchecked').hidden = !unchecked;
+    $('setup-tip').hidden = unchecked;
     return;
   }
   $('detect-host').textContent = hostOf(found.consoleUrl);
   // Say where it connects, not what the page calls itself.
   $('detect-note').textContent = `API ${hostOf(found.apiUrl)}`;
   $('detect-use').onclick = async () => {
-    const name = found.console ?? consoleOfUrl(found.consoleUrl);
-    const known = state.apiUrl === found.apiUrl ? state.consoles : {};
+    // A deployed Ranch's consoles are the two its API address derives, and
+    // nothing else is saved. A local stack has none to derive: there the
+    // other console's address, learnt from its own tab earlier, is kept.
+    const local = isLocal(new URL(found.apiUrl).hostname);
+    const learnt = local && state.apiUrl === found.apiUrl ? state.consoles : {};
     await saveState({
       apiUrl: found.apiUrl,
-      consoles: withConsole({ ...consolesOf(found.apiUrl), ...known }, found.consoleUrl, name),
-      console: name,
+      consoles: { ...learnt, ...found.consoles },
+      console: found.console,
       catalogue: null,
       intToken: null,
       intExp: null,
@@ -625,6 +459,7 @@ async function goSetup(error) {
   };
   $('detect-card').hidden = false;
 }
+$('setup-retry').addEventListener('click', () => startup());
 
 $('setup-url').addEventListener('input', () => {
   if (apiUrlEdited) return;
@@ -695,7 +530,7 @@ async function renderMain(state) {
   $('ranch-self').hidden = true;
 
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  const { host, cookies } = await readSite(tab);
+  const { host, cookies, leftOut } = await readSite(tab, state);
 
   // Site card
   $('site-host').textContent = host ?? 'No website in this tab';
@@ -705,7 +540,13 @@ async function renderMain(state) {
       ? 'No cookies — sign in to the site first'
       : `${cookies.length} cookie${cookies.length === 1 ? '' : 's'} on this site`;
   // Which ones, by name — never the values — for "why isn't it signed in".
-  $('site-count').title = cookies.map((c) => `${c.name} (${c.domain}${c.path})`).join('\n');
+  // And that Ranch's own were in reach and are not among them (RANCH-79).
+  $('site-count').title = [
+    ...cookies.map((c) => `${c.name} (${c.domain}${c.path})`),
+    leftOut > 0 && `Left out: ${leftOut} of Ranch's own — your Ranch sign-in is never sent.`,
+  ]
+    .filter(Boolean)
+    .join('\n');
   const icon = $('site-icon');
   icon.hidden = !(host && tab?.favIconUrl && /^https?:|^data:/.test(tab.favIconUrl));
   if (!icon.hidden) icon.src = tab.favIconUrl;

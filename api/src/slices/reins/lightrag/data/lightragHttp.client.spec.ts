@@ -469,3 +469,382 @@ describe('LightragHttpClient.retrieveContext: passages, not prose (CLEAN-184)', 
     });
   });
 });
+
+/**
+ * Deleting from the index (RANCH-79). The index answers a deletion at once
+ * and does the work afterwards, and it answers 200 when it refuses: "busy"
+ * is a word in the body. The client used to check the HTTP status only, and
+ * returned without a word when a handle resolved to nothing, so a row was
+ * removed over text that agents could still find.
+ *
+ * Now the client says whether the index holds nothing of the handles any
+ * more, and why not when it cannot say so.
+ */
+describe('LightragHttpClient.deleteDocuments: confirmed, or not and why', () => {
+  const json = (body: unknown, status = 200) =>
+    new Response(JSON.stringify(body), {
+      status,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  interface IFakeIndex {
+    fetchImpl: FetchMock;
+    /** Document ids the index holds, by the track id that brought them. */
+    tracks: Map<string, string[]>;
+    /** Document ids the index holds that no track id leads to. */
+    loose: Set<string>;
+    /** The `doc_ids` of every deletion it was asked for. */
+    deletions: string[][];
+  }
+
+  /**
+   * An index that holds documents and does what `onDelete` says when asked
+   * to remove some; by default it accepts and removes them at once.
+   */
+  function fakeIndex(
+    held: { tracks?: Record<string, string[]>; loose?: string[] },
+    onDelete?: (ids: string[], index: IFakeIndex) => Response,
+  ): IFakeIndex {
+    const index: IFakeIndex = {
+      tracks: new Map(Object.entries(held.tracks ?? {})),
+      loose: new Set(held.loose ?? []),
+      deletions: [],
+      fetchImpl: jest.fn(),
+    };
+    const drop = (ids: string[]) => {
+      for (const [track, docs] of index.tracks) {
+        index.tracks.set(
+          track,
+          docs.filter((d) => !ids.includes(d)),
+        );
+      }
+      for (const id of ids) index.loose.delete(id);
+    };
+    index.fetchImpl.mockImplementation((url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path.startsWith('/documents/track_status/')) {
+        const track = decodeURIComponent(path.split('/').pop() ?? '');
+        return Promise.resolve(
+          json({
+            documents: (index.tracks.get(track) ?? []).map((id) => ({
+              id,
+              status: 'processed',
+            })),
+          }),
+        );
+      }
+      if (path === '/documents' && init?.method === 'GET') {
+        const all = [...index.tracks.values()].flat().concat([...index.loose]);
+        return Promise.resolve(
+          json({ statuses: { processed: all.map((id) => ({ id })) } }),
+        );
+      }
+      if (path === '/documents/delete_document') {
+        const body = JSON.parse(init?.body as string) as { doc_ids: string[] };
+        index.deletions.push(body.doc_ids);
+        if (onDelete) return Promise.resolve(onDelete(body.doc_ids, index));
+        drop(body.doc_ids);
+        return Promise.resolve(json({ status: 'deletion_started' }));
+      }
+      return Promise.resolve(json({}, 404));
+    });
+    return index;
+  }
+
+  it('confirms once the index no longer holds the document', async () => {
+    const index = fakeIndex({ tracks: { 'upload-1': ['doc-a'] } });
+    const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+    ]);
+
+    expect(index.deletions).toEqual([['doc-a']]);
+    expect(result.confirmed).toBe(true);
+    expect(result.reason).toBeNull();
+  });
+
+  it('is not confirmed when the index says it is busy, though it answered 200', async () => {
+    const index = fakeIndex({ tracks: { 'upload-1': ['doc-a'] } }, () =>
+      json({
+        status: 'busy',
+        message: 'Cannot delete documents while pipeline is busy',
+      }),
+    );
+    const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('busy');
+    expect(index.tracks.get('upload-1')).toEqual(['doc-a']);
+  });
+
+  it('is not confirmed when the index fails the deletion, and does not throw', async () => {
+    const index = fakeIndex(
+      { tracks: { 'upload-1': ['doc-a'] } },
+      () => new Response('storage is down', { status: 500 }),
+    );
+    const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('500');
+  });
+
+  it('does not read a failed status call as "the index holds nothing"', async () => {
+    const fetchImpl: FetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(new Response('bad gateway', { status: 502 })),
+    );
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('502');
+    // Nothing was asked to be deleted on a guess.
+    expect(
+      fetchImpl.mock.calls.some(([url]) => url.includes('delete_document')),
+    ).toBe(false);
+  });
+
+  it('confirms a handle the index no longer knows, without asking it to delete: a second delete finishes the first', async () => {
+    const index = fakeIndex({ tracks: {} });
+    const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [
+      'upload-gone',
+    ]);
+
+    expect(result.confirmed).toBe(true);
+    expect(index.deletions).toEqual([]);
+  });
+
+  it('sends a handle that is already a document id to the deletion', async () => {
+    // It used to be resolved as a track id, found nothing, and the function
+    // returned as if it had deleted.
+    const index = fakeIndex({ loose: ['doc-adopted'] });
+    const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [
+      'doc-adopted',
+    ]);
+
+    expect(index.deletions).toEqual([['doc-adopted']]);
+    expect(result.confirmed).toBe(true);
+  });
+
+  it('asks for every document of several handles in one deletion', async () => {
+    const index = fakeIndex({
+      tracks: { 'upload-1': ['doc-a', 'doc-b'], 'insert-2': ['doc-c'] },
+      loose: ['doc-d'],
+    });
+    const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+      'insert-2',
+      'doc-d',
+      'upload-unknown',
+    ]);
+
+    expect(index.deletions).toHaveLength(1);
+    expect([...index.deletions[0]].sort()).toEqual([
+      'doc-a',
+      'doc-b',
+      'doc-c',
+      'doc-d',
+    ]);
+    expect(result.confirmed).toBe(true);
+  });
+
+  it('has nothing to ask for no handles at all', async () => {
+    const fetchImpl: FetchMock = jest.fn();
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', []);
+
+    expect(result).toEqual({ confirmed: true, reason: null, pools: [] });
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it('is not confirmed, and does not throw, when retrieval is switched off', async () => {
+    const fetchImpl: FetchMock = jest.fn();
+    const client = new LightragHttpClient({
+      resolveConfig: () =>
+        Promise.resolve({ url: '', apiKey: '', enabled: false }),
+      fetchImpl: fetchImpl as unknown as FetchImpl,
+    });
+    const result = await client.deleteDocuments('k1', ['upload-1']);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('not available');
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  describe('an index that accepts and takes its time', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('waits for the document to go, and confirms when it does', async () => {
+      // Accepted now, removed a few seconds later, as the index does it.
+      const index = fakeIndex({ tracks: { 'upload-1': ['doc-a'] } }, () =>
+        json({ status: 'deletion_started' }),
+      );
+      const pending = makeClient(index.fetchImpl).deleteDocuments('k1', [
+        'upload-1',
+      ]);
+      await jest.advanceTimersByTimeAsync(5_000);
+      index.tracks.set('upload-1', []);
+      await jest.advanceTimersByTimeAsync(5_000);
+
+      await expect(pending).resolves.toMatchObject({ confirmed: true });
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('stops waiting inside the time a person waits, and says the deletion is still going', async () => {
+      const index = fakeIndex({ tracks: { 'upload-1': ['doc-a'] } }, () =>
+        json({ status: 'deletion_started' }),
+      );
+      const pending = makeClient(index.fetchImpl).deleteDocuments('k1', [
+        'upload-1',
+      ]);
+      // Well under the 60 s at which the MCP client cuts a tool call.
+      await jest.advanceTimersByTimeAsync(45_000);
+
+      const result = await pending;
+      expect(result.confirmed).toBe(false);
+      expect(result.reason).toContain('accepted');
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('does not wait past its time for an index that never answers', async () => {
+      const pending = makeClient(hangingFetch()).deleteDocuments('k1', [
+        'upload-1',
+      ]);
+      await jest.advanceTimersByTimeAsync(45_000);
+
+      const result = await pending;
+      expect(result.confirmed).toBe(false);
+      expect(result.reason).toContain('timed out');
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+});
+
+describe('LightragHttpClient.deleteDocuments: more than one pool', () => {
+  const SHARED = 'http://lightrag-shared:9621';
+  const OWN = 'http://lightrag-own:9621';
+  const cfg = (url: string, enabled = true) => ({ url, apiKey: 'k', enabled });
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  /** Two pools on two hosts; `down` names the hosts that answer 502. */
+  function twoPools(down: string[] = []) {
+    const held = new Map<string, Map<string, string[]>>([
+      [SHARED, new Map([['track-shared', ['doc-s']]])],
+      [OWN, new Map([['track-own', ['doc-o']]])],
+    ]);
+    const deleted: Array<[string, string[]]> = [];
+    const fetchImpl: FetchMock = jest.fn((url: string, init?: RequestInit) => {
+      const { origin, pathname } = new URL(url);
+      if (down.includes(origin)) {
+        return Promise.resolve(new Response('bad gateway', { status: 502 }));
+      }
+      const tracks = held.get(origin) ?? new Map<string, string[]>();
+      if (pathname.startsWith('/documents/track_status/')) {
+        const track = decodeURIComponent(pathname.split('/').pop() ?? '');
+        return Promise.resolve(
+          json({
+            documents: (tracks.get(track) ?? []).map((id) => ({
+              id,
+              status: 'processed',
+            })),
+          }),
+        );
+      }
+      const ids = (JSON.parse(init?.body as string) as { doc_ids: string[] })
+        .doc_ids;
+      deleted.push([origin, ids]);
+      for (const [track, docs] of tracks) {
+        tracks.set(
+          track,
+          docs.filter((d) => !ids.includes(d)),
+        );
+      }
+      return Promise.resolve(json({ status: 'deletion_started' }));
+    });
+    const client = new LightragHttpClient({
+      resolveConfig: () => Promise.resolve(cfg(OWN)),
+      resolvePools: () =>
+        Promise.resolve([
+          { pool: 'shared', takesWrites: false, config: cfg(SHARED) },
+          { pool: 'own', takesWrites: true, config: cfg(OWN) },
+        ]),
+      fetchImpl: fetchImpl as unknown as FetchImpl,
+    });
+    return { client, deleted, held };
+  }
+
+  it('asks every pool about every handle and is confirmed when all confirmed', async () => {
+    const { client, deleted } = twoPools();
+
+    const result = await client.deleteDocuments('k1', [
+      'track-own',
+      'track-shared',
+    ]);
+
+    expect(result.confirmed).toBe(true);
+    expect(result.pools.map((p) => [p.pool, p.confirmed])).toEqual([
+      ['shared', true],
+      ['own', true],
+    ]);
+    expect(deleted.sort(([a], [b]) => a.localeCompare(b))).toEqual([
+      [OWN, ['doc-o']],
+      [SHARED, ['doc-s']],
+    ]);
+  });
+
+  it('a pool that is down does not keep the other from deleting, and is named', async () => {
+    const { client, deleted } = twoPools([OWN]);
+
+    const result = await client.deleteDocuments('k1', [
+      'track-own',
+      'track-shared',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain("the base's own index");
+    expect(result.reason).not.toContain('the shared index');
+    expect(result.pools.map((p) => [p.pool, p.confirmed])).toEqual([
+      ['shared', true],
+      ['own', false],
+    ]);
+    expect(deleted).toEqual([[SHARED, ['doc-s']]]);
+  });
+
+  it('asked for the pool that takes writes, leaves the other alone', async () => {
+    const { client, deleted, held } = twoPools();
+
+    const result = await client.deleteDocuments(
+      'k1',
+      ['track-own', 'track-shared'],
+      { only: 'writes' },
+    );
+
+    expect(result.confirmed).toBe(true);
+    expect(deleted).toEqual([[OWN, ['doc-o']]]);
+    expect(held.get(SHARED)?.get('track-shared')).toEqual(['doc-s']);
+  });
+
+  it('is not confirmed for a base that no pool answers for', async () => {
+    const client = new LightragHttpClient({
+      resolveConfig: () => Promise.resolve(cfg(SHARED)),
+      resolvePools: () => Promise.resolve([]),
+      fetchImpl: jest.fn() as unknown as FetchImpl,
+    });
+
+    const result = await client.deleteDocuments('gone', ['track-1']);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('no index answers');
+  });
+});

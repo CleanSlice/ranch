@@ -16,6 +16,8 @@ import {
   formatDate,
   formatTime,
 } from '#reins/domain';
+import { indexDidNotConfirm } from '#reins/utils/deletionRefusal';
+import { isOwnerRole } from '#agent/utils/agentAccess';
 import { Badge } from '#theme/components/ui/badge';
 import { Button } from '#theme/components/ui/button';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
@@ -302,6 +304,41 @@ onBeforeUnmount(pause);
 
 const previewing = ref<ISource | null>(null);
 
+// A source is deleted only once the retrieval index confirmed that it holds
+// nothing of it any more (RANCH-79). When it did not, the API refuses and
+// says why: the row stays, and that sentence is shown as received. Deleting
+// without the index's confirmation is the Owner's alone, here as in the API.
+const auth = useAuthStore();
+const isOwner = computed(() => isOwnerRole(auth.user?.role));
+// The id of the source a delete request is out for. The API waits for the
+// index before it answers, which can take most of a minute.
+const deleting = ref<string | null>(null);
+const deleteRefusal = ref<{
+  source: ISource;
+  message: string;
+  canForce: boolean;
+} | null>(null);
+
+async function removeSource(source: ISource, force: boolean) {
+  if (deleting.value !== null) return;
+  deleting.value = source.id;
+  deleteRefusal.value = null;
+  try {
+    await store.removeSource(knowledgeId.value, source.id, { force });
+  } catch (err) {
+    deleteRefusal.value = {
+      source,
+      message: errorMessageOf(err, 'The source was not deleted.'),
+      canForce: indexDidNotConfirm(err),
+    };
+    return;
+  } finally {
+    deleting.value = null;
+  }
+  await load();
+  if (refresh) await refresh();
+}
+
 async function handleDelete(source: ISource) {
   const ok = await confirmStore.ask({
     title: 'Delete source?',
@@ -311,9 +348,21 @@ async function handleDelete(source: ISource) {
     variant: 'destructive',
   });
   if (!ok) return;
-  await store.removeSource(knowledgeId.value, source.id);
-  await load();
-  if (refresh) await refresh();
+  await removeSource(source, false);
+}
+
+async function handleForceDelete() {
+  const refusal = deleteRefusal.value;
+  if (!refusal) return;
+  const ok = await confirmStore.ask({
+    title: 'Delete without the index?',
+    description: `Delete source "${refusal.source.name}" although the index did not confirm removing it? Its row and its file go. Whatever the index still holds of it stays findable by agents and can no longer be deleted from here. This cannot be undone.`,
+    confirmLabel: 'Delete without the index',
+    cancelLabel: 'Cancel',
+    variant: 'destructive',
+  });
+  if (!ok) return;
+  await removeSource(refusal.source, true);
 }
 
 async function handleDownload(source: ISource) {
@@ -426,6 +475,37 @@ async function onAdded() {
     <p v-if="listError" class="text-sm text-destructive">
       Could not load sources: {{ listError }}
     </p>
+
+    <div
+      v-if="deleteRefusal"
+      role="alert"
+      class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+    >
+      <p class="text-destructive">{{ deleteRefusal.message }}</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="deleting !== null"
+          @click="removeSource(deleteRefusal.source, false)"
+        >
+          {{ deleting !== null ? 'Deleting…' : 'Try again' }}
+        </Button>
+        <Button
+          v-if="deleteRefusal.canForce && isOwner"
+          size="sm"
+          variant="ghost"
+          class="text-destructive"
+          :disabled="deleting !== null"
+          @click="handleForceDelete"
+        >
+          Delete without the index
+        </Button>
+        <Button size="sm" variant="ghost" @click="deleteRefusal = null">
+          Dismiss
+        </Button>
+      </div>
+    </div>
 
     <div v-if="rows.length" class="min-w-0">
       <Table>
@@ -617,7 +697,8 @@ async function onAdded() {
                   size="icon-sm"
                   variant="ghost"
                   class="text-destructive"
-                  title="Delete"
+                  :title="deleting === s.id ? 'Deleting…' : 'Delete'"
+                  :disabled="deleting !== null"
                   @click="handleDelete(s)"
                 >
                   <Trash2 class="size-4" />

@@ -106,6 +106,14 @@ function downloadExtension() {
                   A ~3 KB folder that lives only on your machine — no store,
                   no auto-updates.
                 </p>
+                <p class="mt-1.5 text-xs text-muted-foreground">
+                  Installed it before? It does not update itself, and builds
+                  before
+                  <strong class="font-medium text-foreground">0.7.0</strong>
+                  are out of date: download it again, unzip it over the old
+                  folder and press the reload arrow on its card at
+                  chrome://extensions. The card shows the build you have.
+                </p>
                 <Button size="sm" class="mt-2.5" @click="downloadExtension">
                   <IconDownload class="size-4" />
                   Download .zip
@@ -160,10 +168,9 @@ function downloadExtension() {
               <div class="flex-1 pt-0.5">
                 <h3 class="text-sm font-medium">Link it to Ranch</h3>
                 <p class="mt-0.5 text-xs text-muted-foreground">
-                  Open the extension popup while on this page — it
-                  detects Ranch automatically, just click
-                  <strong class="font-medium text-foreground">Use this site</strong>.
-                  Or paste the URLs below manually.
+                  Open the extension popup while on this page and click
+                  <strong class="font-medium text-foreground">Connect</strong>.
+                  If it shows a form instead, paste the URLs below into it.
                 </p>
                 <div class="mt-2.5 space-y-2.5">
                   <!-- Admin URL -->

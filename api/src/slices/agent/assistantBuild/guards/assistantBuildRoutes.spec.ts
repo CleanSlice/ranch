@@ -712,7 +712,7 @@ describe('a refused request writes nothing: the assistant’s next pod is byte-i
         'DELETE /knowledges/:knowledgeId/sources/:sourceId',
         ADMIN,
         { knowledgeId, sourceId },
-        () => c.sources.remove(knowledgeId, sourceId),
+        () => c.sources.remove(knowledgeId, sourceId, req(ADMIN)),
       );
 
     expect(await remove(OF_RANCH.knowledge, OF_RANCH.source)).toMatchObject(

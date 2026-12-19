@@ -241,6 +241,15 @@ export interface ISourceFilesResult {
   errors: string[];
 }
 
+/** How a source or a knowledge base is asked to be deleted. */
+export interface IDeleteOptions {
+  /**
+   * Delete even though the retrieval index did not confirm removing it. The
+   * API takes it from the Owner alone; what the index still holds stays.
+   */
+  force?: boolean;
+}
+
 /** What the Overview tab shows about a base's sources, from one request. */
 export interface IKnowledgeOverview {
   sourceCount: number;

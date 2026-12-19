@@ -12,6 +12,7 @@ import {
   usersGateway,
 } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import { isSaidOnCallbackPage } from './mcpOauthCallbackRefusal';
 import {
   isEphemeralSubject,
   mcpOauthSecretKey,
@@ -338,7 +339,32 @@ describe('McpOauthService — sweeping per-browser subjects', () => {
       META.revocation_endpoint,
       'rt',
       'client-1',
+      SERVER.url,
     );
+  });
+
+  // RANCH-79, A35: the endpoint was stored with the bundle, and the client
+  // judges it by the tool server it belongs to. One server lookup a sweep,
+  // and no server means no list.
+  it('tells the client which tool server a revocation belongs to, and nothing for one that is gone', async () => {
+    const h = harness();
+    const stale = Date.now() - EPHEMERAL_BUNDLE_TTL_MS - DAY;
+    h.servers.findById.mockImplementation((id: string) =>
+      Promise.resolve(id === 'srv-1' ? SERVER : null),
+    );
+    for (const key of [
+      mcpOauthSecretKey('srv-1', 'anon-a'),
+      mcpOauthSecretKey('srv-1', 'anon-b'),
+      mcpOauthSecretKey('srv-gone', 'anon-c'),
+    ]) {
+      await h.secrets.set('agent-1', key, bundle({ lastUsedAt: stale }));
+    }
+
+    await expect(h.service.sweepEphemeral()).resolves.toBe(3);
+
+    const told = h.client.revoke.mock.calls.map((call: unknown[]) => call[3]);
+    expect(told.sort()).toEqual([SERVER.url, SERVER.url, undefined].sort());
+    expect(h.servers.findById).toHaveBeenCalledTimes(2);
   });
 
   it('still deletes when the provider refuses the revocation', async () => {
@@ -470,6 +496,13 @@ describe('McpOauthService — remembering the registered client id', () => {
     await h.service.start({ serverId: 'srv-1', agentId: 'agent-1' });
 
     expect(h.client.register).toHaveBeenCalledTimes(1);
+    // RANCH-79, A35: with the tool server the endpoint was announced for.
+    expect(h.client.register).toHaveBeenCalledWith(
+      META.registration_endpoint,
+      'Ranch',
+      'https://ranch.test/mcp-servers/srv-1/oauth/callback',
+      SERVER.url,
+    );
     expect(h.servers.setOauthClientId).toHaveBeenCalledWith(
       'srv-1',
       'client-1',
@@ -749,5 +782,105 @@ describe('McpOauthService — who may connect (RANCH-8)', () => {
         });
       }
     });
+  });
+});
+
+/**
+ * RANCH-79, A35. The callback page is public and repeats only what this
+ * service worded for the person signing in; and the token endpoint, which a
+ * remote document announced, is called with the tool server it belongs to,
+ * so the client can judge it by that server.
+ */
+describe('McpOauthService — the callback and the public page (RANCH-79)', () => {
+  it('exchanges the code with the tool server the token endpoint was announced for', async () => {
+    const h = harness();
+
+    await connect(h, { subject: 'user-a' });
+
+    expect(h.client.exchangeCode).toHaveBeenCalledWith(
+      expect.objectContaining({
+        tokenEndpoint: META.token_endpoint,
+        serverUrl: SERVER.url,
+      }),
+    );
+  });
+
+  it('words an unknown state, an expired handshake and an unregistered server for the page', async () => {
+    const h = harness();
+    const unknown = await h.service
+      .handleCallback('srv-1', 'no-such-state', 'code-1')
+      .catch((e: unknown) => e);
+    expect(isSaidOnCallbackPage(unknown)).toBe(true);
+    expect(unknown).toBeInstanceOf(BadRequestException);
+
+    const { authorizeUrl } = await h.service.start({
+      serverId: 'srv-1',
+      agentId: 'agent-1',
+    });
+    const state = new URL(authorizeUrl).searchParams.get('state') as string;
+    h.states.get(state)!.createdAt = new Date(0);
+    const expired = await h.service
+      .handleCallback('srv-1', state, 'code-1')
+      .catch((e: unknown) => e);
+    expect(isSaidOnCallbackPage(expired)).toBe(true);
+    expect((expired as Error).message).toBe(
+      'OAuth handshake expired — start again',
+    );
+
+    const again = await h.service.start({
+      serverId: 'srv-1',
+      agentId: 'agent-1',
+    });
+    h.servers.findById.mockResolvedValue({ ...SERVER, oauthClientId: null });
+    const unregistered = await h.service
+      .handleCallback(
+        'srv-1',
+        new URL(again.authorizeUrl).searchParams.get('state') as string,
+        'code-1',
+      )
+      .catch((e: unknown) => e);
+    expect(isSaidOnCallbackPage(unregistered)).toBe(true);
+  });
+
+  it('words a sign-in that is no longer allowed for the page, as a 403', async () => {
+    const h = harness();
+    const { authorizeUrl } = await h.service.start({
+      serverId: 'srv-1',
+      agentId: 'agent-ranch',
+      subject: 'user-a',
+    });
+
+    const refused = await h.service
+      .handleCallback(
+        'srv-1',
+        new URL(authorizeUrl).searchParams.get('state') as string,
+        'code-1',
+      )
+      .catch((e: unknown) => e);
+
+    expect(refused).toBeInstanceOf(ForbiddenException);
+    expect(isSaidOnCallbackPage(refused)).toBe(true);
+  });
+
+  it('does not word for the page what the client or a setting said', async () => {
+    const h = harness();
+    const { authorizeUrl } = await h.service.start({
+      serverId: 'srv-1',
+      agentId: 'agent-1',
+    });
+    h.client.exchangeCode.mockRejectedValue(
+      new BadRequestException('Token exchange is not possible.'),
+    );
+
+    const failed = await h.service
+      .handleCallback(
+        'srv-1',
+        new URL(authorizeUrl).searchParams.get('state') as string,
+        'code-1',
+      )
+      .catch((e: unknown) => e);
+
+    expect(failed).toBeInstanceOf(BadRequestException);
+    expect(isSaidOnCallbackPage(failed)).toBe(false);
   });
 });

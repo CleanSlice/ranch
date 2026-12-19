@@ -63,8 +63,10 @@ export class McpProbeTool implements IConditionallyListedTool {
       'registration, PKCE), the server name, and its tool list when it could ' +
       'be asked. An OAuth server cannot list tools until an agent connects ' +
       'through start_mcp_oauth; that is expected, not a failure. Feed ' +
-      '`transport` and `authType` into register_mcp_server. Private and ' +
-      'local addresses are refused for a pasted url.',
+      '`transport` and `authType` into register_mcp_server. The address ' +
+      'must be https and public; a host inside this installation is probed ' +
+      'only when the Owner listed it under Settings → Internal hosts. That ' +
+      'holds for a registered server as much as for a pasted url.',
     parameters: z.object({
       url: z.string().optional().describe('The MCP endpoint URL to look at'),
       id: z
@@ -100,14 +102,14 @@ export class McpProbeTool implements IConditionallyListedTool {
           url: server.url,
           authType: server.authType,
           authValue: server.authValue,
-          allowPrivate: true,
         });
       } else {
         result = await this.probe.probe({ url: args.url as string });
       }
     } catch (error) {
-      // The guard's and the URL parser's refusals name what is wrong with
-      // the address; anything else is not a probe finding and escapes.
+      // The address rule's refusal names what is wrong with the address
+      // and what the Owner can do about it; anything else is not a probe
+      // finding and escapes.
       if (!(error instanceof HttpException)) throw error;
       return err(`${error.message} Nothing was probed.`);
     }

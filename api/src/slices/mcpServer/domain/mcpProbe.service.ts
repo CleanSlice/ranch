@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { scrubSecrets } from '#/setup/writeOnly';
 import {
-  assertPublicPeerAddress,
-  assertResolvesPublic,
-} from '#/agent/peer/domain/a2a.client';
+  OutsideAddressRefused,
+  OutsideAddressService,
+  outsideAddressRefusal,
+} from '#/setup/outsideAddress';
 import {
   IMcpProbeConnector,
   McpProbeHttpError,
@@ -27,13 +28,6 @@ export interface IMcpProbeInput {
   /** A stored credential to probe with; the result never echoes it. */
   authType?: McpServerAuthTypes;
   authValue?: string | null;
-  /**
-   * Skip the public-address guard. Only for rows an operator already
-   * registered: the built-in servers live on cluster-internal hosts by
-   * design, and a registered row is the operator's own choice. A URL typed
-   * into the chat is never allowed there.
-   */
-  allowPrivate?: boolean;
 }
 
 /**
@@ -44,32 +38,38 @@ export interface IMcpProbeInput {
  * model learns "streamable HTTP, OAuth with dynamic registration, 40 tools"
  * without being told any of it.
  *
- * Order of operations: guard the address, read the OAuth metadata on the
- * origin (cheap, and it decides how a 401 is read), then handshake over
- * streamable HTTP, falling back to SSE when the endpoint answers like an
- * SSE-only server. Nothing here stores anything.
+ * Order of operations: hold the address to the outside-address rule, read
+ * the OAuth metadata on the origin (cheap, and it decides how a 401 is
+ * read), then handshake over streamable HTTP, falling back to SSE when the
+ * endpoint answers like an SSE-only server. Nothing here stores anything.
+ *
+ * The rule is the same for a pasted address and for a stored row
+ * (RANCH-79): a probe reports the tool list back into the chat and sends
+ * the stored credential along, which is the read an SSRF needs. A row on a
+ * host inside the installation (the built-in servers) is probed because the
+ * Owner's internal host list holds that host, not because it is stored.
  */
 @Injectable()
 export class McpProbeService {
   private readonly logger = new Logger(McpProbeService.name);
 
-  constructor(private readonly connector: IMcpProbeConnector) {}
+  constructor(
+    private readonly connector: IMcpProbeConnector,
+    private readonly outside: OutsideAddressService,
+  ) {}
 
   async probe(input: IMcpProbeInput): Promise<IMcpProbeResult> {
-    const url = normalizeUrl(input.url);
-    if (!input.allowPrivate) {
-      // Same guard the A2A peer flow uses for operator-supplied addresses: a
-      // probe reports tools/list output back into the chat, which is exactly
-      // the read primitive an SSRF needs. Its refusal is re-thrown as a plain
-      // 400 so a peer error code never leaks out of the MCP registry.
-      try {
-        assertPublicPeerAddress(url);
-        await assertResolvesPublic(url);
-      } catch (error) {
-        throw new BadRequestException(
-          error instanceof Error ? error.message : String(error),
-        );
+    // The connector's SDK transports open their own connections, so the
+    // address is checked here, right before them: its shape and every
+    // address the name resolves to.
+    let url: string;
+    try {
+      url = (await this.outside.assertCallable(input.url.trim())).toString();
+    } catch (error) {
+      if (error instanceof OutsideAddressRefused) {
+        throw outsideAddressRefusal(error);
       }
+      throw error;
     }
 
     const headers = credentialHeaders(input.authType, input.authValue);
@@ -181,7 +181,7 @@ export class McpProbeService {
    * servers publish no metadata at all.
    */
   private async discoverOauth(url: string): Promise<IMcpProbeOauth | null> {
-    const found = await discoverOauthServer(url);
+    const found = await discoverOauthServer(url, this.outside);
     if (!found) return null;
     const meta = found.metadata;
     const methods = meta.code_challenge_methods_supported ?? null;
@@ -206,21 +206,6 @@ type IAttempt =
       status?: number;
       error: string;
     };
-
-function normalizeUrl(raw: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(raw.trim());
-  } catch {
-    throw new BadRequestException(`Not a URL: ${raw}`);
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    throw new BadRequestException(
-      `An MCP endpoint is an http(s) URL, not ${parsed.protocol}`,
-    );
-  }
-  return parsed.toString();
-}
 
 /**
  * The headers a stored credential turns into. Bearer goes into

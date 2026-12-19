@@ -17,6 +17,7 @@ import {
   OutsideAddressRefused,
   checkOutsideAddressShape,
   internalHostOf,
+  normalizeInternalHost,
   outsideFetch,
   parseInternalHosts,
   resolveOutsideAddress,
@@ -31,6 +32,29 @@ export interface IOutsideAddressOptions extends IOutsideFetchDeps {
 }
 
 export const OUTSIDE_ADDRESS_OPTIONS = Symbol('OUTSIDE_ADDRESS_OPTIONS');
+
+/** What a slice may add to a call of `fetch`. */
+export type OutsideServiceFetchInit = OutsideFetchInit & {
+  /**
+   * Hosts that are this installation's own for this one call, beside the
+   * Owner's list. Only for an address the API built itself from a value the
+   * Owner or the environment set (this API's own public address), never
+   * for one that came from a person's input or from a fetched document:
+   * such a call is the API talking to itself, and it is not what the list
+   * is for.
+   */
+  installationHosts?: readonly string[];
+} & IOutsideCheckOptions;
+
+export interface IOutsideCheckOptions {
+  /**
+   * Judge the address without the Owner's list. For an address a remote
+   * document announced on behalf of a server that is itself public: the
+   * list vouches for a host a person named, not for one a stranger's
+   * document points at.
+   */
+  withoutList?: boolean;
+}
 
 /** How long a contributor waits for the list to be seeded before it reads. */
 const SEED_WAIT_MS = 20_000;
@@ -107,9 +131,29 @@ export class OutsideAddressService {
     };
   }
 
+  private async policyFor(
+    options: IOutsideCheckOptions = {},
+  ): Promise<IOutsideAddressPolicy> {
+    return options.withoutList
+      ? { internalHosts: [], runFromSource: this.runFromSource() }
+      : this.policy();
+  }
+
   /** Save time: scheme, credentials and the host as typed. No network. */
-  async assertSaveable(raw: string): Promise<URL> {
-    return checkOutsideAddressShape(raw, await this.policy()).url;
+  async assertSaveable(
+    raw: string,
+    options: IOutsideCheckOptions = {},
+  ): Promise<URL> {
+    return checkOutsideAddressShape(raw, await this.policyFor(options)).url;
+  }
+
+  /** Whether the host of this address is on the Owner's list. */
+  async isListed(raw: string): Promise<boolean> {
+    try {
+      return checkOutsideAddressShape(raw, await this.policy()).internal;
+    } catch {
+      return false;
+    }
   }
 
   /** The refusal `assertSaveable` would throw, or null. For a report. */
@@ -131,11 +175,14 @@ export class OutsideAddressService {
    * address the name resolves to. What follows resolves again, so use
    * `fetch` wherever the request can be made here.
    */
-  async assertCallable(raw: string): Promise<URL> {
+  async assertCallable(
+    raw: string,
+    options: IOutsideCheckOptions = {},
+  ): Promise<URL> {
     try {
       const resolved = await resolveOutsideAddress(
         raw,
-        await this.policy(),
+        await this.policyFor(options),
         this.options.lookup,
       );
       return resolved.url;
@@ -150,10 +197,18 @@ export class OutsideAddressService {
    */
   readonly fetch = async (
     input: string | URL,
-    init: OutsideFetchInit = {},
+    init: OutsideServiceFetchInit = {},
   ): Promise<Response> => {
     try {
-      return await outsideFetch(input, init, await this.policy(), {
+      const { installationHosts, withoutList, ...rest } = init;
+      const policy = await this.policyFor({ withoutList });
+      const own = (installationHosts ?? [])
+        .map((host) => normalizeInternalHost(host))
+        .filter((host): host is string => host !== null);
+      const held = own.length
+        ? { ...policy, internalHosts: [...policy.internalHosts, ...own] }
+        : policy;
+      return await outsideFetch(input, rest, held, {
         lookup: this.options.lookup,
         transport: this.options.transport,
       });

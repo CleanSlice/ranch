@@ -1,7 +1,4 @@
-import {
-  assertPublicPeerAddress,
-  assertResolvesPublic,
-} from '#/agent/peer/domain/a2a.client';
+import type { OutsideAddressService } from '#/setup/outsideAddress';
 import type { IAuthServerMetadata } from '../domain/mcpOauth.types';
 
 /**
@@ -22,6 +19,17 @@ import type { IAuthServerMetadata } from '../domain/mcpOauth.types';
  * on who issued the token: resource metadata first (header hint, then the
  * path-qualified and the root well-known), the host document only as the
  * fallback for servers that publish nothing else (Silpo).
+ *
+ * Every address in this walk is held to the outside-address rule
+ * (RANCH-79). The tool server's own address is checked first: a server the
+ * rule refuses is not asked anything. Each document is then requested
+ * through the rule's fetch (checked, pinned, no redirect followed), and a
+ * document that names an authorization server, a token, registration or
+ * revocation endpoint the rule refuses is dropped whole, as is one whose
+ * authorization endpoint (the link a person is sent to) is not an https
+ * address. What a document announces gets the Owner's internal host list
+ * only when the tool server itself is on it: a public server's documents
+ * cannot point the API at a host inside the installation.
  */
 export interface IOauthDiscovery {
   metadata: IAuthServerMetadata;
@@ -43,21 +51,63 @@ interface IProtectedResourceMetadata {
 const DISCOVERY_TIMEOUT_MS = 5_000;
 const JSON_HEADERS = { Accept: 'application/json' };
 
-type FetchFn = typeof fetch;
+/** The part of the outside-address rule this walk uses. */
+export type DiscoveryAddresses = Pick<
+  OutsideAddressService,
+  'fetch' | 'assertCallable' | 'assertSaveable' | 'isListed'
+>;
+
+/** One walk: the rule, and whether the Owner's list applies in it. */
+interface IWalk {
+  outside: DiscoveryAddresses;
+  /** Announced addresses are judged without the list. */
+  withoutList: boolean;
+}
+
+type FetchFn = (
+  url: string,
+  init: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    redirect?: RequestRedirect;
+    signal?: AbortSignal;
+  },
+) => Promise<Response>;
+
+/** A document is small; past this it is not one. */
+const DOCUMENT_MAX_BYTES = 1024 * 1024;
 
 /**
  * Null when no OAuth metadata can be found — the probe reads that as "not
  * OAuth as far as we can tell"; the connect flow turns it into an error.
+ * Null as well when the tool server's own address is refused by the rule:
+ * nothing is requested from it.
  */
 export async function discoverOauthServer(
   serverUrl: string,
-  fetchFn: FetchFn = fetch,
+  outside: DiscoveryAddresses,
 ): Promise<IOauthDiscovery | null> {
-  const server = new URL(serverUrl);
+  let server: URL;
+  try {
+    server = await outside.assertCallable(serverUrl);
+  } catch {
+    return null;
+  }
+  const walk: IWalk = {
+    outside,
+    withoutList: !(await outside.isListed(serverUrl)),
+  };
+  const fetchFn: FetchFn = (url, init) =>
+    outside.fetch(url, {
+      ...init,
+      withoutList: walk.withoutList,
+      maxBytes: DOCUMENT_MAX_BYTES,
+    });
 
-  const prm = await findProtectedResource(server, fetchFn);
+  const prm = await findProtectedResource(server, fetchFn, walk);
   if (prm) {
-    const metadata = await findAuthorizationServer(prm.server, server, fetchFn);
+    const metadata = await findAuthorizationServer(prm.server, fetchFn, walk);
     if (metadata) {
       const scopes = prm.doc.scopes_supported?.filter(
         (s): s is string => typeof s === 'string',
@@ -79,6 +129,7 @@ export async function discoverOauthServer(
   const metadata = await readAuthServerMetadata(
     new URL('/.well-known/oauth-authorization-server', server.origin),
     fetchFn,
+    walk,
   );
   return metadata ? { metadata, resource: serverUrl, via: 'origin' } : null;
 }
@@ -91,6 +142,7 @@ export async function discoverOauthServer(
 async function findProtectedResource(
   server: URL,
   fetchFn: FetchFn,
+  walk: IWalk,
 ): Promise<{ doc: IProtectedResourceMetadata; server: URL } | null> {
   const candidates: URL[] = [];
   const hinted = await challengeHint(server, fetchFn);
@@ -101,10 +153,12 @@ async function findProtectedResource(
       new URL(`/.well-known/oauth-protected-resource${path}`, server.origin),
     );
   }
-  candidates.push(new URL('/.well-known/oauth-protected-resource', server.origin));
+  candidates.push(
+    new URL('/.well-known/oauth-protected-resource', server.origin),
+  );
 
   for (const url of candidates) {
-    if (!(await admitted(url, server))) continue;
+    if (!(await admitted(url, walk))) continue;
     const doc = await readJson<IProtectedResourceMetadata>(url, fetchFn);
     const first = doc?.authorization_servers?.find(
       (s): s is string => typeof s === 'string' && s.length > 0,
@@ -112,7 +166,7 @@ async function findProtectedResource(
     if (!doc || !first) continue;
     try {
       const as = new URL(first);
-      if (!(await admitted(as, server))) continue;
+      if (!(await admitted(as, walk))) continue;
       return { doc, server: as };
     } catch {
       continue;
@@ -126,7 +180,10 @@ async function findProtectedResource(
  * credentials (RFC 9728 §5.1). A server that answers anything else, or
  * cannot be reached, simply gives no hint.
  */
-async function challengeHint(server: URL, fetchFn: FetchFn): Promise<URL | null> {
+async function challengeHint(
+  server: URL,
+  fetchFn: FetchFn,
+): Promise<URL | null> {
   try {
     const res = await fetchFn(server.toString(), {
       method: 'POST',
@@ -155,8 +212,8 @@ async function challengeHint(server: URL, fetchFn: FetchFn): Promise<URL | null>
  */
 async function findAuthorizationServer(
   issuer: URL,
-  server: URL,
   fetchFn: FetchFn,
+  walk: IWalk,
 ): Promise<IAuthServerMetadata | null> {
   const path = issuer.pathname.replace(/\/+$/, '');
   const candidates = path
@@ -165,11 +222,14 @@ async function findAuthorizationServer(
         `/.well-known/openid-configuration${path}`,
         `${path}/.well-known/openid-configuration`,
       ]
-    : ['/.well-known/oauth-authorization-server', '/.well-known/openid-configuration'];
+    : [
+        '/.well-known/oauth-authorization-server',
+        '/.well-known/openid-configuration',
+      ];
   for (const candidate of candidates) {
     const url = new URL(candidate, issuer.origin);
-    if (!(await admitted(url, server))) continue;
-    const metadata = await readAuthServerMetadata(url, fetchFn);
+    if (!(await admitted(url, walk))) continue;
+    const metadata = await readAuthServerMetadata(url, fetchFn, walk);
     if (metadata) return metadata;
   }
   return null;
@@ -178,6 +238,7 @@ async function findAuthorizationServer(
 async function readAuthServerMetadata(
   url: URL,
   fetchFn: FetchFn,
+  walk: IWalk,
 ): Promise<IAuthServerMetadata | null> {
   const doc = await readJson<Partial<IAuthServerMetadata>>(url, fetchFn);
   if (
@@ -187,9 +248,32 @@ async function readAuthServerMetadata(
   ) {
     return null;
   }
+  // The endpoints the API will call. One that fails the rule drops the
+  // document: a server that announces a refused endpoint is not connected
+  // to through the others.
+  for (const called of [
+    doc.token_endpoint,
+    doc.registration_endpoint,
+    doc.revocation_endpoint,
+  ]) {
+    if (called === undefined || called === null) continue;
+    if (typeof called !== 'string') return null;
+    if (!(await admittedAddress(called, walk))) return null;
+  }
+  // Never called by the API: it becomes the link a person opens. Held to
+  // the address as written (https, no credentials), not to where it
+  // resolves, which is the person's network to answer.
+  try {
+    await walk.outside.assertSaveable(doc.authorization_endpoint, {
+      withoutList: walk.withoutList,
+    });
+  } catch {
+    return null;
+  }
   return {
     ...doc,
-    issuer: typeof doc.issuer === 'string' && doc.issuer ? doc.issuer : url.origin,
+    issuer:
+      typeof doc.issuer === 'string' && doc.issuer ? doc.issuer : url.origin,
     authorization_endpoint: doc.authorization_endpoint,
     token_endpoint: doc.token_endpoint,
   };
@@ -211,16 +295,19 @@ async function readJson<T>(url: URL, fetchFn: FetchFn): Promise<T | null> {
 }
 
 /**
- * A URL another document handed us is only followed when it is public, or
- * on the MCP server's own origin (which the admin already vouched for).
- * Anything private is skipped, not reported — the next candidate may do.
+ * An address a document handed us is followed only when the rule passes it:
+ * https, no credentials, public (or, for a tool server the Owner listed, a
+ * listed host). Anything else is skipped, not reported: the next candidate
+ * may do. The tool server's own origin passes because the server itself
+ * did, at the top of the walk, and for no other reason.
  */
-async function admitted(url: URL, server: URL): Promise<boolean> {
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') return false;
-  if (url.origin === server.origin) return true;
+function admitted(url: URL, walk: IWalk): Promise<boolean> {
+  return admittedAddress(url.toString(), walk);
+}
+
+async function admittedAddress(raw: string, walk: IWalk): Promise<boolean> {
   try {
-    assertPublicPeerAddress(url.toString());
-    await assertResolvesPublic(url.toString());
+    await walk.outside.assertCallable(raw, { withoutList: walk.withoutList });
     return true;
   } catch {
     return false;

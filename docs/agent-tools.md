@@ -910,6 +910,7 @@ written once and no tool or route changes it.
 | `reins/knowledge/knowledgeDocuments.tool.ts` | `agent` | none: the documents of the calling agent's bases |
 | `setting/setting.tool.ts` | `admin` | `settings`: no role stated |
 | `setting/githubToken.tool.ts` | `admin` | `settings/github/check`: no role stated |
+| `setup/startChecks/startReport.tool.ts` | `owner` | `GET /start-report`: Owner. What the start of the API found and did not stop on, by kind and name, never a value (RANCH-79) |
 | `skill/skill.tool.ts` | `admin` | `skills`: no role stated |
 | `stats/stats.tool.ts` | `person`; `admin` for `get_installation_stats` | `me/stats`: User. The person's own statistics; there is no argument that names a person. `stats/installation`: Owner, Admin. The class has no `isListedForRequest`: each tool is listed by its own audience, and a class-wide check for an operator would take `get_my_stats` away from every User |
 | `upgrade/upgrade.tool.ts` | `admin` | `upgrade`: Owner, Admin |

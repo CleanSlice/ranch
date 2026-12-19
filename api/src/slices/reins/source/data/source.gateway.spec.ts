@@ -192,12 +192,20 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
             (c) => c.lightragDocId?.in ?? c.sharedPoolHandle?.in ?? [],
           ),
         );
-        const counts = (r: { id: string; knowledgeId: string }) =>
+        // Another base: by either handle while it has no instance of its
+        // own, by the shared pool's handle while it is moving.
+        const counts = (r: {
+          id: string;
+          knowledgeId: string;
+          sharedPoolHandle: string | null;
+        }) =>
           who.OR.some((h) =>
             typeof h.knowledgeId === 'string'
               ? r.knowledgeId === h.knowledgeId && r.id !== h.id?.not
               : r.knowledgeId !== h.knowledgeId.not &&
-                sharedPoolAlone(r.knowledgeId),
+                (sharedPoolAlone(r.knowledgeId) ||
+                  (stateOf(r.knowledgeId).migrationState !== 'done' &&
+                    asked.has(r.sharedPoolHandle ?? ''))),
           );
         return Promise.resolve(
           holders.filter(
@@ -1902,6 +1910,45 @@ describe('SourceGateway: a source that is in two pools during the move', () => {
     prisma.baseOf['src-other'] = 'knowledge-2';
     prisma.bases['knowledge-2'] = {
       migrationState: 'done',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
+  });
+
+  it('leaves a document a moving base still answers from in the shared pool', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'track-same-text',
+      'src-other': 'track-in-its-own-instance',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.sharedHandles['src-other'] = 'track-same-text';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+  });
+
+  it('does not count the handle a moving base holds in its own instance', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'inProgress',
       instanceState: 'ready',
     };
     const lightrag = makeLightragStub([processed()]);

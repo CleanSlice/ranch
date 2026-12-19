@@ -191,6 +191,11 @@ const SHARED_POOL_ALONE: Prisma.KnowledgeWhereInput = {
   instanceState: 'absent',
 };
 
+/** A base that has not finished moving: the shared pool still holds its copy. */
+const STILL_IN_THE_SHARED_POOL: Prisma.KnowledgeWhereInput = {
+  migrationState: { not: 'done' },
+};
+
 /** Every handle a row holds: its current one and the shared pool's. */
 function handlesOf(
   rows: Array<{
@@ -1794,11 +1799,18 @@ export class SourceGateway extends ISourceGateway {
    * with the last source that holds it.
    *
    * Only a source that can share the document counts. In the same base it
-   * always can: the same pools. In another base it can only while both
-   * bases answer from the shared pool and from nothing else. A base with an
-   * instance of its own keeps its documents apart, and an equal handle
-   * there (a document id is made from the text) is another copy: counting
-   * it would leave this base's copy in its index with no row to show it.
+   * always can: the same pools. In another base it can only in the shared
+   * pool, so another base counts only while this one answers from the
+   * shared pool and from nothing else: then leaving the document is safe
+   * here. The other source holds it there by either handle while its base
+   * has no instance of its own, and by the handle kept for the shared pool
+   * while its base is moving. A handle in a base's own instance is never
+   * counted: an equal one there (a document id is made from the text) is
+   * another copy, and counting it would leave this base's copy in its index
+   * with no row to show it.
+   *
+   * A base that has an instance of its own counts no other base, and its
+   * deletion removes its documents from the shared pool as it always did.
    *
    * `exceptSourceId` is the source being deleted; null when the whole base
    * goes, and then no source of the base counts.
@@ -1824,7 +1836,13 @@ export class SourceGateway extends ISourceGateway {
     ) {
       holders.push({
         knowledgeId: { not: knowledgeId },
-        knowledge: { is: SHARED_POOL_ALONE },
+        OR: [
+          { knowledge: { is: SHARED_POOL_ALONE } },
+          {
+            knowledge: { is: STILL_IN_THE_SHARED_POOL },
+            sharedPoolHandle: { in: handles },
+          },
+        ],
       });
     }
     if (holders.length === 0) return handles;

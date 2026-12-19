@@ -19,8 +19,10 @@ const props = withDefaults(
     cardDescription?: string;
     // Create only: the viewer is an Admin limited to some agents (RANCH-8).
     ceilingWarning?: boolean;
+    // The API's sentence for a write it turned down, shown as received.
+    failure?: string | null;
   }>(),
-  { mode: 'create', showRole: true, roleLocked: false, ceilingWarning: false },
+  { mode: 'create', showRole: true, roleLocked: false, ceilingWarning: false, failure: null },
 );
 
 const emit = defineEmits<{
@@ -150,6 +152,15 @@ function onSubmit() {
       <IconAlertTriangle class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
       <p>This account will reach only the agents you can see. Only the Owner can give it more.</p>
     </div>
+
+    <p
+      v-if="failure"
+      class="-mb-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+      role="alert"
+      data-user-write-failure
+    >
+      {{ failure }}
+    </p>
 
     <div class="flex items-center gap-3">
       <Button type="submit" :disabled="submitting">

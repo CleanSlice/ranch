@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import type { ICreateUserData } from '#user/domain/user.types';
+import { userWriteFailure } from '#user/data/userRefusal';
 
 const userStore = useUserStore();
 const auth = useAuthStore();
 const submitting = ref(false);
+// What the API said when it turned the account down, shown as received
+// (RANCH-79): the form stays as typed, and the button is free again.
+const failure = ref<string | null>(null);
 
 // The viewer's own row says whether their agent access is limited (RANCH-8):
 // a limited Admin's new account reaches only what the Admin reaches, and the
@@ -19,9 +23,17 @@ onMounted(() => {
 
 async function onSubmit(values: ICreateUserData) {
   submitting.value = true;
-  const created = await userStore.create(values);
-  submitting.value = false;
-  await navigateTo(`/users/${created.id}`);
+  failure.value = null;
+  let createdId: string;
+  try {
+    createdId = (await userStore.create(values)).id;
+  } catch (err) {
+    failure.value = userWriteFailure(err, 'The user was not created.');
+    return;
+  } finally {
+    submitting.value = false;
+  }
+  await navigateTo(`/users/${createdId}`);
 }
 
 function onCancel() {
@@ -41,6 +53,7 @@ function onCancel() {
     <UserItemForm
       :submitting="submitting"
       :ceiling-warning="ceilingWarning"
+      :failure="failure"
       @submit="onSubmit"
       @cancel="onCancel"
     />

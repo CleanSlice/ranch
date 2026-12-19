@@ -11,6 +11,10 @@ import {
 } from '#theme/components/ui/card';
 import { formatClockSeconds } from '#common/utils/format';
 import { createFormSeed } from '#common/utils/formSeed';
+import {
+  OWNER_ONLY_REGISTRATION_TEXT,
+  settingLockedFor,
+} from '#setting/utils/ownerOnlySettings';
 
 const settingStore = useSettingStore();
 // Not waited for (RANCH-40): the page is on screen at once, and the switch
@@ -26,6 +30,14 @@ const loaded = computed(
 
 const SETTING_GROUP = 'auth';
 const SETTING_KEY = 'registration_enabled';
+
+// Whether strangers may make accounts here is the Owner's to decide
+// (RANCH-79). Anybody else sees the switch as it is set and cannot move it;
+// the API refuses the write either way.
+const authStore = useAuthStore();
+const locked = computed(() =>
+  settingLockedFor(authStore.user?.role, SETTING_GROUP, SETTING_KEY),
+);
 
 function loadInitial(): boolean {
   const v = settingStore.get(SETTING_GROUP, SETTING_KEY)?.value;
@@ -52,6 +64,7 @@ const savedAt = ref<string | null>(null);
 const errorMessage = ref<string | null>(null);
 
 async function onSave() {
+  if (locked.value) return;
   saving.value = true;
   errorMessage.value = null;
   try {
@@ -85,6 +98,7 @@ async function onSave() {
           <Checkbox
             id="auth-registration"
             :model-value="registrationEnabled"
+            :disabled="locked"
             @update:model-value="(v: boolean | 'indeterminate') => (registrationEnabled = v === true)"
           />
           <div class="grid gap-1">
@@ -103,10 +117,14 @@ async function onSave() {
       </CardContent>
     </Card>
 
+    <AccessNote v-if="locked" data-settings-owner-only>
+      {{ OWNER_ONLY_REGISTRATION_TEXT }}
+    </AccessNote>
+
     <div class="flex items-center gap-3">
       <!-- No save before the saved value is known (RANCH-40): it would write
            the switch as drawn over whatever is stored. -->
-      <Button :disabled="saving || !loaded" @click="onSave">
+      <Button v-if="!locked" :disabled="saving || !loaded" @click="onSave">
         {{ saving ? 'Saving…' : 'Save changes' }}
       </Button>
       <span

@@ -198,9 +198,10 @@ export class AgentEventTool implements IConditionallyListedTool {
     if (missing) return missing;
 
     const reach = await this.reachOf(httpRequest);
+    const records = await this.access.overRecords(reach);
     const page = await this.service.listEvents({
       agentId: args.agentId,
-      agentScope: reach.where(),
+      agentScope: records.where(),
       since,
       limit: args.limit ?? EVENT_PAGE_DEFAULT,
     });
@@ -257,9 +258,10 @@ export class AgentEventTool implements IConditionallyListedTool {
     if (missing) return missing;
 
     const reach = await this.reachOf(httpRequest);
+    const records = await this.access.overRecords(reach);
     const page = await this.service.listIncidents({
       agentId: args.agentId,
-      agentScope: reach.where(),
+      agentScope: records.where(),
       state: args.state,
       since,
       limit: args.limit ?? EVENT_PAGE_DEFAULT,
@@ -464,8 +466,11 @@ export class AgentEventTool implements IConditionallyListedTool {
   }
 
   /**
-   * The caller's reach: the filter of the two lists (`where()`), and what
-   * tells whether the result has to say that it was narrowed (CLEAN-268).
+   * The caller's reach: what tells whether the result has to say that it
+   * was narrowed (CLEAN-268). The filter of the two lists is this reach
+   * over records (`overRecords`, RANCH-79): an incident keeps its agent's
+   * name and loses its id when the agent is deleted, and an account that
+   * has lists on record is not shown it.
    */
   private reachOf(httpRequest: Request) {
     return this.access.reachableIds(callerParty(httpRequest));

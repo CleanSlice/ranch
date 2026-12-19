@@ -109,7 +109,11 @@ hand-over, an incident, a day of spend) is read where it is and never copied
 into a counter; only what nothing keeps by time gets a table (`ChatActivityHour`,
 `AgentLoadDay`), written in the same transaction as its fact and repaired by a
 pass that only ever raises. A page view never counts conversations and never
-opens a transcript. A new figure is one definition in
+opens a transcript. A record that outlives its agent (spend, an incident, a
+hand-over) is read through the reach over records
+(`AgentAccessService.recordsReach` or `reachOverRecords`), never
+`reachableIds` alone: an account that has access lists on record is shown no
+removed agent. A new figure is one definition in
 `api/src/slices/stats/domain/figures/`, and its interval, cap or retention
 carries the reason where it is defined.
 

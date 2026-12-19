@@ -19,8 +19,7 @@ import { Public } from '#/user/auth/guards';
 import {
   IInfraConfigGateway,
   ISettingGateway,
-  OWNER_ONLY_SETTING_CODE,
-  ownerOnlySettingRefusal,
+  ownerOnlySetting,
   readingSettingsAsShown,
   settingAsRead,
   writeSettingBy,
@@ -164,24 +163,25 @@ export class SettingController {
   }
 
   /**
-   * The `rancher` group (the bookkeeping of the Ranch assistant's template)
-   * and `agent_defaults.image` (the image that template is generated with)
-   * are written by the Owner only (CLEAN-271, `ownerOnlySettings.ts`).
-   * Every other setting is as it was.
+   * The settings of `ownerOnlySettings.ts` are written by the Owner only:
+   * what the Ranch assistant is built from (CLEAN-271), the switch that
+   * opens self-registration, and the keys that name where stored secrets
+   * are sent (RANCH-79). The answer carries the entry's own sentence and
+   * code. Every other setting is as it was.
    */
   private assertMayWrite(
     group: string,
     name: string,
     req?: Request & { user?: IAuthTokenPayload },
   ): void {
-    const message = ownerOnlySettingRefusal(group, name);
-    if (!message) return;
+    const ownerOnly = ownerOnlySetting(group, name);
+    if (!ownerOnly) return;
     if (rolesAdmit([UserRoleTypes.Owner], heldRoles(req?.user))) return;
     throw new ForbiddenException({
       statusCode: 403,
       error: 'Forbidden',
-      code: OWNER_ONLY_SETTING_CODE,
-      message,
+      code: ownerOnly.code,
+      message: ownerOnly.message,
     });
   }
 }

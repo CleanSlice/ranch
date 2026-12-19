@@ -159,6 +159,48 @@ export class AgentAccessService implements IAgentReach {
   }
 
   /**
+   * The caller's reach over records that outlive their agent and still
+   * name it: what it spent, its incidents, a task handed to it (RANCH-79).
+   *
+   * A denied entry is deleted with its agent, so `reachableIds` says
+   * nothing about a removed agent: the account that had it closed would be
+   * shown its name and spend from the day it is deleted. Keeping the
+   * denial would take a row that names an agent that does not exist, which
+   * the lists never do, and would mend only deletions made afterwards.
+   * So the rule is by the account: one that has lists on record
+   * (`AgentReach.onRecord`) reads such records for agents that still exist
+   * and for no other. An account nobody ever edited, the Owner and a
+   * trusted party read them as before.
+   *
+   * It costs an account that reached an agent its records once the agent
+   * is gone, and an account whose lists were edited once and are empty now
+   * counts as having lists: nothing stored tells the two apart from the
+   * account a denial was written for.
+   */
+  async reachOverRecords(caller: IAccessCaller): Promise<AgentReach> {
+    return this.overRecords(await this.reachableIds(caller));
+  }
+
+  /**
+   * `reachOverRecords` for a caller whose reach is already in hand, so the
+   * lists are read once: a reader that also has to say whether the caller's
+   * lists narrowed the answer keeps the reach it asked for and narrows a
+   * copy here.
+   */
+  async overRecords(reach: AgentReach): Promise<AgentReach> {
+    if (!reach.onRecord) return reach;
+    return reach.overRecords(await this.gateway.agentIds());
+  }
+
+  /**
+   * `reachOverRecords` for the records ABOUT agents
+   * (`AgentReach.forRecords`, CLEAN-268): the assistant's are the Owner's.
+   */
+  async recordsReach(caller: IAccessCaller): Promise<AgentReach> {
+    return (await this.reachOverRecords(caller)).forRecords();
+  }
+
+  /**
    * Whether the caller reaches an agent that exists. For a person the
    * lists apply to, an id that names no agent is not reached either, so a
    * route that asks here answers a hidden agent and a missing one alike,
@@ -403,13 +445,21 @@ export class AgentAccessService implements IAgentReach {
         const next: IAgentAccessState = { ...state, limited, entries };
 
         // 4. The ceiling, over outcomes: nothing the account newly reaches
-        //    may be an agent the editor does not reach.
+        //    may be an agent the editor does not reach. The walk is over
+        //    the agents that exist now, and an account that stops being
+        //    limited also reaches every agent created later, which an
+        //    editor on an allowed list never does: such an editor does not
+        //    take the limit off an account, however the lists compare
+        //    today (RANCH-79). An editor with denials only gets new agents
+        //    as the account would, so for them the walk is the whole check.
         if (checksCeiling) {
           const before = new AgentReach(state);
           const after = new AgentReach(next);
-          const exceeds = agentIds.some(
-            (id) => after.has(id) && !before.has(id) && !viewerReach.has(id),
-          );
+          const exceeds =
+            (viewerReach.closed && state.limited && !limited) ||
+            agentIds.some(
+              (id) => after.has(id) && !before.has(id) && !viewerReach.has(id),
+            );
           if (exceeds) {
             throw new AgentAccessError(
               AgentAccessErrorCodes.ExceedsCeiling,

@@ -189,6 +189,44 @@ const secretStore = {
 
 // ── The tools: the real classes, read the way the registry reads them ──
 
+/**
+ * The workspace of every agent here: two files of conversation among the
+ * rest. Each file reads as its own path, so a reply shows what was read.
+ */
+const WORKSPACE = [
+  'SOUL.md',
+  'data/sessions/chat-1.jsonl',
+  'sessions/chat-2.jsonl',
+];
+const savedAt = new Date('2026-11-26T09:00:00.000Z');
+const workspace = {
+  list: jest.fn(() =>
+    Promise.resolve(
+      WORKSPACE.map((path) => ({
+        path,
+        size: 10,
+        kind: 'text',
+        editable: true,
+        updatedAt: savedAt,
+      })),
+    ),
+  ),
+  readRange: jest.fn((_agentId: string, path: string) =>
+    Promise.resolve({
+      path,
+      kind: 'text',
+      editable: true,
+      totalSize: 10,
+      offset: 0,
+      size: 10,
+      nextOffset: null,
+      hasMore: false,
+      updatedAt: savedAt,
+      content: `text-of-${path}`,
+    }),
+  ),
+};
+
 const assistantSettings = new Map<string, IAssistantSettingData>();
 const roleSettings = new Map<string, IAssistantSettingData>();
 
@@ -260,7 +298,7 @@ const instances = new Map<unknown, object>([
     FileTool,
     new FileTool(
       agents,
-      never('files'),
+      workspace as never,
       never('bridle'),
       never('syncGuard'),
       never('archive'),
@@ -1417,5 +1455,84 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
     expect(agentDeploy.restartAgent).not.toHaveBeenCalled();
     expect(agentDeploy.stopAgent).not.toHaveBeenCalled();
     expect(agents.update).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79: a file ability the setting gave is the workspace without the
+ * conversation transcripts. Those hold what other people said to the agent,
+ * and a person who manages it only by the grant is not an operator.
+ */
+describe('the workspace tools and conversation transcripts (RANCH-79)', () => {
+  const TRANSCRIPT = 'data/sessions/chat-1.jsonl';
+
+  beforeEach(() => {
+    pick(USER.id, ['list_agent_files', 'read_agent_file']);
+    workspace.readRange.mockClear();
+  });
+
+  it('a User given the file abilities lists the workspace without the transcripts, and is told so', async () => {
+    const said = await session().call(
+      'list_agent_files',
+      { agentId: A },
+      as('user'),
+    );
+    expect(said).toContain('SOUL.md');
+    expect(said).not.toContain('chat-1');
+    expect(said).not.toContain('chat-2');
+    expect(said).toContain('are for an Owner or Admin and are not listed here');
+  });
+
+  it('and is refused a transcript by path, with nothing read', async () => {
+    const said = await session().call(
+      'read_agent_file',
+      { agentId: A, path: TRANSCRIPT },
+      as('user'),
+    );
+    expect(said).toContain(
+      'Reading a conversation transcript is for an Owner or Admin',
+    );
+    expect(said).not.toContain('text-of-');
+    expect(workspace.readRange).not.toHaveBeenCalled();
+
+    expect(
+      await session().call(
+        'read_agent_file',
+        { agentId: A, path: 'SOUL.md' },
+        as('user'),
+      ),
+    ).toContain('text-of-SOUL.md');
+  });
+
+  const getsBoth = async (who: 'admin' | 'user') => {
+    const listed = await session().call(
+      'list_agent_files',
+      { agentId: A },
+      as(who),
+    );
+    expect(listed).toContain('chat-1');
+    expect(listed).toContain('chat-2');
+    expect(listed).not.toContain('not listed here');
+    expect(
+      await session().call(
+        'read_agent_file',
+        { agentId: A, path: TRANSCRIPT },
+        as(who),
+      ),
+    ).toContain(`text-of-${TRANSCRIPT}`);
+  };
+
+  it('an Admin who reaches the agent gets both, as before', async () => {
+    await getsBoth('admin');
+  });
+
+  it('so does the person who created the agent', async () => {
+    const row = AGENTS[0] as { createdById: string | null };
+    row.createdById = USER.id;
+    try {
+      await getsBoth('user');
+    } finally {
+      row.createdById = null;
+    }
   });
 });

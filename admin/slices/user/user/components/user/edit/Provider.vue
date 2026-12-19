@@ -5,6 +5,7 @@ import {
   type IUpdateUserData,
 } from '#user/domain/user.types';
 import { partState } from '#common/utils/partState';
+import { userWriteFailure } from '#user/data/userRefusal';
 
 const props = defineProps<{ id: string }>();
 const userStore = useUserStore();
@@ -28,6 +29,9 @@ const part = computed(() =>
 const roleLocked = computed(() => user.value?.role === UserRoleTypes.Owner);
 
 const submitting = ref(false);
+// What the API said when it turned the change down, shown as received
+// (RANCH-79).
+const failure = ref<string | null>(null);
 
 async function onSubmit(values: ICreateUserData) {
   if (!user.value) return;
@@ -46,9 +50,13 @@ async function onSubmit(values: ICreateUserData) {
   }
 
   submitting.value = true;
+  failure.value = null;
   try {
     if (profileChanged) await userStore.update(props.id, patch);
     if (roleChanged) await userStore.updateRole(props.id, values.role);
+  } catch (err) {
+    failure.value = userWriteFailure(err, 'The user was not saved.');
+    return;
   } finally {
     submitting.value = false;
   }
@@ -78,6 +86,7 @@ function onCancel() {
         mode="edit"
         :submitting="submitting"
         :role-locked="roleLocked"
+        :failure="failure"
         :initial-values="{
           name: user.name,
           email: user.email,

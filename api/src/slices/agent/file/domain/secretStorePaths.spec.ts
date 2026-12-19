@@ -4,6 +4,11 @@ import {
   mayHoldSecretStore,
   normaliseWorkspacePath,
 } from './secretStorePaths';
+import {
+  RUNTIME_OWNED_PREFIXES,
+  isTranscriptPath,
+  mayHoldTranscripts,
+} from './importPath';
 
 /**
  * RANCH-8, audit §2 (FR-010, FR-012). The secret stores of a workspace are
@@ -104,4 +109,57 @@ describe('normaliseWorkspacePath', () => {
       'browser-state/',
     ]);
   });
+});
+
+/**
+ * RANCH-79: the transcript folders are matched the way the secret stores
+ * are, from the one list an import already skips them by.
+ */
+describe('isTranscriptPath', () => {
+  it.each([
+    'sessions',
+    'sessions/',
+    'sessions/chat-1.jsonl',
+    'data/sessions',
+    'data/sessions/2026/chat-1.jsonl',
+    './Data//Sessions\\chat-1.jsonl',
+    'data%2Fsessions%2Fchat-1.jsonl',
+  ])('«%s» is a transcript, or the folder of them', (path) => {
+    expect(isTranscriptPath(path)).toBe(true);
+  });
+
+  it.each([
+    '',
+    'SOUL.md',
+    'data',
+    'data/notes.md',
+    'sessions.md',
+    'data/sessions-archive/x.jsonl',
+    'skills/sessions/SKILL.md',
+  ])('«%s» is not', (path) => {
+    expect(isTranscriptPath(path)).toBe(false);
+  });
+
+  it('is built from the prefixes an import skips', () => {
+    for (const prefix of RUNTIME_OWNED_PREFIXES) {
+      expect(isTranscriptPath(prefix)).toBe(true);
+      expect(isTranscriptPath(`${prefix}x.jsonl`)).toBe(true);
+    }
+  });
+});
+
+describe('mayHoldTranscripts', () => {
+  it.each(['', '/', 'data', 'Data/', 'sessions', 'data/sessions/2026'])(
+    'a folder operation on «%s» could reach a transcript',
+    (path) => {
+      expect(mayHoldTranscripts(path)).toBe(true);
+    },
+  );
+
+  it.each(['skills', 'data/notes', 'memory', 'dat'])(
+    'one on «%s» could not',
+    (path) => {
+      expect(mayHoldTranscripts(path)).toBe(false);
+    },
+  );
 });

@@ -13,6 +13,8 @@ export const START_REPORT_KINDS = {
     'A template is stored under an id that is not one plain name (letters, digits, "-", "_" and "."; no leading dot; 64 characters at most); its files are no longer read, written or copied into an agent. Install it again under a plain id and delete this one',
   template_file_on_secret_store:
     "A template holds a file on a path that is a secret store in an agent's workspace (its secrets, channel settings or saved browser sessions); it is no longer copied into agents. Upload the template's files again without it",
+  template_stored_credential_removed:
+    'A template kept a credential that its manifest or its repository address spelled out, and everybody who could read the template could read it; this start removed it from the stored template, and a tool server registered from it keeps its own copy. Replace the credential where it was issued',
 } as const;
 
 export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;

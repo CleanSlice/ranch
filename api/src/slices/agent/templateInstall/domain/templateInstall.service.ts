@@ -7,6 +7,10 @@ import {
 import * as fs from 'fs/promises';
 import * as path from 'path';
 import { ITemplateGateway, ITemplateData } from '#/agent/template/domain';
+import {
+  manifestAsRead,
+  sourceUrlAsRead,
+} from '#/agent/template/domain/manifestAsRead';
 import type { TemplateAudienceTypes } from '#/agent/template/domain/template.types';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { isSecretStorePath } from '#/agent/file/domain/secretStorePaths';
@@ -273,7 +277,12 @@ export class TemplateInstallService {
 
     // Create or upgrade — populate provenance fields so future installs
     // can do real version comparisons and audits.
-    const manifestJson = manifest as unknown as Record<string, unknown>;
+    // The row keeps the manifest as it is read, never as the archive wrote
+    // it: a credential a manifest spells out goes to the tool server it is
+    // for (`bootstrapMcpServer`, from the parsed manifest) and nowhere else,
+    // and the address is kept without what it was cloned with (RANCH-79).
+    const manifestJson = manifestAsRead(manifest);
+    const sourceUrl = sourceUrlAsRead(provenance.sourceUrl);
     const paddockConfig = scenariosDir
       ? await this.readPaddockConfig(scenariosDir)
       : null;
@@ -285,7 +294,7 @@ export class TemplateInstallService {
         image: DEFAULT_IMAGE,
         defaultResources: DEFAULT_RESOURCES,
         sourceType: provenance.sourceType,
-        sourceUrl: provenance.sourceUrl,
+        ...(sourceUrl !== null && { sourceUrl }),
         version: manifest.metadata.version,
         manifestJson,
         ...(paddockConfig ? { paddockConfig } : {}),
@@ -299,7 +308,7 @@ export class TemplateInstallService {
         description: manifest.metadata.description,
         version: manifest.metadata.version,
         sourceType: provenance.sourceType,
-        sourceUrl: provenance.sourceUrl ?? null,
+        sourceUrl,
         manifestJson,
         ...(paddockConfig ? { paddockConfig } : {}),
       });

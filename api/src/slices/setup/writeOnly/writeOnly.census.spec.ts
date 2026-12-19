@@ -20,6 +20,9 @@
  *     through which the secret stores are write-only (RANCH-8). A template's
  *     files are copied into its agents' workspaces, so nothing is written
  *     to a template on those paths and the copy skips them (RANCH-79).
+ *  7. A template's row is reached in one file and leaves it through one
+ *     mapper, which is where a credential a manifest or a repository address
+ *     spelled out stops; what is kept is kept in that form too (RANCH-79).
  *
  * And the helpers themselves: what `writeOnly`, `secretWrite`,
  * `envAsRead`, `runtimeServersAsRead` and `scrubSecrets` promise.
@@ -614,6 +617,91 @@ describe('6. template files never reach a secret store', () => {
     }
     // And nothing else copies an object: these two loops are all of it.
     expect(gateway.match(/new CopyObjectCommand\(/g)).toHaveLength(2);
+  });
+});
+
+// ── 7: a template's row (RANCH-79) ───────────────────────────
+
+/**
+ * A template keeps the manifest it was installed from and the address it
+ * came from. Both are somebody else's document: a manifest may spell a
+ * credential out, an address may carry what the repository was cloned with.
+ * Many routes and tools answer a template, and no presenter stands in each:
+ * the row is made safe once, where it becomes an entity. That holds only
+ * while the table has one reader and the reader one way out, so both are
+ * read here.
+ */
+const TEMPLATE_DATA = 'agent/template/data/';
+
+describe('7. a template’s row leaves its table through one mapper', () => {
+  const TABLE_CALL =
+    /\.template\s*\.\s*(?:find\w*|create\w*|update\w*|upsert|delete\w*|count|aggregate|groupBy)\(/g;
+  const gateway = read(join(SLICES, TEMPLATE_DATA, 'template.gateway.ts'));
+  const mapper = read(join(SLICES, TEMPLATE_DATA, 'template.mapper.ts'));
+
+  it('only the template gateway reaches the table', () => {
+    const others = files(
+      SLICES,
+      (p) => p.endsWith('.ts') && !p.endsWith('.spec.ts'),
+    )
+      .filter((file) => !rel(file).startsWith(TEMPLATE_DATA))
+      .filter((file) => {
+        const source = read(file);
+        return (
+          (source.match(TABLE_CALL) ?? []).length > 0 ||
+          // A query of another table that brings whole template rows along.
+          (/[/\\]data[/\\]/.test(file) &&
+            /\btemplate:\s*(?:true|\{)/.test(source))
+        );
+      })
+      .map(rel);
+    expect(others).toEqual([]);
+  });
+
+  it('every row the gateway returns has passed the mapper', () => {
+    const rewrite = methodBody(gateway, '  async rewriteStoredAsRead(');
+    expect(rewrite).not.toBe('');
+    const answering = gateway.replace(rewrite, '');
+    const rows = answering.match(
+      /\.template\s*\.\s*(?:find\w*|create\w*|update\w*|upsert)\(/g,
+    );
+    const mapped = answering.match(/this\.mapper\.toEntity\(/g);
+    expect(rows?.length).toBeGreaterThan(0);
+    expect(mapped).toHaveLength(rows?.length ?? -1);
+    // The one method that reads the columns as stored answers ids and names.
+    expect(rewrite).toContain('Promise<{ id: string; name: string }[]>');
+    expect(rewrite).not.toContain('toEntity(');
+    expect(rewrite.match(/rewritten\.push\(([^)]*)\)/)?.[1]).toBe(
+      '{ id: record.id, name: record.name }',
+    );
+  });
+
+  it('the mapper answers the manifest and the address in their read form, and nothing else of them', () => {
+    const toEntity = methodBody(mapper, '  toEntity(');
+    expect(toEntity).toContain(
+      'manifestJson: this.manifestAsStored(record.manifestJson)',
+    );
+    expect(toEntity).toContain('sourceUrl: sourceUrlAsRead(record.sourceUrl)');
+    expect(methodBody(mapper, '  manifestAsStored(')).toContain(
+      'return manifestAsRead(manifest);',
+    );
+    expect(mapper.match(/record\.manifestJson/g)).toHaveLength(1);
+    expect(mapper.match(/record\.sourceUrl/g)).toHaveLength(1);
+  });
+
+  it('a row is written in the same form: nothing is kept that a read withholds', () => {
+    const toCreate = methodBody(mapper, '  toCreate(');
+    expect(toCreate).toContain('sourceUrl: sourceUrlAsRead(data.sourceUrl)');
+    expect(toCreate).toMatch(
+      /manifestJson: manifestAsRead\(\s*data\.manifestJson/,
+    );
+    const update = methodBody(gateway, '  async update(');
+    expect(update).toContain('sourceUrl: sourceUrlAsRead(data.sourceUrl)');
+    expect(update).toMatch(/manifestAsRead\(\s*data\.manifestJson/);
+    // And no other write of either column, but the start pass that removes.
+    const rewrite = methodBody(gateway, '  async rewriteStoredAsRead(');
+    const elsewhere = gateway.replace(update, '').replace(rewrite, '');
+    expect(elsewhere).not.toMatch(/\b(?:manifestJson|sourceUrl)\b/);
   });
 });
 

@@ -460,3 +460,128 @@ describe('TemplateInstallService: an archive does not bring files into the secre
     expect(result.warnings.filter((w) => w.includes('secret'))).toEqual([]);
   });
 });
+
+/**
+ * RANCH-79: a manifest may spell a tool server's credential out instead of
+ * naming a secret. The credential goes where the server is made, and
+ * nowhere else: the manifest kept on the template row is the one a read
+ * answers, so it is stored in its read form, without the literal.
+ */
+describe('TemplateInstallService: what is kept of a manifest that spells a credential out', () => {
+  const LITERAL = 'sk-live-do-not-leak-me';
+
+  const withCredential = (): Promise<Buffer> =>
+    zipOf({
+      'agent.yaml': YAML.stringify({
+        apiVersion: 'ranch/v1',
+        kind: 'AgentTemplate',
+        metadata: {
+          id: 'docs-helper',
+          name: 'Docs Helper',
+          version: '1.0.0',
+          description: 'Answers from the documentation.',
+        },
+        files: { agent: '.agent' },
+        mcp: [
+          {
+            id: 'mcp-tools',
+            url: 'https://tools.example.com/mcp',
+            transport: 'streamableHttp',
+            authType: 'bearer',
+            authValue: LITERAL,
+          },
+          { id: 'mcp-named', authValue: '$secret:MCP_NAMED_AUTH' },
+        ],
+      }),
+      '.agent/SOUL.md': 'shipped',
+    });
+
+  function buildWithServers() {
+    const h = build();
+    const servers = {
+      findById: jest.fn().mockResolvedValue(null),
+      create: jest.fn((data: { id: string }) =>
+        Promise.resolve({ id: data.id }),
+      ),
+    };
+    (h.service as unknown as { mcpServerGateway: unknown }).mcpServerGateway =
+      servers;
+    return { ...h, servers };
+  }
+
+  it('a new template: the row holds no literal, the server gets the credential', async () => {
+    const h = buildWithServers();
+
+    await h.service.install(await withCredential(), {});
+
+    const stored = h.templates.createWithId.mock.calls[0][0] as {
+      manifestJson: { mcp: unknown[] };
+    };
+    expect(JSON.stringify(stored)).not.toContain(LITERAL);
+    expect(stored.manifestJson.mcp).toEqual([
+      {
+        id: 'mcp-tools',
+        url: 'https://tools.example.com/mcp',
+        transport: 'streamableHttp',
+        authType: 'bearer',
+        authValueSet: true,
+      },
+      { id: 'mcp-named', authValue: '$secret:MCP_NAMED_AUTH' },
+    ]);
+    // The server is made from the manifest as it was parsed.
+    expect(h.servers.create).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'mcp-tools', authValue: LITERAL }),
+    );
+  });
+
+  it('an upgrade: the row is updated without the literal too', async () => {
+    const h = buildWithServers();
+    h.templates.findById.mockResolvedValue({
+      id: 'docs-helper',
+      name: 'Docs Helper',
+      version: '0.9.0',
+      skillIds: [],
+      mcpServerIds: [],
+    });
+
+    await h.service.install(await withCredential(), {});
+
+    expect(h.templates.update).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(h.templates.update.mock.calls)).not.toContain(
+      LITERAL,
+    );
+  });
+
+  it('a repository address is kept without the credential it was cloned with', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ranch-install-'));
+    try {
+      await fs.writeFile(
+        path.join(root, 'agent.yaml'),
+        manifestYaml({ agent: '.agent' }),
+      );
+      await fs.mkdir(path.join(root, '.agent'));
+      await fs.writeFile(path.join(root, '.agent', 'SOUL.md'), 'shipped');
+      const h = build();
+      const clone = jest.fn(() =>
+        Promise.resolve({ rootDir: root, cleanup: () => Promise.resolve() }),
+      );
+      (h.service as unknown as { gitGateway: unknown }).gitGateway = { clone };
+      const url = `https://deploy:${LITERAL}@git.example.com/templates/docs-helper.git`;
+
+      await h.service.installFromGit(url, undefined, {});
+
+      // The clone needs the credential; the row does not keep it.
+      expect(clone).toHaveBeenCalledWith(url, undefined);
+      expect(h.templates.createWithId).toHaveBeenCalledWith(
+        expect.objectContaining({
+          sourceUrl: 'https://git.example.com/templates/docs-helper.git',
+        }),
+      );
+      expect(JSON.stringify(h.templates.createWithId.mock.calls)).not.toContain(
+        LITERAL,
+      );
+    } finally {
+      await fs.rm(root, { recursive: true, force: true });
+    }
+  });
+});

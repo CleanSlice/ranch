@@ -37,6 +37,9 @@ import { AgentChannelTool } from '#/agent/agentChannel/agentChannel.tool';
 import { SettingTool } from '#/setting/setting.tool';
 import { GithubTokenTool } from '#/setting/githubToken.tool';
 import { GithubTokenCheckService } from '#/setting/domain/githubTokenCheck.service';
+import { TemplateAdminTool } from '#/agent/template/templateAdmin.tool';
+import { TemplateGateway } from '#/agent/template/data/template.gateway';
+import { TemplateMapper } from '#/agent/template/data/template.mapper';
 
 const SENTINEL = 'SENTINEL-SECRET-7f3a';
 
@@ -751,4 +754,152 @@ describe('the read tools never return a stored secret, to anybody (CLEAN-275)', 
     expect(failed).toContain('socket closed');
     expect(leakPaths(failed)).toEqual([]);
   });
+});
+
+/**
+ * RANCH-79: a template row keeps the manifest it was installed from, and a
+ * manifest may spell a tool server's credential out. No read of a template
+ * returns it. The rows here are as an install before this change stored
+ * them, with the sentinel wherever a manifest or a repository address could
+ * carry one; the template gateway and its mapper are the real ones over a
+ * stand-in for the table, because the mapper is where every answer about a
+ * template is made (`agent/template/data/template.mapper.ts`).
+ */
+function templateTools() {
+  const stored = () => ({
+    id: 'tpl-1',
+    name: 'Docs Helper',
+    description: 'Answers from the documentation.',
+    image: 'registry.example.com/runtime:1',
+    defaultConfig: {},
+    defaultResources: { cpu: '2000m', memory: '2Gi' },
+    paddockConfig: {},
+    defaultKnowledgeIds: [],
+    sourceUrl: `https://deploy:${SENTINEL}@git.example.com/templates/docs-helper.git`,
+    sourceType: 'git',
+    manifestJson: {
+      apiVersion: 'ranch/v1',
+      kind: 'AgentTemplate',
+      metadata: { id: 'tpl-1', name: 'Docs Helper', version: '1.0.0' },
+      files: { agent: '.agent' },
+      mcp: [
+        {
+          id: 'mcp-tools',
+          url: 'https://tools.example.com/mcp',
+          authType: 'bearer',
+          authValue: SENTINEL,
+          config: { token: SENTINEL, region: 'eu' },
+        },
+      ],
+      secrets: [{ name: 'MCP_TOOLS_AUTH', required: true }],
+      permissions: { apiKey: SENTINEL },
+    },
+    version: '1.0.0',
+    toolAllowlist: null,
+    createdById: null,
+    audience: 'users',
+    llmCredentialId: null,
+    skills: [],
+    mcpServers: [],
+    createdAt: new Date('2026-09-22T00:00:00Z'),
+    updatedAt: new Date('2026-09-22T00:00:00Z'),
+  });
+  const table = {
+    findMany: jest.fn(async () => [stored(), stored()]),
+    findUnique: jest.fn(async () => stored()),
+    update: jest.fn(async () => stored()),
+    create: jest.fn(async () => stored()),
+  };
+  const templates = new TemplateGateway(
+    { template: table } as never,
+    new TemplateMapper(),
+    leakyGateway() as never,
+  );
+  const rancher = new RancherTool(
+    leakyGateway() as never,
+    leakyGateway() as never,
+    templates,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    permissionOver(leakyGateway()),
+    openAccess(),
+    noPins(),
+  );
+  const admin = new TemplateAdminTool(
+    templates,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    permissionOver(leakyGateway()),
+  );
+  const callWith =
+    (fn: (...a: never[]) => Promise<unknown>, with_: object) =>
+    (httpRequest: Request) =>
+      fn(
+        with_ as never,
+        null as never,
+        httpRequest as never,
+      ) as Promise<Result>;
+  const cases: ReadCase[] = [
+    {
+      name: 'list_templates',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.listTemplates.bind(rancher), {}),
+    },
+    {
+      name: 'get_template',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.getTemplate.bind(rancher), { id: 'tpl-1' }),
+    },
+    {
+      name: 'update_template',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.updateTemplate.bind(rancher), {
+        id: 'tpl-1',
+        description: 'Answers from the documentation, briefly.',
+      }),
+    },
+    {
+      name: 'set_template_skills',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.setTemplateSkills.bind(rancher), {
+        id: 'tpl-1',
+        skillIds: [],
+      }),
+    },
+    {
+      name: 'set_template_mcps',
+      answers: '"authValueSet": true',
+      run: callWith(admin.setTemplateMcps.bind(admin), {
+        id: 'tpl-1',
+        mcpServerIds: [],
+      }),
+    },
+  ];
+  return { cases, table };
+}
+
+describe('no read of a template returns a credential its manifest spelled out (RANCH-79)', () => {
+  const callers: [string, () => Request][] = [
+    ['an operator agent', operator],
+    ['the Owner, in person through the assistant', ownerInPerson],
+  ];
+
+  for (const [who, caller] of callers) {
+    for (const c of templateTools().cases) {
+      it(`${c.name}, called by ${who}: answers, without the sentinel`, async () => {
+        const text = textOf(await c.run(caller()));
+        expect(text).toContain(c.answers);
+        expect(leakPaths(text)).toEqual([]);
+        expect(text).not.toContain(SENTINEL);
+        // What is not a credential is still answered.
+        expect(text).toContain('MCP_TOOLS_AUTH');
+        expect(text).toContain('git.example.com/templates/docs-helper.git');
+      });
+    }
+  }
 });

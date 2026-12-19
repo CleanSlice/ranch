@@ -30,6 +30,13 @@ export abstract class ITemplateGateway {
     audience: TemplateAudienceTypes,
     tx?: unknown,
   ): Promise<ITemplateData>;
+  /**
+   * Rewrites each row whose stored manifest or source address is not in the
+   * form a read answers, and names the rows it rewrote (RANCH-79). For the
+   * start pass only: after it, no row holds a credential a manifest or a
+   * repository address carried.
+   */
+  abstract rewriteStoredAsRead(): Promise<{ id: string; name: string }[]>;
   abstract countAgents(id: string): Promise<number>;
   abstract delete(id: string): Promise<void>;
 }

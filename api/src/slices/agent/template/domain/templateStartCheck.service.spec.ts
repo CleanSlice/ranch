@@ -15,10 +15,18 @@ import { TemplateStartCheck } from './templateStartCheck.service';
 const template = (id: string, name: string): ITemplateData =>
   ({ id, name }) as unknown as ITemplateData;
 
-function build(rows: ITemplateData[] | Error) {
+function build(
+  rows: ITemplateData[] | Error,
+  rewritten: { id: string; name: string }[] | Error = [],
+) {
   const templates = {
     findAll: jest.fn(() =>
       rows instanceof Error ? Promise.reject(rows) : Promise.resolve(rows),
+    ),
+    rewriteStoredAsRead: jest.fn(() =>
+      rewritten instanceof Error
+        ? Promise.reject(rewritten)
+        : Promise.resolve(rewritten),
     ),
     update: jest.fn(),
     delete: jest.fn(),
@@ -86,5 +94,60 @@ describe('TemplateStartCheck: templates whose id is not one path segment', () =>
 
     await expect(check.onApplicationBootstrap()).resolves.toBeUndefined();
     expect(report.read().lines).toEqual([]);
+  });
+});
+
+describe('TemplateStartCheck: rows that held a credential their manifest spelled out', () => {
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('has them rewritten at start and names each one, by name and id', async () => {
+    const { check, templates, report } = build(
+      [],
+      [
+        { id: 'docs-helper', name: 'Docs Helper' },
+        { id: 'bakery', name: 'Bakery' },
+      ],
+    );
+    await check.onApplicationBootstrap();
+
+    expect(templates.rewriteStoredAsRead).toHaveBeenCalledTimes(1);
+    expect(report.read().lines).toEqual([
+      {
+        kind: 'template_stored_credential_removed',
+        name: 'Docs Helper (docs-helper)',
+        text: START_REPORT_KINDS.template_stored_credential_removed,
+      },
+      {
+        kind: 'template_stored_credential_removed',
+        name: 'Bakery (bakery)',
+        text: START_REPORT_KINDS.template_stored_credential_removed,
+      },
+    ]);
+  });
+
+  it('says nothing when no row held one', async () => {
+    const { check, report } = build([], []);
+    await check.onApplicationBootstrap();
+
+    expect(report.read().lines).toEqual([]);
+  });
+
+  it('never stops a start, and still names the ids that are not one segment', async () => {
+    const { check, report } = build(
+      [template('support/skills', 'Nested')],
+      new Error('connection refused'),
+    );
+
+    await expect(check.onApplicationBootstrap()).resolves.toBeUndefined();
+    expect(report.read().lines.map((line) => line.kind)).toEqual([
+      'template_id_not_one_segment',
+    ]);
   });
 });

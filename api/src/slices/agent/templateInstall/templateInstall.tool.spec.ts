@@ -412,3 +412,89 @@ describe('TemplateInstallTool — a manifest path that leaves the repository', (
     expect(files.uploadMany).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * RANCH-79: an install from the chat keeps the manifest on the template row,
+ * and every read of the template answers that row. A credential a manifest
+ * spelled out goes to the tool server it describes and is not kept there.
+ */
+describe('TemplateInstallTool — a manifest that spells a credential out', () => {
+  it('installs it, and the template row it writes holds no literal', async () => {
+    const repository = mkdtempSync(join(tmpdir(), 'ranch-tool-repository-'));
+    try {
+      writeFileSync(
+        join(repository, 'agent.yaml'),
+        [
+          'apiVersion: ranch/v1',
+          'kind: AgentTemplate',
+          'metadata:',
+          '  id: docs-helper',
+          '  name: Docs Helper',
+          '  version: 1.0.0',
+          '  description: Answers from the documentation.',
+          'files:',
+          '  agent: .',
+          'mcp:',
+          '  - id: mcp-tools',
+          '    url: https://tools.example.com/mcp',
+          '    transport: streamableHttp',
+          '    authType: bearer',
+          `    authValue: ${SECRET}`,
+        ].join('\n'),
+      );
+      const templates = {
+        findById: jest.fn().mockResolvedValue(null),
+        createWithId: jest.fn().mockResolvedValue({}),
+        setSkills: jest.fn().mockResolvedValue({}),
+        setMcps: jest.fn().mockResolvedValue({}),
+      };
+      const servers = {
+        findById: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'mcp-tools' }),
+      };
+      const service = new TemplateInstallService(
+        {} as never,
+        {
+          clone: (url: string) =>
+            Promise.resolve({ rootDir: url, cleanup: () => Promise.resolve() }),
+        } as never,
+        new ManifestGateway(),
+        templates as never,
+        { uploadMany: jest.fn().mockResolvedValue(undefined) } as never,
+        servers as never,
+        { findById: () => Promise.resolve(null) } as never,
+        {
+          seedFromDir: () =>
+            Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
+        } as never,
+      );
+      const tool = new TemplateInstallTool(
+        service,
+        templates as unknown as ITemplateGateway,
+      );
+
+      const text = textOf(
+        await tool.installTemplateFromGit(
+          { gitUrl: repository },
+          null,
+          operator(),
+        ),
+      );
+
+      expect(text).toContain('"templateId": "docs-helper"');
+      expect(text).not.toContain(SECRET);
+      expect(templates.createWithId).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(templates.createWithId.mock.calls)).not.toContain(
+        SECRET,
+      );
+      expect(JSON.stringify(templates.createWithId.mock.calls)).toContain(
+        '"authValueSet":true',
+      );
+      expect(servers.create).toHaveBeenCalledWith(
+        expect.objectContaining({ authValue: SECRET }),
+      );
+    } finally {
+      rmSync(repository, { recursive: true, force: true });
+    }
+  });
+});

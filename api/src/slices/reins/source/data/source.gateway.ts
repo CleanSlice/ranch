@@ -1858,9 +1858,28 @@ export class SourceGateway extends ISourceGateway {
           },
         ],
       },
-      select: { lightragDocId: true, sharedPoolHandle: true },
+      select: {
+        knowledgeId: true,
+        lightragDocId: true,
+        sharedPoolHandle: true,
+        knowledge: { select: { migrationState: true, instanceState: true } },
+      },
     });
-    const claimed = new Set(handlesOf(rows));
+    // Which of a row's handles name a document this base can share with it:
+    // both in the same base and in a base alone in the shared pool; of a
+    // moving base, the one kept for the shared pool and not the one in its
+    // own instance.
+    const claimed = new Set(
+      rows.flatMap((row) =>
+        row.knowledgeId === knowledgeId ||
+        (row.knowledge.migrationState !== 'done' &&
+          row.knowledge.instanceState === 'absent')
+          ? handlesOf([row])
+          : handlesOf([
+              { lightragDocId: null, sharedPoolHandle: row.sharedPoolHandle },
+            ]),
+      ),
+    );
     return handles.filter((handle) => !claimed.has(handle));
   }
 

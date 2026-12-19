@@ -137,6 +137,7 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const row = (id: string) => ({
     id,
     knowledgeId: baseOf[id] ?? 'knowledge-1',
+    knowledge: stateOf(baseOf[id] ?? 'knowledge-1'),
     cited: 0,
     likes: 0,
     dislikes: 0,
@@ -1939,6 +1940,31 @@ describe('SourceGateway: a source that is in two pools during the move', () => {
     await gateway.removeFromIndex(makeSource());
 
     expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+  });
+
+  it('counts of a moving base\u2019s source the shared pool\u2019s handle alone', async () => {
+    // This source holds two handles. The other base's row is found by the
+    // one it kept for the shared pool; what it holds in its own instance
+    // happens to equal this source's second handle, and is another copy.
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.sharedHandles['src-1'] = 'track-same-text';
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.sharedHandles['src-other'] = 'track-same-text';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
   });
 
   it('does not count the handle a moving base holds in its own instance', async () => {

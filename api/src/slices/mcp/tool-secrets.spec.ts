@@ -28,6 +28,7 @@ import { IntegrationTool } from '#/integration/integration.tool';
 import { ApiKeyTool, KEY_SHOWN_ONCE } from '#/user/apiKey/apiKey.tool';
 import { RancherTool } from '#/rancher/rancher.tool';
 import { AgentEventTool } from '#/agent/event/agentEvent.tool';
+import { BrowserTool } from '#/browser/browser.tool';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
@@ -266,6 +267,14 @@ function cases(): Case[] {
   const call = (fn: (...a: never[]) => Promise<unknown>) => () =>
     fn(args as never, null as never, operator() as never) as Promise<Result>;
 
+  // The browser tools act for a person, never for the agent itself, so they
+  // are called the way a person's turn calls them. Their secret is the
+  // pool's shared token, which travels inside the control address the
+  // gateway answers an open and a reset with (RANCH-79).
+  const browser = browserTool();
+  const personCall = (fn: (...a: never[]) => Promise<unknown>) => () =>
+    fn(args as never, null as never, aPerson() as never) as Promise<Result>;
+
   return [
     { name: 'get_llm', run: call(llm.getLlm.bind(llm)) },
     { name: 'create_llm', run: call(llm.createLlm.bind(llm)) },
@@ -324,7 +333,49 @@ function cases(): Case[] {
       name: 'remove_notification_destination',
       run: call(agentEvent.removeNotificationDestination.bind(agentEvent)),
     },
+    {
+      name: 'browser_session_open',
+      run: personCall(browser.open.bind(browser)),
+    },
+    {
+      name: 'browser_session_reset',
+      run: personCall(browser.reset.bind(browser)),
+    },
   ];
+}
+
+/** A signed-in person talking to a plain agent: who the browser tools serve. */
+const aPerson = () =>
+  asPerson(request([UserRoleTypes.Agent]), UserRoleTypes.User, 'user-1');
+
+/** The view link a person may be handed; it carries no pool token. */
+const VIEW_LINK = 'https://pool.example.com/live?id=row-1&token=view-only';
+
+/**
+ * The gateway as it really answers an open and a reset: the session, the
+ * view link, and the control address with the pool's token in its query.
+ */
+function browserTool(): BrowserTool {
+  const connection = () => ({
+    // A session row as the mapper builds it: it has no secret of its own.
+    session: {
+      id: 'row-1',
+      userId: 'user-1',
+      accountKey: 'main',
+      status: 'active',
+      lastUsedAt: new Date('2026-09-22T00:00:00Z'),
+      createdAt: new Date('2026-09-22T00:00:00Z'),
+      updatedAt: new Date('2026-09-22T00:00:00Z'),
+    },
+    cdpUrl: `ws://pool.internal:3000/chromium?token=${SENTINEL}&launch=%7B%7D`,
+    vncUrl: VIEW_LINK,
+  });
+  return new BrowserTool(
+    leakyGateway({
+      openSession: jest.fn(async () => connection()),
+      resetSession: jest.fn(async () => connection()),
+    }) as never,
+  );
 }
 
 describe('tool results never carry a secret (FR-004)', () => {
@@ -342,6 +393,31 @@ describe('tool results never carry a secret (FR-004)', () => {
       expect(leakPaths(textOf(result))).toEqual([]);
     });
   }
+
+  it('the browser tools answer a person, and with the view link alone (RANCH-79)', async () => {
+    // The loop above lets a thrown refusal pass, so say here that these two
+    // do answer: a pin that only ever saw a refusal would hold nothing.
+    const browser = browserTool();
+    const results = [
+      await browser.open(
+        { accountKey: 'main' },
+        null as never,
+        aPerson() as never,
+      ),
+      await browser.reset(
+        { sessionId: 'row-1', confirm: true },
+        null as never,
+        aPerson() as never,
+      ),
+    ] as Result[];
+    for (const result of results) {
+      const text = textOf(result);
+      expect(result.isError).toBeUndefined();
+      expect(text).toContain(VIEW_LINK);
+      expect(text).not.toContain('cdpUrl');
+      expect(text).not.toContain(SENTINEL);
+    }
+  });
 
   it('create_api_key is the one tool that returns a key, once, and says so', async () => {
     const apiKey = new ApiKeyTool(

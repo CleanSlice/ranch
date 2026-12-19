@@ -4,9 +4,11 @@ import { ISourceData } from '../domain/source.types';
 import {
   ITrackStatus,
   IDocumentRecord,
+  IIndexDeleteResult,
   LightragTimeoutError,
 } from '../../lightrag/domain/lightrag.types';
 import { indexBudgetMs } from '../domain/indexBudget';
+import { DELETION_WAIT_MS } from '../domain/indexDeletion';
 
 const POLL_MS = 3000;
 // The wait now scales with the batch's content volume, so derive it rather
@@ -74,6 +76,7 @@ function failed(message: string): ITrackStatus {
 
 interface IRowPatch {
   lightragDocId?: string | null;
+  sharedPoolHandle?: string | null;
   indexState?: string;
   indexError?: string | null;
   indexedAt?: Date | null;
@@ -85,6 +88,25 @@ interface IRowPatch {
 // Tracks the columns the gateway writes, applying only the keys each update
 // actually sends - the way Prisma does - so a `{ indexError }` write cannot
 // be mistaken for clearing the doc id.
+/** The two shapes of `where` the gateway reads sources by. */
+interface IFakeHolders {
+  knowledgeId: string | { not: string };
+  id?: { not: string };
+}
+
+interface IFakeSourceWhere {
+  id?: { in: string[] };
+  AND?: [
+    { OR: IFakeHolders[] },
+    {
+      OR: Array<{
+        lightragDocId?: { in: string[] };
+        sharedPoolHandle?: { in: string[] };
+      }>;
+    },
+  ];
+}
+
 function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const states: Record<string, string> = {};
   const errors: Record<string, string | null> = {};
@@ -92,13 +114,34 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const attempts: Record<string, number> = {};
   const retryAt: Record<string, Date | null> = {};
   const requeuedOver: Record<string, Date | null> = {};
+  // Rows deleted under the gateway: a read finds nothing and a write is
+  // refused the way Prisma refuses it.
+  const gone = new Set<string>();
+  // The handle a row held in the shared pool when its base began to move.
+  const sharedHandles: Record<string, string | null> = {};
+  // The base of a row that is not in 'knowledge-1', and what each base
+  // answers from; a base not named here has no instance of its own.
+  const baseOf: Record<string, string> = {};
+  const bases: Record<
+    string,
+    { migrationState: string; instanceState: string }
+  > = {};
+  const stateOf = (knowledgeId: string) =>
+    bases[knowledgeId] ?? {
+      migrationState: 'notStarted',
+      instanceState: 'absent',
+    };
+  const sharedPoolAlone = (knowledgeId: string) =>
+    stateOf(knowledgeId).migrationState !== 'done' &&
+    stateOf(knowledgeId).instanceState === 'absent';
   const row = (id: string) => ({
     id,
-    knowledgeId: 'knowledge-1',
+    knowledgeId: baseOf[id] ?? 'knowledge-1',
     cited: 0,
     likes: 0,
     dislikes: 0,
     lightragDocId: docIds[id] ?? null,
+    sharedPoolHandle: sharedHandles[id] ?? null,
     indexError: errors[id] ?? null,
     indexedAt: indexedAt[id] ?? null,
     indexAttempts: attempts[id] ?? 0,
@@ -113,16 +156,90 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
     attempts,
     retryAt,
     requeuedOver,
+    gone,
+    sharedHandles,
+    baseOf,
+    bases,
+    knowledge: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(stateOf(where.id)),
+      ),
+    },
     source: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
-        Promise.resolve(row(where.id)),
+        Promise.resolve(gone.has(where.id) ? null : row(where.id)),
       ),
-      findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(where.id.in.map(row)),
-      ),
+      // By id for a batch; otherwise every row that holds a handle, which is
+      // what a base's deletion reads.
+      findMany: jest.fn(({ where }: { where: IFakeSourceWhere }) => {
+        if (where.id) return Promise.resolve(where.id.in.map(row));
+        const holders = [
+          ...new Set([...Object.keys(docIds), ...Object.keys(sharedHandles)]),
+        ]
+          .filter(
+            (id) =>
+              !gone.has(id) &&
+              ((docIds[id] ?? null) !== null ||
+                (sharedHandles[id] ?? null) !== null),
+          )
+          .map(row);
+        if (!where.AND) return Promise.resolve(holders);
+        // "Who else holds one of these handles": every row but the ones
+        // being deleted, that names one of them.
+        const [who, claim] = where.AND;
+        const asked = new Set(
+          claim.OR.flatMap(
+            (c) => c.lightragDocId?.in ?? c.sharedPoolHandle?.in ?? [],
+          ),
+        );
+        // Another base: by either handle while it has no instance of its
+        // own, by the shared pool's handle while it is moving.
+        const counts = (r: {
+          id: string;
+          knowledgeId: string;
+          sharedPoolHandle: string | null;
+        }) =>
+          who.OR.some((h) =>
+            typeof h.knowledgeId === 'string'
+              ? r.knowledgeId === h.knowledgeId && r.id !== h.id?.not
+              : r.knowledgeId !== h.knowledgeId.not &&
+                (sharedPoolAlone(r.knowledgeId) ||
+                  (stateOf(r.knowledgeId).migrationState !== 'done' &&
+                    asked.has(r.sharedPoolHandle ?? ''))),
+          );
+        return Promise.resolve(
+          holders
+            .filter(
+              (r) =>
+                counts(r) &&
+                (asked.has(r.lightragDocId ?? '') ||
+                  asked.has(r.sharedPoolHandle ?? '')),
+            )
+            // Read with the state of its base, as the gateway selects it.
+            .map((r) => ({ ...r, knowledge: stateOf(r.knowledgeId) })),
+        );
+      }),
+      updateMany: jest.fn(({ data }: { data: IRowPatch }) => {
+        if ('sharedPoolHandle' in data) {
+          for (const id of Object.keys(sharedHandles)) {
+            sharedHandles[id] = data.sharedPoolHandle!;
+          }
+        }
+        return Promise.resolve({ count: 0 });
+      }),
       update: jest.fn(
         ({ where, data }: { where: { id: string }; data: IRowPatch }) => {
+          if (gone.has(where.id)) {
+            return Promise.reject(
+              Object.assign(new Error('Record to update not found.'), {
+                code: 'P2025',
+              }),
+            );
+          }
           if ('lightragDocId' in data) docIds[where.id] = data.lightragDocId!;
+          if ('sharedPoolHandle' in data) {
+            sharedHandles[where.id] = data.sharedPoolHandle!;
+          }
           if ('indexState' in data) states[where.id] = data.indexState!;
           if ('indexError' in data) errors[where.id] = data.indexError!;
           if ('indexedAt' in data) indexedAt[where.id] = data.indexedAt!;
@@ -183,6 +300,14 @@ function makeLightragStub(
     ),
     listDocuments: jest.fn(() => Promise.resolve(documents)),
     health: jest.fn(() => Promise.resolve({ ok: true, configuration: null })),
+    deleteDocuments: jest.fn(
+      (
+        _knowledgeId: string,
+        _handles: string[],
+        _scope?: { only: 'writes' },
+      ): Promise<IIndexDeleteResult> =>
+        Promise.resolve({ confirmed: true, reason: null, pools: [] }),
+    ),
   };
 }
 
@@ -1281,6 +1406,7 @@ describe('SourceGateway.requestRetry (the Retry button on a row)', () => {
         likes: 0,
         dislikes: 0,
         lightragDocId: row.lightragDocId,
+        sharedPoolHandle: null,
         indexError: row.indexError,
         indexedAt: row.indexedAt,
         indexAttempts: 3,
@@ -1461,5 +1587,513 @@ describe('SourceGateway: a LightRAG that takes the call and never answers', () =
     } finally {
       jest.useRealTimers();
     }
+  });
+});
+
+/**
+ * A deletion and an upload of the same source (RANCH-79). The deletion read
+ * the row's handle, found none because the upload had not answered yet, and
+ * deleted the row; the upload then landed in the index under no row at all.
+ */
+describe('SourceGateway: a deletion while the source is on its way into the index', () => {
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  /** An index that takes the upload and answers only when the test says. */
+  function slowUpload(lightrag: ReturnType<typeof makeLightragStub>) {
+    let finish: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    lightrag.ingestText.mockImplementation(async () => {
+      await gate;
+      return { docId: 'track-1' };
+    });
+    return () => finish();
+  }
+
+  it('waits for the upload in flight, then removes what it stored', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const finish = slowUpload(lightrag);
+    const gateway = makeGateway(prisma, lightrag);
+    const source = makeSource();
+
+    const upload = gateway.indexSource(source);
+    await settle();
+    const release = gateway.holdSourceForRemoval(source.id);
+    const removal = gateway.removeFromIndex(source);
+    await settle();
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+
+    finish();
+    await upload;
+    expect((await removal).confirmed).toBe(true);
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-1',
+    ]);
+    release();
+  });
+
+  it('says so when the upload does not finish within the bound', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      const lightrag = makeLightragStub([processed()]);
+      const finish = slowUpload(lightrag);
+      const gateway = makeGateway(prisma, lightrag);
+      const source = makeSource();
+
+      const upload = gateway.indexSource(source);
+      await jest.advanceTimersByTimeAsync(0);
+      const release = gateway.holdSourceForRemoval(source.id);
+      const removal = gateway.removeFromIndex(source);
+      await jest.advanceTimersByTimeAsync(DELETION_WAIT_MS + 1);
+      const result = await removal;
+
+      expect(result.confirmed).toBe(false);
+      expect(result.reason).toContain('still being sent to the index');
+      expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+      finish();
+      await upload;
+      release();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a deletion of the base waits for an upload of any of its sources', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const finish = slowUpload(lightrag);
+    const gateway = makeGateway(prisma, lightrag);
+
+    const upload = gateway.indexSource(makeSource());
+    await settle();
+    const release = gateway.holdBaseForRemoval('knowledge-1');
+    const removal = gateway.removeAllByKnowledge('knowledge-1');
+    await settle();
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+
+    finish();
+    await upload;
+    expect((await removal).confirmed).toBe(true);
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-1',
+    ]);
+    release();
+  });
+
+  it('does not upload a source that is held for removal, by a run or alone', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+    const release = gateway.holdSourceForRemoval('src-1');
+
+    // Nothing failed and nothing was sent: the run has no outcome for it.
+    await expect(gateway.indexSources([makeSource()])).resolves.toEqual([]);
+    await expect(gateway.indexSource(makeSource())).rejects.toThrow(
+      'being deleted',
+    );
+    expect(lightrag.ingestText).not.toHaveBeenCalled();
+    expect(prisma.source.update).not.toHaveBeenCalled();
+
+    // A deletion that was refused lets go of it: it can be indexed again.
+    release();
+    await gateway.indexSource(makeSource());
+    expect(lightrag.ingestText).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not upload any source of a base that is held for removal', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+    const release = gateway.holdBaseForRemoval('knowledge-1');
+
+    await expect(
+      gateway.indexSources([makeSource(), makeSource({ id: 'src-2' })]),
+    ).resolves.toEqual([]);
+    expect(lightrag.ingestText).not.toHaveBeenCalled();
+    release();
+  });
+
+  it('drops a source whose row was deleted under the run, without failing the run', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      prisma.gone.add('src-1');
+      const lightrag = makeLightragStub([processed()]);
+      const gateway = makeGateway(prisma, lightrag);
+
+      const run = gateway.indexSources([
+        makeSource(),
+        makeSource({ id: 'src-2', name: 'other.txt' }),
+      ]);
+      await jest.advanceTimersByTimeAsync(POLL_MS * 2);
+      const outcomes = await run;
+
+      expect(outcomes.map((o) => [o.sourceId, o.status])).toEqual([
+        ['src-2', 'indexed'],
+      ]);
+      expect(lightrag.ingestText).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('drops a source deleted while the run waited for the index', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      const lightrag = makeLightragStub([stillProcessing(), processed()]);
+      const gateway = makeGateway(prisma, lightrag);
+
+      const run = gateway.indexSources([makeSource()]);
+      await jest.advanceTimersByTimeAsync(POLL_MS);
+      prisma.gone.add('src-1');
+      await jest.advanceTimersByTimeAsync(POLL_MS * 2);
+
+      await expect(run).resolves.toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('removes what it just uploaded when the row was deleted meanwhile', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const finish = slowUpload(lightrag);
+    const gateway = makeGateway(prisma, lightrag);
+
+    const upload = gateway.indexSource(makeSource());
+    await settle();
+    // The Owner's forced delete does not wait for the upload.
+    prisma.gone.add('src-1');
+    finish();
+
+    await expect(upload).resolves.toBeUndefined();
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-1',
+    ]);
+  });
+
+  it('a stopped run uploads nothing more and reports nothing for what it did not reach', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+    const stop = new AbortController();
+    stop.abort();
+
+    await expect(
+      gateway.indexSources([makeSource()], stop.signal),
+    ).resolves.toEqual([]);
+    expect(lightrag.ingestText).not.toHaveBeenCalled();
+    expect(prisma.source.update).not.toHaveBeenCalled();
+  });
+
+  it('a run stopped while it waits for the index ends at once and keeps the handle', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      const lightrag = makeLightragStub([stillProcessing()]);
+      const gateway = makeGateway(prisma, lightrag);
+      const stop = new AbortController();
+
+      const run = gateway.indexSources([makeSource()], stop.signal);
+      await jest.advanceTimersByTimeAsync(POLL_MS);
+      stop.abort();
+      await jest.advanceTimersByTimeAsync(0);
+
+      await expect(run).resolves.toEqual([]);
+      // The handle is what the deletion asks the index about next.
+      expect(prisma.docIds['src-1']).toBe('track-1');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+/**
+ * A base on its way off the shared pool (RANCH-79). The re-ingest into the
+ * base's own instance overwrote the row's handle, and from then on nothing
+ * knew the copy in the shared pool: a deletion removed the new copy and left
+ * the one the base still answered from.
+ */
+describe('SourceGateway: a source that is in two pools during the move', () => {
+  it('keeps the shared pool\u2019s handle when the move begins, once', async () => {
+    const prisma = makePrismaStub({ 'src-1': 'track-shared' });
+    const gateway = makeGateway(prisma, makeLightragStub([processed()]));
+
+    await gateway.keepSharedPoolHandle('src-1');
+    expect(prisma.sharedHandles['src-1']).toBe('track-shared');
+
+    // The re-ingest overwrote the handle; a restarted move must not take
+    // the own instance's handle for the shared pool's.
+    prisma.docIds['src-1'] = 'track-own';
+    await gateway.keepSharedPoolHandle('src-1');
+    expect(prisma.sharedHandles['src-1']).toBe('track-shared');
+  });
+
+  it('has nothing to keep for a source that was never handed over', async () => {
+    const prisma = makePrismaStub();
+    const gateway = makeGateway(prisma, makeLightragStub([processed()]));
+
+    await gateway.keepSharedPoolHandle('src-1');
+
+    expect(prisma.source.update).not.toHaveBeenCalled();
+  });
+
+  it('asks the index about both handles when the source is deleted', async () => {
+    const prisma = makePrismaStub({ 'src-1': 'track-own' });
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-own',
+      'track-shared',
+    ]);
+  });
+
+  it('leaves in the index a document another source still holds', async () => {
+    // Two sources with the same text: the index kept one document and gave
+    // the second hand-over the first one's handle.
+    const prisma = makePrismaStub({
+      'src-1': 'track-same-text',
+      'src-2': 'track-same-text',
+    });
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    const result = await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+    expect(result.confirmed).toBe(true);
+  });
+
+  it('removes the document with the last source that holds it', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'track-same-text',
+      'src-2': 'track-same-text',
+    });
+    prisma.gone.add('src-2');
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-same-text',
+    ]);
+  });
+
+  it('leaves a document a source of another base holds in the shared pool', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+    await gateway.removeAllByKnowledge('knowledge-1');
+
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+  });
+
+  it('does not count a source of a base that keeps its documents apart', async () => {
+    // The same text in a base with its own instance has the same document
+    // id, and it is another copy: this base's copy has to go.
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'done',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
+  });
+
+  it('leaves a document a moving base still answers from in the shared pool', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'track-same-text',
+      'src-other': 'track-in-its-own-instance',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.sharedHandles['src-other'] = 'track-same-text';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+  });
+
+  it('counts of a moving base\u2019s source the shared pool\u2019s handle alone', async () => {
+    // This source holds two handles. The other base's row is found by the
+    // one it kept for the shared pool; what it holds in its own instance
+    // happens to equal this source's second handle, and is another copy.
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.sharedHandles['src-1'] = 'track-same-text';
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.sharedHandles['src-other'] = 'track-same-text';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
+  });
+
+  it('does not count the handle a moving base holds in its own instance', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
+  });
+
+  it('does not count another base once this one has an instance of its own', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.bases['knowledge-1'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeAllByKnowledge('knowledge-1');
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
+  });
+
+  it('asks only about the handle nobody else holds', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'track-own',
+      'src-2': 'track-shared',
+    });
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-own',
+    ]);
+  });
+
+  it('asks about a source that holds only the shared pool\u2019s handle', async () => {
+    const prisma = makePrismaStub();
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-shared',
+    ]);
+  });
+
+  it('asks about both handles of every source when the base is deleted', async () => {
+    const prisma = makePrismaStub({ 'src-1': 'track-own', 'src-2': null });
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    prisma.sharedHandles['src-2'] = 'track-shared-2';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeAllByKnowledge('knowledge-1');
+
+    const [, handles] = lightrag.deleteDocuments.mock.calls[0];
+    expect([...handles].sort()).toEqual([
+      'track-own',
+      'track-shared',
+      'track-shared-2',
+    ]);
+  });
+
+  it('forgets the shared handle once the shared pool confirmed, when the row has to stay', async () => {
+    const prisma = makePrismaStub({ 'src-1': 'track-own' });
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    const lightrag = makeLightragStub([processed()]);
+    lightrag.deleteDocuments.mockResolvedValue({
+      confirmed: false,
+      reason: "the base's own index is not available",
+      pools: [
+        { pool: 'shared', confirmed: true, reason: null },
+        {
+          pool: 'own',
+          confirmed: false,
+          reason: "the base's own index is not available",
+        },
+      ],
+    });
+    const gateway = makeGateway(prisma, lightrag);
+
+    const result = await gateway.removeFromIndex(makeSource());
+
+    expect(result.confirmed).toBe(false);
+    expect(prisma.sharedHandles['src-1']).toBeNull();
+    expect(prisma.docIds['src-1']).toBe('track-own');
+  });
+
+  it('resetting a claim removes it where writes go and keeps the shared handle', async () => {
+    const prisma = makePrismaStub({ 'src-1': 'track-own' });
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.resetIndexClaim(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith(
+      'knowledge-1',
+      ['track-own'],
+      { only: 'writes' },
+    );
+    expect(prisma.docIds['src-1']).toBeNull();
+    expect(prisma.sharedHandles['src-1']).toBe('track-shared');
   });
 });

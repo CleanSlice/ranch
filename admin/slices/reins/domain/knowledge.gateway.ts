@@ -1,5 +1,6 @@
 import type {
   ICreateKnowledgeInput,
+  IDeleteOptions,
   IGraph,
   IGraphLabels,
   IImportJob,
@@ -39,7 +40,8 @@ export abstract class IKnowledgeGateway {
     id: string,
     input: IUpdateKnowledgeInput,
   ): Promise<IKnowledge | null>;
-  abstract remove(id: string): Promise<void>;
+  /** Rejects with `DeletionRefused` when the API did not delete it. */
+  abstract remove(id: string, options?: IDeleteOptions): Promise<void>;
   abstract index(id: string): Promise<void>;
   abstract query(
     id: string,
@@ -82,7 +84,12 @@ export abstract class IKnowledgeGateway {
     sitemapUrl: string,
     urlPrefix?: string,
   ): Promise<ISourceSitemapResult>;
-  abstract removeSource(id: string, sourceId: string): Promise<void>;
+  /** Rejects with `DeletionRefused` when the API did not delete it. */
+  abstract removeSource(
+    id: string,
+    sourceId: string,
+    options?: IDeleteOptions,
+  ): Promise<void>;
   abstract reindexSource(id: string, sourceId: string): Promise<void>;
   /** Re-run text extraction (OCR) for a PDF source. */
   abstract extractSource(id: string, sourceId: string): Promise<void>;

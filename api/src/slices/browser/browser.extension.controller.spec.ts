@@ -49,10 +49,14 @@ function harness(accounts: IAccount[]) {
     access,
     bridle as never,
   );
-  const importAs = (sub: string, agentId = 'agent-a') => {
+  const importAs = (
+    sub: string,
+    agentId = 'agent-a',
+    cookies: unknown[] = [],
+  ) => {
     claims = { sub, agentId, userId: 'admin', scope: 'browser:cookies' };
     return controller.importState(
-      { profile: 'default', cookies: [], origins: [] } as never,
+      { profile: 'default', cookies, origins: [] } as never,
       'Bearer extension-token',
     );
   };
@@ -88,6 +92,7 @@ describe('BrowserExtensionController.importState', () => {
       ok: true,
       path: 'agents/agent-a/state.json',
       cookies: 2,
+      leftOut: 0,
     });
     expect(importStorageState).toHaveBeenCalledTimes(1);
   });
@@ -275,5 +280,37 @@ describe('BrowserExtensionController: the token’s purpose (RANCH-8)', () => {
       if (ok) await expect(run).resolves.toBeDefined();
       else await expect(run).rejects.toBeInstanceOf(UnauthorizedException);
     }
+  });
+});
+
+/**
+ * Ranch's own sign-in is not a site's (RANCH-79): the file an agent's
+ * browser starts from never holds it, whatever build of the extension, or
+ * whoever else holds the token, sent it.
+ */
+describe('BrowserExtensionController: Ranch’s own cookies', () => {
+  const cookie = (name: string, domain: string) => ({
+    name,
+    value: 'v',
+    domain,
+    path: '/',
+    expires: -1,
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+  });
+
+  it('writes the site’s cookies only, and says what it left out', async () => {
+    const { importAs, importStorageState } = harness([admin()]);
+    const site = cookie('sessionid', '.example.com');
+
+    await expect(
+      importAs('user-admin', 'agent-a', [
+        site,
+        cookie('ranch_session_app', 'api.ranch.example.com'),
+        cookie('ranch_session', '.example.com'),
+      ]),
+    ).resolves.toMatchObject({ ok: true, leftOut: 2 });
+    expect(importStorageState.mock.calls[0][4]).toEqual([site]);
   });
 });

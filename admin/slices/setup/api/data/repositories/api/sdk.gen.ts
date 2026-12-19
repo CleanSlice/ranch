@@ -2968,7 +2968,7 @@ export class KnowledgesService {
   }
 
   /**
-   * Delete knowledge
+   * Delete knowledge. The base is deleted only when the retrieval index confirmed that it holds nothing of its sources any more; otherwise 503 INDEX_DELETE_UNCONFIRMED with the reason, and the base, its instance and its files stay (RANCH-79). A large base usually takes two requests: the first starts the removal. `force=true` deletes without that confirmation and is the Owner’s alone: 403 FORCED_DELETE_OWNER_ONLY for anybody else.
    */
   public static deleteKnowledge<ThrowOnError extends boolean = false>(
     options: Options<DeleteKnowledgeData, ThrowOnError>,
@@ -3235,7 +3235,7 @@ export class KnowledgeSourcesService {
   }
 
   /**
-   * Delete source
+   * Delete source. The source is deleted only when the retrieval index confirmed that it holds nothing of it any more; otherwise 503 INDEX_DELETE_UNCONFIRMED with the reason, and the source stays (RANCH-79). `force=true` deletes without that confirmation and is the Owner’s alone: 403 FORCED_DELETE_OWNER_ONLY for anybody else.
    */
   public static deleteKnowledgeSource<ThrowOnError extends boolean = false>(
     options: Options<DeleteKnowledgeSourceData, ThrowOnError>,

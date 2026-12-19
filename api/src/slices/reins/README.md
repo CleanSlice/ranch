@@ -203,11 +203,57 @@ at MCP.
 Every call in `LightragHttpClient` is therefore bounded and a cut-short one is
 a `LightragTimeoutError`: 30 s for status reads, 50 s for a query (under the
 MCP client's 60 s, so `query_knowledge` answers in words), two minutes for an
-upload, five for a delete. When the document listing times out, the source
-gateway stops talking to that instance for the run or pass (each upload would
-only run into its own limit, one after another), leaves every row as it was,
-and logs one error line that names the state: "answers /health but /documents
-timed out ... restart the LightRAG pod". That line is the one to alert on.
+upload, and 35 s for a whole deletion, asking and reading back included (see
+"A deletion is done when the index says so" below). When the document listing
+times out, the source gateway stops talking to that instance for the run or
+pass (each upload would only run into its own limit, one after another),
+leaves every row as it was, and logs one error line that names the state:
+"answers /health but /documents timed out ... restart the LightRAG pod". That
+line is the one to alert on.
+
+## A deletion is done when the index says so
+
+A source or a knowledge base is deleted when the index holds nothing of it any
+more. Until the index confirmed that, the row stays, with its file and, for a
+base, its instance. The other order is the one nobody can repair: a row that is
+gone over text agents can still find leaves nothing in the console to delete it
+by.
+
+What "confirmed" means, in `LightragHttpClient.deleteDocuments`: the index is
+asked to delete, and then asked what it still holds under the same handles,
+until it holds nothing or 35 s have passed (`DELETE_BUDGET_MS`, with its
+reason). LightRAG answers a delete request with 200 at once and removes the
+documents afterwards, and `busy` or `not_allowed` are refusals inside that
+200, so neither the status nor "accepted" is read as "gone". This was written
+against LightRAG's API as known, not against a copy of it in this repository:
+if the deployed image answers differently, the read-back is what still holds.
+
+When the index did not confirm, the route answers `503` with the code
+`INDEX_DELETE_UNCONFIRMED` and a sentence that says why and what to do, the
+tools return the same sentence as an error, and the console shows it as
+received. Asking again later finishes the deletion: a handle the index no
+longer knows is a confirmation. A large base usually takes two requests, the
+first of which starts the removal and reports it unfinished.
+
+Three things can stand between a deletion and the index:
+
+- **An upload in flight.** A deletion holds its source (or every source of its
+  base) so nothing uploads it meanwhile, and waits up to 10 s
+  (`DELETION_WAIT_MS`, with its reason) for an upload that was already on its
+  way. Past that it is refused with "still being sent to the index". The index
+  run of a base being deleted is told to stop and waited for within the same
+  bound.
+- **A move off the shared pool.** While a base moves it has two copies of a
+  source. The row keeps the shared pool's handle in `sharedPoolHandle`, and a
+  deletion asks every pool that still answers for the base
+  (`poolsThatStillAnswer`) about every handle the row holds. It is confirmed
+  only when all of them confirmed. A base's own index that exists and is not
+  ready cannot confirm, so the deletion is refused until it is.
+- **An index that will never answer again.** The Owner, and nobody else, can
+  delete without the confirmation: `?force=true` on the two delete routes,
+  `force` on `delete_knowledge_source` and `delete_knowledge`, "Delete
+  without the index" in the console after a refusal. The row and its file go,
+  what the index still holds stays there, and the answer and the log say so.
 
 ## Changing the extraction model requires clearing the LLM cache
 

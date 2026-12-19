@@ -54,6 +54,12 @@
         <button id="detect-use" class="btn primary sm" type="button">Connect</button>
       </div>
 
+      <!-- A page that says it is a Ranch console at an address the
+           extension cannot check (RANCH-79). Its address is not shown. -->
+      <div id="setup-unchecked" class="notice warn" hidden>
+        <strong>No one-click connect on this page.</strong> It says it is a Ranch console, but the extension can't tell that from its address. Enter your Ranch's addresses below — take them from whoever runs your Ranch, not from this page.
+      </div>
+
       <form id="setup-form" class="stack" novalidate>
         <label class="field">
           <span class="label">Ranch address</span>
@@ -68,9 +74,10 @@
           </label>
         </details>
         <p id="setup-error" class="inline-error" role="alert" hidden></p>
+        <button id="setup-retry" class="btn" type="button" hidden>Try again</button>
         <button id="setup-continue" class="btn primary" type="submit">Continue</button>
       </form>
-      <p class="tip">Tip: open your Ranch console in this tab and click the icon again — it connects in one click.</p>
+      <p id="setup-tip" class="tip">Tip: open your Ranch console in this tab and click the icon again — it connects in one click.</p>
     </main>
 
     <!-- Login: connected, but no console session to renew -->

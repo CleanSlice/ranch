@@ -104,7 +104,9 @@ export class MigrationService implements OnApplicationBootstrap {
       // still refers to the shared pool.
       const sources = await this.sources.findByKnowledge(base.id);
       for (const s of sources) {
-        await this.sources.requeueSource(s.id);
+        // Keeps the shared pool's handle before the re-ingest below
+        // overwrites it, so a deletion during the move reaches both copies.
+        await this.sources.requeueForMove(s.id);
       }
       await this.knowledgeGateway.updateMigrationState(base.id, 'inProgress');
     }

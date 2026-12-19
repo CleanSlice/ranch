@@ -28,6 +28,10 @@ import {
   ILightragRuntimeConfig,
   IDocumentRecord,
   IPipelineStatus,
+  IIndexDeleteResult,
+  IIndexDeleteScope,
+  IIndexPoolDeleteResult,
+  IndexPoolTypes,
   LightragClientError,
   LightragTimeoutError,
 } from '../domain/lightrag.types';
@@ -48,9 +52,45 @@ const READ_TIMEOUT_MS = 30_000;
 const QUERY_TIMEOUT_MS = 50_000;
 const GRAPH_TIMEOUT_MS = 60_000;
 const WRITE_TIMEOUT_MS = 120_000;
-// Deleting a large document recomputes the descriptions of every entity it
-// touched; minutes are normal.
-const DELETE_TIMEOUT_MS = 300_000;
+
+/**
+ * One deletion, from the first question to the answer, every pool included
+ * (RANCH-79). Somebody is waiting on it: the console's request, or a tool
+ * call, which the MCP client cuts at 60 s; and before it gets here a
+ * deletion may have waited twice for an upload in flight (`DELETION_WAIT_MS`
+ * in source/domain/indexDeletion.ts, 10 s each). 35 s leaves the answer
+ * inside that minute.
+ *
+ * It is not the time a deletion takes. The index answers a deletion at once
+ * and does the work afterwards, and removing a large document recomputes the
+ * descriptions of every entity it touched: minutes are normal. A deletion
+ * that was accepted and is not done inside this time is reported as exactly
+ * that, and deleting the same item again later finishes it.
+ */
+const DELETE_BUDGET_MS = 35_000;
+/** How often to look whether an accepted deletion is done. */
+const DELETE_POLL_MS = 2_000;
+/**
+ * Status reads made side by side when many handles are deleted at once (a
+ * whole base): enough to ask about a few hundred sources inside the budget,
+ * few enough not to pile onto an index that is busy.
+ */
+const DELETE_STATUS_CONCURRENCY = 8;
+/** The most the index returns in one page of its paged listing. */
+const LISTING_PAGE_SIZE = 200;
+/**
+ * Where reading the listing gives up: 100,000 documents in one pool. Past
+ * that the read-back says it did not finish, and the deletion is refused.
+ */
+const LISTING_MAX_PAGES = 500;
+/** Where the plain listing (`GET /documents`) stops, whatever the pool holds. */
+const PLAIN_LISTING_CAP = 1_000;
+
+/** How a pool is named in a reason a person reads. */
+const POOL_LABELS: Record<IndexPoolTypes, string> = {
+  shared: 'the shared index',
+  own: "the base's own index",
+};
 
 /**
  * Retrieval without generation (CLEAN-184). The 50 s above paid for the
@@ -104,8 +144,26 @@ export type LightragConfigResolver = (
   ctx?: ILightragCallContext,
 ) => Promise<LightragRequestConfig>;
 
+/** One pool a base's documents can be in, and how to reach it. */
+export interface ILightragPool {
+  pool: IndexPoolTypes;
+  /** Whether a new upload for the base goes to this pool. */
+  takesWrites: boolean;
+  config: LightragRequestConfig;
+}
+
+/** Every pool that can still hold documents of a base (lightragRouting.ts). */
+export type LightragPoolsResolver = (
+  knowledgeId: string,
+) => Promise<ILightragPool[]>;
+
 export interface LightragHttpClientOptions {
   resolveConfig: LightragConfigResolver;
+  /**
+   * Where a deletion has to go. Without it there is one pool, the one that
+   * takes the base's writes.
+   */
+  resolvePools?: LightragPoolsResolver;
   fetchImpl?: FetchImpl;
 }
 
@@ -118,6 +176,7 @@ interface ResolvedRequestConfig {
 export class LightragHttpClient extends ILightragClient {
   private readonly logger = new Logger(LightragHttpClient.name);
   private readonly resolveConfig: LightragConfigResolver;
+  private readonly resolvePools: LightragPoolsResolver | null;
   private readonly fetchImpl: FetchImpl;
   /** `${baseUrl} ${via}` pairs already announced in the log, once each. */
   private readonly contextPathsSeen = new Set<string>();
@@ -125,6 +184,7 @@ export class LightragHttpClient extends ILightragClient {
   constructor(options: LightragHttpClientOptions) {
     super();
     this.resolveConfig = options.resolveConfig;
+    this.resolvePools = options.resolvePools ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -415,40 +475,316 @@ export class LightragHttpClient extends ILightragClient {
     }
   }
 
-  async deleteDocumentsByTrackIds(
+  async deleteDocuments(
     knowledgeId: string,
-    trackIds: string[],
-  ): Promise<void> {
-    if (trackIds.length === 0) return;
-    const cfg = await this.requireEnabled({ knowledgeId, intent: 'write' });
-    const docIds: string[] = [];
-    for (const trackId of trackIds) {
-      const ids = await this.resolveDocIdsByTrackId(cfg, trackId);
-      docIds.push(...ids);
+    handles: string[],
+    scope?: IIndexDeleteScope,
+  ): Promise<IIndexDeleteResult> {
+    const wanted = [...new Set(handles.filter((h) => h.length > 0))];
+    if (wanted.length === 0) {
+      return { confirmed: true, reason: null, pools: [] };
     }
-    if (docIds.length === 0) return;
-    await this.bounded(
-      '/documents/delete_document',
-      DELETE_TIMEOUT_MS,
-      async (signal) => {
-        const res = await this.fetchImpl(
-          `${cfg.baseUrl}/documents/delete_document`,
-          {
-            method: 'DELETE',
+    const deadline = Date.now() + DELETE_BUDGET_MS;
+    const pools = await this.poolsOf(knowledgeId, scope);
+    if (pools.length === 0) {
+      return {
+        confirmed: false,
+        reason: 'no index answers for this knowledge base any more',
+        pools: [],
+      };
+    }
+    // Every pool is asked, side by side, whatever another one answers: a
+    // pool that is down must not be the reason the other keeps its copy.
+    const answers = await Promise.all(
+      pools.map((pool) => this.deleteFromPool(pool, wanted, deadline)),
+    );
+    const refused = answers.filter((a) => !a.confirmed);
+    return {
+      confirmed: refused.length === 0,
+      reason:
+        refused.length === 0 ? null : refused.map((a) => a.reason).join('; '),
+      pools: answers,
+    };
+  }
+
+  /**
+   * The pools a base's documents can be in. During the move off the shared
+   * pool that is two: the shared one, which the base still answers from, and
+   * its own, which the re-ingest fills. A deletion that went only where the
+   * writes go left the copy people were still being answered from (RANCH-79).
+   * Every handle is asked of every pool: a pool that does not know a handle
+   * holds nothing under it, which is a confirmation.
+   */
+  private async poolsOf(
+    knowledgeId: string,
+    scope?: IIndexDeleteScope,
+  ): Promise<ILightragPool[]> {
+    const pools =
+      this.resolvePools !== null
+        ? await this.resolvePools(knowledgeId)
+        : [
+            {
+              pool: 'shared' as const,
+              takesWrites: true,
+              config: await this.resolveConfig({
+                knowledgeId,
+                intent: 'write',
+              }),
+            },
+          ];
+    return scope?.only === 'writes'
+      ? pools.filter((p) => p.takesWrites)
+      : pools;
+  }
+
+  /**
+   * One pool's part of a deletion. What the index does, as far as this code
+   * was written against it (the repository holds no copy of its API, and the
+   * image is `:latest` for the shared pool): `DELETE
+   * /documents/delete_document` answers 200 at once with `{ status }` and
+   * removes the documents afterwards; `busy` and `not_allowed` are refusals
+   * inside that 200. So neither the HTTP status nor "accepted" is taken for
+   * "gone": after an accepted request the pool is asked what it still holds
+   * until it holds nothing, or the time is up. An index that deletes before
+   * it answers, or sends no body, passes the same check on the first look.
+   */
+  private async deleteFromPool(
+    pool: ILightragPool,
+    handles: string[],
+    deadline: number,
+  ): Promise<IIndexPoolDeleteResult> {
+    const label = POOL_LABELS[pool.pool];
+    const yes: IIndexPoolDeleteResult = {
+      pool: pool.pool,
+      confirmed: true,
+      reason: null,
+    };
+    const no = (reason: string): IIndexPoolDeleteResult => ({
+      pool: pool.pool,
+      confirmed: false,
+      reason: `${label} ${reason}`,
+    });
+    if (!pool.config.enabled || !pool.config.url) {
+      return no('is not available');
+    }
+    const cfg: ResolvedRequestConfig = {
+      baseUrl: pool.config.url.replace(/\/+$/, ''),
+      apiKey: pool.config.apiKey,
+    };
+    try {
+      let held = await this.heldUnder(cfg, handles, deadline);
+      // Nothing there: never indexed in this pool, or an earlier deletion
+      // finished since. Confirmed without asking for anything.
+      if (held.length === 0) return yes;
+      const refusal = await this.requestDeletion(cfg, held, deadline);
+      if (refusal !== null) return no(refusal);
+      for (;;) {
+        const wait = Math.min(DELETE_POLL_MS, deadline - Date.now());
+        if (wait <= 0) break;
+        await new Promise((resolve) => setTimeout(resolve, wait));
+        if (deadline - Date.now() <= 0) break;
+        held = await this.heldUnder(cfg, handles, deadline);
+        if (held.length === 0) return yes;
+      }
+      return no(
+        `accepted the deletion and has not finished it yet (${held.length} document(s) left)`,
+      );
+    } catch (err) {
+      // A call that failed or ran out of time says nothing about what the
+      // pool holds, so it is never read as "nothing".
+      return no(
+        `did not answer the deletion (${err instanceof Error ? err.message : String(err)})`,
+      );
+    }
+  }
+
+  /**
+   * The document ids a pool holds under these handles. A track id is asked
+   * of the track status, which is empty once its documents are gone. A
+   * handle that is already a document id is looked up in the pool's
+   * listing: the same reading `listDocuments` callers make, that a document
+   * absent from the listing is not in the pool.
+   */
+  private async heldUnder(
+    cfg: ResolvedRequestConfig,
+    handles: string[],
+    deadline: number,
+  ): Promise<string[]> {
+    const held = new Set<string>();
+    const tracks = handles.filter((h) => !h.startsWith('doc-'));
+    const documents = handles.filter((h) => h.startsWith('doc-'));
+    for (let i = 0; i < tracks.length; i += DELETE_STATUS_CONCURRENCY) {
+      const statuses = await Promise.all(
+        tracks
+          .slice(i, i + DELETE_STATUS_CONCURRENCY)
+          .map((track) =>
+            this.fetchTrackStatus(
+              cfg,
+              track,
+              this.timeLeft(
+                deadline,
+                READ_TIMEOUT_MS,
+                '/documents/track_status',
+              ),
+              true,
+            ),
+          ),
+      );
+      for (const status of statuses) {
+        for (const doc of status.documents) held.add(doc.id);
+      }
+    }
+    if (documents.length > 0) {
+      for (const id of await this.heldAmong(cfg, documents, deadline)) {
+        held.add(id);
+      }
+    }
+    return [...held];
+  }
+
+  /**
+   * Which of these document ids the pool holds, read from its whole
+   * listing, page by page. "Not listed" is only an answer when every page
+   * was read: the plain listing (`GET /documents`) stops at 1,000 records
+   * and newer indexes no longer serve it, so it is asked only of an index
+   * that has no paged listing, and believed only when it is short of that
+   * cap. Anything else throws, and the deletion is not confirmed.
+   */
+  private async heldAmong(
+    cfg: ResolvedRequestConfig,
+    ids: string[],
+    deadline: number,
+  ): Promise<string[]> {
+    const wanted = new Set(ids);
+    const found = new Set<string>();
+    const path = '/documents/paginated';
+    for (let page = 1; page <= LISTING_MAX_PAGES; page += 1) {
+      const answer = await this.bounded(
+        path,
+        this.timeLeft(deadline, READ_TIMEOUT_MS, path),
+        async (signal) => {
+          const res = await this.fetchImpl(`${cfg.baseUrl}${path}`, {
+            method: 'POST',
             headers: this.headers(cfg.apiKey, {
               'content-type': 'application/json',
             }),
             body: JSON.stringify({
-              doc_ids: docIds,
-              delete_file: false,
-              delete_llm_cache: false,
+              page,
+              page_size: LISTING_PAGE_SIZE,
+              sort_field: 'id',
+              sort_direction: 'asc',
             }),
             signal,
-          },
-        );
-        await this.ensureOk(res, '/documents/delete_document');
+          });
+          // An index from before the paged listing.
+          if (res.status === 404 || res.status === 405) return null;
+          await this.ensureOk(res, path);
+          return extractListingPage(await res.json(), path);
+        },
+      );
+      if (answer === null) {
+        if (page > 1) {
+          throw new LightragClientError(
+            `LightRAG ${path} stopped answering at page ${page}`,
+            404,
+            path,
+          );
+        }
+        return this.heldAmongPlainListing(cfg, wanted, deadline);
+      }
+      for (const id of answer.ids) if (wanted.has(id)) found.add(id);
+      // Every one of them is there: nothing more to learn from the rest.
+      if (found.size === wanted.size || !answer.hasNext) return [...found];
+    }
+    throw new LightragClientError(
+      `LightRAG ${path} has more than ${LISTING_MAX_PAGES} pages; the listing was not read to its end`,
+      500,
+      path,
+    );
+  }
+
+  private async heldAmongPlainListing(
+    cfg: ResolvedRequestConfig,
+    wanted: Set<string>,
+    deadline: number,
+  ): Promise<string[]> {
+    const listed = await this.fetchDocuments(
+      cfg,
+      this.timeLeft(deadline, READ_TIMEOUT_MS, '/documents'),
+      true,
+    );
+    const found = listed.map((d) => d.id).filter((id) => wanted.has(id));
+    if (found.length < wanted.size && listed.length >= PLAIN_LISTING_CAP) {
+      throw new LightragClientError(
+        `LightRAG /documents lists at most ${PLAIN_LISTING_CAP} documents and this index holds that many: a document missing from it is not proven gone`,
+        500,
+        '/documents',
+      );
+    }
+    return found;
+  }
+
+  /** Null when the pool took the request; otherwise why it did not. */
+  private async requestDeletion(
+    cfg: ResolvedRequestConfig,
+    docIds: string[],
+    deadline: number,
+  ): Promise<string | null> {
+    const path = '/documents/delete_document';
+    return this.bounded(
+      path,
+      this.timeLeft(deadline, READ_TIMEOUT_MS, path),
+      async (signal) => {
+        const res = await this.fetchImpl(`${cfg.baseUrl}${path}`, {
+          method: 'DELETE',
+          headers: this.headers(cfg.apiKey, {
+            'content-type': 'application/json',
+          }),
+          body: JSON.stringify({
+            doc_ids: docIds,
+            delete_file: false,
+            delete_llm_cache: false,
+          }),
+          signal,
+        });
+        await this.ensureOk(res, path);
+        let body: unknown = null;
+        try {
+          body = await res.json();
+        } catch {
+          // No body to read: what the pool still holds decides.
+        }
+        const status =
+          isRecord(body) && typeof body.status === 'string'
+            ? body.status
+            : null;
+        if (
+          status === null ||
+          status === 'deletion_started' ||
+          status === 'success'
+        ) {
+          return null;
+        }
+        if (status === 'busy') {
+          return 'is busy with other documents and refused the deletion for now';
+        }
+        if (status === 'not_allowed') {
+          return 'does not allow deleting documents';
+        }
+        const message =
+          isRecord(body) && typeof body.message === 'string'
+            ? `: ${body.message}`
+            : '';
+        return `answered "${status}" to the deletion${message}`;
       },
     );
+  }
+
+  /** What is left of a deletion's time for one call, at most `cap`. */
+  private timeLeft(deadline: number, cap: number, path: string): number {
+    const left = deadline - Date.now();
+    if (left <= 0) throw new LightragTimeoutError(path, DELETE_BUDGET_MS);
+    return Math.min(cap, left);
   }
 
   /**
@@ -474,7 +810,15 @@ export class LightragHttpClient extends ILightragClient {
    */
   async listDocuments(knowledgeId: string): Promise<IDocumentRecord[]> {
     const cfg = await this.requireEnabled({ knowledgeId, intent: 'write' });
-    return this.bounded('/documents', READ_TIMEOUT_MS, async (signal) => {
+    return this.fetchDocuments(cfg);
+  }
+
+  private async fetchDocuments(
+    cfg: ResolvedRequestConfig,
+    timeoutMs: number = READ_TIMEOUT_MS,
+    strict = false,
+  ): Promise<IDocumentRecord[]> {
+    return this.bounded('/documents', timeoutMs, async (signal) => {
       const res = await this.fetchImpl(`${cfg.baseUrl}/documents`, {
         method: 'GET',
         headers: this.headers(cfg.apiKey),
@@ -482,6 +826,13 @@ export class LightragHttpClient extends ILightragClient {
       });
       await this.ensureOk(res, '/documents');
       const body: unknown = await res.json();
+      if (strict && !(isRecord(body) && isRecord(body.statuses))) {
+        throw new LightragClientError(
+          'LightRAG /documents answered without a listing',
+          500,
+          '/documents',
+        );
+      }
       return extractDocuments(body);
     });
   }
@@ -489,9 +840,14 @@ export class LightragHttpClient extends ILightragClient {
   private async fetchTrackStatus(
     cfg: ResolvedRequestConfig,
     trackId: string,
+    timeoutMs: number = READ_TIMEOUT_MS,
+    // For a deletion's read-back: "no documents" has to be the index's own
+    // answer. The index answers an unknown track id with 200 and an empty
+    // list, so a 404 or a body without the list is not that answer.
+    strict = false,
   ): Promise<ITrackStatus> {
     const path = `/documents/track_status/${trackId}`;
-    return this.bounded(path, READ_TIMEOUT_MS, async (signal) => {
+    return this.bounded(path, timeoutMs, async (signal) => {
       const res = await this.fetchImpl(
         `${cfg.baseUrl}/documents/track_status/${encodeURIComponent(trackId)}`,
         {
@@ -500,9 +856,16 @@ export class LightragHttpClient extends ILightragClient {
           signal,
         },
       );
-      if (res.status === 404) return { documents: [] };
+      if (res.status === 404 && !strict) return { documents: [] };
       await this.ensureOk(res, path);
       const body: unknown = await res.json();
+      if (strict && !(isRecord(body) && Array.isArray(body.documents))) {
+        throw new LightragClientError(
+          `LightRAG ${path} answered without a document list`,
+          500,
+          path,
+        );
+      }
       return extractTrackStatus(body);
     });
   }
@@ -910,6 +1273,31 @@ function extractTrackStatus(body: unknown): ITrackStatus {
     });
   }
   return { documents };
+}
+
+/** One page of the paged listing: its ids, and whether another follows. */
+function extractListingPage(
+  body: unknown,
+  path: string,
+): { ids: string[]; hasNext: boolean } {
+  const pagination = isRecord(body) ? body.pagination : null;
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.documents) ||
+    !isRecord(pagination) ||
+    typeof pagination.has_next !== 'boolean'
+  ) {
+    throw new LightragClientError(
+      `LightRAG ${path} answered without a page of the listing`,
+      500,
+      path,
+    );
+  }
+  const ids: string[] = [];
+  for (const doc of body.documents) {
+    if (isRecord(doc) && typeof doc.id === 'string') ids.push(doc.id);
+  }
+  return { ids, hasNext: pagination.has_next };
 }
 
 function extractDocuments(body: unknown): IDocumentRecord[] {

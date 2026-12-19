@@ -31,6 +31,15 @@ import {
 import { SourceService } from '../../source/domain/source.service';
 import { ISourceCounts, ISourceData } from '../../source/domain/source.types';
 import { staleIndexAfterMs } from '../../source/domain/indexBudget';
+import {
+  assertMayForceDelete,
+  DELETION_WAIT_MS,
+  IDeleteKnowledgeOptions,
+  IDeleteKnowledgeOutcome,
+  INDEX_RUN_DID_NOT_STOP,
+  indexDeleteUnconfirmed,
+  settledWithin,
+} from '../../source/domain/indexDeletion';
 import { deriveIndexStatus } from './knowledge.status';
 import { MAX_FACTS, MAX_FACT_CHARS } from './knowledgeContext';
 import { summarizeFailures } from './failureSummary';
@@ -174,6 +183,10 @@ export function resolveAdoptedReferences(
 export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
   private readonly logger = new Logger(KnowledgeService.name);
   private readonly inflightIndexing = new Map<string, Promise<void>>();
+  /** How a deletion tells the run of its base to stop (RANCH-79). */
+  private readonly indexStops = new Map<string, AbortController>();
+  /** Bases a deletion is working on right now: not to be indexed meanwhile. */
+  private readonly deleting = new Set<string>();
 
   constructor(
     private readonly gateway: IKnowledgeGateway,
@@ -346,15 +359,81 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
     };
   }
 
-  async delete(id: string): Promise<void> {
+  /**
+   * The index first, and the base only when the index confirmed for every
+   * source (RANCH-79). A failed removal used to be a log line, after which
+   * the instance was stopped and the row deleted: the documents stayed in
+   * the index's database with nothing left to delete them by.
+   *
+   * Now the base, its instance and its files stay until the index holds
+   * nothing of it, and the refusal says why. Deleting a large base is
+   * therefore two steps when the index takes its time: the first request
+   * starts the removal and reports it unfinished, a later one finds nothing
+   * left and removes the base. `force` is the Owner's way out for an index
+   * that will never answer again; the outcome and the log say that the index
+   * was not cleaned.
+   *
+   * Nothing goes into the index meanwhile. The base's sources are held for
+   * the length of the deletion, and an index run that is going is told to
+   * stop and waited for, up to `DELETION_WAIT_MS` (the reason for the figure
+   * is where it is defined). A run that is still inside an upload after that
+   * refuses the deletion with the same sentence as an index that did not
+   * confirm: the run kept uploading under a base that was being removed, and
+   * what it sent afterwards stayed in the index under no row.
+   */
+  async delete(
+    id: string,
+    options: IDeleteKnowledgeOptions = {},
+  ): Promise<IDeleteKnowledgeOutcome> {
+    assertMayForceDelete(options);
     const record = await this.requireRecord(id);
+    const release = this.sources.holdBaseForRemoval(id);
+    this.deleting.add(id);
+    try {
+      return await this.deleteHeld(record, options);
+    } finally {
+      this.deleting.delete(id);
+      release();
+    }
+  }
+
+  /** True when no index run of the base is going any more. */
+  private async stopIndexRun(knowledgeId: string): Promise<boolean> {
+    const run = this.inflightIndexing.get(knowledgeId);
+    if (!run) return true;
+    this.indexStops.get(knowledgeId)?.abort();
+    return settledWithin(run, DELETION_WAIT_MS);
+  }
+
+  private async deleteHeld(
+    record: IKnowledgeRecord,
+    options: IDeleteKnowledgeOptions,
+  ): Promise<IDeleteKnowledgeOutcome> {
+    const id = record.id;
+    if (!(await this.stopIndexRun(id))) {
+      if (options.force !== true) {
+        throw indexDeleteUnconfirmed(
+          `The knowledge base «${record.name}»`,
+          INDEX_RUN_DID_NOT_STOP,
+        );
+      }
+      this.logger.warn(
+        `Knowledge ${id} («${record.name}») is being deleted by the Owner while ${INDEX_RUN_DID_NOT_STOP}: what that run still sends may stay in the index.`,
+      );
+    }
+    const sources = await this.sources.findByKnowledge(id);
     // Order matters: the area's content is removed while the instance can
     // still serve the delete calls, then the instance goes.
-    try {
-      await this.sources.removeAllByKnowledge(id);
-    } catch (err) {
+    const removed = await this.sources.removeAllByKnowledge(id);
+    if (!removed.confirmed) {
+      if (options.force !== true) {
+        throw indexDeleteUnconfirmed(
+          `The knowledge base «${record.name}»`,
+          removed.reason,
+        );
+      }
       this.logger.warn(
-        `removeAllByKnowledge(${id}) failed: ${errorMessage(err)}`,
+        `Knowledge ${id} («${record.name}», ${sources.length} source(s)) deleted by the Owner without the index's confirmation: ${removed.reason ?? 'no reason given'}. What the index still holds of it stays there.`,
       );
     }
     // Even with isolation switched back off, an instance provisioned while it
@@ -370,6 +449,10 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
       }
     }
     await this.gateway.delete(id);
+    // After the rows: a file that could not be removed is a log line, a row
+    // pointing at a removed file is a broken source.
+    await this.sources.deleteStoredFilesOf(sources);
+    return { indexConfirmed: removed.confirmed, reason: removed.reason };
   }
 
   /**
@@ -481,6 +564,13 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
 
   async startIndex(knowledgeId: string): Promise<void> {
     const k = await this.requireRecord(knowledgeId);
+    // A run started now would find every source held and report a clean
+    // run over nothing.
+    if (this.deleting.has(knowledgeId)) {
+      throw new ConflictException(
+        `Knowledge ${knowledgeId} is being deleted. If the deletion is refused, index it again then.`,
+      );
+    }
 
     if (k.indexStatus === 'indexing') {
       // The process is the authority on whether a run exists: it holds the
@@ -525,11 +615,14 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
       indexError: null,
     });
 
-    const task = this.runIndex(knowledgeId);
+    const stop = new AbortController();
+    const task = this.runIndex(knowledgeId, stop.signal);
     this.inflightIndexing.set(knowledgeId, task);
+    this.indexStops.set(knowledgeId, stop);
     void task.finally(() => {
       if (this.inflightIndexing.get(knowledgeId) === task) {
         this.inflightIndexing.delete(knowledgeId);
+        this.indexStops.delete(knowledgeId);
       }
     });
   }
@@ -891,14 +984,41 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
     }
   }
 
-  private async runIndex(knowledgeId: string): Promise<void> {
+  /**
+   * What a run that was stopped for a deletion leaves on the base. Only
+   * seen when the deletion was then refused and the base stayed: without it
+   * the base would say `indexing` over a run that no longer exists.
+   */
+  private async recordStoppedRun(
+    knowledgeId: string,
+    anythingSearchable: boolean,
+  ): Promise<void> {
+    if ((await this.gateway.findById(knowledgeId)) === null) return;
+    await this.gateway.updateIndexState(knowledgeId, {
+      indexStatus: anythingSearchable ? 'ready' : 'idle',
+      indexError:
+        'Indexing was stopped because a deletion of this knowledge base was requested. If the base is kept, run Index again.',
+    });
+  }
+
+  private async runIndex(
+    knowledgeId: string,
+    signal: AbortSignal,
+  ): Promise<void> {
     try {
       const sources = await this.sources.findByKnowledge(knowledgeId);
       // Every source goes through the gateway on every run, including ones
       // already marked indexed: the gateway re-checks them against LightRAG
       // and re-ingests anything the pipeline never actually processed. That is
       // what makes the Index button a real retry instead of a no-op.
-      const outcomes = await this.sources.indexSources(sources);
+      const outcomes = await this.sources.indexSources(sources, signal);
+      if (signal.aborted) {
+        await this.recordStoppedRun(
+          knowledgeId,
+          sources.some((s) => s.indexed) || outcomes.some((o) => o.indexed),
+        );
+        return;
+      }
 
       const failures = outcomes.filter((o) => o.status === 'failed');
       const stillProcessing = outcomes.filter((o) => o.status === 'pending');
@@ -926,8 +1046,10 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
       // only has documents left in the pipeline is not a failed run either -
       // it failed nothing, so it does not get the failed badge.
       const nothingWorked = indexedCount === 0 && stillProcessing.length === 0;
+      // By outcomes, not by sources: a source that was deleted under the run
+      // has no outcome, and a run left with nothing to say failed nothing.
       const status: IndexStatusTypes =
-        nothingWorked && sources.length > 0 ? 'failed' : 'ready';
+        nothingWorked && outcomes.length > 0 ? 'failed' : 'ready';
       await this.gateway.updateIndexState(knowledgeId, {
         indexStatus: status,
         // Bump indexedAt only when something is actually searchable now.
@@ -941,10 +1063,19 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
         `Indexing failed for knowledge ${knowledgeId}: ${errorMessage(err)}`,
       );
       captureBackgroundError(err, 'reins.indexing');
-      await this.gateway.updateIndexState(knowledgeId, {
-        indexStatus: 'failed',
-        indexError: errorMessage(err),
-      });
+      // The base may have been deleted under the run. A write to a row that
+      // is gone would be a rejection nobody is left to handle.
+      try {
+        if ((await this.gateway.findById(knowledgeId)) === null) return;
+        await this.gateway.updateIndexState(knowledgeId, {
+          indexStatus: 'failed',
+          indexError: errorMessage(err),
+        });
+      } catch (writeErr) {
+        this.logger.error(
+          `Could not record the failed run on knowledge ${knowledgeId}: ${errorMessage(writeErr)}`,
+        );
+      }
     }
   }
 }

@@ -72,18 +72,33 @@ function harness(index: IIndexDeleteResult | Error = CONFIRMED) {
   const removeAllByKnowledge = jest.fn(() =>
     index instanceof Error ? Promise.reject(index) : Promise.resolve(index),
   );
-  const deleteRow = jest.fn(() => Promise.resolve());
+  const deleteRow = jest.fn((_id: string) => Promise.resolve());
   const deleteFile = jest.fn((_url: string) => Promise.resolve());
   const findById = jest.fn((id: string) =>
     Promise.resolve(id === row.id ? row : null),
   );
+  const order: string[] = [];
+  const release = jest.fn(() => {
+    order.push('released');
+  });
+  const holdSourceForRemoval = jest.fn((_id: string) => {
+    order.push('held');
+    return release;
+  });
   const gateway = {
     findById,
     findByKnowledgeId: jest.fn(() => Promise.resolve([row])),
-    removeFromIndex,
+    removeFromIndex: () => {
+      order.push('index asked');
+      return removeFromIndex();
+    },
     removeAllByKnowledge,
-    delete: deleteRow,
+    delete: (id: string) => {
+      order.push('row deleted');
+      return deleteRow(id);
+    },
     deleteFile,
+    holdSourceForRemoval,
   } as unknown as ISourceGateway;
   const service = new SourceService(
     gateway,
@@ -93,6 +108,8 @@ function harness(index: IIndexDeleteResult | Error = CONFIRMED) {
   return {
     service,
     row,
+    order,
+    release,
     removeFromIndex,
     removeAllByKnowledge,
     deleteRow,
@@ -225,5 +242,23 @@ describe('SourceService.removeAllByKnowledge', () => {
 
     expect(result.confirmed).toBe(false);
     expect(result.reason).toContain('socket hang up');
+  });
+});
+
+describe('SourceService.delete: nothing is sent to the index meanwhile', () => {
+  it('holds the source from before the index is asked until its row is gone', async () => {
+    const h = harness();
+    await h.service.delete('src-1');
+
+    expect(h.order).toEqual(['held', 'index asked', 'row deleted', 'released']);
+  });
+
+  it('lets go of a source whose deletion was refused', async () => {
+    const h = harness(refusedBy('the shared index is busy'));
+    await expect(h.service.delete('src-1')).rejects.toBeInstanceOf(
+      ServiceUnavailableException,
+    );
+
+    expect(h.release).toHaveBeenCalledTimes(1);
   });
 });

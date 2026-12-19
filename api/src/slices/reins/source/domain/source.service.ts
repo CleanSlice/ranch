@@ -291,25 +291,34 @@ export class SourceService {
     assertMayForceDelete(options);
     const source = await this.gateway.findById(id);
     if (!source) throw new NotFoundException(`Source ${id} not found`);
-    const removed = await this.removeFromIndex(source);
-    if (!removed.confirmed) {
-      if (options.force !== true) {
-        throw indexDeleteUnconfirmed(
-          `The source «${source.name}»`,
-          removed.reason,
+    // Held from before the index is asked until the row is gone: an index
+    // run or a retry that picked the source up in between would put back
+    // what the index had just confirmed removing. A refused deletion lets
+    // go of it again.
+    const release = this.gateway.holdSourceForRemoval(id);
+    try {
+      const removed = await this.removeFromIndex(source);
+      if (!removed.confirmed) {
+        if (options.force !== true) {
+          throw indexDeleteUnconfirmed(
+            `The source «${source.name}»`,
+            removed.reason,
+          );
+        }
+        this.logger.warn(
+          `Source ${id} («${source.name}», knowledge ${source.knowledgeId}) deleted by the Owner without the index's confirmation: ${removed.reason ?? 'no reason given'}. What the index still holds of it stays there.`,
         );
       }
-      this.logger.warn(
-        `Source ${id} («${source.name}», knowledge ${source.knowledgeId}) deleted by the Owner without the index's confirmation: ${removed.reason ?? 'no reason given'}. What the index still holds of it stays there.`,
-      );
+      // The row before its files: a file that could not be removed is a log
+      // line, a row pointing at a removed file is a broken source.
+      await this.gateway.delete(id);
+      if (source.type === 'file' && source.url) {
+        await this.deleteStoredFiles(source);
+      }
+      return { indexConfirmed: removed.confirmed, reason: removed.reason };
+    } finally {
+      release();
     }
-    // The row before its files: a file that could not be removed is a log
-    // line, a row pointing at a removed file is a broken source.
-    await this.gateway.delete(id);
-    if (source.type === 'file' && source.url) {
-      await this.deleteStoredFiles(source);
-    }
-    return { indexConfirmed: removed.confirmed, reason: removed.reason };
   }
 
   /** The gateway's answer; a call that threw is an answer too, never "done". */
@@ -514,8 +523,20 @@ export class SourceService {
     );
   }
 
-  indexSources(sources: ISourceData[]): Promise<ISourceIndexOutcome[]> {
-    return this.gateway.indexSources(sources);
+  indexSources(
+    sources: ISourceData[],
+    signal?: AbortSignal,
+  ): Promise<ISourceIndexOutcome[]> {
+    return this.gateway.indexSources(sources, signal);
+  }
+
+  /**
+   * Keep every source of the base out of the index until the returned
+   * function is called. The deletion of a base holds it for its whole
+   * length (RANCH-79).
+   */
+  holdBaseForRemoval(knowledgeId: string): () => void {
+    return this.gateway.holdBaseForRemoval(knowledgeId);
   }
 
   findUnconfirmed(): Promise<ISourceData[]> {

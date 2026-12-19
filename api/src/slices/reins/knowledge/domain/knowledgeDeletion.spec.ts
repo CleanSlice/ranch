@@ -71,6 +71,7 @@ function harness(index: IIndexDeleteResult, row = record()) {
     findByKnowledge: jest.fn(() => Promise.resolve([FILE])),
     removeAllByKnowledge,
     deleteStoredFilesOf,
+    holdBaseForRemoval: () => () => undefined,
   } as unknown as SourceService;
   const service = new KnowledgeService(
     gateway,

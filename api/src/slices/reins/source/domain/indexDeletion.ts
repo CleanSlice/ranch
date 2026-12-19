@@ -41,6 +41,38 @@ export const FORCED_DELETE_OWNER_ONLY =
  */
 export const DELETION_WAIT_MS = 10_000;
 
+/** Why a deletion that met an upload still in flight past the bound was refused. */
+export const STILL_BEING_SENT = `a document of it is still being sent to the index and did not finish within ${DELETION_WAIT_MS / 1000} s`;
+
+/** Why a deletion of a base whose index run did not stop within the bound was refused. */
+export const INDEX_RUN_DID_NOT_STOP = `an index run of this base is still sending a document and did not stop within ${DELETION_WAIT_MS / 1000} s`;
+
+/**
+ * True when `work` ended, either way, within `ms`; false when the time ran
+ * out first. The work is not cancelled: it goes on, and whoever asked knows
+ * that it has not ended.
+ */
+export async function settledWithin(
+  work: Promise<unknown>,
+  ms: number,
+): Promise<boolean> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), ms);
+  });
+  try {
+    return await Promise.race([
+      work.then(
+        () => true,
+        () => true,
+      ),
+      late,
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export interface IDeleteKnowledgeOptions {
   /**
    * Delete even when the index did not confirm. For an index that will

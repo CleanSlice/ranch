@@ -53,7 +53,26 @@ export abstract class ISourceGateway {
   /** Bytes of a file or text source. Throws for url sources. */
   abstract readContent(source: ISourceData): Promise<ISourceContent>;
 
-  abstract indexSources(sources: ISourceData[]): Promise<ISourceIndexOutcome[]>;
+  /**
+   * `signal` stops the run: nothing more is uploaded, the wait for the
+   * index ends, and the rows it did not finish keep what they hold. A
+   * source that is held for removal, was deleted under the run, or was not
+   * reached before the stop has no outcome in the answer.
+   */
+  abstract indexSources(
+    sources: ISourceData[],
+    signal?: AbortSignal,
+  ): Promise<ISourceIndexOutcome[]>;
+  /**
+   * Keep this source out of the index until the returned function is
+   * called: nothing uploads it meanwhile (RANCH-79). A deletion holds the
+   * source from before it asks the index until the row is gone or the
+   * deletion was refused; `removeFromIndex` waits for an upload that was
+   * already in flight when the hold began.
+   */
+  abstract holdSourceForRemoval(sourceId: string): () => void;
+  /** `holdSourceForRemoval` for every source of a base. */
+  abstract holdBaseForRemoval(knowledgeId: string): () => void;
   /**
    * Sources handed to LightRAG that nothing has confirmed yet, across every
    * knowledge. These are what a reconcile pass has to look at.

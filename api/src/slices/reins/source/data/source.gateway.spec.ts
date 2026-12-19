@@ -7,6 +7,7 @@ import {
   LightragTimeoutError,
 } from '../../lightrag/domain/lightrag.types';
 import { indexBudgetMs } from '../domain/indexBudget';
+import { DELETION_WAIT_MS } from '../domain/indexDeletion';
 
 const POLL_MS = 3000;
 // The wait now scales with the batch's content volume, so derive it rather
@@ -92,6 +93,9 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const attempts: Record<string, number> = {};
   const retryAt: Record<string, Date | null> = {};
   const requeuedOver: Record<string, Date | null> = {};
+  // Rows deleted under the gateway: a read finds nothing and a write is
+  // refused the way Prisma refuses it.
+  const gone = new Set<string>();
   const row = (id: string) => ({
     id,
     knowledgeId: 'knowledge-1',
@@ -113,15 +117,31 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
     attempts,
     retryAt,
     requeuedOver,
+    gone,
     source: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
-        Promise.resolve(row(where.id)),
+        Promise.resolve(gone.has(where.id) ? null : row(where.id)),
       ),
-      findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(where.id.in.map(row)),
+      // By id for a batch; otherwise every row that holds a handle, which is
+      // what a base's deletion reads.
+      findMany: jest.fn(({ where }: { where: { id?: { in: string[] } } }) =>
+        Promise.resolve(
+          where.id
+            ? where.id.in.map(row)
+            : Object.keys(docIds)
+                .filter((id) => !gone.has(id) && docIds[id] !== null)
+                .map(row),
+        ),
       ),
       update: jest.fn(
         ({ where, data }: { where: { id: string }; data: IRowPatch }) => {
+          if (gone.has(where.id)) {
+            return Promise.reject(
+              Object.assign(new Error('Record to update not found.'), {
+                code: 'P2025',
+              }),
+            );
+          }
           if ('lightragDocId' in data) docIds[where.id] = data.lightragDocId!;
           if ('indexState' in data) states[where.id] = data.indexState!;
           if ('indexError' in data) errors[where.id] = data.indexError!;
@@ -183,6 +203,9 @@ function makeLightragStub(
     ),
     listDocuments: jest.fn(() => Promise.resolve(documents)),
     health: jest.fn(() => Promise.resolve({ ok: true, configuration: null })),
+    deleteDocuments: jest.fn((_knowledgeId: string, _handles: string[]) =>
+      Promise.resolve({ confirmed: true, reason: null, pools: [] }),
+    ),
   };
 }
 
@@ -1458,6 +1481,228 @@ describe('SourceGateway: a LightRAG that takes the call and never answers', () =
 
       expect(outcomes[0].indexed).toBe(true);
       expect(lightrag.ingestText).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
+/**
+ * A deletion and an upload of the same source (RANCH-79). The deletion read
+ * the row's handle, found none because the upload had not answered yet, and
+ * deleted the row; the upload then landed in the index under no row at all.
+ */
+describe('SourceGateway: a deletion while the source is on its way into the index', () => {
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+  /** An index that takes the upload and answers only when the test says. */
+  function slowUpload(lightrag: ReturnType<typeof makeLightragStub>) {
+    let finish: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    lightrag.ingestText.mockImplementation(async () => {
+      await gate;
+      return { docId: 'track-1' };
+    });
+    return () => finish();
+  }
+
+  it('waits for the upload in flight, then removes what it stored', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const finish = slowUpload(lightrag);
+    const gateway = makeGateway(prisma, lightrag);
+    const source = makeSource();
+
+    const upload = gateway.indexSource(source);
+    await settle();
+    const release = gateway.holdSourceForRemoval(source.id);
+    const removal = gateway.removeFromIndex(source);
+    await settle();
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+
+    finish();
+    await upload;
+    expect((await removal).confirmed).toBe(true);
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-1',
+    ]);
+    release();
+  });
+
+  it('says so when the upload does not finish within the bound', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      const lightrag = makeLightragStub([processed()]);
+      const finish = slowUpload(lightrag);
+      const gateway = makeGateway(prisma, lightrag);
+      const source = makeSource();
+
+      const upload = gateway.indexSource(source);
+      await jest.advanceTimersByTimeAsync(0);
+      const release = gateway.holdSourceForRemoval(source.id);
+      const removal = gateway.removeFromIndex(source);
+      await jest.advanceTimersByTimeAsync(DELETION_WAIT_MS + 1);
+      const result = await removal;
+
+      expect(result.confirmed).toBe(false);
+      expect(result.reason).toContain('still being sent to the index');
+      expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+      finish();
+      await upload;
+      release();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a deletion of the base waits for an upload of any of its sources', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const finish = slowUpload(lightrag);
+    const gateway = makeGateway(prisma, lightrag);
+
+    const upload = gateway.indexSource(makeSource());
+    await settle();
+    const release = gateway.holdBaseForRemoval('knowledge-1');
+    const removal = gateway.removeAllByKnowledge('knowledge-1');
+    await settle();
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+
+    finish();
+    await upload;
+    expect((await removal).confirmed).toBe(true);
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-1',
+    ]);
+    release();
+  });
+
+  it('does not upload a source that is held for removal, by a run or alone', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+    const release = gateway.holdSourceForRemoval('src-1');
+
+    // Nothing failed and nothing was sent: the run has no outcome for it.
+    await expect(gateway.indexSources([makeSource()])).resolves.toEqual([]);
+    await expect(gateway.indexSource(makeSource())).rejects.toThrow(
+      'being deleted',
+    );
+    expect(lightrag.ingestText).not.toHaveBeenCalled();
+    expect(prisma.source.update).not.toHaveBeenCalled();
+
+    // A deletion that was refused lets go of it: it can be indexed again.
+    release();
+    await gateway.indexSource(makeSource());
+    expect(lightrag.ingestText).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not upload any source of a base that is held for removal', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+    const release = gateway.holdBaseForRemoval('knowledge-1');
+
+    await expect(
+      gateway.indexSources([makeSource(), makeSource({ id: 'src-2' })]),
+    ).resolves.toEqual([]);
+    expect(lightrag.ingestText).not.toHaveBeenCalled();
+    release();
+  });
+
+  it('drops a source whose row was deleted under the run, without failing the run', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      prisma.gone.add('src-1');
+      const lightrag = makeLightragStub([processed()]);
+      const gateway = makeGateway(prisma, lightrag);
+
+      const run = gateway.indexSources([
+        makeSource(),
+        makeSource({ id: 'src-2', name: 'other.txt' }),
+      ]);
+      await jest.advanceTimersByTimeAsync(POLL_MS * 2);
+      const outcomes = await run;
+
+      expect(outcomes.map((o) => [o.sourceId, o.status])).toEqual([
+        ['src-2', 'indexed'],
+      ]);
+      expect(lightrag.ingestText).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('drops a source deleted while the run waited for the index', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      const lightrag = makeLightragStub([stillProcessing(), processed()]);
+      const gateway = makeGateway(prisma, lightrag);
+
+      const run = gateway.indexSources([makeSource()]);
+      await jest.advanceTimersByTimeAsync(POLL_MS);
+      prisma.gone.add('src-1');
+      await jest.advanceTimersByTimeAsync(POLL_MS * 2);
+
+      await expect(run).resolves.toEqual([]);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('removes what it just uploaded when the row was deleted meanwhile', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const finish = slowUpload(lightrag);
+    const gateway = makeGateway(prisma, lightrag);
+
+    const upload = gateway.indexSource(makeSource());
+    await settle();
+    // The Owner's forced delete does not wait for the upload.
+    prisma.gone.add('src-1');
+    finish();
+
+    await expect(upload).resolves.toBeUndefined();
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-1',
+    ]);
+  });
+
+  it('a stopped run uploads nothing more and reports nothing for what it did not reach', async () => {
+    const prisma = makePrismaStub();
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+    const stop = new AbortController();
+    stop.abort();
+
+    await expect(
+      gateway.indexSources([makeSource()], stop.signal),
+    ).resolves.toEqual([]);
+    expect(lightrag.ingestText).not.toHaveBeenCalled();
+    expect(prisma.source.update).not.toHaveBeenCalled();
+  });
+
+  it('a run stopped while it waits for the index ends at once and keeps the handle', async () => {
+    jest.useFakeTimers();
+    try {
+      const prisma = makePrismaStub();
+      const lightrag = makeLightragStub([stillProcessing()]);
+      const gateway = makeGateway(prisma, lightrag);
+      const stop = new AbortController();
+
+      const run = gateway.indexSources([makeSource()], stop.signal);
+      await jest.advanceTimersByTimeAsync(POLL_MS);
+      stop.abort();
+      await jest.advanceTimersByTimeAsync(0);
+
+      await expect(run).resolves.toEqual([]);
+      // The handle is what the deletion asks the index about next.
+      expect(prisma.docIds['src-1']).toBe('track-1');
     } finally {
       jest.useRealTimers();
     }

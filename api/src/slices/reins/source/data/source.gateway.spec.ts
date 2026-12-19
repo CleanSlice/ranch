@@ -89,10 +89,15 @@ interface IRowPatch {
 // actually sends - the way Prisma does - so a `{ indexError }` write cannot
 // be mistaken for clearing the doc id.
 /** The two shapes of `where` the gateway reads sources by. */
+interface IFakeHolders {
+  knowledgeId: string | { not: string };
+  id?: { not: string };
+}
+
 interface IFakeSourceWhere {
   id?: { in: string[] };
   AND?: [
-    { id?: { not: string }; knowledgeId?: { not: string } },
+    { OR: IFakeHolders[] },
     {
       OR: Array<{
         lightragDocId?: { in: string[] };
@@ -114,9 +119,24 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const gone = new Set<string>();
   // The handle a row held in the shared pool when its base began to move.
   const sharedHandles: Record<string, string | null> = {};
+  // The base of a row that is not in 'knowledge-1', and what each base
+  // answers from; a base not named here has no instance of its own.
+  const baseOf: Record<string, string> = {};
+  const bases: Record<
+    string,
+    { migrationState: string; instanceState: string }
+  > = {};
+  const stateOf = (knowledgeId: string) =>
+    bases[knowledgeId] ?? {
+      migrationState: 'notStarted',
+      instanceState: 'absent',
+    };
+  const sharedPoolAlone = (knowledgeId: string) =>
+    stateOf(knowledgeId).migrationState !== 'done' &&
+    stateOf(knowledgeId).instanceState === 'absent';
   const row = (id: string) => ({
     id,
-    knowledgeId: 'knowledge-1',
+    knowledgeId: baseOf[id] ?? 'knowledge-1',
     cited: 0,
     likes: 0,
     dislikes: 0,
@@ -138,6 +158,13 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
     requeuedOver,
     gone,
     sharedHandles,
+    baseOf,
+    bases,
+    knowledge: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(stateOf(where.id)),
+      ),
+    },
     source: {
       findUnique: jest.fn(({ where }: { where: { id: string } }) =>
         Promise.resolve(gone.has(where.id) ? null : row(where.id)),
@@ -159,17 +186,23 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
         if (!where.AND) return Promise.resolve(holders);
         // "Who else holds one of these handles": every row but the ones
         // being deleted, that names one of them.
-        const [others, claim] = where.AND;
+        const [who, claim] = where.AND;
         const asked = new Set(
           claim.OR.flatMap(
             (c) => c.lightragDocId?.in ?? c.sharedPoolHandle?.in ?? [],
           ),
         );
+        const counts = (r: { id: string; knowledgeId: string }) =>
+          who.OR.some((h) =>
+            typeof h.knowledgeId === 'string'
+              ? r.knowledgeId === h.knowledgeId && r.id !== h.id?.not
+              : r.knowledgeId !== h.knowledgeId.not &&
+                sharedPoolAlone(r.knowledgeId),
+          );
         return Promise.resolve(
           holders.filter(
             (r) =>
-              r.id !== others.id?.not &&
-              r.knowledgeId !== others.knowledgeId?.not &&
+              counts(r) &&
               (asked.has(r.lightragDocId ?? '') ||
                 asked.has(r.sharedPoolHandle ?? '')),
           ),
@@ -1841,6 +1874,63 @@ describe('SourceGateway: a source that is in two pools during the move', () => {
 
     expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
       'track-same-text',
+    ]);
+  });
+
+  it('leaves a document a source of another base holds in the shared pool', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+    await gateway.removeAllByKnowledge('knowledge-1');
+
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+  });
+
+  it('does not count a source of a base that keeps its documents apart', async () => {
+    // The same text in a base with its own instance has the same document
+    // id, and it is another copy: this base's copy has to go.
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.bases['knowledge-2'] = {
+      migrationState: 'done',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
+    ]);
+  });
+
+  it('does not count another base once this one has an instance of its own', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'doc-same-text',
+      'src-other': 'doc-same-text',
+    });
+    prisma.baseOf['src-other'] = 'knowledge-2';
+    prisma.bases['knowledge-1'] = {
+      migrationState: 'inProgress',
+      instanceState: 'ready',
+    };
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeAllByKnowledge('knowledge-1');
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'doc-same-text',
     ]);
   });
 

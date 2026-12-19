@@ -185,6 +185,12 @@ const NOTHING_IN_THE_INDEX: IIndexDeleteResult = {
   pools: [],
 };
 
+/** A base that answers from the shared pool and has no instance of its own. */
+const SHARED_POOL_ALONE: Prisma.KnowledgeWhereInput = {
+  migrationState: { not: 'done' },
+  instanceState: 'absent',
+};
+
 /** Every handle a row holds: its current one and the shared pool's. */
 function handlesOf(
   rows: Array<{
@@ -1749,9 +1755,11 @@ export class SourceGateway extends ISourceGateway {
     const held = record === null ? [] : handlesOf([record]);
     // Never handed over: there is nothing to ask the index about.
     if (held.length === 0) return NOTHING_IN_THE_INDEX;
-    const handles = await this.claimedByNoOther(held, {
-      id: { not: source.id },
-    });
+    const handles = await this.claimedByNoOther(
+      held,
+      source.knowledgeId,
+      source.id,
+    );
     // Another source answers from the same document: it stays.
     if (handles.length === 0) return NOTHING_IN_THE_INDEX;
     const result = await this.lightrag.deleteDocuments(
@@ -1784,16 +1792,46 @@ export class SourceGateway extends ISourceGateway {
    * the same content hold the same handle. Deleting it for one of them
    * would leave the other listed as indexed over nothing. The document goes
    * with the last source that holds it.
+   *
+   * Only a source that can share the document counts. In the same base it
+   * always can: the same pools. In another base it can only while both
+   * bases answer from the shared pool and from nothing else. A base with an
+   * instance of its own keeps its documents apart, and an equal handle
+   * there (a document id is made from the text) is another copy: counting
+   * it would leave this base's copy in its index with no row to show it.
+   *
+   * `exceptSourceId` is the source being deleted; null when the whole base
+   * goes, and then no source of the base counts.
    */
   private async claimedByNoOther(
     handles: string[],
-    others: Prisma.SourceWhereInput,
+    knowledgeId: string,
+    exceptSourceId: string | null,
   ): Promise<string[]> {
     if (handles.length === 0) return handles;
+    const holders: Prisma.SourceWhereInput[] = [];
+    if (exceptSourceId !== null) {
+      holders.push({ knowledgeId, id: { not: exceptSourceId } });
+    }
+    const base = await this.prisma.knowledge.findUnique({
+      where: { id: knowledgeId },
+      select: { migrationState: true, instanceState: true },
+    });
+    if (
+      base !== null &&
+      base.migrationState !== 'done' &&
+      base.instanceState === 'absent'
+    ) {
+      holders.push({
+        knowledgeId: { not: knowledgeId },
+        knowledge: { is: SHARED_POOL_ALONE },
+      });
+    }
+    if (holders.length === 0) return handles;
     const rows = await this.prisma.source.findMany({
       where: {
         AND: [
-          others,
+          { OR: holders },
           {
             OR: [
               { lightragDocId: { in: handles } },
@@ -1843,7 +1881,7 @@ export class SourceGateway extends ISourceGateway {
     const unshared =
       docId === null
         ? []
-        : await this.claimedByNoOther([docId], { id: { not: source.id } });
+        : await this.claimedByNoOther([docId], source.knowledgeId, source.id);
     if (docId !== null && unshared.length > 0) {
       // Where the writes go, and nowhere else: the claim is being replaced,
       // not removed. During a move the copy in the shared pool is what the
@@ -1881,9 +1919,7 @@ export class SourceGateway extends ISourceGateway {
     const held = handlesOf(records);
     if (held.length === 0) return NOTHING_IN_THE_INDEX;
     // What a source of another base also holds stays for that source.
-    const handles = await this.claimedByNoOther(held, {
-      knowledgeId: { not: knowledgeId },
-    });
+    const handles = await this.claimedByNoOther(held, knowledgeId, null);
     if (handles.length === 0) return NOTHING_IN_THE_INDEX;
     const result = await this.lightrag.deleteDocuments(knowledgeId, handles);
     if (!result.confirmed && sharedPoolConfirmed(result)) {

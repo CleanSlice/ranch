@@ -1,3 +1,4 @@
+import { ownerOnlySettingRefusal } from './ownerOnlySettings';
 import type { SettingValueTypes } from './setting.types';
 
 /**
@@ -461,7 +462,9 @@ function commonSuffixLength(a: string, b: string): number {
 
 /**
  * The catalogue as text for a tool description, one line per key, grouped:
- * `group.name — meaning (string, restart required)`.
+ * `group.name — meaning (string, restart required)`. A key only the Owner
+ * writes says so, so the assistant does not offer an Admin a change the
+ * write will refuse (`ownerOnlySettings.ts`).
  */
 export function describeSettingCatalog(): string {
   const groups = new Map<string, ISettingDefinition[]>();
@@ -473,7 +476,11 @@ export function describeSettingCatalog(): string {
   const sections: string[] = [];
   for (const [group, defs] of groups) {
     const lines = defs.map((d) => {
-      const flags = [d.valueType, d.restartRequired ? 'restart required' : null]
+      const flags = [
+        d.valueType,
+        d.restartRequired ? 'restart required' : null,
+        ownerOnlySettingRefusal(d.group, d.name) ? 'Owner only' : null,
+      ]
         .filter((f): f is string => f !== null)
         .join(', ');
       return `${settingKey(d.group, d.name)} — ${d.description} (${flags})`;

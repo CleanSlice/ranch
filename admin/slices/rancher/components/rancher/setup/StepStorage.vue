@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { formChanges, formKey, type IFormWrite } from '#setting/utils/formChanges';
 import { STORAGE_FIELDS, isBundledStorage } from '#setting/utils/storageFields';
+import {
+  OWNER_ONLY_STORAGE_TEXT,
+  settingLockedFor,
+} from '#setting/utils/ownerOnlySettings';
 
 // Step 2 of first-run setup (RANCH-31): where agent files live, here. The
 // step used to be a button to Settings › Storage, a form whose grey
@@ -19,6 +23,14 @@ const rancherStore = useRancherStore();
 const settingStore = useSettingStore();
 
 const local = computed(() => rancherStore.status?.local === true);
+
+// Where agents' files are kept is the Owner's to set (RANCH-79): every
+// storage setting is refused to anybody else. So for anybody else the step
+// says who finishes it and offers nothing to save.
+const authStore = useAuthStore();
+const locked = computed(() =>
+  STORAGE_FIELDS.some((f) => settingLockedFor(authStore.user?.role, f.group, f.name)),
+);
 
 /** The plain values the server holds, by `group.name`. */
 const stored = computed(() => {
@@ -64,7 +76,9 @@ const ownWrites = computed(() =>
     typed,
   ),
 );
-const canSave = computed(() => choice.value === 'bundled' || ownWrites.value.length > 0);
+const canSave = computed(
+  () => !locked.value && (choice.value === 'bundled' || ownWrites.value.length > 0),
+);
 
 const saving = ref(false);
 const errorMessage = ref<string | null>(null);
@@ -120,6 +134,7 @@ async function onSave() {
 }
 
 function pick(next: Choice) {
+  if (locked.value) return;
   touched.value = true;
   choice.value = next;
 }
@@ -135,6 +150,7 @@ function pick(next: Choice) {
         class="rounded-lg border p-3 text-left transition-colors"
         :class="choice === 'bundled' ? 'border-primary bg-primary/5' : 'hover:bg-muted'"
         data-storage-option="bundled"
+        :disabled="locked"
         @click="pick('bundled')"
       >
         <span class="block text-sm font-medium">{{ t('rancher.setup.storage.bundled') }}</span>
@@ -147,6 +163,7 @@ function pick(next: Choice) {
         class="rounded-lg border p-3 text-left transition-colors"
         :class="choice === 'own' ? 'border-primary bg-primary/5' : 'hover:bg-muted'"
         data-storage-option="own"
+        :disabled="locked"
         @click="pick('own')"
       >
         <span class="block text-sm font-medium">{{ t('rancher.setup.storage.own') }}</span>
@@ -180,13 +197,22 @@ function pick(next: Choice) {
           v-model="typed[formKey(field.group, field.name)]"
           :type="field.secret ? 'password' : 'text'"
           :autocomplete="field.secret ? 'new-password' : 'off'"
+          :disabled="locked"
           :placeholder="
-            field.secret && settingStore.isSet(field.group, field.name) ? 'Set · replace' : 'Not set'
+            field.secret && settingStore.isSet(field.group, field.name)
+              ? locked
+                ? 'Set'
+                : 'Set · replace'
+              : 'Not set'
           "
           @input="touched = true"
         />
       </div>
     </div>
+
+    <AccessNote v-if="locked" data-settings-owner-only>
+      {{ OWNER_ONLY_STORAGE_TEXT }}
+    </AccessNote>
 
     <p v-if="errorMessage" class="text-sm text-destructive" data-step-error>{{ errorMessage }}</p>
 

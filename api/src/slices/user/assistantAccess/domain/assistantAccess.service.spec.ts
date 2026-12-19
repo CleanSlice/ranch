@@ -8,6 +8,7 @@ import {
   IAssistantSettingWrite,
 } from './assistantAccess.gateway';
 import {
+  ASSISTANT_ACCESS_REFUSALS,
   AssistantAccessError,
   AssistantAccessErrorCodes,
   AssistantRole,
@@ -1187,6 +1188,192 @@ describe('who stands behind a custom pick (RANCH-8)', () => {
       enabled: false,
       updatedById: ADMIN.id,
       grantedById: null,
+    });
+  });
+});
+
+/**
+ * RANCH-79: an Admin's ceiling judges the state an account would end in,
+ * not the names in the request. Three ways around the names check were
+ * open: the switch (an Admin without the assistant turned a User's on, as
+ * long as nothing was offered with it), a reset (which asked nothing about
+ * what the role's setting then gave), and a reset onto a pick of the role's
+ * own, which nobody stands behind, so its agent abilities work on every
+ * agent the User reaches.
+ */
+describe('an Admin’s ceiling judges the state that would result (RANCH-79)', () => {
+  const NOTHING = { level: 'custom' as const, on: [] };
+
+  it('an Admin whose own assistant is off does not switch a User’s on, even with nothing offered', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asOwner, ADMIN.id, { enabled: false });
+    await service.setAccount(asOwner, USER.id, { enabled: false, ...NOTHING });
+    const before = { ...accounts.get(USER.id) };
+
+    const err = await refusal(() =>
+      service.setAccount(asAdmin, USER.id, { enabled: true }),
+    );
+    expect(err.code).toBe(AssistantAccessErrorCodes.AboveYourOwn);
+    expect(err.message).toBe(ASSISTANT_ACCESS_REFUSALS.aboveYourOwn);
+    expect(accounts.get(USER.id)).toEqual(before);
+
+    // Taking it away is always within what the Admin has.
+    await expect(
+      service.setAccount(asAdmin, USER_2.id, { enabled: false }),
+    ).resolves.toMatchObject({ enabled: false, source: 'account' });
+  });
+
+  it('an Admin who has it with nothing picked may switch a User’s on with nothing: off and empty are not the same', async () => {
+    const { service } = harness();
+    await service.setAccount(asOwner, ADMIN.id, NOTHING);
+    await service.setAccount(asOwner, USER.id, { enabled: false, ...NOTHING });
+    await expect(
+      service.setAccount(asAdmin, USER.id, { enabled: true }),
+    ).resolves.toMatchObject({ enabled: true, offered: 0 });
+    // The page is told the same list either way: the names, which are none.
+    expect((await service.accountView(asAdmin, USER.id)).ceiling).toEqual([]);
+    await service.setAccount(asOwner, ADMIN.id, { enabled: false });
+    expect((await service.accountView(asAdmin, USER.id)).ceiling).toEqual([]);
+  });
+
+  it('does not reset a User onto a role setting that gives more than the Admin has', async () => {
+    const { service, accounts } = harness();
+    await service.setRole(asOwner, UserRoleTypes.Admin, { level: 'basic' });
+    await service.setRole(asOwner, UserRoleTypes.User, { level: 'standard' });
+    await service.setAccount(asOwner, USER.id, { level: 'basic' });
+    const before = { ...accounts.get(USER.id) };
+
+    const err = await refusal(() => service.resetAccount(asAdmin, USER.id));
+    expect(err.code).toBe(AssistantAccessErrorCodes.AboveYourOwn);
+    expect(err.message).toBe(ASSISTANT_ACCESS_REFUSALS.aboveYourOwn);
+    expect(err.names).toEqual(['delete_agent', 'restart_agent']);
+    expect(accounts.get(USER.id)).toEqual(before);
+  });
+
+  it('does not reset a User onto a role setting that is on while the Admin’s own assistant is off', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asOwner, ADMIN.id, { enabled: false });
+    await service.setAccount(asOwner, USER.id, { enabled: false });
+    const before = { ...accounts.get(USER.id) };
+
+    const err = await refusal(() => service.resetAccount(asAdmin, USER.id));
+    expect(err.code).toBe(AssistantAccessErrorCodes.AboveYourOwn);
+    expect(accounts.get(USER.id)).toEqual(before);
+
+    // A role that has it switched off gives nothing: the reset is within.
+    await service.setRole(asOwner, UserRoleTypes.User, { enabled: false });
+    await expect(service.resetAccount(asAdmin, USER.id)).resolves.toMatchObject(
+      { source: 'role', enabled: false },
+    );
+    expect(accounts.has(USER.id)).toBe(false);
+  });
+
+  it('resets within what the Admin has, and judges nothing when there is nothing to drop', async () => {
+    const { service, accounts } = harness();
+    await service.setAccount(asOwner, USER.id, { enabled: false });
+    await expect(service.resetAccount(asAdmin, USER.id)).resolves.toMatchObject(
+      { source: 'role', level: 'basic' },
+    );
+    expect(accounts.has(USER.id)).toBe(false);
+
+    // Nothing of USER_2's is dropped, so nothing changes for them: the
+    // answer is their role's setting, as before, whatever the Admin has.
+    await service.setRole(asOwner, UserRoleTypes.Admin, { level: 'basic' });
+    await service.setRole(asOwner, UserRoleTypes.User, { level: 'standard' });
+    await expect(
+      service.resetAccount(asAdmin, USER_2.id),
+    ).resolves.toMatchObject({ source: 'role', level: 'standard' });
+  });
+
+  it('the Owner and a trusted party reset onto whatever the role gives', async () => {
+    const { service, accounts } = harness();
+    await service.setRole(asOwner, UserRoleTypes.User, {
+      level: 'custom',
+      on: ['restart_agent'],
+    });
+    for (const editor of [asOwner, { kind: 'trusted' } as const]) {
+      await service.setAccount(asOwner, USER.id, { enabled: false });
+      await expect(
+        service.resetAccount(editor, USER.id),
+      ).resolves.toMatchObject({ source: 'role', level: 'custom' });
+      expect(accounts.has(USER.id)).toBe(false);
+    }
+  });
+
+  describe('a reset onto the role’s own pick, which nobody stands behind', () => {
+    const ROLE_PICK = { level: 'custom' as const, on: ['restart_agent'] };
+    const WITH_LOGS: typeof TOOLS = [
+      ...TOOLS,
+      ['get_agent_logs', 'agents', 'read', 'manage-agent'],
+    ];
+    /** The access lists, answering whether the User reaches beyond the Admin. */
+    const lists = (beyond: boolean) => {
+      const reachesBeyond = jest.fn(() => Promise.resolve(beyond));
+      return { reachesBeyond, seam: { reachesBeyond } };
+    };
+
+    it('is refused for a User who reaches agents the Admin does not', async () => {
+      const { service, accounts } = harness();
+      const { reachesBeyond, seam } = lists(true);
+      service.attachReach(seam);
+      await service.setRole(asOwner, UserRoleTypes.User, ROLE_PICK);
+      await service.setAccount(asOwner, USER.id, { enabled: false });
+      const before = { ...accounts.get(USER.id) };
+
+      const err = await refusal(() => service.resetAccount(asAdmin, USER.id));
+      expect(err.code).toBe(AssistantAccessErrorCodes.AboveYourOwn);
+      expect(err.message).toBe(
+        'This would let them manage agents you do not have. Ask the Owner.',
+      );
+      expect(err.names).toBeUndefined();
+      expect(reachesBeyond).toHaveBeenCalledWith(asAdmin, USER.id);
+      expect(accounts.get(USER.id)).toEqual(before);
+    });
+
+    it('goes through for a User inside the Admin’s reach', async () => {
+      const { service, accounts } = harness();
+      service.attachReach(lists(false).seam);
+      await service.setRole(asOwner, UserRoleTypes.User, ROLE_PICK);
+      await service.setAccount(asOwner, USER.id, { enabled: false });
+      await expect(
+        service.resetAccount(asAdmin, USER.id),
+      ).resolves.toMatchObject({ source: 'role', level: 'custom' });
+      expect(accounts.has(USER.id)).toBe(false);
+    });
+
+    it.each([
+      ['a built-in level', { level: 'standard' as const }],
+      [
+        'a pick with no agent ability',
+        { level: 'custom' as const, on: ['list_agents'] },
+      ],
+      [
+        'a pick whose agent ability stays with the agent’s creator',
+        { level: 'custom' as const, on: ['get_agent_logs'] },
+      ],
+    ])(
+      'the lists are not asked for %s: it opens no agent of somebody else’s',
+      async (_label, ofRole) => {
+        const { service, accounts } = harness(WITH_LOGS);
+        const { reachesBeyond, seam } = lists(true);
+        service.attachReach(seam);
+        await service.setRole(asOwner, UserRoleTypes.User, ofRole);
+        await service.setAccount(asOwner, USER.id, { enabled: false });
+        await expect(
+          service.resetAccount(asAdmin, USER.id),
+        ).resolves.toMatchObject({ source: 'role' });
+        expect(reachesBeyond).not.toHaveBeenCalled();
+        expect(accounts.has(USER.id)).toBe(false);
+      },
+    );
+
+    it('is refused while the lists were never introduced: nobody can tell', async () => {
+      const { service, accounts } = harness();
+      await service.setRole(asOwner, UserRoleTypes.User, ROLE_PICK);
+      await service.setAccount(asOwner, USER.id, { enabled: false });
+      const err = await refusal(() => service.resetAccount(asAdmin, USER.id));
+      expect(err.code).toBe(AssistantAccessErrorCodes.AboveYourOwn);
+      expect(accounts.has(USER.id)).toBe(true);
     });
   });
 });

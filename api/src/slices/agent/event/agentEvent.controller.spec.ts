@@ -108,7 +108,7 @@ describe('POST /agent-events — who may call it', () => {
 
   describe('through the real guards', () => {
     const verify = jest.fn();
-    const apiKeys = new ApiKeyService({} as never);
+    const apiKeys = new ApiKeyService({} as never, {} as never);
     apiKeys.verify = verify;
     const apiKeyGuard = new ApiKeyGuard(apiKeys);
     const scopesGuard = new ScopesGuard(new Reflector(), apiKeys);

@@ -215,3 +215,35 @@ describe('reachesBeyond: whose sign-in a limited Admin may change (FR-003)', () 
     expect(await open.service.reachesBeyond(admin, USER.id)).toBe(false);
   });
 });
+
+describe('an account seeded from a ceiling cannot be opened afterwards (RANCH-79)', () => {
+  it('not even while the Admin reaches every agent that exists', async () => {
+    // Agents A and B only: the Admin's two allowed agents are all there is.
+    const { service, gateway } = limitedAdmin(['A', 'B']);
+    await service.seedCreated(null, admin, { id: USER.id, role: USER.role });
+    expect(
+      await refusal(
+        service.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: [] },
+          { confirmOpen: true },
+        ),
+      ),
+    ).toBe('ACCESS_EXCEEDS_CEILING');
+    expect(
+      await refusal(
+        service.adjust(
+          admin,
+          USER.id,
+          { clear: ['A', 'B'] },
+          { confirmOpen: true },
+        ),
+      ),
+    ).toBe('ACCESS_EXCEEDS_CEILING');
+    // The account still follows its creator when an agent is added.
+    gateway.agents.add('NEW');
+    expect(await service.reaches(person(USER), 'NEW')).toBe(false);
+    expect((await service.outcome(USER.id)).kind).toBe('only');
+  });
+});

@@ -1,10 +1,17 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { ApiKeyTool, KEY_SHOWN_ONCE } from './apiKey.tool';
-import { ApiKeyScopeTypes } from './domain';
-import type { IApiKeyGateway, ApiKeyService } from './domain';
+import { ApiKeyScopeTypes, ApiKeyService } from './domain';
+import type { IApiKeyGateway } from './domain';
+import { MemoryApiKeyGateway } from './__fixtures__/apiKeys';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
+import {
+  ADMIN,
+  OWNER,
+  accessHarness,
+} from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
+import { MCP_TOOL_METADATA_KEY } from '#/mcp/decorators/constants';
 
 /**
  * An API key with the `admin` scope is the whole API. Three properties matter
@@ -44,7 +51,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
 interface Harness {
   tool: ApiKeyTool;
   gateway: { findById: jest.Mock; findAll: jest.Mock };
-  service: { list: jest.Mock; create: jest.Mock; revoke: jest.Mock };
+  service: { list: jest.Mock; issue: jest.Mock; revoke: jest.Mock };
 }
 
 function harness(): Harness {
@@ -56,7 +63,7 @@ function harness(): Harness {
     list: jest
       .fn()
       .mockResolvedValue([row(), row({ id: 'apikey-2', name: 'CI' })]),
-    create: jest.fn().mockResolvedValue({
+    issue: jest.fn().mockResolvedValue({
       apiKey: row({
         id: 'apikey-new',
         name: 'New key',
@@ -96,7 +103,7 @@ describe('ApiKeyTool — who may use it', () => {
         plainAgent(),
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(service.create).not.toHaveBeenCalled();
+    expect(service.issue).not.toHaveBeenCalled();
   });
 
   it('refuses a caller with no roles at all', async () => {
@@ -143,12 +150,14 @@ describe('ApiKeyTool — creating', () => {
       null,
       operator(),
     );
-    expect(service.create).toHaveBeenCalledWith({
-      name: 'New key',
-      scopes: [ApiKeyScopeTypes.EmbedMint],
-      expiresAt: new Date('2027-01-01T00:00:00.000Z'),
-      createdBy: 'agent:agent-ops',
-    });
+    expect(service.issue).toHaveBeenCalledWith(
+      { kind: 'trusted', as: 'agent:agent-ops' },
+      {
+        name: 'New key',
+        scopes: [ApiKeyScopeTypes.EmbedMint],
+        expiresAt: new Date('2027-01-01T00:00:00.000Z'),
+      },
+    );
     const text = textOf(result);
     expect(result.isError).toBeUndefined();
     expect(text).toContain(PLAINTEXT_KEY);
@@ -168,7 +177,8 @@ describe('ApiKeyTool — creating', () => {
       null,
       operator(),
     );
-    expect(service.create).toHaveBeenCalledWith(
+    expect(service.issue).toHaveBeenCalledWith(
+      expect.anything(),
       expect.objectContaining({ name: 'Forever', expiresAt: null }),
     );
   });
@@ -186,7 +196,121 @@ describe('ApiKeyTool — creating', () => {
     );
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('expiresAt');
-    expect(service.create).not.toHaveBeenCalled();
+    expect(service.issue).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * The rule of the route, asked from the chat (RANCH-79): the real service
+ * over keys and access lists in memory. The assistant's token is the
+ * Owner's; who the key is issued for is the person the call is made for.
+ */
+describe('ApiKeyTool — who is issued a key (RANCH-79)', () => {
+  function ruled() {
+    const access = accessHarness();
+    const keys = new MemoryApiKeyGateway();
+    const tool = new ApiKeyTool(keys, new ApiKeyService(keys, access.service));
+    return { access, keys, tool };
+  }
+
+  const forPerson = (p: { id: string; role: UserRoleTypes }) =>
+    asPerson(request([UserRoleTypes.Owner]), p.role, p.id);
+
+  const parsed = (result: { content: { text: string }[] }) =>
+    JSON.parse(textOf(result)) as {
+      error?: string;
+      code?: string;
+      reason?: string;
+      key?: string;
+      apiKey?: { createdBy: string };
+    };
+
+  it('records the person the assistant was asked by, not the agent', async () => {
+    const { tool, keys } = ruled();
+    const answer = parsed(
+      await tool.createApiKey(
+        { name: 'Back office', scopes: [ApiKeyScopeTypes.Admin] },
+        null,
+        forPerson(OWNER),
+      ),
+    );
+    expect(answer.key).toBeDefined();
+    expect(answer.apiKey?.createdBy).toBe(OWNER.id);
+    expect(keys.rows[0].createdBy).toBe(OWNER.id);
+  });
+
+  it('counts a key the assistant issues on its own as the Owner’s: any scope, recorded as the agent', async () => {
+    const { tool, keys } = ruled();
+    const answer = parsed(
+      await tool.createApiKey(
+        { name: 'Scheduled', scopes: [ApiKeyScopeTypes.EmbedMintAdmin] },
+        null,
+        operator(),
+      ),
+    );
+    expect(answer.key).toBeDefined();
+    expect(keys.rows[0].createdBy).toBe('agent:agent-ops');
+  });
+
+  it('issues an Admin no agent is hidden from a key without administrator scopes', async () => {
+    const { tool, keys } = ruled();
+    const answer = parsed(
+      await tool.createApiKey(
+        { name: 'Docs site embed', scopes: [ApiKeyScopeTypes.EmbedMint] },
+        null,
+        forPerson(ADMIN),
+      ),
+    );
+    expect(answer.key).toBeDefined();
+    expect(keys.rows[0].createdBy).toBe(ADMIN.id);
+  });
+
+  it.each([ApiKeyScopeTypes.Admin, ApiKeyScopeTypes.EmbedMintAdmin])(
+    'answers an Admin who asks for %s that the Owner issues it, and mints nothing',
+    async (scope) => {
+      const { tool, keys } = ruled();
+      const answer = parsed(
+        await tool.createApiKey(
+          { name: 'Wide', scopes: [scope] },
+          null,
+          forPerson(ADMIN),
+        ),
+      );
+      expect(answer.code).toBe('KEY_SCOPE_OWNER_ONLY');
+      expect(answer.reason).toBe('owner_only');
+      expect(answer.error).toContain('Owner');
+      expect(answer.key).toBeUndefined();
+      expect(keys.rows).toHaveLength(0);
+    },
+  );
+
+  it('answers an Admin with access lists that the Owner can issue the key, and mints nothing', async () => {
+    const { tool, keys, access } = ruled();
+    access.gateway.seed(ADMIN.id, true, [{ agentId: 'A', list: 'allowed' }]);
+    const answer = parsed(
+      await tool.createApiKey(
+        { name: 'Docs site embed', scopes: [ApiKeyScopeTypes.EmbedMint] },
+        null,
+        forPerson(ADMIN),
+      ),
+    );
+    expect(answer.code).toBe('KEY_ISSUER_LIMITED');
+    expect(answer.error).toContain('Ask the Owner');
+    expect(answer.key).toBeUndefined();
+    expect(keys.rows).toHaveLength(0);
+  });
+
+  it('says in the description who is issued what, so the attempt is not made', () => {
+    const handler: unknown = Object.getOwnPropertyDescriptor(
+      ApiKeyTool.prototype,
+      'createApiKey',
+    )?.value;
+    const { description } = Reflect.getMetadata(
+      MCP_TOOL_METADATA_KEY,
+      handler as object,
+    ) as { description: string };
+    expect(description).toContain('Owner only');
+    expect(description).toContain('does not reach every agent');
   });
 });
 

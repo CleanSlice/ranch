@@ -10,6 +10,7 @@ import type {
   SettingValueTypes,
 } from '../domain/setting.types';
 import { SettingMapper } from './setting.mapper';
+import { throwIfSettingRefused } from './settingRefusal';
 
 export class SettingGateway extends BaseGateway implements ISettingGateway {
   private mapper = new SettingMapper();
@@ -36,6 +37,8 @@ export class SettingGateway extends BaseGateway implements ISettingGateway {
           value: this.mapper.toValueDto<UpsertSettingDto['value']>(value),
         },
       });
+      // A refusal in the API's own words: some settings are the Owner's.
+      throwIfSettingRefused(res, 'Saving the setting');
       const entity = this.mapper.toEntity(unwrapEnvelope(res.data));
       if (!entity) throw new Error('Setting upsert returned no data');
       return entity;
@@ -44,7 +47,8 @@ export class SettingGateway extends BaseGateway implements ISettingGateway {
 
   remove(group: string, name: string): Promise<void> {
     return this.execute(async () => {
-      await SettingsService.settingControllerRemove({ path: { group, name } });
+      const res = await SettingsService.settingControllerRemove({ path: { group, name } });
+      throwIfSettingRefused(res, 'Removing the setting');
     });
   }
 

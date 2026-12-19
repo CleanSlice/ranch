@@ -15,7 +15,15 @@ const SLICES = join(__dirname, '..');
  * Tools that call `operatorOnly` for one argument and do the rest for a
  * person who was given the tool: not whole refusals, so not in the list.
  */
-const REFUSES_A_PART = ['update_agent'];
+const REFUSES_A_PART = [
+  'update_agent',
+  // A conversation transcript, and nothing else of the workspace (RANCH-79).
+  'create_agent_file',
+  'delete_agent_file',
+  'import_agent_files',
+  'read_agent_file',
+  'write_agent_file',
+];
 
 function toolFiles(dir: string): string[] {
   const out: string[] = [];

@@ -117,6 +117,31 @@ is what refuses an agent that does not exist. A model missing from
 `model-pricing.ts` has no price: `hasPrice()` says so, and a page shows it as
 "no price" with tokens, never as zero.
 
+**Who is shown a removed agent.** The records that outlive an agent still
+name it: `Usage` keeps the id and the name, `AgentIncident` and `AgentEvent`
+keep the name and lose the id, `AgentDelegation` keeps the peer's id and
+name. The denial that hid the agent from an account does not outlive it: an
+access entry is deleted with its agent, and only the account's row
+(`UserAgentAccess`) stays. So nothing stored can say, afterwards, that the
+agent was closed to somebody, and the rule is by the account (RANCH-79):
+
+- an account that has lists on record (its access was edited at some point,
+  whatever the lists hold now) is shown these records for agents that still
+  exist and that it reaches, and for no other. A removed agent is in none of
+  its totals, lists or incident feeds;
+- an account nobody ever edited, the Owner and a trusted party are shown
+  removed agents as before, by the stored name, marked `removed`.
+
+Keeping the denial instead would need a row that names an agent that does
+not exist, which the lists never do, and would mend only deletions made
+after the change. The cost of this rule is stated where it lives
+(`AgentReach.overRecords`, `AgentAccessService.reachOverRecords` and
+`recordsReach`): an account that reached an agent loses its records once the
+agent is gone, and an account whose lists were edited once and are empty
+now counts as having lists. A reader of such records takes its reach from
+one of those three and never from `reachableIds` alone; a filter built from
+it is an `in` list, which a record with no agent id never matches.
+
 ## Counting over a period in SQL
 
 The installation's people and conversations are counted in the database, by

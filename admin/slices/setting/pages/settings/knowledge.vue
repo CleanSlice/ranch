@@ -17,6 +17,11 @@ import {
   CardTitle,
 } from '#theme/components/ui/card';
 import { formatClockSeconds } from '#common/utils/format';
+import {
+  OWNER_ONLY_MARK,
+  OWNER_ONLY_SETTINGS_TEXT,
+  settingLockedFor,
+} from '#setting/utils/ownerOnlySettings';
 
 const SETTING_GROUP = 'knowledge';
 
@@ -49,6 +54,15 @@ const TEXT_FIELDS: ITextField[] = [
 
 const settingStore = useSettingStore();
 const llmStore = useLlmStore();
+
+// The service's address and the bucket its files go to are the Owner's to
+// write (RANCH-79): for anybody else those two fields are shown and cannot
+// be changed, and are never sent.
+const authStore = useAuthStore();
+function locked(f: ITextField): boolean {
+  return settingLockedFor(authStore.user?.role, SETTING_GROUP, f.name);
+}
+const anyLocked = computed(() => TEXT_FIELDS.some(locked));
 
 // Neither request is waited for (RANCH-40): the page is on screen at once,
 // and the fields take the saved values when the answer arrives, see below.
@@ -247,6 +261,7 @@ async function onSave(): Promise<void> {
     }
 
     for (const f of TEXT_FIELDS) {
+      if (locked(f)) continue;
       const next = values[f.name] ?? '';
       if (isSecret(f)) {
         if (next.trim()) {
@@ -499,10 +514,16 @@ async function onSave(): Promise<void> {
             </div>
           </template>
           <template v-else>
-            <Label :for="`knowledge-${field.name}`">{{ field.label }}</Label>
+            <div class="flex items-center justify-between gap-2">
+              <Label :for="`knowledge-${field.name}`">{{ field.label }}</Label>
+              <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
+                {{ OWNER_ONLY_MARK }}
+              </span>
+            </div>
             <Input
               :id="`knowledge-${field.name}`"
               v-model="values[field.name]"
+              :disabled="locked(field)"
               :type="field.type ?? 'text'"
               :placeholder="field.placeholder"
               autocomplete="off"
@@ -521,6 +542,9 @@ async function onSave(): Promise<void> {
       </CardContent>
     </Card>
 
+    <AccessNote v-if="anyLocked" data-settings-owner-only>
+      {{ OWNER_ONLY_SETTINGS_TEXT }}
+    </AccessNote>
     <AccessNote
       v-if="keptFromAssistant(useAuthStore().user?.role, ['knowledge'])"
       data-settings-kept-back

@@ -227,7 +227,13 @@ export const useAuthStore = defineStore('auth', () => {
     // The session cookie is httpOnly, so the console cannot see it; its own
     // localStorage note says whether a session was ever established here
     // (CLEAN-178, CLEAN-182). Without it, skip the round trip and its 401.
-    if (import.meta.client && hasSessionMarker()) await refresh();
+    if (import.meta.client && hasSessionMarker()) {
+      const ok = await refresh();
+      // No session came back. When the edge says the API is being updated,
+      // the maintenance screen takes this page instead of the login form
+      // (RANCH-84); waiting here lets the middleware see it.
+      if (!ok && !accessToken.value) await useMaintenanceStore().check();
+    }
     isHydrated.value = true;
   }
 

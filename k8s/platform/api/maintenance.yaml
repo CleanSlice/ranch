@@ -1,0 +1,135 @@
+# While the API is being updated (RANCH-84).
+#
+# ranch-api runs as one pod with `Recreate` (CLEAN-140): during a rollout there
+# is a stretch, migrations plus boot, with no ready pod at all. Traefik then
+# answers a bare 503 with no CORS headers, the browser reports a CORS error,
+# and the consoles cannot tell "the API is being updated" from "the network is
+# gone".
+#
+# This file gives the consoles one unambiguous answer, on one route only:
+#
+#   GET /health  → 200 {"status":"ok"}                 the API is up
+#                → 503 {"code":"MAINTENANCE"}          no API pod is ready
+#                  X-Ranch-Maintenance: 1, Retry-After, Access-Control-Allow-Origin: *
+#
+# Only `/health` carries the marker, on purpose: the API answers 502/503 on
+# other routes itself (LightRAG, peers, OAuth providers), and those must reach
+# the console as they are. `/health` never answers 5xx from a live API, so a
+# 5xx there can only come from the edge. The consoles probe it with a plain
+# GET (no credentials, no custom header), so no preflight is involved.
+#
+# Needs Traefik's `allowEmptyServices` (the k3s default): without it a service
+# with no endpoints drops the router and Traefik answers 404 for the host.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: ranch-api-maintenance
+  namespace: platform
+data:
+  default.conf: |
+    server {
+      listen 8080;
+      location = /ready { access_log off; return 200 'ok'; }
+      location / {
+        default_type application/json;
+        add_header Access-Control-Allow-Origin * always;
+        add_header Access-Control-Expose-Headers "X-Ranch-Maintenance, Retry-After" always;
+        add_header X-Ranch-Maintenance 1 always;
+        add_header Retry-After 10 always;
+        add_header Cache-Control no-store always;
+        return 503 '{"statusCode":503,"code":"MAINTENANCE"}';
+      }
+    }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ranch-api-maintenance
+  namespace: platform
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: ranch-api-maintenance
+  template:
+    metadata:
+      labels:
+        app: ranch-api-maintenance
+    spec:
+      containers:
+        - name: nginx
+          image: nginx:1.27-alpine
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 8080
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+          volumeMounts:
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+      volumes:
+        - name: conf
+          configMap:
+            name: ranch-api-maintenance
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ranch-api-maintenance
+  namespace: platform
+spec:
+  selector:
+    app: ranch-api-maintenance
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: ranch-api-maintenance
+  namespace: platform
+spec:
+  errors:
+    status: ["502-504"]
+    service:
+      name: ranch-api-maintenance
+      port: 80
+    query: /health
+---
+# `/health` alone, exact, on the API host: the same backend as `ranch-api`,
+# with the middleware above. The longer path wins over the `/` of `ranch-api`.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: ranch-api-health
+  namespace: platform
+  annotations:
+    traefik.ingress.kubernetes.io/router.middlewares: platform-ranch-api-maintenance@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts:
+        - api.ranch.example.com
+      secretName: ranch-api-tls
+  rules:
+    - host: api.ranch.example.com
+      http:
+        paths:
+          - path: /health
+            pathType: Exact
+            backend:
+              service:
+                name: ranch-api
+                port:
+                  number: 3000

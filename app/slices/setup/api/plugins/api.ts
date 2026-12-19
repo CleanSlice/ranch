@@ -12,6 +12,14 @@ interface IRetriableRequestConfig extends InternalAxiosRequestConfig {
   _retried?: boolean;
 }
 
+/** The API did not answer, or the edge answered for it (RANCH-84). */
+function isApiLost(error: unknown, status: number | undefined): boolean {
+  const e = error as { response?: unknown; code?: string } | null;
+  if (e?.code === 'ERR_CANCELED') return false;
+  if (!e?.response) return true;
+  return status === 502 || status === 503 || status === 504;
+}
+
 const SHARE_TOKEN_HEADER = 'X-Share-Token';
 const AUTH_HEADER = 'Authorization';
 
@@ -76,6 +84,8 @@ export default defineNuxtPlugin({
     if (!import.meta.client) return;
 
     const nuxtApp = useNuxtApp();
+    const getMaintenanceStore = () => useMaintenanceStore(nuxtApp.$pinia);
+    getMaintenanceStore().configure(apiUrl);
 
     // Request: attach the in-memory bearer on every attempt, so a retried
     // request reads the renewed token rather than a captured one. Share-link
@@ -107,6 +117,10 @@ export default defineNuxtPlugin({
         const url = String(error?.config?.url ?? '');
         const code: unknown = error?.response?.data?.code;
         const config = error?.config as IRetriableRequestConfig | undefined;
+        // No answer at all, or a gateway error: ask the edge whether the API
+        // is being updated (RANCH-84). Only its marker on `/health` puts the
+        // screen up, so the API's own 502/503 and a dropped network do not.
+        if (isApiLost(error, status)) void getMaintenanceStore().check();
         // `/share` is a public page with no session of its own: its endpoints
         // answer 403/404, and a stale console token in the same browser must
         // not bounce a visitor to the login form (CLEAN-66). Read lazily, so

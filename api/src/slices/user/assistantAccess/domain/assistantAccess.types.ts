@@ -112,6 +112,16 @@ export type IAssistantEditor =
   | { kind: 'person'; userId: string; role: UserRoleTypes }
   | { kind: 'trusted' };
 
+/**
+ * What the access lists answer the settings (RANCH-79). The settings do not
+ * inject the lists, which already ask the settings for each switch:
+ * `AssistantAccessWiring` hands this over once, at start.
+ */
+export interface IAssistantListsReach {
+  /** True when `targetId` reaches an agent `editor` does not. */
+  reachesBeyond(editor: IAssistantEditor, targetId: string): Promise<boolean>;
+}
+
 export const AssistantAccessErrorCodes = {
   UserNotFound: 'USER_NOT_FOUND',
   NotAllowed: 'ASSISTANT_ACCESS_NOT_ALLOWED',
@@ -137,6 +147,9 @@ export const ASSISTANT_ACCESS_REFUSALS = {
     'Your account cannot change who uses the assistant. Ask the Owner.',
   aboveYourOwn:
     'This would give more than the assistant offers you. Ask the Owner.',
+  /** A reset onto a role pick whose agent abilities nobody bounds (RANCH-79). */
+  beyondYourAgents:
+    'This would let them manage agents you do not have. Ask the Owner.',
   aboveRole: 'These abilities are above what this role can do in the console.',
   unknownAbility: 'These are not abilities the assistant has.',
   stale:

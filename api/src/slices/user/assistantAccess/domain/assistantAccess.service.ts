@@ -28,6 +28,7 @@ import {
   AssistantRole,
   IAssistantCustom,
   IAssistantEditor,
+  IAssistantListsReach,
   IAssistantGrant,
   IAssistantPerson,
   IAssistantPick,
@@ -240,6 +241,16 @@ export class AssistantAccessService {
     private readonly agents: IAgentGateway,
     private readonly registry: McpRegistryService,
   ) {}
+
+  private lists: IAssistantListsReach | null = null;
+
+  /**
+   * The access lists, for the one question the settings ask them
+   * (RANCH-79). `AssistantAccessWiring` hands them over once, at start.
+   */
+  attachReach(lists: IAssistantListsReach): void {
+    this.lists = lists;
+  }
 
   // ------------------------------------------------------------ the catalogue
 
@@ -518,7 +529,7 @@ export class AssistantAccessService {
       pick: this.pickOf(effective),
       roleSetting: this.resolved(target.role, ofRole),
       editable: refused === null,
-      ceiling: await this.editorCeiling(editor),
+      ceiling: (await this.editorCeiling(editor))?.names ?? null,
     };
   }
 
@@ -538,19 +549,7 @@ export class AssistantAccessService {
     // An Admin hands out no more than the assistant offers the Admin. Taking
     // the assistant away is always within that.
     const limit = await this.editorCeiling(editor);
-    if (limit && next.enabled) {
-      const own = new Set(limit);
-      const above = [...this.offeredNames(target.role, next)]
-        .filter((name) => !own.has(name))
-        .sort();
-      if (above.length) {
-        throw new AssistantAccessError(
-          AssistantAccessErrorCodes.AboveYourOwn,
-          ASSISTANT_ACCESS_REFUSALS.aboveYourOwn,
-          above,
-        );
-      }
-    }
+    if (limit) this.assertWithin(limit, target.role, next);
 
     const editorId = editor.kind === 'person' ? editor.userId : null;
     await this.gateway.saveAccount(userId, {
@@ -569,13 +568,27 @@ export class AssistantAccessService {
     return this.accountView(editor, userId);
   }
 
-  /** Back to the role's setting. Fine when there was nothing to drop. */
+  /**
+   * Back to the role's setting. Fine when there was nothing to drop. An
+   * Admin is held to their own ceiling here as on a save (RANCH-79).
+   */
   async resetAccount(
     editor: IAssistantEditor,
     userId: string,
   ): Promise<IAssistantAccountView> {
     const target = await this.requireEditable(editor, userId);
     const before = await this.effectiveFor(userId, target.role);
+
+    // A reset is a change like any other (RANCH-79): the account ends on its
+    // role's setting, and an Admin leaves nobody on more than the Admin has.
+    // With nothing to drop nothing changes, so there is nothing to judge.
+    const limit = await this.editorCeiling(editor);
+    if (limit && before.source === 'account') {
+      const ofRole = await this.effectiveForRole(target.role);
+      this.assertWithin(limit, target.role, ofRole);
+      await this.assertBounded(editor, target, ofRole);
+    }
+
     const removed = await this.gateway.deleteAccount(userId);
     if (removed) {
       this.audit(editor, `account ${userId}`, before, null);
@@ -1026,14 +1039,87 @@ export class AssistantAccessService {
       : ASSISTANT_ACCESS_REFUSALS.notAllowed;
   }
 
-  /** The names an Admin editor may hand out; null for the Owner. */
+  /**
+   * What an Admin editor may hand out: their own switch and their own names;
+   * null for the Owner. The switch is kept apart from the names (RANCH-79):
+   * "off" and "on, with nothing picked" are the same empty list, and only
+   * the second may leave somebody else's assistant on.
+   */
   private async editorCeiling(
     editor: IAssistantEditor,
-  ): Promise<string[] | null> {
+  ): Promise<{ enabled: boolean; names: string[] } | null> {
     if (isOwnerEditor(editor) || editor.kind !== 'person') return null;
     if (!isAssistantRole(editor.role)) return null;
     const own = await this.effectiveFor(editor.userId, editor.role);
-    return own.enabled ? [...this.offeredNames(editor.role, own)].sort() : [];
+    return {
+      enabled: own.enabled,
+      names: own.enabled ? [...this.offeredNames(editor.role, own)].sort() : [],
+    };
+  }
+
+  /**
+   * The state an account would end in, against its editor's ceiling
+   * (RANCH-79): the switch first, then the names. A state with the
+   * assistant off is within any ceiling.
+   */
+  private assertWithin(
+    limit: { enabled: boolean; names: string[] },
+    role: UserRoleTypes,
+    state: {
+      enabled: boolean;
+      level: AssistantLevelOrCustom;
+      custom: IAssistantCustom | null;
+    },
+  ): void {
+    if (!state.enabled) return;
+    const own = new Set(limit.names);
+    const above = [...this.offeredNames(role, state)]
+      .filter((name) => !own.has(name))
+      .sort();
+    if (!limit.enabled || above.length) {
+      throw new AssistantAccessError(
+        AssistantAccessErrorCodes.AboveYourOwn,
+        ASSISTANT_ACCESS_REFUSALS.aboveYourOwn,
+        above.length ? above : undefined,
+      );
+    }
+  }
+
+  /**
+   * A role's own pick has nobody behind it (`grantFor` answers no granter),
+   * so the agent abilities ticked in it work on every agent the account
+   * reaches. An Admin's reset must not land an account there when it reaches
+   * an agent the Admin does not (RANCH-79): the names would be within the
+   * Admin's ceiling and the agents outside it. A pick an Admin saves needs
+   * no such check, it is bounded by the Admin's reach when used (RANCH-8).
+   *
+   * Asked only when the role's setting opens such an ability at all. While
+   * the lists were never handed over nobody can tell, and that is a refusal.
+   */
+  private async assertBounded(
+    editor: IAssistantEditor,
+    target: { id: string; role: AssistantRole },
+    ofRole: IEffective,
+  ): Promise<void> {
+    if (!ofRole.enabled || ofRole.level !== 'custom') return;
+    const creatorOnly = new Set(
+      this.ownAgentsOnly(target.role, ofRole).map((a) => a.name),
+    );
+    const offered = this.offeredNames(target.role, ofRole);
+    const onAnyAgent = this.ceilingOf(target.role).some(
+      (a) =>
+        a.audience === 'manage-agent' &&
+        offered.has(a.name) &&
+        !creatorOnly.has(a.name),
+    );
+    if (!onAnyAgent) return;
+    if (this.lists && !(await this.lists.reachesBeyond(editor, target.id))) {
+      return;
+    }
+    throw new AssistantAccessError(
+      AssistantAccessErrorCodes.AboveYourOwn,
+      ASSISTANT_ACCESS_REFUSALS.beyondYourAgents,
+    );
   }
 
   private async requireTarget(

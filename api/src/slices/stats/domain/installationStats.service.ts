@@ -136,7 +136,13 @@ export class InstallationStatsService {
       // case, the open share is not counted and the answer says so.
       this.insight.isEnabled(),
     ]);
-    const scope = reach.where();
+    // Usage and incidents outlive their agent and still name it. For an
+    // account that has lists on record they are read for the agents that
+    // exist and for no other (RANCH-79, `AgentAccessService.reachOverRecords`):
+    // the denial that hid a deleted agent went with it. The agents are
+    // already read here, so the narrowing costs no query.
+    const kept = reach.overRecords(everyAgent.map((agent) => agent.id));
+    const scope = kept.where();
     // The agents the caller reaches, as the agents list shows them.
     const reached = new Map<string, Named>(
       reach.filter(everyAgent, (agent) => agent.id).map((a) => [a.id, a]),
@@ -146,7 +152,7 @@ export class InstallationStatsService {
     // history cannot disagree about whose a conversation is. Their spend
     // and their limit refusals are read over the same agents (CLEAN-268):
     // it is the cut `AgentReach.forRecords` makes for the usage overview.
-    const talk = reach.without(ownerOnly);
+    const talk = kept.without(ownerOnly);
     const talkScope = talk.where();
     const supervised = new Map<string, Named>(
       [...reached].filter(([id]) => talk.has(id)),
@@ -166,7 +172,7 @@ export class InstallationStatsService {
         // Both periods in one read, and every agent's rows: the reach is
         // applied to them below exactly as the admin overview applies it,
         // which is what lets a deleted agent's spend through for a caller
-        // with no allowed list and for nobody else.
+        // who has no lists on record and for nobody else.
         this.usage.findRange(range.previousFrom, endOfToday),
         this.limits.loadDays([...supervised.keys()], range.from, endOfToday),
         this.events.incidentsInRange({

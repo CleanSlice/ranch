@@ -1,4 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
+import { normaliseWorkspacePath } from './secretStorePaths';
 
 /**
  * Path rules every import shares (CLEAN-112 archives, CLEAN-192 selected
@@ -15,6 +16,36 @@ export const RUNTIME_OWNED_PREFIXES = ['sessions/', 'data/sessions/'];
 
 export function isRuntimeOwned(path: string): boolean {
   return RUNTIME_OWNED_PREFIXES.some((p) => path.startsWith(p));
+}
+
+/**
+ * Whether `path` is a conversation transcript or the folder of them,
+ * however it is spelled (RANCH-79). The same folders as above, compared the
+ * way the secret stores are: `isRuntimeOwned` is asked about paths an
+ * archive was already normalised to, this one about a path a caller typed.
+ *
+ * A transcript holds what other people said to the agent. It is closed to
+ * some callers and not to all, so the file tools ask here, where the caller
+ * is known; `WorkspaceFiles`, which refuses for everybody, does not.
+ */
+export function isTranscriptPath(path: string): boolean {
+  const p = normaliseWorkspacePath(path);
+  if (!p) return false;
+  return RUNTIME_OWNED_PREFIXES.some(
+    (folder) => p === folder.slice(0, -1) || p.startsWith(folder),
+  );
+}
+
+/**
+ * Whether a folder operation on `path` (a recursive delete) could reach a
+ * transcript: the path is one, is inside the folder of them, or holds that
+ * folder (`data`, the workspace root).
+ */
+export function mayHoldTranscripts(path: string): boolean {
+  const p = normaliseWorkspacePath(path);
+  if (!p) return true;
+  if (isTranscriptPath(p)) return true;
+  return RUNTIME_OWNED_PREFIXES.some((folder) => folder.startsWith(`${p}/`));
 }
 
 /**

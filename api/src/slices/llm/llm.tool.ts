@@ -203,13 +203,14 @@ export class LlmTool implements IConditionallyListedTool {
     // Rows of agents the caller does not reach are dropped before anything
     // is summed (CLEAN-231), as GET /llms/:id/usage does; so are the
     // assistant's, for anybody but the Owner (CLEAN-268).
+    // Nor a deleted agent's, for an account that has lists on record
+    // (RANCH-79).
     const reach = await this.access.reachableIds(callerParty(httpRequest));
-    const rows = reach
-      .forRecords()
-      .filter(
-        await this.usage.findRecentForCredential(id, USAGE_DAYS),
-        (row) => row.agentId,
-      );
+    const records = (await this.access.overRecords(reach)).forRecords();
+    const rows = records.filter(
+      await this.usage.findRecentForCredential(id, USAGE_DAYS),
+      (row) => row.agentId,
+    );
     const { last30days, totals, topModel, agentTotals } =
       rollUpAcrossAgents(rows);
     // The functions GET /llms/:id/usage uses, not a copy of them: this tool

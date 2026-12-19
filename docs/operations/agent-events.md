@@ -53,7 +53,9 @@ address: `http://ranch-api.platform.svc:3000/agent-events`.
 ## The key
 
 An API key with the single scope **`events:write`**, created in the admin
-console (**API keys → Create API key**) by an owner or an admin. It is shown
+console (**API keys → Create API key**) by the owner, or by an admin whose
+account reaches every agent (a key is not held to the agents of the account
+that issued it, so a limited admin asks the owner for one). It is shown
 once. It can post events and nothing else — every other route refuses it. Use
 one key per sender: the key's name is what Ranch shows as the sender, and
 revoking it stops that sender alone. Keep it in a cluster Secret; never in a

@@ -7,6 +7,11 @@ import {
   APPROVED_SETTINGS_TEXT,
   keptFromAssistant,
 } from '#agent/utils/agentAccess';
+import {
+  OWNER_ONLY_MARK,
+  OWNER_ONLY_SETTINGS_TEXT,
+  settingLockedFor,
+} from '#setting/utils/ownerOnlySettings';
 
 interface IFieldDef {
   group: string;
@@ -39,12 +44,20 @@ const props = defineProps<IProps>();
 const settingStore = useSettingStore();
 const authStore = useAuthStore();
 const rancherStore = useRancherStore();
+// Some settings are the Owner's to write (RANCH-79): where stored secrets and
+// files are sent. For anybody else such a field is shown with its value and
+// cannot be changed; the API refuses the write either way.
+function locked(f: IFieldDef): boolean {
+  return settingLockedFor(authStore.user?.role, f.group, f.name);
+}
+const anyLocked = computed(() => props.fields.some(locked));
 // An Admin's change to one of these settings reaches every agent but the
 // Ranch assistant, which keeps the value the Owner approved (CLEAN-271).
+// Said only where there is something left to change.
 const keptBack = computed(() =>
   keptFromAssistant(
     authStore.user?.role,
-    props.fields.map((field) => field.group),
+    props.fields.filter((field) => !locked(field)).map((field) => field.group),
   ),
 );
 // Keyed by the fields it shows, not by a constant: a page may now carry more
@@ -121,12 +134,15 @@ watch(
 // doing (likely AWS or a custom MinIO) and the banner becomes noise. Not
 // before the saved values are known: until then nothing is "fresh".
 const showLocalHint = computed(
-  () => loaded.value && !anyStored.value && props.fields.some((f) => f.default !== undefined),
+  () =>
+    loaded.value &&
+    !anyStored.value &&
+    props.fields.some((f) => f.default !== undefined && !locked(f)),
 );
 
 function resetToDefaults() {
   for (const f of props.fields) {
-    if (f.default !== undefined) {
+    if (f.default !== undefined && !locked(f)) {
       values[keyOf(f.group, f.name)] = f.default;
     }
   }
@@ -163,8 +179,11 @@ const changes = computed(() => {
     const current = settingStore.get(f.group, f.name)?.value;
     stored[keyOf(f.group, f.name)] = typeof current === 'string' ? current : undefined;
   }
+  // A locked field is never sent: its save would be refused.
   return formChanges(
-    props.fields.map((f) => ({ group: f.group, name: f.name, secret: isSecret(f) })),
+    props.fields
+      .filter((f) => !locked(f))
+      .map((f) => ({ group: f.group, name: f.name, secret: isSecret(f) })),
     stored,
     values,
   );
@@ -297,6 +316,7 @@ async function onSaveAndContinue() {
             <Checkbox
               :id="keyOf(field.group, field.name)"
               :model-value="values[keyOf(field.group, field.name)] !== 'false'"
+              :disabled="locked(field)"
               @update:model-value="
                 (v: boolean | 'indeterminate') =>
                   (values[keyOf(field.group, field.name)] =
@@ -306,13 +326,21 @@ async function onSaveAndContinue() {
             <Label :for="keyOf(field.group, field.name)">
               {{ field.label }}
             </Label>
+            <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
+              {{ OWNER_ONLY_MARK }}
+            </span>
           </div>
           <template v-else-if="isSecret(field)">
             <div class="flex items-center justify-between gap-2">
               <Label :for="keyOf(field.group, field.name)">
                 {{ field.label }}
               </Label>
-              <SecretState :set="settingStore.isSet(field.group, field.name)" />
+              <span class="flex items-center gap-2">
+                <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
+                  {{ OWNER_ONLY_MARK }}
+                </span>
+                <SecretState :set="settingStore.isSet(field.group, field.name)" />
+              </span>
             </div>
             <div class="flex items-center gap-2">
               <Input
@@ -320,17 +348,20 @@ async function onSaveAndContinue() {
                 v-model="values[keyOf(field.group, field.name)]"
                 type="password"
                 autocomplete="new-password"
+                :disabled="locked(field)"
                 :data-secret-field="`${field.group}.${field.name}`"
                 :placeholder="
                   settingStore.isSet(field.group, field.name)
-                    ? 'Set · replace'
+                    ? locked(field)
+                      ? 'Set'
+                      : 'Set · replace'
                     : field.default !== undefined
                       ? 'Not set'
                       : (field.placeholder ?? 'Not set')
                 "
               />
               <Button
-                v-if="settingStore.isSet(field.group, field.name)"
+                v-if="settingStore.isSet(field.group, field.name) && !locked(field)"
                 type="button"
                 variant="outline"
                 size="sm"
@@ -343,12 +374,18 @@ async function onSaveAndContinue() {
             </div>
           </template>
           <template v-else>
-            <Label :for="keyOf(field.group, field.name)">
-              {{ field.label }}
-            </Label>
+            <div class="flex items-center justify-between gap-2">
+              <Label :for="keyOf(field.group, field.name)">
+                {{ field.label }}
+              </Label>
+              <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
+                {{ OWNER_ONLY_MARK }}
+              </span>
+            </div>
             <Input
               :id="keyOf(field.group, field.name)"
               v-model="values[keyOf(field.group, field.name)]"
+              :disabled="locked(field)"
               :type="field.type ?? 'text'"
               :placeholder="field.default !== undefined ? 'Not set' : field.placeholder"
               :autocomplete="field.type === 'password' ? 'off' : undefined"
@@ -364,6 +401,9 @@ async function onSaveAndContinue() {
       </CardContent>
     </Card>
 
+    <AccessNote v-if="anyLocked" data-settings-owner-only>
+      {{ OWNER_ONLY_SETTINGS_TEXT }}
+    </AccessNote>
     <AccessNote v-if="keptBack" data-settings-kept-back>
       {{ APPROVED_SETTINGS_TEXT }}
     </AccessNote>

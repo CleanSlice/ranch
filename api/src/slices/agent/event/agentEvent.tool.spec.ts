@@ -14,7 +14,14 @@ import type {
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { audienceAllows } from '#/mcp/tooling';
 import { toolAudienceOf } from '#/mcp/decorators';
-import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import {
+  ADMIN,
+  ADMIN2,
+  OWNER,
+  accessHarness,
+  openAccess,
+} from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import type { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 
 /**
  * These tools are the Events page and the Notifications settings from the
@@ -98,7 +105,7 @@ const view = (configured = true) => ({
   webhookUrl: configured ? ADDRESS : undefined,
 });
 
-function harness(configured = true) {
+function harness(configured = true, access: AgentAccessService = openAccess()) {
   const service = {
     listEvents: jest.fn(async () => ({ items: [event()], nextCursor: null })),
     listIncidents: jest.fn(async () => ({
@@ -121,7 +128,7 @@ function harness(configured = true) {
     service as unknown as AgentEventService,
     destinations as unknown as NotificationDestinationService,
     agents as unknown as IAgentGateway,
-    openAccess(),
+    access,
   );
   return { tool, service, destinations, agents };
 }
@@ -540,4 +547,67 @@ describe('AgentEventTool — the bot destination', () => {
     expect(service.listIncidents).toHaveBeenCalled();
     expect(incidents[0].number).toBe(12);
   });
+});
+
+/**
+ * RANCH-79. An incident and an event keep their agent's name and lose its
+ * id when the agent is deleted. With no scope both lists show them, and no
+ * scope is what an account is left with once the agent it had denied took
+ * the denial with it. An account that has lists on record asks for the
+ * agents that exist, which a record without an agent is never among.
+ */
+describe('AgentEventTool — an agent that was closed to an account and has been deleted', () => {
+  const answering = (who: { id: string; role: UserRoleTypes }) =>
+    asPerson(request([UserRoleTypes.Owner]), who.role, who.id);
+  const world = () => {
+    const { service: access, gateway: lists } = accessHarness(['a1', 'gone']);
+    lists.seed(ADMIN.id, false, [{ agentId: 'gone', list: 'denied' }]);
+    // The cascade: the denial goes with the agent, the account's row stays.
+    lists.deleteAgent('gone');
+    return harness(true, access);
+  };
+  const scopes = (service: ReturnType<typeof harness>['service']) => ({
+    incidents: (
+      service.listIncidents.mock.calls as unknown as [
+        { agentScope?: unknown },
+      ][]
+    )[0][0].agentScope,
+    events: (
+      service.listEvents.mock.calls as unknown as [{ agentScope?: unknown }][]
+    )[0][0].agentScope,
+  });
+
+  it('both lists are asked for the agents that exist, and the answer does not call that a limit', async () => {
+    const { tool, service } = world();
+    const incidents = jsonOf(
+      await tool.listAgentIncidents({}, null, answering(ADMIN)),
+    );
+    const events = jsonOf(
+      await tool.listAgentEvents({}, null, answering(ADMIN)),
+    );
+
+    expect(scopes(service)).toEqual({
+      incidents: { in: ['a1'] },
+      events: { in: ['a1'] },
+    });
+    // The account's lists hide no agent that exists.
+    expect(incidents).not.toHaveProperty('scope');
+    expect(events).not.toHaveProperty('scope');
+  });
+
+  it.each([
+    ['the Owner', OWNER],
+    ['an Admin nobody ever edited', ADMIN2],
+  ])(
+    '%s is asked with no scope: a deleted agent’s incident is theirs to see',
+    async (_label, who) => {
+      const { tool, service } = world();
+      await tool.listAgentIncidents({}, null, answering(who));
+      await tool.listAgentEvents({}, null, answering(who));
+      expect(scopes(service)).toEqual({
+        incidents: undefined,
+        events: undefined,
+      });
+    },
+  );
 });

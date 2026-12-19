@@ -79,13 +79,15 @@ export class UsageTool implements IConditionallyListedTool {
     requireOperator(httpRequest);
     // Only the agents the caller reaches, totals included (CLEAN-231), and
     // never the assistant's spend for anybody but the Owner (CLEAN-268).
+    // Nor a deleted agent's, for an account that has lists on record
+    // (RANCH-79). `reach` stays what it was: it says whether the lists
+    // narrowed the answer.
     const reach = await this.access.reachableIds(callerParty(httpRequest));
-    const rows = reach
-      .forRecords()
-      .filter(
-        await this.usage.findRecentAll(OVERVIEW_DAYS),
-        (row) => row.agentId,
-      );
+    const records = (await this.access.overRecords(reach)).forRecords();
+    const rows = records.filter(
+      await this.usage.findRecentAll(OVERVIEW_DAYS),
+      (row) => row.agentId,
+    );
     const { last30days, totals, topModel, agentTotals } =
       rollUpAcrossAgents(rows);
     const byAgent = await resolveAgentNames(agentTotals, (id) =>

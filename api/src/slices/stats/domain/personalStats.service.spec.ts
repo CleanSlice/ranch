@@ -1,6 +1,7 @@
 import {
   OWNER,
   USER,
+  USER2,
   accessHarness,
   person,
 } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
@@ -1963,5 +1964,74 @@ describe('PersonalStatsService: which model answered', () => {
     expect(
       stats.models.items.reduce((sum, item) => sum + item.messages, 0),
     ).toBe(stats.board.messages.value);
+  });
+});
+
+/**
+ * RANCH-79. A hand-over keeps the peer's id and name after the peer is
+ * deleted. The denial that kept the name from this person went with the
+ * agent, so a person who has lists on record is told the name of a peer
+ * that exists and that they reach, and of no other.
+ */
+describe('PersonalStatsService: a peer that was closed to the person and has been deleted', () => {
+  const handover = (
+    clientId: string,
+    peerAgentId: string,
+    peerName: string,
+    at: string,
+  ) => ({
+    clientId,
+    agentId: 'a1',
+    peerAgentId,
+    peerName,
+    status: 'answered' as const,
+    at,
+  });
+  const statsOf = async (who: { id: string; role: UserRoleTypes }) => {
+    const { service: access, gateway: lists } = accessHarness([
+      'a1',
+      'a2',
+      'a3',
+    ]);
+    lists.seed(USER.id, false, [{ agentId: 'a3', list: 'denied' }]);
+    // The cascade: the denial goes with Cipher, the account's row stays.
+    lists.deleteAgent('a3');
+    const { service } = statsHarness(
+      {
+        agents: [ATLAS, BEACON],
+        hours: [hour('c1', 'a1', '2026-11-25T09:00:00Z', 1, 1, who.id)],
+        handovers: [
+          handover(who.id, 'a3', 'Cipher', '2026-11-25T09:01:00Z'),
+          handover(who.id, 'a3', 'Cipher', '2026-11-25T09:02:00Z'),
+          handover(who.id, 'a2', 'Beacon', '2026-11-25T09:03:00Z'),
+        ],
+      },
+      access,
+    );
+    return service.forPerson(
+      { userId: who.id, clientId: who.id, caller: person(who) },
+      { period: 7 },
+      NOW,
+    );
+  };
+
+  it('is "A colleague" for that person, and what it was asked is still counted', async () => {
+    const stats = await statsOf(USER);
+    expect(stats.help.handovers).toEqual({
+      total: 3,
+      answered: 3,
+      topPeer: { name: 'A colleague', count: 2 },
+    });
+    expect(JSON.stringify(stats)).not.toContain('Cipher');
+  });
+
+  it('keeps its name for a person nobody ever edited, and for the Owner', async () => {
+    for (const who of [USER2, OWNER]) {
+      const stats = await statsOf(who);
+      expect(stats.help.handovers.topPeer).toEqual({
+        name: 'Cipher',
+        count: 2,
+      });
+    }
   });
 });

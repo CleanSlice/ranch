@@ -119,8 +119,10 @@ describe('PeerAccessService.viewerOf', () => {
     manages?: boolean;
     user?: { id: string; role: UserRoleTypes; status: string } | null;
   }) {
+    // A viewer's reach is asked over records (RANCH-79): a task handed to
+    // a peer that was deleted still names it.
     const access = {
-      reachableIds: jest.fn(async () => opts.reach ?? AgentReach.ALL),
+      reachOverRecords: jest.fn(async () => opts.reach ?? AgentReach.ALL),
     };
     const permission = {
       manageable: jest.fn(async () =>
@@ -181,7 +183,7 @@ describe('PeerAccessService.viewerOf', () => {
     expect(who.managesAgent).toBe(false);
     expect(who.isOwner).toBe(false);
     expect(permission.manageable).not.toHaveBeenCalled();
-    expect(access.reachableIds).toHaveBeenCalledWith({
+    expect(access.reachOverRecords).toHaveBeenCalledWith({
       kind: 'person',
       userId: 'user-9',
       role: UserRoleTypes.User,
@@ -217,7 +219,7 @@ describe('PeerAccessService.viewerOf', () => {
     ]) {
       expect(await service.viewerOf(party, 'agent-a')).toBe(NOBODY);
     }
-    expect(access.reachableIds).not.toHaveBeenCalled();
+    expect(access.reachOverRecords).not.toHaveBeenCalled();
     expect(users.findById).not.toHaveBeenCalled();
   });
 });

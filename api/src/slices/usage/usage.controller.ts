@@ -259,14 +259,13 @@ export class UsageController {
   ): Promise<ICredentialUsageResponse> {
     // Rows of agents the caller does not reach are dropped before anything
     // is summed, so no total carries them either (CLEAN-231). Nor the
-    // assistant's, for anybody but the Owner (CLEAN-268).
-    const reach = await this.access.reachableIds(accessCallerOf(req));
-    const rows = reach
-      .forRecords()
-      .filter(
-        await this.gateway.findRecentForCredential(credentialId, 30),
-        (row) => row.agentId,
-      );
+    // assistant's, for anybody but the Owner (CLEAN-268). Nor a deleted
+    // agent's, for an account that has lists on record (RANCH-79).
+    const records = await this.access.recordsReach(accessCallerOf(req));
+    const rows = records.filter(
+      await this.gateway.findRecentForCredential(credentialId, 30),
+      (row) => row.agentId,
+    );
     const { last30days, totals, topModel, agentTotals } =
       rollUpAcrossAgents(rows);
     const byAgent = await resolveAgentNames(agentTotals, (id) =>
@@ -287,11 +286,14 @@ export class UsageController {
     // per agent per page view.
     //
     // The assistant's spend stays in the installation's totals for the
-    // Owner alone (CLEAN-268).
-    const reach = await this.access.reachableIds(accessCallerOf(req));
-    const rows = reach
-      .forRecords()
-      .filter(await this.gateway.findRecentAll(30), (row) => row.agentId);
+    // Owner alone (CLEAN-268). A deleted agent's stays for every account
+    // but one that has lists on record (RANCH-79): the denial that hid the
+    // agent went with it.
+    const records = await this.access.recordsReach(accessCallerOf(req));
+    const rows = records.filter(
+      await this.gateway.findRecentAll(30),
+      (row) => row.agentId,
+    );
     const { last30days, totals, topModel, agentTotals } =
       rollUpAcrossAgents(rows);
     const byAgent = await resolveAgentNames(agentTotals, (id) =>

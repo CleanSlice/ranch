@@ -9,6 +9,9 @@ import { ILlmGateway } from '#/llm/domain';
 import { UserRoleTypes } from '#/user/user/domain';
 import type { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import {
+  ADMIN,
+  ADMIN2,
+  OWNER,
   accessHarness,
   openAccess,
 } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
@@ -392,5 +395,54 @@ describe('UsageController.findOverview', () => {
     const whole = await controller.findOverview(owner);
     expect(whole.byAgent.map((a) => a.agentId).sort()).toEqual(['a1', 'a2']);
     expect(whole.totals.callCount).toBe(9);
+  });
+});
+
+/**
+ * RANCH-79: the route and the tool share the rule. An account that has
+ * lists on record is shown the spend of agents that exist and of no other.
+ */
+describe('UsageController: an agent that was closed to an account and has been deleted', () => {
+  const rows = [
+    row({
+      agentId: 'a1',
+      model: HAIKU,
+      date: DAY_1,
+      inputTokens: 1000,
+      outputTokens: 100,
+      callCount: 2,
+    }),
+    row({
+      agentId: 'gone',
+      agentName: 'Dodo',
+      model: HAIKU,
+      date: DAY_1,
+      inputTokens: 90000,
+      outputTokens: 9000,
+      callCount: 7,
+    }),
+  ];
+  const as = (who: { id: string; role: UserRoleTypes }) =>
+    ({ user: { sub: who.id, email: '', roles: [who.role] } }) as never;
+
+  it('GET /usage/overview leaves it out of every figure for that account, and keeps it for the Owner', async () => {
+    const { service, gateway } = accessHarness(['a1', 'gone']);
+    gateway.seed(ADMIN.id, false, [{ agentId: 'gone', list: 'denied' }]);
+    gateway.deleteAgent('gone');
+    const { controller } = makeController(rows, { a1: 'One' }, service);
+
+    const res = await controller.findOverview(as(ADMIN));
+    expect(res.byAgent.map((a) => a.agentId)).toEqual(['a1']);
+    expect(res.totals.callCount).toBe(2);
+    expect(JSON.stringify(res)).not.toContain('Dodo');
+
+    for (const who of [OWNER, ADMIN2]) {
+      const whole = await controller.findOverview(as(who));
+      expect(whole.byAgent.map((a) => a.agentName).sort()).toEqual([
+        'Dodo',
+        'One',
+      ]);
+      expect(whole.totals.callCount).toBe(9);
+    }
   });
 });

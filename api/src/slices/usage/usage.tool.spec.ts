@@ -9,8 +9,15 @@ import type { IUsageData } from './domain/usage.types';
 import type { IUsageGateway } from './domain';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
-import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
+import {
+  ADMIN,
+  ADMIN2,
+  OWNER,
+  accessHarness,
+  openAccess,
+} from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import type { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 
 /**
  * The tool must say the same dollars the console's Usage page says: same
@@ -48,7 +55,11 @@ const request = (roles: UserRoleTypes[]): Request =>
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
 
-function harness(rows: IUsageData[], agentNames: Record<string, string> = {}) {
+function harness(
+  rows: IUsageData[],
+  agentNames: Record<string, string> = {},
+  access: AgentAccessService = openAccess(),
+) {
   const findRecentAll = jest.fn().mockResolvedValue(rows);
   const findById = jest.fn((id: string) => {
     const name = agentNames[id];
@@ -58,7 +69,7 @@ function harness(rows: IUsageData[], agentNames: Record<string, string> = {}) {
   const tool = new UsageTool(
     { findRecentAll } as unknown as IUsageGateway,
     { findById } as unknown as IAgentGateway,
-    openAccess(),
+    access,
   );
   return { tool, findRecentAll, findById };
 }
@@ -277,5 +288,72 @@ describe('UsageTool', () => {
       });
       expect(findById).not.toHaveBeenCalled();
     });
+  });
+});
+
+/**
+ * RANCH-79. A usage row outlives its agent and keeps its name. The denial
+ * that hid the agent does not, so an account that has lists on record is
+ * shown the spend of agents that exist and of no other.
+ */
+describe('UsageTool: an agent that was closed to an account and has been deleted', () => {
+  const rows = [
+    row({
+      agentId: 'A',
+      model: HAIKU,
+      date: DAY_1,
+      inputTokens: 1000,
+      outputTokens: 500,
+      callCount: 3,
+    }),
+    row({
+      agentId: 'gone',
+      agentName: 'Dodo',
+      model: SONNET,
+      date: DAY_1,
+      inputTokens: 2000,
+      outputTokens: 1000,
+      callCount: 2,
+    }),
+  ];
+  const answering = (who: { id: string; role: UserRoleTypes }) =>
+    asPerson(request([UserRoleTypes.Owner]), who.role, who.id);
+  const world = () => {
+    const { service, gateway } = accessHarness(['A', 'gone']);
+    gateway.seed(ADMIN.id, false, [{ agentId: 'gone', list: 'denied' }]);
+    // The cascade: the denial goes with the agent, the account's row stays.
+    gateway.deleteAgent('gone');
+    return harness(rows, { A: 'Support Bot' }, service).tool;
+  };
+  type Overview = {
+    totals: { callCount: number; inputTokens: number };
+    byAgent: { agentId: string; agentName: string }[];
+  };
+
+  it('is in no figure of the overview for that account, and not named', async () => {
+    const result = await world().getUsageOverview(
+      {},
+      undefined,
+      answering(ADMIN),
+    );
+    const body = JSON.parse(text(result)) as Overview;
+    expect(body.byAgent.map((a) => a.agentId)).toEqual(['A']);
+    expect(body.totals).toMatchObject({ callCount: 3, inputTokens: 1000 });
+    expect(text(result)).not.toContain('Dodo');
+    expect(text(result)).not.toContain('gone');
+  });
+
+  it('is shown by its stored name to the Owner and to an Admin nobody ever edited', async () => {
+    const tool = world();
+    for (const who of [OWNER, ADMIN2]) {
+      const body = JSON.parse(
+        text(await tool.getUsageOverview({}, undefined, answering(who))),
+      ) as Overview;
+      expect(body.byAgent.map((a) => a.agentName).sort()).toEqual([
+        'Dodo',
+        'Support Bot',
+      ]);
+      expect(body.totals.callCount).toBe(5);
+    }
   });
 });

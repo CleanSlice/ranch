@@ -341,7 +341,16 @@ export class PersonalStatsService {
         handovers: {
           total: handovers.total,
           answered: handovers.answered,
-          topPeer: topPeerOf(handovers, reach),
+          // A hand-over keeps the peer's id and name after the peer is
+          // deleted, and the denial that kept the name from this person
+          // went with the agent. So the name is decided by the reach over
+          // records (RANCH-79): a person who has lists on record is told
+          // the name of a peer that exists and that they reach. Everything
+          // else here is the person's own and goes with its agent.
+          topPeer: topPeerOf(
+            handovers,
+            reach.overRecords(everyAgent.map((agent) => agent.id)),
+          ),
         },
         ratings,
       },

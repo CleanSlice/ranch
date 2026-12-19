@@ -68,13 +68,17 @@ export function peerAccessOver(agents: unknown, world: IPeerWorld = {}) {
           })),
         } as never);
 
+  const reachableIds = (caller: IAccessCaller) => {
+    const subject = accessSubject(caller);
+    return Promise.resolve(
+      subject ? reachOf(subject.userId, subject.role) : AgentReach.ALL,
+    );
+  };
   const lists = {
-    reachableIds: (caller: IAccessCaller) => {
-      const subject = accessSubject(caller);
-      return Promise.resolve(
-        subject ? reachOf(subject.userId, subject.role) : AgentReach.ALL,
-      );
-    },
+    reachableIds,
+    // Nobody here has lists on record, so the reach over records (RANCH-79)
+    // is the reach itself.
+    reachOverRecords: reachableIds,
   };
   const agentReach: IAgentReach = {
     reaches: (person, agentId) =>

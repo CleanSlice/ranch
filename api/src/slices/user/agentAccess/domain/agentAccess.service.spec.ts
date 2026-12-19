@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { NotFoundException } from '@nestjs/common';
 import { UserRoleTypes } from '#/user/user/domain/user.types';
 import {
@@ -558,7 +560,10 @@ describe('AgentAccessService: an account that no longer exists', () => {
     expect(await reach(USER.id, 'B')).toEqual({ id: USER.id, role: USER.role });
     // The role comes back as the database has it: it decides whose file a
     // browser import lands in (CLEAN-243).
-    expect(await reach(OWNER.id, 'A')).toEqual({ id: OWNER.id, role: OWNER.role });
+    expect(await reach(OWNER.id, 'A')).toEqual({
+      id: OWNER.id,
+      role: OWNER.role,
+    });
   });
 });
 
@@ -761,5 +766,138 @@ describe('AgentReach.without', () => {
     }).without(['R']);
     expect(none.has('A')).toBe(false);
     expect(none.where()).toEqual({ in: [] });
+  });
+});
+
+/**
+ * RANCH-79. Some records outlive their agent and still name it: what it
+ * spent, its incidents, a task handed to it. The denial that hid the agent
+ * does not outlive it (the entry goes with the agent), so the reach to USE
+ * agents says nothing about a removed one. Over such records an account
+ * that has lists on record reaches only agents that still exist; an account
+ * nobody ever edited, the Owner and a trusted party keep them.
+ */
+describe('AgentAccessService: records that outlive their agent (RANCH-79)', () => {
+  it('an account whose denied agent was deleted reaches no removed agent, and every agent as before', async () => {
+    const { service, gateway } = accessHarness();
+    gateway.seed(ADMIN.id, false, [{ agentId: 'C', list: 'denied' }]);
+    // The cascade: the entry goes with the agent, the account's row stays.
+    gateway.deleteAgent('C');
+
+    const kept = await service.reachOverRecords(person(ADMIN));
+    expect(kept.has('A')).toBe(true);
+    expect(kept.has('B')).toBe(true);
+    expect(kept.has('C')).toBe(false);
+    expect(kept.has('never-was')).toBe(false);
+    // A record whose agent id went to null with the agent is not theirs.
+    expect(kept.where()).toEqual({ in: ['A', 'B'] });
+
+    // To use agents the account reaches what it did: every agent, and the
+    // next one created.
+    const live = await service.reachableIds(person(ADMIN));
+    expect(live.unrestricted).toBe(true);
+    expect(live.has('created-tomorrow')).toBe(true);
+  });
+
+  it('a row with nothing on it counts: nobody can tell which denial an agent took with it', async () => {
+    const { service, gateway } = accessHarness();
+    gateway.seed(USER.id, false, []);
+    const kept = await service.reachOverRecords(person(USER));
+    expect(kept.has('A')).toBe(true);
+    expect(kept.has('gone')).toBe(false);
+  });
+
+  it('an allowed list is what it was: the agents on it that exist', async () => {
+    const { service, gateway } = accessHarness();
+    gateway.seed(ADMIN.id, true, [
+      { agentId: 'A', list: 'allowed' },
+      { agentId: 'B', list: 'allowed' },
+    ]);
+    gateway.deleteAgent('B');
+    const kept = await service.reachOverRecords(person(ADMIN));
+    expect(kept.where()).toEqual({ in: ['A'] });
+  });
+
+  it('an account nobody ever edited, the Owner and a trusted party keep the records of removed agents', async () => {
+    const { service, gateway } = accessHarness();
+    gateway.seed(OWNER.id, false, [{ agentId: 'C', list: 'denied' }]);
+    for (const caller of [
+      person(USER2),
+      person(OWNER),
+      { kind: 'trusted' as const },
+    ]) {
+      const kept = await service.reachOverRecords(caller);
+      expect(kept.has('gone')).toBe(true);
+      expect(kept.where()).toBeUndefined();
+    }
+  });
+
+  it('recordsReach is the same reach without the assistant, as forRecords is', async () => {
+    const { service, gateway } = accessHarness(['A', 'B', 'R']);
+    service.attachAssistant({
+      assistantId: () => Promise.resolve('R'),
+      forPerson: () => Promise.resolve({ id: 'R', enabled: true }),
+    });
+    gateway.seed(ADMIN.id, false, []);
+
+    const over = await service.reachOverRecords(person(ADMIN));
+    expect(over.has('R')).toBe(true);
+    expect(over.has('gone')).toBe(false);
+
+    const records = await service.recordsReach(person(ADMIN));
+    expect(records.has('A')).toBe(true);
+    expect(records.has('R')).toBe(false);
+    expect(records.has('gone')).toBe(false);
+
+    // Nobody edited this account: the assistant is cut, removed agents stay.
+    const untouched = await service.recordsReach(person(USER2));
+    expect(untouched.has('R')).toBe(false);
+    expect(untouched.has('gone')).toBe(true);
+  });
+
+  it('the flag survives a cut: taking agents out does not forget that the account has lists', () => {
+    const onRecord = new AgentReach({
+      limited: false,
+      entries: [],
+      updatedAt: new Date('2026-12-01T10:00:00.000Z'),
+    });
+    expect(onRecord.onRecord).toBe(true);
+    expect(onRecord.without(['R']).onRecord).toBe(true);
+    expect(onRecord.existingOnly(['A']).onRecord).toBe(true);
+
+    expect(AgentReach.ALL.onRecord).toBe(false);
+    expect(AgentReach.ALL.without(['R']).onRecord).toBe(false);
+    expect(
+      new AgentReach({ limited: false, entries: [], updatedAt: null }).onRecord,
+    ).toBe(false);
+  });
+
+  it('existingOnly keeps what the reach held among the agents that exist, and nothing else', () => {
+    const reach = new AgentReach(
+      { limited: false, entries: [{ agentId: 'B', list: 'denied' }] },
+      { id: 'R', enabled: true },
+    ).existingOnly(['A', 'B', 'R']);
+    expect(reach.has('A')).toBe(true);
+    expect(reach.has('B')).toBe(false);
+    expect(reach.has('R')).toBe(true);
+    expect(reach.has('gone')).toBe(false);
+    expect(reach.has(null)).toBe(false);
+    expect(reach.where()).toEqual({ in: ['A', 'R'] });
+  });
+
+  // What the rule stands on, and a fake gateway cannot show: deleting an
+  // agent removes the entries that name it and leaves the account's row.
+  it('the schema: an entry goes with its agent, the account’s row has no agent to go with', () => {
+    const schema = readFileSync(
+      join(__dirname, '..', 'agentAccess.prisma'),
+      'utf8',
+    );
+    const model = (name: string) =>
+      new RegExp(`model ${name} \\{([^}]*)\\}`).exec(schema)?.[1] ?? '';
+    expect(model('UserAgentAccessEntry')).toMatch(
+      /agent\s+Agent\s+@relation\(fields: \[agentId\], references: \[id\], onDelete: Cascade\)/,
+    );
+    expect(model('UserAgentAccess')).not.toBe('');
+    expect(model('UserAgentAccess')).not.toContain('@relation');
   });
 });

@@ -1233,12 +1233,71 @@ describe('InstallationStatsService: an agent that no longer exists', () => {
     expect(stats.reach.agents).toBe(3);
   });
 
-  it('is still there for a caller who is not limited and has another agent denied', async () => {
+  // RANCH-79. This case used to read "is still there for a caller who is
+  // not limited and has another agent denied", and expected Dodo's spend in
+  // the totals. That pinned the defect: a denied entry is deleted with its
+  // agent, so an account that had Dodo itself denied looked exactly like
+  // this one from the day Dodo was deleted, and was shown its name and
+  // spend. Nothing stored tells the two apart, so an account that has
+  // lists on record is shown the records of agents that exist and of no
+  // other. An account nobody ever edited, and the Owner, are shown removed
+  // agents as before (the cases around this one).
+  it('is absent, and in no total, for a caller who is not limited and has another agent denied', async () => {
     const { access, excluding } = callers();
     const stats = await view({ usage: USAGE }, 7, excluding, access);
 
-    expect(stats.agents.map((a) => a.agentId)).toEqual(['gone', 'a1']);
-    expect(stats.board.calls.value).toBe(40);
+    expect(stats.agents.map((a) => a.agentId)).toEqual(['a1']);
+    expect(stats.board.calls.value).toBe(10);
+    expect(JSON.stringify(stats)).not.toContain('Dodo');
+  });
+
+  it('closed to an account and then deleted, it is in nothing that account is shown (RANCH-79)', async () => {
+    const { service: access, gateway: lists } = accessHarness([
+      'a1',
+      'a2',
+      'a3',
+      'gone',
+    ]);
+    lists.seed(ADMIN2.id, false, [{ agentId: 'gone', list: 'denied' }]);
+    // The cascade: the denial goes with the agent, the account's row stays
+    // with no entry on it.
+    lists.deleteAgent('gone');
+    const world = {
+      usage: USAGE,
+      incidents: [
+        incident(1, 'a1', '2026-11-22T08:00:00Z', '2026-11-22T08:30:00Z'),
+        // An incident keeps the name and loses the agent id with the agent.
+        incident(
+          2,
+          null,
+          '2026-11-24T08:00:00Z',
+          '2026-11-24T09:00:00Z',
+          'Dodo',
+        ),
+      ],
+    };
+
+    const stats = await view(world, 7, person(ADMIN2), access);
+    expect(stats.agents.map((a) => a.agentId)).toEqual(['a1']);
+    expect(stats.board.calls.value).toBe(10);
+    expect(stats.board.tokens.input).toBe(1_000_000);
+    expect(
+      stats.daily
+        .flatMap((day) => day.byModel)
+        .reduce((sum, model) => sum + model.tokens, 0),
+    ).toBe(1_100_000);
+    expect(stats.health.incidents.map((i) => i.number)).toEqual([1]);
+    expect(stats.health.incidentsTotal).toBe(1);
+    expect(JSON.stringify(stats)).not.toContain('Dodo');
+    // What the account reaches to use is what it was: every agent.
+    expect(stats.reach).toMatchObject({ limited: false, agents: 3 });
+
+    // The Owner, and an Admin nobody ever edited, are shown both as before.
+    for (const caller of [person(OWNER), person(ADMIN)]) {
+      const whole = await view(world, 7, caller, access);
+      expect(whole.agents.map((a) => a.agentId)).toEqual(['gone', 'a1']);
+      expect(whole.health.incidents.map((i) => i.number)).toEqual([2, 1]);
+    }
   });
 
   // An allowed list names the agents a caller may see. A deleted agent is

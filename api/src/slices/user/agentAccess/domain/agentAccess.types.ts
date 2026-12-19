@@ -189,14 +189,30 @@ export class AgentReach {
    * and switching it off must hold whatever the lists say.
    */
   private readonly assistant: IAssistantSwitch | null;
+  /**
+   * True when the account has lists on record: its access was edited at
+   * some point, whatever the lists hold now (RANCH-79). An entry goes with
+   * its agent, the account's row does not, so this is all that is left to
+   * say "something may have been closed to this account" once the agent a
+   * denial named is deleted. Read by `existingOnly`'s callers and by
+   * nothing that decides whether an agent may be used.
+   */
+  readonly onRecord: boolean;
 
   constructor(
-    state: Pick<
-      IAgentAccessState,
-      'limited' | 'entries' | 'accountMissing'
-    > | null,
+    state:
+      | (Pick<IAgentAccessState, 'limited' | 'entries' | 'accountMissing'> & {
+          /** The row's `updatedAt`: null when nobody edited the account. */
+          updatedAt?: Date | null;
+          /** For a reach made from another reach, which has no row. */
+          onRecord?: boolean;
+        })
+      | null,
     assistant: IAssistantSwitch | null = null,
   ) {
+    this.onRecord =
+      state?.onRecord ??
+      (state?.updatedAt !== undefined && state?.updatedAt !== null);
     if (state?.accountMissing === true) {
       this.denied = new Set();
       this.allowed = new Set();
@@ -247,8 +263,47 @@ export class AgentReach {
           ...[...this.denied, ...agentIds].map(entry('denied')),
           ...[...(this.allowed ?? [])].map(entry('allowed')),
         ],
+        onRecord: this.onRecord,
       },
       assistant,
+    );
+  }
+
+  /**
+   * This reach as it applies to records that outlive their agent and still
+   * name it: what it spent, its incidents, a task handed to it (RANCH-79).
+   *
+   * The denial that hid a deleted agent went with the agent, so for an
+   * account that has lists on record nothing else can say the agent was
+   * closed to it. Such an account reads these records for the agents that
+   * exist (`liveAgentIds`) and that it reaches, and for no other: the
+   * result is a closed reach, so an id that names no agent is not in it and
+   * neither is a record whose agent id went to null with its agent
+   * (`where()` answers an `in` list, `has(null)` answers false).
+   *
+   * An account nobody ever edited, the Owner and a trusted party are handed
+   * this reach back as it is. `AgentAccessService.overRecords` is the same
+   * for a caller who has no list of the agents at hand.
+   */
+  overRecords(liveAgentIds: readonly string[]): AgentReach {
+    return this.onRecord ? this.existingOnly(liveAgentIds) : this;
+  }
+
+  /**
+   * This reach over the agents of `liveAgentIds`, whoever it is of. What
+   * `overRecords` does for an account that has lists on record.
+   */
+  existingOnly(liveAgentIds: readonly string[]): AgentReach {
+    const assistantId = this.assistant?.id;
+    return new AgentReach(
+      {
+        limited: true,
+        entries: liveAgentIds
+          .filter((id) => id !== assistantId && this.has(id))
+          .map((agentId): IAgentAccessEntry => ({ agentId, list: 'allowed' })),
+        onRecord: true,
+      },
+      this.assistant,
     );
   }
 

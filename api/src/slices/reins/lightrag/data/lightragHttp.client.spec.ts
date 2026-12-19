@@ -607,6 +607,111 @@ describe('LightragHttpClient.deleteDocuments: confirmed, or not and why', () => 
     ).toBe(false);
   });
 
+  it('does not read a missing status route as "the index holds nothing"', async () => {
+    // The index answers an unknown track id with 200 and an empty list. A
+    // 404 is a route that is not there.
+    const fetchImpl: FetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(new Response('Not Found', { status: 404 })),
+    );
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('404');
+  });
+
+  it('does not read a status answer without a document list as "nothing"', async () => {
+    const fetchImpl: FetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(json({ detail: 'something else' })),
+    );
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', [
+      'upload-1',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+  });
+
+  /** An index with the paged listing, `size` documents to a page. */
+  function pagedIndex(ids: string[], size: number): FetchMock {
+    return jest.fn((url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      if (path === '/documents/paginated') {
+        const { page } = JSON.parse(init?.body as string) as { page: number };
+        const start = (page - 1) * size;
+        return Promise.resolve(
+          json({
+            documents: ids.slice(start, start + size).map((id) => ({ id })),
+            pagination: { has_next: start + size < ids.length },
+          }),
+        );
+      }
+      if (path === '/documents/delete_document') {
+        return Promise.resolve(json({ status: 'busy', message: 'busy' }));
+      }
+      return Promise.resolve(json({}, 404));
+    });
+  }
+
+  it('finds a document on a later page of the listing', async () => {
+    const fetchImpl = pagedIndex(['doc-a', 'doc-b', 'doc-c', 'doc-held'], 2);
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', [
+      'doc-held',
+    ]);
+
+    // It is held, so the index is asked to delete it; this one says busy.
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('busy');
+    expect(
+      fetchImpl.mock.calls.filter(([url]) => url.includes('/paginated')),
+    ).toHaveLength(2);
+  });
+
+  it('confirms a document that is on no page of the listing', async () => {
+    const fetchImpl = pagedIndex(['doc-a', 'doc-b', 'doc-c'], 2);
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', [
+      'doc-gone',
+    ]);
+
+    expect(result.confirmed).toBe(true);
+    expect(
+      fetchImpl.mock.calls.some(([url]) => url.includes('delete_document')),
+    ).toBe(false);
+  });
+
+  it('does not take a listing page without its paging for the last one', async () => {
+    const fetchImpl: FetchMock = jest.fn((url: string, _init?: RequestInit) =>
+      Promise.resolve(
+        new URL(url).pathname === '/documents/paginated'
+          ? json({ documents: [] })
+          : json({}, 404),
+      ),
+    );
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', ['doc-a']);
+
+    expect(result.confirmed).toBe(false);
+  });
+
+  it('does not believe the capped listing of an older index about a missing document', async () => {
+    // No paged listing here, and the plain one stops at 1,000 records.
+    const thousand = Array.from({ length: 1000 }, (_, i) => ({
+      id: `doc-${i}`,
+    }));
+    const fetchImpl: FetchMock = jest.fn((url: string, init?: RequestInit) =>
+      Promise.resolve(
+        new URL(url).pathname === '/documents' && init?.method === 'GET'
+          ? json({ statuses: { processed: thousand } })
+          : json({}, 404),
+      ),
+    );
+    const result = await makeClient(fetchImpl).deleteDocuments('k1', [
+      'doc-beyond-the-cap',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('not proven gone');
+  });
+
   it('confirms a handle the index no longer knows, without asking it to delete: a second delete finishes the first', async () => {
     const index = fakeIndex({ tracks: {} });
     const result = await makeClient(index.fetchImpl).deleteDocuments('k1', [

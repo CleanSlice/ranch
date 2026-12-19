@@ -76,6 +76,15 @@ const DELETE_POLL_MS = 2_000;
  * few enough not to pile onto an index that is busy.
  */
 const DELETE_STATUS_CONCURRENCY = 8;
+/** The most the index returns in one page of its paged listing. */
+const LISTING_PAGE_SIZE = 200;
+/**
+ * Where reading the listing gives up: 100,000 documents in one pool. Past
+ * that the read-back says it did not finish, and the deletion is refused.
+ */
+const LISTING_MAX_PAGES = 500;
+/** Where the plain listing (`GET /documents`) stops, whatever the pool holds. */
+const PLAIN_LISTING_CAP = 1_000;
 
 /** How a pool is named in a reason a person reads. */
 const POOL_LABELS: Record<IndexPoolTypes, string> = {
@@ -617,6 +626,7 @@ export class LightragHttpClient extends ILightragClient {
                 READ_TIMEOUT_MS,
                 '/documents/track_status',
               ),
+              true,
             ),
           ),
       );
@@ -625,17 +635,93 @@ export class LightragHttpClient extends ILightragClient {
       }
     }
     if (documents.length > 0) {
-      const listed = new Set(
-        (
-          await this.fetchDocuments(
-            cfg,
-            this.timeLeft(deadline, READ_TIMEOUT_MS, '/documents'),
-          )
-        ).map((d) => d.id),
-      );
-      for (const id of documents) if (listed.has(id)) held.add(id);
+      for (const id of await this.heldAmong(cfg, documents, deadline)) {
+        held.add(id);
+      }
     }
     return [...held];
+  }
+
+  /**
+   * Which of these document ids the pool holds, read from its whole
+   * listing, page by page. "Not listed" is only an answer when every page
+   * was read: the plain listing (`GET /documents`) stops at 1,000 records
+   * and newer indexes no longer serve it, so it is asked only of an index
+   * that has no paged listing, and believed only when it is short of that
+   * cap. Anything else throws, and the deletion is not confirmed.
+   */
+  private async heldAmong(
+    cfg: ResolvedRequestConfig,
+    ids: string[],
+    deadline: number,
+  ): Promise<string[]> {
+    const wanted = new Set(ids);
+    const found = new Set<string>();
+    const path = '/documents/paginated';
+    for (let page = 1; page <= LISTING_MAX_PAGES; page += 1) {
+      const answer = await this.bounded(
+        path,
+        this.timeLeft(deadline, READ_TIMEOUT_MS, path),
+        async (signal) => {
+          const res = await this.fetchImpl(`${cfg.baseUrl}${path}`, {
+            method: 'POST',
+            headers: this.headers(cfg.apiKey, {
+              'content-type': 'application/json',
+            }),
+            body: JSON.stringify({
+              page,
+              page_size: LISTING_PAGE_SIZE,
+              sort_field: 'id',
+              sort_direction: 'asc',
+            }),
+            signal,
+          });
+          // An index from before the paged listing.
+          if (res.status === 404 || res.status === 405) return null;
+          await this.ensureOk(res, path);
+          return extractListingPage(await res.json(), path);
+        },
+      );
+      if (answer === null) {
+        if (page > 1) {
+          throw new LightragClientError(
+            `LightRAG ${path} stopped answering at page ${page}`,
+            404,
+            path,
+          );
+        }
+        return this.heldAmongPlainListing(cfg, wanted, deadline);
+      }
+      for (const id of answer.ids) if (wanted.has(id)) found.add(id);
+      // Every one of them is there: nothing more to learn from the rest.
+      if (found.size === wanted.size || !answer.hasNext) return [...found];
+    }
+    throw new LightragClientError(
+      `LightRAG ${path} has more than ${LISTING_MAX_PAGES} pages; the listing was not read to its end`,
+      500,
+      path,
+    );
+  }
+
+  private async heldAmongPlainListing(
+    cfg: ResolvedRequestConfig,
+    wanted: Set<string>,
+    deadline: number,
+  ): Promise<string[]> {
+    const listed = await this.fetchDocuments(
+      cfg,
+      this.timeLeft(deadline, READ_TIMEOUT_MS, '/documents'),
+      true,
+    );
+    const found = listed.map((d) => d.id).filter((id) => wanted.has(id));
+    if (found.length < wanted.size && listed.length >= PLAIN_LISTING_CAP) {
+      throw new LightragClientError(
+        `LightRAG /documents lists at most ${PLAIN_LISTING_CAP} documents and this index holds that many: a document missing from it is not proven gone`,
+        500,
+        '/documents',
+      );
+    }
+    return found;
   }
 
   /** Null when the pool took the request; otherwise why it did not. */
@@ -730,6 +816,7 @@ export class LightragHttpClient extends ILightragClient {
   private async fetchDocuments(
     cfg: ResolvedRequestConfig,
     timeoutMs: number = READ_TIMEOUT_MS,
+    strict = false,
   ): Promise<IDocumentRecord[]> {
     return this.bounded('/documents', timeoutMs, async (signal) => {
       const res = await this.fetchImpl(`${cfg.baseUrl}/documents`, {
@@ -739,6 +826,13 @@ export class LightragHttpClient extends ILightragClient {
       });
       await this.ensureOk(res, '/documents');
       const body: unknown = await res.json();
+      if (strict && !(isRecord(body) && isRecord(body.statuses))) {
+        throw new LightragClientError(
+          'LightRAG /documents answered without a listing',
+          500,
+          '/documents',
+        );
+      }
       return extractDocuments(body);
     });
   }
@@ -747,6 +841,10 @@ export class LightragHttpClient extends ILightragClient {
     cfg: ResolvedRequestConfig,
     trackId: string,
     timeoutMs: number = READ_TIMEOUT_MS,
+    // For a deletion's read-back: "no documents" has to be the index's own
+    // answer. The index answers an unknown track id with 200 and an empty
+    // list, so a 404 or a body without the list is not that answer.
+    strict = false,
   ): Promise<ITrackStatus> {
     const path = `/documents/track_status/${trackId}`;
     return this.bounded(path, timeoutMs, async (signal) => {
@@ -758,9 +856,16 @@ export class LightragHttpClient extends ILightragClient {
           signal,
         },
       );
-      if (res.status === 404) return { documents: [] };
+      if (res.status === 404 && !strict) return { documents: [] };
       await this.ensureOk(res, path);
       const body: unknown = await res.json();
+      if (strict && !(isRecord(body) && Array.isArray(body.documents))) {
+        throw new LightragClientError(
+          `LightRAG ${path} answered without a document list`,
+          500,
+          path,
+        );
+      }
       return extractTrackStatus(body);
     });
   }
@@ -1168,6 +1273,31 @@ function extractTrackStatus(body: unknown): ITrackStatus {
     });
   }
   return { documents };
+}
+
+/** One page of the paged listing: its ids, and whether another follows. */
+function extractListingPage(
+  body: unknown,
+  path: string,
+): { ids: string[]; hasNext: boolean } {
+  const pagination = isRecord(body) ? body.pagination : null;
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.documents) ||
+    !isRecord(pagination) ||
+    typeof pagination.has_next !== 'boolean'
+  ) {
+    throw new LightragClientError(
+      `LightRAG ${path} answered without a page of the listing`,
+      500,
+      path,
+    );
+  }
+  const ids: string[] = [];
+  for (const doc of body.documents) {
+    if (isRecord(doc) && typeof doc.id === 'string') ids.push(doc.id);
+  }
+  return { ids, hasNext: pagination.has_next };
 }
 
 function extractDocuments(body: unknown): IDocumentRecord[] {

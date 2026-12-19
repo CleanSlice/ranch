@@ -88,6 +88,20 @@ interface IRowPatch {
 // Tracks the columns the gateway writes, applying only the keys each update
 // actually sends - the way Prisma does - so a `{ indexError }` write cannot
 // be mistaken for clearing the doc id.
+/** The two shapes of `where` the gateway reads sources by. */
+interface IFakeSourceWhere {
+  id?: { in: string[] };
+  AND?: [
+    { id?: { not: string }; knowledgeId?: { not: string } },
+    {
+      OR: Array<{
+        lightragDocId?: { in: string[] };
+        sharedPoolHandle?: { in: string[] };
+      }>;
+    },
+  ];
+}
+
 function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const states: Record<string, string> = {};
   const errors: Record<string, string | null> = {};
@@ -130,25 +144,37 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
       ),
       // By id for a batch; otherwise every row that holds a handle, which is
       // what a base's deletion reads.
-      findMany: jest.fn(({ where }: { where: { id?: { in: string[] } } }) =>
-        Promise.resolve(
-          where.id
-            ? where.id.in.map(row)
-            : [
-                ...new Set([
-                  ...Object.keys(docIds),
-                  ...Object.keys(sharedHandles),
-                ]),
-              ]
-                .filter(
-                  (id) =>
-                    !gone.has(id) &&
-                    ((docIds[id] ?? null) !== null ||
-                      (sharedHandles[id] ?? null) !== null),
-                )
-                .map(row),
-        ),
-      ),
+      findMany: jest.fn(({ where }: { where: IFakeSourceWhere }) => {
+        if (where.id) return Promise.resolve(where.id.in.map(row));
+        const holders = [
+          ...new Set([...Object.keys(docIds), ...Object.keys(sharedHandles)]),
+        ]
+          .filter(
+            (id) =>
+              !gone.has(id) &&
+              ((docIds[id] ?? null) !== null ||
+                (sharedHandles[id] ?? null) !== null),
+          )
+          .map(row);
+        if (!where.AND) return Promise.resolve(holders);
+        // "Who else holds one of these handles": every row but the ones
+        // being deleted, that names one of them.
+        const [others, claim] = where.AND;
+        const asked = new Set(
+          claim.OR.flatMap(
+            (c) => c.lightragDocId?.in ?? c.sharedPoolHandle?.in ?? [],
+          ),
+        );
+        return Promise.resolve(
+          holders.filter(
+            (r) =>
+              r.id !== others.id?.not &&
+              r.knowledgeId !== others.knowledgeId?.not &&
+              (asked.has(r.lightragDocId ?? '') ||
+                asked.has(r.sharedPoolHandle ?? '')),
+          ),
+        );
+      }),
       updateMany: jest.fn(({ data }: { data: IRowPatch }) => {
         if ('sharedPoolHandle' in data) {
           for (const id of Object.keys(sharedHandles)) {
@@ -1783,6 +1809,54 @@ describe('SourceGateway: a source that is in two pools during the move', () => {
     expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
       'track-own',
       'track-shared',
+    ]);
+  });
+
+  it('leaves in the index a document another source still holds', async () => {
+    // Two sources with the same text: the index kept one document and gave
+    // the second hand-over the first one's handle.
+    const prisma = makePrismaStub({
+      'src-1': 'track-same-text',
+      'src-2': 'track-same-text',
+    });
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    const result = await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).not.toHaveBeenCalled();
+    expect(result.confirmed).toBe(true);
+  });
+
+  it('removes the document with the last source that holds it', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'track-same-text',
+      'src-2': 'track-same-text',
+    });
+    prisma.gone.add('src-2');
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-same-text',
+    ]);
+  });
+
+  it('asks only about the handle nobody else holds', async () => {
+    const prisma = makePrismaStub({
+      'src-1': 'track-own',
+      'src-2': 'track-shared',
+    });
+    prisma.sharedHandles['src-1'] = 'track-shared';
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.removeFromIndex(makeSource());
+
+    expect(lightrag.deleteDocuments).toHaveBeenCalledWith('knowledge-1', [
+      'track-own',
     ]);
   });
 

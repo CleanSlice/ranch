@@ -1746,8 +1746,13 @@ export class SourceGateway extends ISourceGateway {
     // the move off the shared pool the row's own handle names the copy in
     // the base's instance, and the copy the base still answers from is the
     // other one.
-    const handles = record === null ? [] : handlesOf([record]);
+    const held = record === null ? [] : handlesOf([record]);
     // Never handed over: there is nothing to ask the index about.
+    if (held.length === 0) return NOTHING_IN_THE_INDEX;
+    const handles = await this.claimedByNoOther(held, {
+      id: { not: source.id },
+    });
+    // Another source answers from the same document: it stays.
     if (handles.length === 0) return NOTHING_IN_THE_INDEX;
     const result = await this.lightrag.deleteDocuments(
       source.knowledgeId,
@@ -1769,6 +1774,38 @@ export class SourceGateway extends ISourceGateway {
       }
     }
     return result;
+  }
+
+  /**
+   * The handles no other row holds: only these leave the index.
+   *
+   * The index keeps one document for a text it was handed twice and answers
+   * the second hand-over with the first one's handle, so two sources with
+   * the same content hold the same handle. Deleting it for one of them
+   * would leave the other listed as indexed over nothing. The document goes
+   * with the last source that holds it.
+   */
+  private async claimedByNoOther(
+    handles: string[],
+    others: Prisma.SourceWhereInput,
+  ): Promise<string[]> {
+    if (handles.length === 0) return handles;
+    const rows = await this.prisma.source.findMany({
+      where: {
+        AND: [
+          others,
+          {
+            OR: [
+              { lightragDocId: { in: handles } },
+              { sharedPoolHandle: { in: handles } },
+            ],
+          },
+        ],
+      },
+      select: { lightragDocId: true, sharedPoolHandle: true },
+    });
+    const claimed = new Set(handlesOf(rows));
+    return handles.filter((handle) => !claimed.has(handle));
   }
 
   async keepSharedPoolHandle(sourceId: string): Promise<void> {
@@ -1803,7 +1840,11 @@ export class SourceGateway extends ISourceGateway {
       indexRetryAt: null,
       indexRequeuedOverAt: null,
     });
-    if (docId !== null) {
+    const unshared =
+      docId === null
+        ? []
+        : await this.claimedByNoOther([docId], { id: { not: source.id } });
+    if (docId !== null && unshared.length > 0) {
       // Where the writes go, and nowhere else: the claim is being replaced,
       // not removed. During a move the copy in the shared pool is what the
       // base still answers from, and the row keeps that handle
@@ -1837,7 +1878,12 @@ export class SourceGateway extends ISourceGateway {
       },
       select: { lightragDocId: true, sharedPoolHandle: true },
     });
-    const handles = handlesOf(records);
+    const held = handlesOf(records);
+    if (held.length === 0) return NOTHING_IN_THE_INDEX;
+    // What a source of another base also holds stays for that source.
+    const handles = await this.claimedByNoOther(held, {
+      knowledgeId: { not: knowledgeId },
+    });
     if (handles.length === 0) return NOTHING_IN_THE_INDEX;
     const result = await this.lightrag.deleteDocuments(knowledgeId, handles);
     if (!result.confirmed && sharedPoolConfirmed(result)) {

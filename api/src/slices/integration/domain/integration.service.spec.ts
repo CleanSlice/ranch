@@ -75,6 +75,12 @@ const stateOf = (who: string): IUserBrowserStatePayload => ({
 
 function harness(rows: IIntegrationAccountData[]) {
   const table = [...rows];
+  const create = jest.fn((data: ICreateIntegrationAccountData) => {
+    const created = row({ ...data, label: data.label ?? null });
+    created.status = 'pending';
+    table.push(created);
+    return Promise.resolve(created);
+  });
   const gateway = {
     findGlobal: (service?: string) =>
       Promise.resolve(
@@ -96,12 +102,7 @@ function harness(rows: IIntegrationAccountData[]) {
             a.accountKey === accountKey,
         ) ?? null,
       ),
-    create: jest.fn((data: ICreateIntegrationAccountData) => {
-      const created = row({ ...data, label: data.label ?? null });
-      created.status = 'pending';
-      table.push(created);
-      return Promise.resolve(created);
-    }),
+    create,
   } as unknown as IIntegrationGateway;
 
   // The stores are keyed by the owning account, as the real ones are.
@@ -134,7 +135,7 @@ function harness(rows: IIntegrationAccountData[]) {
     browserState,
     owners,
   );
-  return { service, gateway, secretReads, stateReads, table };
+  return { service, create, secretReads, stateReads, table };
 }
 
 const at = (iso: string) => new Date(iso);
@@ -309,7 +310,7 @@ describe('IntegrationService — a row is connected by an operator', () => {
     ['a disabled account', 'admin-off'],
     ['an account that is not there', 'admin-gone'],
   ])('refuses %s, and writes no row', async (_name, userId) => {
-    const { service, gateway } = harness([]);
+    const { service, create } = harness([]);
 
     const attempt = service.connect(userId, 'openai', 'main');
 
@@ -317,15 +318,15 @@ describe('IntegrationService — a row is connected by an operator', () => {
     await expect(attempt).rejects.toMatchObject({
       response: { code: INTEGRATION_OPERATOR_ONLY_CODE },
     });
-    expect(gateway.create).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
   });
 
   it('connects for an Admin', async () => {
-    const { service, gateway } = harness([]);
+    const { service, create } = harness([]);
 
     const account = await service.connect('admin-1', 'openai', 'main');
 
     expect(account).toMatchObject({ userId: 'admin-1', status: 'pending' });
-    expect(gateway.create).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
   });
 });

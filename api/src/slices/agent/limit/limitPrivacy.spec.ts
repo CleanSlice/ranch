@@ -172,14 +172,16 @@ describe('connection counts stay off every anonymous surface', () => {
   }
 
   it('the three routes are the ones named above', () => {
-    const path = (handler: unknown) =>
-      Reflect.getMetadata('path', handler as object) as string;
+    const handlers = BridleController.prototype as unknown as Record<
+      string,
+      object
+    >;
+    const path = (handler: string) =>
+      Reflect.getMetadata('path', handlers[handler]) as string;
     expect(Reflect.getMetadata('path', BridleController)).toBe('api/agent');
-    expect(path(BridleController.prototype.health)).toBe('health');
-    expect(path(BridleController.prototype.agentHealth)).toBe(
-      ':agentId/health',
-    );
-    expect(path(BridleController.prototype.listAgents)).toBe('list');
+    expect(path('health')).toBe('health');
+    expect(path('agentHealth')).toBe(':agentId/health');
+    expect(path('listAgents')).toBe('list');
   });
 
   it('the installation-wide answer has no count to give', () => {

@@ -32,6 +32,7 @@ import { BrowserTool } from '#/browser/browser.tool';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { sessionHarness } from '#/user/session/domain/__fixtures__/sessions';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { AgentAdminTool } from '#/agent/agent/agentAdmin.tool';
 import { AgentChannelTool } from '#/agent/agentChannel/agentChannel.tool';
@@ -192,7 +193,12 @@ function cases(): Case[] {
     }) as never,
     permissionOver(leakyGateway()),
   );
-  const user = new UserTool(leakyGateway() as never, openAccess(), noPins());
+  const user = new UserTool(
+    leakyGateway() as never,
+    openAccess(),
+    noPins(),
+    sessionHarness().service,
+  );
   const integration = new IntegrationTool(leakyGateway() as never);
   const apiKey = new ApiKeyTool(
     leakyGateway() as never,

@@ -1,3 +1,5 @@
+import { readFileSync, readdirSync } from 'fs';
+import { join } from 'path';
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { asPerson } from '#/mcp/testing';
@@ -49,7 +51,32 @@ const DESTINATIONS = [
   'integrations.aws_region',
   'integrations.secret_provider',
   'integrations.aws_secret_prefix',
+  // The account the storage and the secret store are reached with: a key
+  // pair of somebody's own account sends there every secret set afterwards.
+  'integrations.aws_access_key_id',
+  'integrations.aws_secret_access_key',
+  // The bucket knowledge source files are kept in.
+  'knowledge.s3_bucket',
+  // Whether the API checks who it hands its cluster credential to.
+  'infrastructure.kube_skip_tls_verify',
 ];
+
+/**
+ * Catalogued, and not in the table on purpose: nothing reads it. The
+ * knowledge sources' bucket is `knowledge.s3_bucket`, then the environment
+ * (`KnowledgeConfigGateway.resolve`); `IInfraConfigGateway.getReinsBucket`
+ * has no caller. The day something calls it, this fails and the key joins.
+ */
+const NAMED_BUT_READ_BY_NOTHING = 'infrastructure.reins_bucket';
+
+const sourcesUnder = (dir: string): string[] =>
+  readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory()
+      ? sourcesUnder(join(dir, entry.name))
+      : entry.name.endsWith('.ts')
+        ? [join(dir, entry.name)]
+        : [],
+  );
 
 const split = (key: string): [string, string] => {
   const at = key.indexOf('.');
@@ -225,10 +252,9 @@ describe('the settings only the Owner writes', () => {
       expect(ownerOnlySettingRefusal(group, name)).toBe(entry!.message);
       sentences.add(entry!.message.replace(`«${key}»`, ''));
     }
-    // A reason per entry: only the two addresses of one service share theirs.
-    expect(sentences.size).toBeGreaterThanOrEqual(
-      OWNER_ONLY_SETTING_KEYS.length - 2,
-    );
+    // A reason per entry: only the two addresses of one service, and the
+    // two halves of one key pair, share theirs.
+    expect(sentences.size).toBe(OWNER_ONLY_SETTING_KEYS.length - 2);
     expect(ownerOnlySetting('auth', 'registration_enabled')!.code).toBe(
       OwnerOnlySettingCodes.Registration,
     );
@@ -244,6 +270,19 @@ describe('the settings only the Owner writes', () => {
     expect(ownerOnlySetting('rancher', 'seeded_hash')!.code).toBe(
       'ASSISTANT_BUILT_FROM',
     );
+  });
+
+  it('a bucket key nothing reads stays out, until something reads it', () => {
+    expect(
+      ownerOnlySettingRefusal(...split(NAMED_BUT_READ_BY_NOTHING)),
+    ).toBeNull();
+    const callers = sourcesUnder(join(__dirname, '..', '..')).filter(
+      (file) =>
+        !file.endsWith('.spec.ts') &&
+        !file.replace(/\\/g, '/').includes('/setting/') &&
+        readFileSync(file, 'utf8').includes('getReinsBucket'),
+    );
+    expect(callers).toEqual([]);
   });
 
   it('is asked the same way whatever the case or the spaces around the key', () => {

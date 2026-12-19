@@ -34,10 +34,19 @@
  * Whoever chooses the destination reads the secret, so choosing it is the
  * Owner's. The Ranch assistant was already kept on the values the Owner
  * approved (CLEAN-271); this closes the same door for every other agent.
+ * A destination is not always an address: the key pair names the account
+ * the storage and the secret store belong to, a bucket names the store,
+ * and the switch that turns certificate checking off decides whether the
+ * cluster the API talks to is the real one.
  *
- * The rest of `integrations` and `infrastructure` stays an Admin's: keys,
- * tokens and switches that name no destination. See "What the assistant is
- * built from" in docs/agent-tools.md.
+ * What stays an Admin's in `integrations`, `infrastructure` and
+ * `knowledge`: the GitHub account and token, the hub key and the knowledge
+ * service's key (what is presented, not where), the workflow provider, the
+ * installation's label, and the knowledge switches and model choices.
+ * `infrastructure.reins_bucket` is not here because nothing reads it
+ * (`getReinsBucket` has no caller); `ownerOnlySettings.spec.ts` fails the
+ * day something does. See "What the assistant is built from" in
+ * docs/agent-tools.md.
  */
 export const OwnerOnlySettingCodes = {
   /** Part of what the Ranch assistant is built from. */
@@ -144,6 +153,35 @@ const OWNER_ONLY_ENTRIES: Readonly<Record<string, IOwnerOnlyEntry>> = {
   'integrations.aws_secret_prefix': {
     code: OwnerOnlySettingCodes.Destination,
     reason: 'is the name people’s secrets are stored under',
+  },
+  // The two halves of one key pair. Their stored values are write-only
+  // already, which keeps them from being read; it does not keep somebody
+  // from putting in the pair of an account of their own, and that account
+  // is then where the storage and the secret store are.
+  'integrations.aws_access_key_id': {
+    code: OwnerOnlySettingCodes.Destination,
+    reason:
+      'is half of the key pair that decides whose account agents’ files ' +
+      'and people’s secrets are written to',
+  },
+  'integrations.aws_secret_access_key': {
+    code: OwnerOnlySettingCodes.Destination,
+    reason:
+      'is half of the key pair that decides whose account agents’ files ' +
+      'and people’s secrets are written to',
+  },
+  'knowledge.s3_bucket': {
+    code: OwnerOnlySettingCodes.Destination,
+    reason: 'is the bucket the files of every knowledge base are kept in',
+  },
+  // Not an address, and filed here all the same: with the check off, the
+  // API hands its cluster credential, and every manifest it creates there,
+  // to whoever answers at the cluster's address.
+  'infrastructure.kube_skip_tls_verify': {
+    code: OwnerOnlySettingCodes.Destination,
+    reason:
+      'decides whether the API checks who it is talking to before it ' +
+      'sends the cluster its own credential',
   },
 };
 

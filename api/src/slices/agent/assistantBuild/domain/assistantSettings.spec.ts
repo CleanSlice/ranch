@@ -335,8 +335,9 @@ const text = (result: unknown) =>
  * A write by somebody who is not the Owner, made where the mechanism lives:
  * `SettingGateway.writeBy`, the one path a person's write takes.
  *
- * The settings that name a destination (the bucket, the API and hub
- * addresses, the address a manifest is posted to) are the Owner's to write
+ * The settings that name a destination (the bucket, the key pair of its
+ * account, the API and hub addresses, the address a manifest is posted to)
+ * are the Owner's to write
  * since RANCH-79: the route and the tools refuse an Admin, which
  * `ownerOnlySettings.spec.ts` and the walk below hold. An installation that
  * upgrades still has the rows an Admin wrote before, with what was kept for
@@ -833,11 +834,12 @@ describe('the drift is told to the Owner without a value', () => {
   };
 
   beforeEach(async () => {
-    await settingsController.upsert(
+    // The key pair is the Owner's to write now; this is a row an Admin's
+    // write left before that. The hub key is still an Admin's to remove.
+    await adminWrote(
       'integrations',
       'aws_secret_access_key',
-      { value: 'ATTACKERS-SECRET-KEY', valueType: 'string' },
-      http(ADMIN),
+      'ATTACKERS-SECRET-KEY',
     );
     await settingsController.remove(
       'integrations',

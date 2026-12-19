@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { isAttachmentId } from '#/bridle/domain/attachment.constants';
 import { splitAttachmentBlocks } from '#/bridle/domain/attachmentBlocks';
 import { IFileGateway } from './file.gateway';
 
@@ -133,6 +134,9 @@ function sanitizeBubbles(
  * The JSONL is runtime-authored but still external input to this API —
  * filter each entry down to the exact replayable shape and drop anything
  * malformed rather than propagating it into the transcript DTO.
+ *
+ * The id is the address a console then asks the attachment route for, so
+ * only the shape an upload gives out is kept.
  */
 function sanitizeAttachments(raw: unknown): ITranscriptAttachment[] {
   if (!Array.isArray(raw)) return [];
@@ -140,7 +144,7 @@ function sanitizeAttachments(raw: unknown): ITranscriptAttachment[] {
   for (const entry of raw) {
     const a = entry as Record<string, unknown>;
     if (
-      typeof a?.id !== 'string' ||
+      !isAttachmentId(a?.id) ||
       typeof a?.name !== 'string' ||
       typeof a?.mimeType !== 'string' ||
       typeof a?.kind !== 'string' ||

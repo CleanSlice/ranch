@@ -894,6 +894,8 @@ export class S3FileGateway extends IFileGateway {
         if (!rel) continue;
         if (rel.split('/').some((s) => s === '..' || s === '.')) continue;
         if (!selected(rel)) continue;
+        // Not part of an export at all: left out unread, and not counted.
+        if (opts.omit?.(rel)) continue;
         // Left out without being read (RANCH-8): a secret store's bytes never
         // reach the archive, nor this process.
         if (opts.skip?.(rel)) {

@@ -174,3 +174,62 @@ describe('TranscriptReaderService — typed text vs agent-facing text', () => {
     expect('agentText' in msg).toBe(false);
   });
 });
+
+/**
+ * An attachment id in a transcript becomes the address a console asks the
+ * attachment route for. The transcript is written by the agent's runtime,
+ * so the id is input like any other: only the shape an upload gives out, a
+ * UUID, is kept (RANCH-79).
+ */
+describe('TranscriptReaderService — attachment ids', () => {
+  const attachment = (id: unknown) => ({
+    id,
+    name: 'a.png',
+    mimeType: 'image/png',
+    size: 10,
+    kind: 'image',
+  });
+
+  it('drops an attachment whose id is not a UUID and keeps its siblings', async () => {
+    const jsonl = line({
+      id: 'u1',
+      type: 'user',
+      ts: 1,
+      data: {
+        text: 'look',
+        attachments: [
+          attachment('../secrets/a1.json'),
+          attachment('evil.html'),
+          attachment(`${ID}/../x`),
+          attachment(ID.toUpperCase()),
+          attachment(''),
+          attachment(ID),
+        ],
+      },
+    });
+
+    const [msg] = await new TranscriptReaderService(fakeFiles(jsonl)).read(
+      'ag',
+      PATH,
+    );
+
+    expect(msg.attachments).toEqual([attachment(ID)]);
+  });
+
+  it('leaves a message whose every attachment was dropped without the field', async () => {
+    const jsonl = line({
+      id: 'u1',
+      type: 'user',
+      ts: 1,
+      data: { text: 'look', attachments: [attachment('evil.html')] },
+    });
+
+    const [msg] = await new TranscriptReaderService(fakeFiles(jsonl)).read(
+      'ag',
+      PATH,
+    );
+
+    expect(msg.text).toBe('look');
+    expect(msg.attachments).toBeUndefined();
+  });
+});

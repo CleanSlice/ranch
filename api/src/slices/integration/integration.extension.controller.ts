@@ -34,6 +34,7 @@ import {
   IssueIntegrationExtensionTokenResponseDto,
 } from './dtos';
 import { captureBackgroundError } from '#/setup/sentry';
+import { sendDownload } from '#/setup/browserContent';
 
 interface IIntegrationExtensionTokenPayload {
   /** Ranch user that minted the token (audit/replay). Owns the imported cookies. */
@@ -154,12 +155,6 @@ export class IntegrationExtensionController {
       );
     }
 
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader(
-      'Content-Disposition',
-      'attachment; filename="ranch-cookies-extension.zip"',
-    );
-
     const archive = archiver('zip', { zlib: { level: 6 } });
     archive.on('error', (err) => {
       this.logger.error(`archive failed: ${err.message}`);
@@ -168,12 +163,18 @@ export class IntegrationExtensionController {
       if (!res.headersSent) res.status(500);
       res.end();
     });
-    archive.pipe(res);
-    // The `false` collapses the source dir into the zip root so users
-    // can load the unzipped folder directly without an extra nested
-    // directory step.
-    archive.directory(dir, false);
-    await archive.finalize();
+    await sendDownload(res, {
+      contentType: 'application/zip',
+      filename: 'ranch-cookies-extension.zip',
+      body: async (out) => {
+        archive.pipe(out);
+        // The `false` collapses the source dir into the zip root so users
+        // can load the unzipped folder directly without an extra nested
+        // directory step.
+        archive.directory(dir, false);
+        await archive.finalize();
+      },
+    });
   }
 
   private parseBearer(header: string | undefined): string {

@@ -5,6 +5,8 @@
  * in `citedSource.ts`.
  */
 
+import { isViewableType } from './viewableTypes'
+
 /** Error codes the API answers with; anything else is `UNKNOWN`. */
 export const CitedSourceErrorCodes = {
   /** 403 — the knowledge base does not let readers open documents. Admin is exempt. */
@@ -67,11 +69,13 @@ export function filenameFromDisposition(header: string | null | undefined): stri
   return trimmed ? trimmed : null
 }
 
-/** PDFs, images and text open in a tab; everything else is saved. */
+/**
+ * A PDF, a raster image and plain text open in a tab; everything else is
+ * saved. The list is explicit (`viewableTypes.ts`): an SVG is an image type
+ * and an HTML page a text type, and neither may open as a page of the console.
+ */
 export function isInlineViewable(mimeType: string | null | undefined): boolean {
-  const type = (mimeType ?? '').split(';')[0]?.trim().toLowerCase() ?? ''
-  if (!type) return false
-  return type === 'application/pdf' || type.startsWith('image/') || type.startsWith('text/')
+  return isViewableType(mimeType)
 }
 
 /**

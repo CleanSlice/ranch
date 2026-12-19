@@ -173,3 +173,39 @@ describe('WorkspaceFiles: secret stores are write-only for every caller (FR-010,
     ]);
   });
 });
+
+/**
+ * Chat attachments sit under the agent's prefix and do not travel with an
+ * export (RANCH-79): an archive is loaded back through the workspace path,
+ * which cannot write what an upload records, so a copy made from one would
+ * be a file the attachment route does not serve.
+ */
+describe('WorkspaceFiles: an export leaves chat attachments out', () => {
+  it('asks the storage to leave them out, with no note, whatever was selected', async () => {
+    for (const selection of [undefined, ['data'], ['data/attachments']]) {
+      const { files, raw } = gateway();
+      await files.exportZip('a1', selection);
+      const [, , opts] = raw.exportZip.mock.calls[0] as unknown as [
+        string,
+        string[] | undefined,
+        { skip: (p: string) => boolean; omit: (p: string) => boolean },
+      ];
+      const paths = [
+        'notes.md',
+        'data/usage.json',
+        'data/attachments/0b53c9a4-7f4e-4bb1-a6b1-6a1f2f9c8f21',
+        'data/attachments/anything-else',
+        'data/attachments.md',
+        'workspace/data/attachments/kept.txt',
+      ];
+      expect(paths.filter((p) => !opts.omit(p))).toEqual([
+        'notes.md',
+        'data/usage.json',
+        'data/attachments.md',
+        'workspace/data/attachments/kept.txt',
+      ]);
+      // Left out quietly: the note is about stored secrets only.
+      expect(paths.filter((p) => opts.skip(p))).toEqual([]);
+    }
+  });
+});

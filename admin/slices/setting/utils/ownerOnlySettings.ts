@@ -34,6 +34,7 @@ export const OWNER_ONLY_SETTING_KEYS: readonly string[] = [
   'integrations.aws_access_key_id',
   'integrations.aws_secret_access_key',
   'knowledge.s3_bucket',
+  'security.internal_hosts',
   'infrastructure.kube_skip_tls_verify',
 ];
 

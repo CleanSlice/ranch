@@ -1,3 +1,9 @@
+import { BadRequestException } from '@nestjs/common';
+import {
+  SETTING_VALUE_REFUSED,
+  settingValueAsStored,
+  settingValueRefusal,
+} from './internalHostsSetting';
 import { ISettingData, IUpsertSettingData } from './setting.types';
 import type { ISettingWriter } from './settingScope';
 
@@ -70,9 +76,28 @@ export abstract class ISettingGateway {
   attachWriteHook(_hook: ISettingWriteHook): void {}
 }
 
+/** A write refused for its value, with the sentence that says why. */
+export class SettingValueRefused extends BadRequestException {
+  constructor(message: string) {
+    super({
+      statusCode: 400,
+      error: 'Bad Request',
+      code: SETTING_VALUE_REFUSED,
+      message,
+    });
+  }
+}
+
 /**
- * `gateway.writeBy`, for a caller that may hold a stand-in gateway (a spec's
- * object with `upsert` and `delete` only).
+ * A write of a setting made by a person: the one function the route and
+ * both settings tools call, so what it asks of a value holds on all three.
+ *
+ * It asks something of one key today, the internal host list, which must be
+ * a list of hosts and is stored in one spelling (`internalHostsSetting.ts`):
+ * a refused value throws `SettingValueRefused` and nothing is written.
+ *
+ * Calls `gateway.writeBy`, for a caller that may hold a stand-in gateway (a
+ * spec's object with `upsert` and `delete` only).
  */
 export async function writeSettingBy(
   gateway: ISettingGateway,
@@ -81,6 +106,9 @@ export async function writeSettingBy(
   data: IUpsertSettingData | null,
   by: ISettingWriter,
 ): Promise<ISettingData | null> {
+  const refusal = settingValueRefusal(group, name, data);
+  if (refusal) throw new SettingValueRefused(refusal);
+  if (data !== null) data = settingValueAsStored(group, name, data);
   if (typeof gateway.writeBy === 'function') {
     return gateway.writeBy(group, name, data, by);
   }

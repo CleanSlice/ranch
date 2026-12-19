@@ -303,6 +303,23 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     secret: false,
   },
 
+  // ─── Internal hosts ──────────────────────────────────────────────────
+  {
+    group: 'security',
+    name: 'internal_hosts',
+    valueType: 'json',
+    description:
+      'JSON array of the hosts inside this installation’s own network that ' +
+      'the API may call over http or on a private address, each a host name ' +
+      'or an address with an optional port (["wiki.example.com", ' +
+      '"10.0.0.7:9000"]); no scheme, wildcard or range. Every other address ' +
+      'somebody supplies (a tool server, a knowledge page, a peer) must be ' +
+      'public https. Seeded once at first start with the installation’s own ' +
+      'hosts.',
+    restartRequired: false,
+    secret: false,
+  },
+
   // ─── Infrastructure (seeded from env at boot, no console page) ───────
   {
     group: 'infrastructure',

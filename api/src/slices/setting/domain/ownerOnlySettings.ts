@@ -39,6 +39,13 @@
  * and the switch that turns certificate checking off decides whether the
  * cluster the API talks to is the real one.
  *
+ * Which inside addresses the API calls (RANCH-79).
+ * `security.internal_hosts` is the one stored exception to the
+ * outside-address rule: a host named there is called over plain http and
+ * on a private address, with whatever credential is stored for it. Naming
+ * a host is choosing a destination inside the network, so the list is
+ * filed with the destinations (`internalHostsSetting.ts`).
+ *
  * What stays an Admin's in `integrations`, `infrastructure` and
  * `knowledge`: the GitHub account and token, the hub key and the knowledge
  * service's key (what is presented, not where), the workflow provider, the
@@ -173,6 +180,13 @@ const OWNER_ONLY_ENTRIES: Readonly<Record<string, IOwnerOnlyEntry>> = {
   'knowledge.s3_bucket': {
     code: OwnerOnlySettingCodes.Destination,
     reason: 'is the bucket the files of every knowledge base are kept in',
+  },
+  // The exception list of the outside-address rule.
+  'security.internal_hosts': {
+    code: OwnerOnlySettingCodes.Destination,
+    reason:
+      'names the hosts inside this installation’s network that the API ' +
+      'may call, with the credentials it holds for them',
   },
   // Not an address, and filed here all the same: with the check off, the
   // API hands its cluster credential, and every manifest it creates there,

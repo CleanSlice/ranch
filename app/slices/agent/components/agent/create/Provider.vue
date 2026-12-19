@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { CreateMineRefused } from '#agent/domain';
-import { AGENT_NAME_MAX, createMissingKey } from '#agent/utils/agentCreate';
+import { AGENT_NAME_MAX, createMissingKey, nameTakenAmong } from '#agent/utils/agentCreate';
 import { pendingLaunch } from '#agent/utils/firstLaunch';
 
 /**
@@ -70,6 +70,17 @@ watch(templateId, () => {
 });
 
 const missingKey = computed(() => createMissingKey(templateId.value, name.value));
+
+// A name the person already has is said while it is typed (RANCH-73): Put
+// on the orbit would set the hand-over going only for the API to refuse it
+// and bring it all back. The API's own NAME_TAKEN stays for a list not
+// loaded yet or an agent made elsewhere meanwhile.
+const nameTaken = computed(() => nameTakenAmong(name.value, own.value.map((a) => a.name)));
+const shownNameErrorKey = computed(
+  () => nameErrorKey.value ?? (nameTaken.value ? 'create.name_taken' : null),
+);
+/** The button does nothing: something is missing, or the name is taken. */
+const blocked = computed(() => missingKey.value !== null || nameTaken.value);
 
 /** What the page shows instead of the form, if anything. */
 const closedReason = computed(() => {
@@ -198,7 +209,7 @@ onBeforeUnmount(() => {
 });
 
 async function onSubmit() {
-  if (submitting.value || missingKey.value || !templateId.value) return;
+  if (submitting.value || blocked.value || !templateId.value) return;
   submitting.value = true;
   nameErrorKey.value = null;
   submitErrorKey.value = null;
@@ -369,20 +380,20 @@ const submitLabelKey = computed(() => {
             type="text"
             autocomplete="off"
             :placeholder="$t('create.name_placeholder')"
-            :aria-invalid="nameErrorKey ? 'true' : undefined"
-            :aria-describedby="nameErrorKey ? 'create-name-error' : 'create-name-hint'"
+            :aria-invalid="shownNameErrorKey ? 'true' : undefined"
+            :aria-describedby="shownNameErrorKey ? 'create-name-error' : 'create-name-hint'"
             class="w-full max-w-md rounded-xl border bg-card px-4 py-3 text-sm transition-colors placeholder:text-muted-foreground/60 focus:outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/25"
-            :class="nameErrorKey && 'border-rose-500/60'"
+            :class="shownNameErrorKey && 'border-rose-500/60'"
             data-create-name
           />
           <p
-            v-if="nameErrorKey"
+            v-if="shownNameErrorKey"
             id="create-name-error"
             class="text-xs text-rose-600 dark:text-rose-400"
             role="alert"
             data-create-name-error
           >
-            {{ $t(nameErrorKey, { max: AGENT_NAME_MAX }) }}
+            {{ $t(shownNameErrorKey, { max: AGENT_NAME_MAX }) }}
           </p>
           <p v-else id="create-name-hint" class="text-xs text-muted-foreground">
             {{ $t('create.name_hint', { max: AGENT_NAME_MAX }) }}
@@ -445,15 +456,15 @@ const submitLabelKey = computed(() => {
             type="submit"
             class="inline-flex w-full items-center justify-center gap-2 rounded-full px-5 py-3.5 text-sm font-semibold transition"
             :class="
-              missingKey
+              blocked
                 ? 'cursor-not-allowed border bg-muted text-muted-foreground'
                 : 'bg-primary text-primary-foreground hover:opacity-95'
             "
-            :aria-disabled="missingKey || submitting ? 'true' : undefined"
+            :aria-disabled="blocked || submitting ? 'true' : undefined"
             data-create-submit
           >
             <Icon
-              :name="submitting ? 'loader-2' : missingKey ? 'circle-dashed' : 'orbit'"
+              :name="submitting ? 'loader-2' : blocked ? 'circle-dashed' : 'orbit'"
               :size="15"
               :class="submitting ? 'animate-spin' : undefined"
             />

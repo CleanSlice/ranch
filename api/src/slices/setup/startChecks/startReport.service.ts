@@ -9,6 +9,8 @@ import { SIGNING_SECRET_ADVISED_LENGTH } from './signingSecret';
  */
 export const START_REPORT_KINDS = {
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
+  template_id_not_one_segment:
+    'A template is stored under an id that is not one plain name (letters, digits, "-", "_" and "."; no leading dot; 64 characters at most); its files are no longer read, written or copied into an agent. Install it again under a plain id and delete this one',
 } as const;
 
 export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;

@@ -41,6 +41,7 @@ import type {
   IBridleWelcome,
 } from '#bridle/domain';
 import { nextSeq, numberLegacy } from '#bridle/utils/chatFlow';
+import { isViewableType } from '#bridle/utils/viewableTypes';
 import {
   INTERIM_TURN,
   foldReplayedInterim,
@@ -224,9 +225,6 @@ function statusOf(err: unknown): number | undefined {
   return (err as { response?: { status?: number } } | null)?.response?.status;
 }
 
-/** Types a browser shows on its own; anything else is handed over as a download. */
-const VIEWABLE_TYPES = /^(application\/pdf|image\/|text\/plain|text\/markdown|text\/csv)/i;
-
 /**
  * A blob navigated to in a new tab is decoded by the charset in its type.
  * The one the response carried does not always survive the trip into the
@@ -242,10 +240,14 @@ export function withTextCharset(blob: Blob): Blob {
  * Show or save a cited document (CLEAN-138). A viewable type opens in a new
  * tab; the rest trigger a download with the name the API gave. The object
  * URL is released once the browser has had time to take it.
+ *
+ * Viewable is the explicit list in `#bridle/utils/viewableTypes`: the tab
+ * shows the blob as a page of this console's origin, so an SVG or an HTML
+ * page is saved, whatever family its type is in.
  */
 export function openDocument(doc: { blob: Blob; filename: string | null }): void {
   const url = URL.createObjectURL(withTextCharset(doc.blob));
-  if (VIEWABLE_TYPES.test(doc.blob.type)) {
+  if (isViewableType(doc.blob.type)) {
     window.open(url, '_blank', 'noopener');
   } else {
     const a = document.createElement('a');

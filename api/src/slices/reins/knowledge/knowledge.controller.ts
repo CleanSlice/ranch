@@ -229,13 +229,14 @@ export class KnowledgeController {
     @Req() req: Request & { user?: IAuthTokenPayload },
     @Query('force') force?: string,
   ) {
-    const forced = force === 'true';
-    // A knowledge service that is switched off is an index that will not
-    // answer: exactly what the forced delete is for. The service refuses it
-    // to anybody but the Owner.
-    if (!forced) await this.requireEnabled();
+    // No `requireEnabled` here, unlike the routes around it. A knowledge
+    // service that is switched off is an index that does not answer, and the
+    // deletion says that itself: 503 INDEX_DELETE_UNCONFIRMED, the code the
+    // console offers the Owner's forced delete on. The gate's own 503 has no
+    // code, so the one case the forced delete exists for had no way to it.
+    // A base that holds nothing in the index is deleted either way.
     await this.service.delete(id, {
-      force: forced,
+      force: force === 'true',
       byOwner: AssistantBuildService.isOwner(req.user),
     });
   }

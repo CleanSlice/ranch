@@ -15,8 +15,11 @@ export interface IArchiveEntry {
   /** Workspace-relative path (wrapper folder already stripped). */
   path: string;
   size: number;
-  /** Hex MD5 of `bytes` — compared to the S3 ETag when planning. */
-  md5: string;
+  /**
+   * `etagChecksum(bytes)`: compared to the S3 ETag when planning. A checksum
+   * of the content, not a proof of where it came from.
+   */
+  etagChecksum: string;
   bytes: Buffer;
 }
 

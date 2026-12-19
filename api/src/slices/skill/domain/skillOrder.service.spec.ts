@@ -84,6 +84,18 @@ describe('SkillOrderService.version', () => {
     const b = service.version(items([['a', 1]]));
     expect(a).not.toBe(b);
   });
+
+  // RANCH-79: nothing dictates a weak digest here, so the version is SHA-256.
+  it('is the SHA-256 fingerprint of the positions, one "id:position" a line', () => {
+    expect(
+      service.version(
+        items([
+          ['b', 2],
+          ['a', 1],
+        ]),
+      ),
+    ).toBe('2bc11e86e8348c7c62f11e681435b5d013a262e5a9f3b8ce61c25831a516a45e');
+  });
 });
 
 describe('SkillOrderService.save', () => {

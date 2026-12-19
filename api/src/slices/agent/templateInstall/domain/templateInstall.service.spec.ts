@@ -1,0 +1,394 @@
+import * as fs from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
+import { BadRequestException } from '@nestjs/common';
+// jszip exports the constructor as module.exports (no default marker), so
+// the CJS-interop require form is the one that works under jest.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import JSZip = require('jszip');
+import * as YAML from 'yaml';
+import type { ITemplateGateway } from '#/agent/template/domain';
+import type { ITemplateFileGateway } from '#/agent/templateFile/domain';
+import type { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
+import type { ISkillGateway } from '#/skill/domain/skill.gateway';
+import type { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
+import { ArchiveGateway } from '../data/archive.gateway';
+import { ManifestGateway } from '../data/manifest.gateway';
+import type { IGitGateway } from './git.gateway';
+import { TemplateInstallService } from './templateInstall.service';
+
+/**
+ * A template install reads only the archive it was given (RANCH-79). The
+ * manifest is somebody else's file, and it names two directories: the
+ * agent's files, which are uploaded into the template, and the paddock,
+ * whose scenarios and config are stored. A path that is absolute, climbs
+ * out with `..`, or is a link to somewhere else would have the API read its
+ * own disk into a template the installer then reads back.
+ *
+ * The archive and the manifest gateways are the real ones; a zip is built
+ * in memory and unpacked on disk. Everything that writes is a stand-in.
+ */
+const OUTSIDE_CODE = 'TEMPLATE_PATH_OUTSIDE_ARCHIVE';
+const HOST_FILE = 'what the host kept beside the archive';
+
+interface IUpload {
+  path: string;
+  buffer: Buffer;
+}
+
+function build() {
+  const uploads: IUpload[] = [];
+  const templates = {
+    findById: jest.fn().mockResolvedValue(null),
+    createWithId: jest.fn().mockResolvedValue({}),
+    update: jest.fn().mockResolvedValue({}),
+    setSkills: jest.fn().mockResolvedValue({}),
+    setMcps: jest.fn().mockResolvedValue({}),
+  };
+  const templateFiles = {
+    uploadMany: jest.fn((_id: string, files: IUpload[]) => {
+      uploads.push(...files);
+      return Promise.resolve();
+    }),
+    wipe: jest.fn().mockResolvedValue(undefined),
+  };
+  const scenarios = {
+    seedFromDir: jest
+      .fn()
+      .mockResolvedValue({ seeded: 0, skipped: 0, total: 0 }),
+  };
+  // A clone is a directory the test staged itself: the only way to hand the
+  // service a tree that holds a link, which a zip cannot carry.
+  const git = {
+    clone: jest.fn((url: string) =>
+      Promise.resolve({ rootDir: url, cleanup: () => Promise.resolve() }),
+    ),
+  };
+  const service = new TemplateInstallService(
+    new ArchiveGateway(),
+    git as unknown as IGitGateway,
+    new ManifestGateway(),
+    templates as unknown as ITemplateGateway,
+    templateFiles as unknown as ITemplateFileGateway,
+    {
+      findById: jest.fn().mockResolvedValue(null),
+    } as unknown as IMcpServerGateway,
+    { findById: jest.fn().mockResolvedValue(null) } as unknown as ISkillGateway,
+    scenarios as unknown as PaddockScenarioService,
+  );
+  return { service, templates, templateFiles, scenarios, uploads };
+}
+
+const manifestYaml = (files: Record<string, unknown>): string =>
+  YAML.stringify({
+    apiVersion: 'ranch/v1',
+    kind: 'AgentTemplate',
+    metadata: {
+      id: 'docs-helper',
+      name: 'Docs Helper',
+      version: '1.0.0',
+      description: 'Answers from the documentation.',
+    },
+    files,
+  });
+
+async function zipOf(entries: Record<string, string>): Promise<Buffer> {
+  const zip = new JSZip();
+  for (const [name, content] of Object.entries(entries)) {
+    zip.file(name, content);
+  }
+  return zip.generateAsync({ type: 'nodebuffer' });
+}
+
+const refusalOf = async (run: () => Promise<unknown>) => {
+  const err: unknown = await run().then(
+    () => null,
+    (e: unknown) => e,
+  );
+  expect(err).toBeInstanceOf(BadRequestException);
+  const body = (err as BadRequestException).getResponse();
+  return typeof body === 'string'
+    ? { message: body, code: undefined }
+    : (body as { message: string; code?: string });
+};
+
+describe('TemplateInstallService: an install stays inside its archive', () => {
+  const made: string[] = [];
+  let outside: string;
+
+  const tempDir = async (prefix: string): Promise<string> => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), prefix));
+    made.push(dir);
+    return dir;
+  };
+
+  /** A directory link, or false where this process may not make one. */
+  const link = async (
+    target: string,
+    at: string,
+    kind: 'dir' | 'file',
+  ): Promise<boolean> => {
+    try {
+      await fs.symlink(
+        target,
+        at,
+        kind === 'dir' && process.platform === 'win32' ? 'junction' : kind,
+      );
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  beforeEach(async () => {
+    // What the host has next to the staging area, and no archive ships.
+    outside = await tempDir('ranch-install-outside-');
+    await fs.writeFile(path.join(outside, 'SOUL.md'), HOST_FILE);
+    await fs.writeFile(
+      path.join(outside, 'config.json'),
+      JSON.stringify({ kept: HOST_FILE }),
+    );
+    await fs.mkdir(path.join(outside, 'scenarios'));
+    await fs.writeFile(
+      path.join(outside, 'scenarios', 'host.yml'),
+      `name: ${HOST_FILE}\n`,
+    );
+  });
+
+  afterEach(async () => {
+    for (const dir of made.splice(0)) {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
+  });
+
+  const expectNothingWritten = (h: ReturnType<typeof build>) => {
+    expect(h.templates.createWithId).not.toHaveBeenCalled();
+    expect(h.templates.update).not.toHaveBeenCalled();
+    expect(h.templateFiles.uploadMany).not.toHaveBeenCalled();
+    expect(h.templateFiles.wipe).not.toHaveBeenCalled();
+    expect(h.scenarios.seedFromDir).not.toHaveBeenCalled();
+  };
+
+  describe('files.agent', () => {
+    // Each is a way to the host's directory from where the archive unpacks.
+    const cases: [string, (dir: string) => string][] = [
+      ['an absolute directory', (dir) => dir],
+      ['a parent path', (dir) => `../${path.basename(dir)}`],
+      ['a parent path with backslashes', (dir) => `..\\${path.basename(dir)}`],
+      [
+        'a parent segment further in',
+        (dir) => `.agent/../../${path.basename(dir)}`,
+      ],
+    ];
+
+    it.each(cases)(
+      'refuses %s on preview and on install, and reads nothing',
+      async (_what, pathTo) => {
+        const agent = pathTo(outside);
+        const zip = await zipOf({
+          'agent.yaml': manifestYaml({ agent }),
+          '.agent/SOUL.md': 'shipped',
+        });
+        const h = build();
+
+        const preview = await refusalOf(() => h.service.preview(zip, {}));
+        expect(preview.code).toBe(OUTSIDE_CODE);
+        expect(preview.message).toContain('files.agent');
+
+        const install = await refusalOf(() => h.service.install(zip, {}));
+        expect(install.code).toBe(OUTSIDE_CODE);
+        expectNothingWritten(h);
+        expect(JSON.stringify(h.uploads)).not.toContain(HOST_FILE);
+      },
+    );
+
+    it('refuses an agent directory that is a link to somewhere else', async () => {
+      const root = await tempDir('ranch-install-staged-');
+      await fs.writeFile(
+        path.join(root, 'agent.yaml'),
+        manifestYaml({ agent: '.agent' }),
+      );
+      if (!(await link(outside, path.join(root, '.agent'), 'dir'))) return;
+      const h = build();
+
+      const preview = await refusalOf(() =>
+        h.service.previewFromGit(root, undefined, {}),
+      );
+      expect(preview.code).toBe(OUTSIDE_CODE);
+      const install = await refusalOf(() =>
+        h.service.installFromGit(root, undefined, {}),
+      );
+      expect(install.code).toBe(OUTSIDE_CODE);
+      expectNothingWritten(h);
+    });
+
+    it('does not follow a link inside the agent directory', async () => {
+      const root = await tempDir('ranch-install-staged-');
+      await fs.writeFile(
+        path.join(root, 'agent.yaml'),
+        manifestYaml({ agent: '.agent' }),
+      );
+      await fs.mkdir(path.join(root, '.agent'));
+      await fs.writeFile(path.join(root, '.agent', 'SOUL.md'), 'shipped');
+      if (!(await link(outside, path.join(root, '.agent', 'more'), 'dir'))) {
+        return;
+      }
+      const h = build();
+
+      await h.service.installFromGit(root, undefined, {});
+      expect(h.uploads.map((u) => u.path)).toEqual(['SOUL.md']);
+    });
+  });
+
+  describe('files.paddock', () => {
+    const cases: [string, (dir: string) => string][] = [
+      ['an absolute directory', (dir) => dir],
+      ['a parent path', (dir) => `../${path.basename(dir)}`],
+    ];
+
+    it.each(cases)(
+      'refuses %s on preview and on install, and reads nothing',
+      async (_what, pathTo) => {
+        const paddock = pathTo(outside);
+        const zip = await zipOf({
+          'agent.yaml': manifestYaml({ agent: '.agent', paddock }),
+          '.agent/SOUL.md': 'shipped',
+        });
+        const h = build();
+
+        const preview = await refusalOf(() => h.service.preview(zip, {}));
+        expect(preview.code).toBe(OUTSIDE_CODE);
+        expect(preview.message).toContain('files.paddock');
+
+        const install = await refusalOf(() => h.service.install(zip, {}));
+        expect(install.code).toBe(OUTSIDE_CODE);
+        expectNothingWritten(h);
+      },
+    );
+
+    it('refuses a paddock directory, or its scenarios, that is a link to somewhere else', async () => {
+      for (const where of ['.paddock', '.paddock/scenarios']) {
+        const root = await tempDir('ranch-install-staged-');
+        await fs.writeFile(
+          path.join(root, 'agent.yaml'),
+          manifestYaml({ agent: '.agent', paddock: '.paddock' }),
+        );
+        await fs.mkdir(path.join(root, '.agent'));
+        await fs.writeFile(path.join(root, '.agent', 'SOUL.md'), 'shipped');
+        if (where !== '.paddock') await fs.mkdir(path.join(root, '.paddock'));
+        const target =
+          where === '.paddock' ? outside : path.join(outside, 'scenarios');
+        if (!(await link(target, path.join(root, where), 'dir'))) return;
+        const h = build();
+
+        const install = await refusalOf(() =>
+          h.service.installFromGit(root, undefined, {}),
+        );
+        expect(install.code).toBe(OUTSIDE_CODE);
+        expect(install.message).toContain('files.paddock');
+        expectNothingWritten(h);
+      }
+    });
+
+    it('installs with no scenarios when the manifest names a paddock the archive does not carry', async () => {
+      const zip = await zipOf({
+        'agent.yaml': manifestYaml({ agent: '.agent', paddock: '.paddock' }),
+        '.agent/SOUL.md': 'shipped',
+      });
+      const h = build();
+
+      const result = await h.service.install(zip, {});
+      expect(result).toMatchObject({ filesUploaded: 1, scenariosSeeded: 0 });
+      expect(h.scenarios.seedFromDir).not.toHaveBeenCalled();
+      expect(h.templates.createWithId).toHaveBeenCalledWith(
+        expect.not.objectContaining({ paddockConfig: expect.anything() }),
+      );
+    });
+
+    it('does not read a paddock config that is a link', async () => {
+      const root = await tempDir('ranch-install-staged-');
+      await fs.writeFile(
+        path.join(root, 'agent.yaml'),
+        manifestYaml({ agent: '.agent', paddock: '.paddock' }),
+      );
+      await fs.mkdir(path.join(root, '.agent'));
+      await fs.writeFile(path.join(root, '.agent', 'SOUL.md'), 'shipped');
+      await fs.mkdir(path.join(root, '.paddock', 'scenarios'), {
+        recursive: true,
+      });
+      const linked = await link(
+        path.join(outside, 'config.json'),
+        path.join(root, '.paddock', 'config.json'),
+        'file',
+      );
+      if (!linked) return;
+      const h = build();
+
+      await h.service.installFromGit(root, undefined, {});
+      expect(JSON.stringify(h.templates.createWithId.mock.calls)).not.toContain(
+        HOST_FILE,
+      );
+    });
+  });
+
+  describe('the manifest itself', () => {
+    it('is not found when it is a link to a file somewhere else', async () => {
+      const elsewhere = path.join(outside, 'agent.yaml');
+      await fs.writeFile(elsewhere, manifestYaml({ agent: '.agent' }));
+      const root = await tempDir('ranch-install-staged-');
+      await fs.mkdir(path.join(root, '.agent'));
+      if (!(await link(elsewhere, path.join(root, 'agent.yaml'), 'file'))) {
+        return;
+      }
+      const h = build();
+
+      const refusal = await refusalOf(() =>
+        h.service.installFromGit(root, undefined, {}),
+      );
+      expect(refusal.message).toContain('manifest');
+      expectNothingWritten(h);
+    });
+  });
+
+  describe('what a template ships still installs', () => {
+    it('from the archive root, with the paths the manifest names', async () => {
+      const zip = await zipOf({
+        'agent.yaml': manifestYaml({ agent: '.agent', paddock: '.paddock' }),
+        '.agent/SOUL.md': 'shipped',
+        '.agent/skills/faq/SKILL.md': 'a skill',
+        '.paddock/config.json': JSON.stringify({ passThreshold: 0.8 }),
+        '.paddock/scenarios/conversation/hello.yml': 'name: hello\n',
+      });
+      const h = build();
+
+      const preview = await h.service.preview(zip, {});
+      expect(preview.files).toEqual({ agentFiles: 2, scenarioFiles: 1 });
+
+      const result = await h.service.install(zip, {});
+      expect(result.filesUploaded).toBe(2);
+      expect(h.uploads.map((u) => u.path).sort()).toEqual([
+        'SOUL.md',
+        'skills/faq/SKILL.md',
+      ]);
+      expect(h.templates.createWithId).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'docs-helper',
+          paddockConfig: { passThreshold: 0.8 },
+        }),
+      );
+      expect(h.scenarios.seedFromDir).toHaveBeenCalledTimes(1);
+    });
+
+    it('from a single top-level folder, as a zipped directory arrives', async () => {
+      const zip = await zipOf({
+        'docs-helper/agent.yaml': manifestYaml({ agent: './.agent' }),
+        'docs-helper/.agent/SOUL.md': 'shipped',
+      });
+      const h = build();
+
+      const result = await h.service.install(zip, {});
+      expect(result.filesUploaded).toBe(1);
+      expect(h.uploads.map((u) => u.path)).toEqual(['SOUL.md']);
+    });
+  });
+});

@@ -33,6 +33,12 @@ export class GitGateway extends IGitGateway {
 
     try {
       const args = [
+        // A repository can carry links; a zip cannot. Checked out as plain
+        // files holding the link's text, they point nowhere, so nothing in
+        // the tree an install reads leads outside it (RANCH-79). Before the
+        // command, so it holds for the checkout as well.
+        '-c',
+        'core.symlinks=false',
         'clone',
         '--depth',
         '1',

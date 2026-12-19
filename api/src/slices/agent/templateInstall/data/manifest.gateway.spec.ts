@@ -81,3 +81,53 @@ describe('ManifestGateway: metadata.id is one path segment', () => {
     expect(messageOf(err)).toContain('metadata.id: required');
   });
 });
+
+describe('ManifestGateway: files.agent and files.paddock are paths inside the archive', () => {
+  const OUTSIDE: [string, string][] = [
+    ['an absolute path', '/var/lib/ranch'],
+    ['a drive path', 'C:\\ranch\\data'],
+    ['a drive path with slashes', 'c:/ranch/data'],
+    ['a share path', '\\\\host\\share'],
+    ['a parent path', '../other'],
+    ['a parent path with backslashes', '..\\other'],
+    ['a parent segment further in', '.agent/../../other'],
+    ['a null byte', '.agent\u0000'],
+  ];
+
+  it.each(OUTSIDE)('refuses files.agent with %s', (_what, agent) => {
+    const err = refusal(manifest({ files: { agent } }));
+    expect(err.getStatus()).toBe(400);
+    expect(codeOf(err)).toBe('TEMPLATE_PATH_OUTSIDE_ARCHIVE');
+    expect(messageOf(err)).toContain('files.agent');
+  });
+
+  it.each(OUTSIDE)('refuses files.paddock with %s', (_what, paddock) => {
+    const err = refusal(manifest({ files: { agent: '.agent', paddock } }));
+    expect(err.getStatus()).toBe(400);
+    expect(codeOf(err)).toBe('TEMPLATE_PATH_OUTSIDE_ARCHIVE');
+    expect(messageOf(err)).toContain('files.paddock');
+  });
+
+  it('does not repeat the path it refused', () => {
+    const err = refusal(manifest({ files: { agent: '/var/lib/ranch' } }));
+    expect(JSON.stringify(err.getResponse())).not.toContain('/var/lib/ranch');
+  });
+
+  it('refuses a paddock that is not a path at all', () => {
+    const err = refusal(manifest({ files: { agent: '.agent', paddock: 5 } }));
+    expect(messageOf(err)).toContain('files.paddock');
+  });
+
+  it.each([
+    ['the usual names', { agent: '.agent', paddock: '.paddock' }],
+    ['a nested directory', { agent: 'template/agent' }],
+    ['a leading ./', { agent: './.agent', paddock: './.paddock' }],
+    ['the archive root itself', { agent: '.' }],
+    ['a name that only starts with two dots', { agent: '..agent' }],
+    ['no paddock', { agent: '.agent', paddock: null }],
+  ])('accepts %s', (_what, files) => {
+    expect(new ManifestGateway().parse(manifest({ files })).files.agent).toBe(
+      files.agent,
+    );
+  });
+});

@@ -4,6 +4,10 @@ import {
   isTemplateId,
   templateIdRefusal,
 } from '#/agent/template/domain/templateId';
+import {
+  isArchiveRelativePath,
+  outsideArchiveRefusal,
+} from '../domain/archivePath';
 import { IManifestGateway } from '../domain/manifest.gateway';
 import {
   IManifest,
@@ -158,6 +162,19 @@ export class ManifestGateway extends IManifestGateway {
     } else {
       if (typeof files.agent !== 'string' || files.agent === '') {
         errors.push('files.agent: required, must be non-empty string');
+      } else if (!isArchiveRelativePath(files.agent)) {
+        // What these two name is read from disk and stored in the template
+        // (RANCH-79): a path inside the archive, refused with its own code.
+        throw outsideArchiveRefusal('files.agent');
+      }
+      // Absent, null and '' all mean "no paddock", as the install reads it.
+      const paddock = files.paddock;
+      if (paddock !== undefined && paddock !== null && paddock !== '') {
+        if (typeof paddock !== 'string') {
+          errors.push('files.paddock: must be a string when present');
+        } else if (!isArchiveRelativePath(paddock)) {
+          throw outsideArchiveRefusal('files.paddock');
+        }
       }
     }
 

@@ -15,6 +15,7 @@ import { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.servi
 import { IManifestGateway } from './manifest.gateway';
 import { IArchiveGateway } from './archive.gateway';
 import { IGitGateway } from './git.gateway';
+import { outsideArchiveRefusal } from './archivePath';
 import {
   IManifest,
   IInstallParamValues,
@@ -437,22 +438,71 @@ export class TemplateInstallService {
     agentDir: string;
     scenariosDir: string | null;
   }> {
-    const manifestPath = await this.locateManifest(archive.rootDir);
+    // Everything below is read under this directory and nowhere else
+    // (RANCH-79). Its real path, so that what the disk says about a
+    // candidate can be compared with it.
+    const root = await fs.realpath(archive.rootDir);
+    const manifestPath = await this.locateManifest(root);
     const yamlSource = await fs.readFile(manifestPath, 'utf8');
     const manifest = this.manifestGateway.parse(yamlSource);
 
     const templateRoot = path.dirname(manifestPath);
-    const agentDir = path.resolve(templateRoot, manifest.files.agent);
-    const scenariosDir = manifest.files.paddock
-      ? path.resolve(templateRoot, manifest.files.paddock, 'scenarios')
-      : null;
-
-    if (!(await this.dirExists(agentDir))) {
+    const agentDir = await this.confine(
+      root,
+      path.resolve(templateRoot, manifest.files.agent),
+      'files.agent',
+    );
+    if (!agentDir || !(await this.dirExists(agentDir))) {
       throw new BadRequestException(
         `archive: files.agent directory not found at ${manifest.files.agent}`,
       );
     }
+
+    // A paddock the archive does not carry is "no scenarios", not a fault:
+    // an exported template names the directory even when it packs nothing
+    // there. `scenarios` may be missing beside a `config.json` that is read.
+    let scenariosDir: string | null = null;
+    if (manifest.files.paddock) {
+      const paddockDir = await this.confine(
+        root,
+        path.resolve(templateRoot, manifest.files.paddock),
+        'files.paddock',
+      );
+      if (paddockDir && (await this.dirExists(paddockDir))) {
+        const named = path.join(paddockDir, 'scenarios');
+        scenariosDir =
+          (await this.confine(root, named, 'files.paddock')) ?? named;
+      }
+    }
     return { manifest, agentDir, scenariosDir };
+  }
+
+  /**
+   * `candidate` as the disk resolves it, links followed, or null when there
+   * is nothing there. Refused when it is anywhere but under `root`: the
+   * manifest gateway already refuses a path that reads as outside, and this
+   * is the same rule asked of the disk, where a directory that reads as
+   * inside can be a link to the host's own files (a cloned repository can
+   * carry one; a zip cannot).
+   */
+  private async confine(
+    root: string,
+    candidate: string,
+    field: string,
+  ): Promise<string | null> {
+    let real: string;
+    try {
+      real = await fs.realpath(candidate);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return null;
+      // A path that cannot be resolved (a loop of links) is not read either.
+      throw outsideArchiveRefusal(field);
+    }
+    if (real !== root && !real.startsWith(root + path.sep)) {
+      throw outsideArchiveRefusal(field);
+    }
+    return real;
   }
 
   // The manifest may be at archive root, or one level deep (zips of a
@@ -616,9 +666,12 @@ export class TemplateInstallService {
     return (await this.collectFiles(root)).length;
   }
 
+  // `lstat`, not `stat`: a link is not a file here, wherever it points. The
+  // manifest and the paddock config are read by name, and a link under
+  // either name would be read from wherever it leads (RANCH-79).
   private async fileExists(p: string): Promise<boolean> {
     try {
-      const s = await fs.stat(p);
+      const s = await fs.lstat(p);
       return s.isFile();
     } catch {
       return false;

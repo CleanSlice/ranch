@@ -265,3 +265,161 @@ describe('the ceiling', () => {
     });
   });
 });
+
+/**
+ * RANCH-79: the check above walks the agents that exist at the moment of
+ * the edit. An Admin limited to A and B on an installation that has only A
+ * and B passed it while leaving a User not limited at all, and the User then
+ * reached every agent created afterwards, which the Admin never does. A
+ * limited editor cannot be the one who takes the limit off an account.
+ *
+ * Here: agents A and B, and the Admin is limited to both.
+ */
+describe('a limited Admin does not take the limit off an account', () => {
+  function everyAgentThereIs() {
+    const h = accessHarness(['A', 'B']);
+    h.gateway.seed(ADMIN.id, true, [
+      { agentId: 'A', list: 'allowed' },
+      { agentId: 'B', list: 'allowed' },
+    ]);
+    h.gateway.seed(USER.id, true, [{ agentId: 'A', list: 'allowed' }]);
+    return h;
+  }
+
+  it('refuses to empty the allowed list although the Admin reaches every agent that exists today', async () => {
+    const { service, gateway } = everyAgentThereIs();
+    let caught: unknown;
+    try {
+      await service.replace(
+        admin,
+        USER.id,
+        { allowed: [], denied: [] },
+        { confirmOpen: true },
+      );
+    } catch (e) {
+      caught = e;
+    }
+    expect((caught as AgentAccessError | undefined)?.code).toBe(
+      'ACCESS_EXCEEDS_CEILING',
+    );
+    expect((caught as AgentAccessError).message).toBe(
+      'This would open agents you do not have. Ask the Owner.',
+    );
+    expect((await gateway.load(USER.id)).limited).toBe(true);
+    // What the refusal is for: the agent created next.
+    gateway.agents.add('C');
+    expect(await service.reaches(admin, 'C')).toBe(false);
+    expect(await service.reaches(person(USER), 'C')).toBe(false);
+  });
+
+  it('whichever way the last allowed agent goes: cleared, denied, or by the assistant’s moves', async () => {
+    for (const run of [
+      (s: ReturnType<typeof everyAgentThereIs>['service']) =>
+        s.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: ['A'] },
+          { confirmOpen: true },
+        ),
+      (s: ReturnType<typeof everyAgentThereIs>['service']) =>
+        s.adjust(admin, USER.id, { clear: ['A'] }, { confirmOpen: true }),
+      (s: ReturnType<typeof everyAgentThereIs>['service']) =>
+        s.adjust(admin, USER.id, { deny: ['A'] }, { confirmOpen: true }),
+      // Asked without saving, and before the confirmation is asked for.
+      (s: ReturnType<typeof everyAgentThereIs>['service']) =>
+        s.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: [] },
+          { dryRun: true },
+        ),
+    ]) {
+      const { service, gateway } = everyAgentThereIs();
+      expect(await refusal(run(service))).toBe('ACCESS_EXCEEDS_CEILING');
+      expect((await gateway.load(USER.id)).limited).toBe(true);
+    }
+  });
+
+  it('an account limited to nothing is not opened by a save that changes nothing', async () => {
+    // Its last allowed agent was deleted: limited, with no entry left.
+    const { service, gateway } = everyAgentThereIs();
+    gateway.seed(USER.id, true, []);
+    expect(
+      await refusal(
+        service.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: [] },
+          { confirmOpen: true },
+        ),
+      ),
+    ).toBe('ACCESS_EXCEEDS_CEILING');
+    // Giving it an agent the Admin has is still theirs to do.
+    await service.replace(admin, USER.id, { allowed: ['B'], denied: [] });
+    expect(await service.reaches(person(USER), 'B')).toBe(true);
+  });
+
+  it('every edit that leaves the account limited is the Admin’s as before', async () => {
+    const { service } = everyAgentThereIs();
+    await service.replace(admin, USER.id, { allowed: ['A', 'B'], denied: [] });
+    await service.replace(admin, USER.id, { allowed: ['B'], denied: ['A'] });
+    expect(await service.reaches(person(USER), 'A')).toBe(false);
+    expect(await service.reaches(person(USER), 'B')).toBe(true);
+  });
+
+  it('the Owner, and an Admin nobody limited, still take the limit off', async () => {
+    const byOwner = everyAgentThereIs();
+    const opened = await byOwner.service.replace(
+      owner,
+      USER.id,
+      { allowed: [], denied: [] },
+      { confirmOpen: true },
+    );
+    expect(opened.opens).toBe(true);
+
+    const open = accessHarness(['A', 'B']);
+    open.gateway.seed(USER.id, true, [{ agentId: 'A', list: 'allowed' }]);
+    expect(
+      (
+        await open.service.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: [] },
+          { confirmOpen: true },
+        )
+      ).opens,
+    ).toBe(true);
+
+    // An Admin with a denial and no allowed list reaches every agent created
+    // later, as the account would: the walk over agents is the whole check.
+    const denied = accessHarness(['A', 'B']);
+    denied.gateway.seed(ADMIN.id, false, [{ agentId: 'B', list: 'denied' }]);
+    denied.gateway.seed(USER.id, true, [{ agentId: 'A', list: 'allowed' }]);
+    expect(
+      await refusal(
+        denied.service.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: [] },
+          { confirmOpen: true },
+        ),
+      ),
+    ).toBe('ACCESS_EXCEEDS_CEILING');
+    denied.gateway.seed(USER.id, true, [
+      { agentId: 'A', list: 'allowed' },
+      { agentId: 'B', list: 'denied' },
+    ]);
+    // B is outside this Admin's view and stays denied; the rest opens.
+    expect(
+      (
+        await denied.service.replace(
+          admin,
+          USER.id,
+          { allowed: [], denied: [] },
+          { confirmOpen: true },
+        )
+      ).opens,
+    ).toBe(true);
+    expect(await denied.service.reaches(person(USER), 'B')).toBe(false);
+  });
+});

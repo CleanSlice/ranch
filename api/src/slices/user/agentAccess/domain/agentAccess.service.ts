@@ -403,13 +403,21 @@ export class AgentAccessService implements IAgentReach {
         const next: IAgentAccessState = { ...state, limited, entries };
 
         // 4. The ceiling, over outcomes: nothing the account newly reaches
-        //    may be an agent the editor does not reach.
+        //    may be an agent the editor does not reach. The walk is over
+        //    the agents that exist now, and an account that stops being
+        //    limited also reaches every agent created later, which an
+        //    editor on an allowed list never does: such an editor does not
+        //    take the limit off an account, however the lists compare
+        //    today (RANCH-79). An editor with denials only gets new agents
+        //    as the account would, so for them the walk is the whole check.
         if (checksCeiling) {
           const before = new AgentReach(state);
           const after = new AgentReach(next);
-          const exceeds = agentIds.some(
-            (id) => after.has(id) && !before.has(id) && !viewerReach.has(id),
-          );
+          const exceeds =
+            (viewerReach.closed && state.limited && !limited) ||
+            agentIds.some(
+              (id) => after.has(id) && !before.has(id) && !viewerReach.has(id),
+            );
           if (exceeds) {
             throw new AgentAccessError(
               AgentAccessErrorCodes.ExceedsCeiling,

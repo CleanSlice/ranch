@@ -284,6 +284,15 @@ export class AgentReach {
     return this.assistant?.enabled ? this.without([this.assistant.id]) : this;
   }
 
+  /**
+   * True when this reach is an allowed list: it holds the agents named on
+   * it and never one created later. A reach that is not closed, with or
+   * without denials, takes in every new agent.
+   */
+  get closed(): boolean {
+    return this.allowed !== null;
+  }
+
   /** True when no agent is hidden from this caller. */
   get unrestricted(): boolean {
     return (

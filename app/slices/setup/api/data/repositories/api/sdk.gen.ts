@@ -159,6 +159,7 @@ import type {
   BridleAgentHealthData,
   BridleAgentHealthResponse,
   ListAgentsData,
+  ListAgentsResponse,
   ResetBridleTranscriptData,
   ResetBridleTranscriptResponse,
   GetBridleTranscriptData,
@@ -2443,7 +2444,7 @@ export class BridleService {
   }
 
   /**
-   * Download a chat attachment. Streams the stored bytes with their original content type. Requires a bearer token or the share-link headers (`X-Share-Token` + `X-Share-Visitor`); a share visitor may only read attachments they uploaded themselves.
+   * Download a chat attachment. Streams the stored bytes with their original content type. Requires a bearer token or the share-link headers (`X-Share-Token` + `X-Share-Visitor`). A caller reads the attachments they uploaded themselves; a console session of a person who manages the agent reads any attachment of it.
    */
   public static getBridleAttachment<ThrowOnError extends boolean = false>(
     options: Options<GetBridleAttachmentData, ThrowOnError>,
@@ -2511,7 +2512,7 @@ export class BridleService {
   }
 
   /**
-   * Check overall hub status
+   * Check overall hub status: whether the hub answers and whether any agent runtime is connected. Carries no count of connected browsers.
    */
   public static bridleHealth<ThrowOnError extends boolean = false>(
     options?: Options<BridleHealthData, ThrowOnError>,
@@ -2527,7 +2528,7 @@ export class BridleService {
   }
 
   /**
-   * Check agent connection status
+   * Check agent connection status. `browserClients` is present only for a console session of a person who manages the agent.
    */
   public static bridleAgentHealth<ThrowOnError extends boolean = false>(
     options: Options<BridleAgentHealthData, ThrowOnError>,
@@ -2543,13 +2544,13 @@ export class BridleService {
   }
 
   /**
-   * List all connected agents
+   * List all connected agents. `clients` is present only on the agents the caller manages, as a console session.
    */
   public static listAgents<ThrowOnError extends boolean = false>(
     options?: Options<ListAgentsData, ThrowOnError>,
   ) {
     return (options?.client ?? _heyApiClient).get<
-      unknown,
+      ListAgentsResponse,
       unknown,
       ThrowOnError
     >({
@@ -2559,7 +2560,7 @@ export class BridleService {
   }
 
   /**
-   * Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
+   * Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
    */
   public static resetBridleTranscript<ThrowOnError extends boolean = false>(
     options: Options<ResetBridleTranscriptData, ThrowOnError>,
@@ -2575,7 +2576,7 @@ export class BridleService {
   }
 
   /**
-   * Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
+   * Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
    */
   public static getBridleTranscript<ThrowOnError extends boolean = false>(
     options: Options<GetBridleTranscriptData, ThrowOnError>,
@@ -2591,7 +2592,7 @@ export class BridleService {
   }
 
   /**
-   * Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
+   * Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
    */
   public static archiveBridleTranscript<ThrowOnError extends boolean = false>(
     options: Options<ArchiveBridleTranscriptData, ThrowOnError>,
@@ -4593,7 +4594,7 @@ export class SecretsService {
   }
 
   /**
-   * Atomic full-store replace. Mirrors AWS Secrets Manager's plaintext-edit semantics — the whole agent secret store becomes the supplied object. Returns the full secret list.
+   * Atomic full-store replace. Mirrors AWS Secrets Manager's plaintext-edit semantics — the whole agent secret store becomes the supplied object, except that connections other people signed in to are kept unless the Owner replaces. Returns the full secret list.
    */
   public static secretControllerReplace<ThrowOnError extends boolean = false>(
     options: Options<SecretControllerReplaceData, ThrowOnError>,
@@ -5007,7 +5008,7 @@ export class BrowserService {
   }
 
   /**
-   * Open or reuse a browser session for the given accountKey. Returns a CDP URL the runtime uses to connect a Playwright/CDP client.
+   * Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only.
    */
   public static openBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<OpenBrowserSessionData, ThrowOnError>,
@@ -5059,7 +5060,7 @@ export class BrowserService {
   }
 
   /**
-   * Discard the current browser instance for this session and return a fresh CDP URL. Use when a browser_play call has been stuck on a 120s timeout.
+   * Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link.
    */
   public static resetBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<ResetBrowserSessionData, ThrowOnError>,

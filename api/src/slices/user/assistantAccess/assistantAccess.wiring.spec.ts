@@ -27,7 +27,11 @@ import { UserRoleTypes } from '#/user/user/domain/user.types';
  */
 describe('AssistantAccessWiring', () => {
   const build = (assistant: { id: string; name: string } | null) => {
-    const access = { attachAssistant: jest.fn(), onRemoved: jest.fn() };
+    const access = {
+      attachAssistant: jest.fn(),
+      onRemoved: jest.fn(),
+      reachesBeyond: jest.fn(async () => true),
+    };
     const catalog = { addPolicy: jest.fn() };
     const service = {
       assistant: jest.fn(async () => assistant),
@@ -37,6 +41,7 @@ describe('AssistantAccessWiring', () => {
         level: 'basic',
       })),
       removeUser: jest.fn(async () => undefined),
+      attachReach: jest.fn(),
     };
     const policy = { allowedToolsFor: jest.fn() };
     new AssistantAccessWiring(
@@ -74,6 +79,14 @@ describe('AssistantAccessWiring', () => {
     expect(
       await provider.forPerson({ userId: 'u1', role: UserRoleTypes.User }),
     ).toBeNull();
+  });
+
+  it('hands the settings the lists’ answer to “does this account reach beyond its editor” (RANCH-79)', async () => {
+    const { access, service } = build({ id: 'r', name: 'Rancher' });
+    const lists = service.attachReach.mock.calls[0][0];
+    const editor = { kind: 'person', userId: 'a1', role: UserRoleTypes.Admin };
+    expect(await lists.reachesBeyond(editor, 'u1')).toBe(true);
+    expect(access.reachesBeyond).toHaveBeenCalledWith(editor, 'u1');
   });
 
   it('removes an account’s exception with the account', () => {

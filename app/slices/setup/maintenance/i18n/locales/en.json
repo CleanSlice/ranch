@@ -1,0 +1,18 @@
+{
+  "maintenance": {
+    "badge": "UPDATING",
+    "title": "Updating RANCH",
+    "lede": "The console is unavailable while the update is running. Your agents, chats and knowledge bases are all in place. When everything is ready, this page will open the console by itself.",
+    "status_waiting": "Update in progress",
+    "status_checking": "Checking whether the console is ready",
+    "status_request": "asking the server…",
+    "next_check": "next check in {seconds} s",
+    "checks": "checks: {count}",
+    "home": "Home",
+    "check_now": "Check now",
+    "hint_idle": "While you wait: tap the centre of the orbit or light up the agents on the rings.",
+    "hint_lit": "Agents lit: {lit} of {total}. Tap the centre of the orbit to send a pulse.",
+    "agent_label": "Agent in orbit",
+    "ping_label": "Send a pulse around the orbit"
+  }
+}

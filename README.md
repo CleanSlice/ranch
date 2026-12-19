@@ -1,4 +1,4 @@
-![Ranch: run a team of AI agents on your own Kubernetes](docs/readme/banner.jpg)
+![Ranch: set up an AI agent for your product and keep its work under control, on your own Kubernetes](docs/readme/banner.jpg)
 
 # Ranch
 

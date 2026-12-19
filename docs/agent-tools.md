@@ -95,6 +95,20 @@ specs, `api/src/slices/mcp/testing.ts` has `asTrustedAgent`, `asPerson`,
   "see and ask". A destructive tool is always a `write`; the API refuses to
   boot otherwise, and `tool-metadata.spec.ts` asks why a `read` tool is named
   `create_…`, `set_…`, `delete_…` and the like.
+- **`parameters` is all a tool is handed** (RANCH-79). Before a tool's method
+  runs, the dispatcher parses the arguments of the call with this schema
+  (`api/src/slices/mcp/tool-arguments.ts`). A key the schema does not declare
+  is dropped, at the top and inside every declared object. A declared
+  argument of the wrong type, or outside a length, a range or a format the
+  schema states, refuses the call before the tool runs, in a sentence that
+  names the argument and what was expected and never repeats what was sent.
+  A default fills in. So a tool reads only what it declares, and an `args`
+  it passes whole to a service holds nothing else. Declare a plain
+  `z.object`: no `.passthrough()`, no `.strict()`, no catch-all. An argument
+  that has to be open-ended (a map whose keys the caller chooses, free-form
+  JSON) is declared as a `z.record` or `z.unknown()`, keeps every entry, and
+  is listed with its reason in `api/src/slices/mcp/tool-arguments.spec.ts`,
+  which walks every tool; what travels inside it is the tool's to check.
 - **Descriptions** are read by the model. Say what the tool returns and what
   to call next on the usual failure ("call list_agents to find the id").
 - **A refusal names only a tool the caller has.** The next move in a result
@@ -1144,6 +1158,14 @@ the model went through a confirmation step. The description ends with
 revokes, replaces wholesale, changes a role, restarts a fleet or interrupts
 work.
 
+A call that leaves a required `confirm` out reaches the tool with
+`confirm: false` (RANCH-79): the dispatcher refuses every other missing
+argument itself, and reads this one as "not confirmed", so that the answer is
+the tool's own sentence, said after it has found what the call is about:
+"This will delete agent «support-bot» and its workspace. Ask the person to
+confirm, then call again with confirm: true." A `confirm` that is not a
+boolean is refused like any argument of the wrong type.
+
 ### Confirm by proposal (writes the person must see first)
 
 A write whose *content* matters — a file edit, an import — refines the rule
@@ -1380,6 +1402,13 @@ puts the block back (it is idempotent and `make init` runs it).
   hidden connection as one that does not exist, and a masked one without its
   name, id or address.
 - Does anything destructive lack `confirm`?
+- Does the tool use an argument its `parameters` do not declare, or declare
+  anything but a plain `z.object`? A tool receives only what its schema
+  declares: the dispatcher drops every other key and refuses a declared one
+  of the wrong shape before the tool runs. An argument without a fixed list
+  of keys (a record, a value of any shape) is listed with its reason in
+  `tool-arguments.spec.ts`, and the tool checks what it holds before passing
+  it on.
 - Does any result, route answer, preview or error carry a stored secret, or
   a part of one, to anybody, the Owner included? A tool never returns a
   stored secret. A new secret field is named in `SECRET_FIELDS`, answered

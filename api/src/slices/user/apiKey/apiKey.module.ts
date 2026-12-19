@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { ApiKeyController } from './apiKey.controller';
 import { IApiKeyGateway } from './domain/apiKey.gateway';
 import { ApiKeyService } from './domain/apiKey.service';
+import { ApiKeyStartCheckService } from './domain/apiKeyStartCheck.service';
 import { ApiKeyGateway } from './data/apiKey.gateway';
 import { ApiKeyMapper } from './data/apiKey.mapper';
 import { ApiKeyTool } from './apiKey.tool';
@@ -18,6 +19,7 @@ import { AuthModule } from '#/user/auth/auth.module';
       useClass: ApiKeyGateway,
     },
     ApiKeyTool,
+    ApiKeyStartCheckService,
   ],
   exports: [IApiKeyGateway, ApiKeyService],
 })

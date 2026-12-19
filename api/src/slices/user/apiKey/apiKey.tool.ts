@@ -4,17 +4,25 @@ import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   callerIsOperator,
+  callerParty,
   CONFIRM_SENTENCE,
   confirmed,
   err,
   ok,
+  OWNER_ONLY_REASON,
   requireOperator,
   type ToolResult,
 } from '#/mcp/tooling';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import type { IAuthTokenPayload } from '#/user/auth/domain';
-import { ApiKeyScopeTypes, IApiKeyGateway, ApiKeyService } from './domain';
-import type { IApiKeyData } from './domain';
+import {
+  ApiKeyIssueError,
+  ApiKeyIssueErrorCodes,
+  ApiKeyScopeTypes,
+  IApiKeyGateway,
+  ApiKeyService,
+} from './domain';
+import type { IApiKeyData, IApiKeyIssuer } from './domain';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -30,8 +38,9 @@ const scopeSchema = z
   .nativeEnum(ApiKeyScopeTypes)
   .describe(
     'embed:mint — mint browser embed tokens; embed:mint-admin — the same ' +
-      'but keeping Owner/Admin roles (effectively admin); events:write — post ' +
-      'agent events (POST /agent-events) and nothing else; admin — the full API.',
+      'but keeping Owner/Admin roles (effectively admin; Owner only); ' +
+      'events:write — post agent events (POST /agent-events) and nothing ' +
+      'else; admin — the full API (Owner only).',
   );
 
 /**
@@ -54,6 +63,32 @@ function toToolApiKey(row: IApiKeyData) {
   };
 }
 
+/**
+ * Who the key is issued for: the party the call is made for (RANCH-79). A
+ * person is named by id and judged as the account is today; the assistant
+ * acting on its own is trusted, counts as the Owner, and is recorded under
+ * its own `agent:<id>`. Null when neither can be told.
+ */
+function issuerOf(httpRequest: AuthedRequest): IApiKeyIssuer | null {
+  const party = callerParty(httpRequest);
+  if (party.kind === 'person') {
+    return { kind: 'person', userId: party.userId };
+  }
+  const sub = httpRequest.user?.sub;
+  return party.kind === 'trusted' && sub ? { kind: 'trusted', as: sub } : null;
+}
+
+/** A refusal of the rule as a tool answer, in the rule's own sentence. */
+function refusedKey(e: ApiKeyIssueError): ToolResult {
+  return ok({
+    error: e.message,
+    code: e.code,
+    ...(e.code === ApiKeyIssueErrorCodes.ScopeOwnerOnly
+      ? { reason: OWNER_ONLY_REASON }
+      : {}),
+  });
+}
+
 function notFound(id: string): ToolResult {
   return ok({
     error: `API key ${id} not found — call list_api_keys to find the id`,
@@ -72,6 +107,11 @@ function notFound(id: string): ToolResult {
  *
  * Operator agents only: a key with the `admin` scope is the whole API, and a
  * plain agent must not be able to mint one on a prompt's say-so.
+ *
+ * Who is issued a key is `ApiKeyService.issue`'s to say, as on the route
+ * (RANCH-79): the person the call is made for, never the assistant's own
+ * token. An Admin who does not reach every agent is issued none, and the
+ * two administrator scopes are the Owner's.
  */
 @ToolAudience('admin')
 @Injectable()
@@ -121,11 +161,17 @@ export class ApiKeyTool implements IConditionallyListedTool {
       'its hash is stored, so it cannot be shown again by any tool or the ' +
       'console. ' +
       KEY_SHOWN_ONCE +
-      ' Scopes: embed:mint mints browser embed tokens; embed:mint-admin ' +
-      'keeps Owner/Admin roles in them (treat it like admin); admin is the ' +
-      'full API. Omit expiresAt for a key that never expires. The key is ' +
-      'recorded as created by the calling agent (agent:<id>), which is what ' +
-      'the API keys page shows in its "created by" column.',
+      ' Scopes: embed:mint mints browser embed tokens; events:write posts ' +
+      'agent events; embed:mint-admin keeps Owner/Admin roles in the ' +
+      'tokens and admin is the full API: these two are Owner only. A key ' +
+      'is not held to the agents of the account that issued it, so a ' +
+      'person whose account does not reach every agent is issued none. A ' +
+      'refusal answers `code` and a sentence that names the Owner as who ' +
+      'can: relay it, and do not try another way. Omit expiresAt for a key ' +
+      'that never expires. The key is recorded as created by the person ' +
+      'the call is made for, or by the calling agent (agent:<id>) when it ' +
+      'acts on its own; that is the "created by" column of the API keys ' +
+      'page.',
     parameters: z.object({
       name: z
         .string()
@@ -150,28 +196,30 @@ export class ApiKeyTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
-    // The controller takes `req.user.sub` as-is; for an admin agent that is
-    // `agent:<id>`. The column is a plain string, so it is stored the same way.
-    const createdBy = httpRequest.user?.sub;
-    if (!createdBy)
-      return err('Cannot tell who is calling; not creating a key.');
+    const issuer = issuerOf(httpRequest);
+    if (!issuer) return err('Cannot tell who is calling; not creating a key.');
     const expiry = expiresAt ? new Date(expiresAt) : null;
     if (expiry && Number.isNaN(expiry.getTime())) {
       return err(
         `expiresAt "${expiresAt}" is not an ISO date-time. Use e.g. 2027-01-01T00:00:00Z, or omit it.`,
       );
     }
-    const created = await this.service.create({
-      name,
-      // The DTO rejects duplicates with a 400; a tool call with the same
-      // scope twice means the same thing, so fold it instead of refusing.
-      scopes: Array.from(new Set(scopes)),
-      expiresAt: expiry,
-      createdBy,
-    });
+    let created: Awaited<ReturnType<ApiKeyService['issue']>>;
+    try {
+      created = await this.service.issue(issuer, {
+        name,
+        // The DTO rejects duplicates with a 400; a tool call with the same
+        // scope twice means the same thing, so fold it instead of refusing.
+        scopes: Array.from(new Set(scopes)),
+        expiresAt: expiry,
+      });
+    } catch (e) {
+      if (!(e instanceof ApiKeyIssueError)) throw e;
+      return refusedKey(e);
+    }
     // Log the id and name, never the key: the API log is not a secret store.
     this.logger.log(
-      `API key created through MCP: id=${created.apiKey.id} name=${name} by=${createdBy}`,
+      `API key created through MCP: id=${created.apiKey.id} name=${name} by=${created.apiKey.createdBy}`,
     );
     return ok({
       apiKey: toToolApiKey(created.apiKey),

@@ -423,7 +423,7 @@ describe('tool results never carry a secret (FR-004)', () => {
     const apiKey = new ApiKeyTool(
       leakyGateway() as never,
       leakyGateway({
-        create: jest.fn(async () => ({
+        issue: jest.fn(async () => ({
           apiKey: {
             id: 'k-1',
             name: 'ci',

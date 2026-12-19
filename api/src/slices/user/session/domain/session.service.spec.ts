@@ -1,5 +1,8 @@
 import { createHash } from 'crypto';
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SessionService } from './session.service';
 import { ISessionGateway, IPruneSessionsBefore } from './session.gateway';
@@ -584,17 +587,17 @@ describe('SessionService — an ended session is known at once (RANCH-79)', () =
   });
 });
 
-describe('SessionService — after a restart (RANCH-79)', () => {
-  /** A second service over the same rows: the process that starts next. */
-  function restarted(
-    gateway: ISessionGateway,
-    env: Record<string, string> = {},
-  ): SessionService {
-    return new SessionService(gateway, {
-      get: (key: string) => env[key],
-    } as unknown as ConfigService);
-  }
+/** A second service over the same rows: the process that starts next. */
+function restarted(
+  gateway: ISessionGateway,
+  env: Record<string, string> = {},
+): SessionService {
+  return new SessionService(gateway, {
+    get: (key: string) => env[key],
+  } as unknown as ConfigService);
+}
 
+describe('SessionService — after a restart (RANCH-79)', () => {
   it('knows again the sessions ended before it, from their rows', async () => {
     const env = { JWT_EXPIRES_IN: '7d' };
     const { service, gateway, rows, open } = sessionHarness(env);
@@ -629,12 +632,169 @@ describe('SessionService — after a restart (RANCH-79)', () => {
     expect(next.isEnded(session)).toBe(false);
   });
 
-  it('starts all the same when the rows cannot be read', async () => {
-    const gateway = {
-      findRevokedSince: () => Promise.reject(new Error('database is down')),
-    } as unknown as ISessionGateway;
-    const next = restarted(gateway);
+  it('answers from memory once it has read them: no row is looked at per request', async () => {
+    const { service, gateway, open } = sessionHarness();
+    const ended = await open('user-1');
+    const live = await open('user-2');
+    await service.revokeAllForUser('user-1');
+    const byId = jest.spyOn(gateway, 'findById');
 
-    await expect(next.onApplicationBootstrap()).resolves.toBeUndefined();
+    const next = restarted(gateway);
+    expect(next.endedKnown).toBe(false);
+    await next.onApplicationBootstrap();
+
+    expect(next.endedKnown).toBe(true);
+    expect(await next.wasEnded(ended)).toBe(true);
+    expect(await next.wasEnded(live)).toBe(false);
+    expect(byId).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79 (A7), failing closed. The read of the sessions ended before this
+ * start can fail, and the start goes on: a process that refused to start
+ * over it would take everybody down for the sake of a few tokens. Until the
+ * read succeeds the memory is not the whole truth, so it is not asked alone:
+ * a token that names a session is checked against that session's own row,
+ * one read by id per request, and the read is tried again in the background.
+ */
+describe('SessionService — the ended sessions could not be read at start (RANCH-79)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /**
+   * The process that starts next over rows where user-ada's session was
+   * ended and user-bob's is live. Its first `failures` reads of the ended
+   * sessions throw.
+   */
+  async function startedBlind(failures = 1, rowsReadable = true) {
+    const before = sessionHarness();
+    const ended = await before.open('user-ada');
+    const live = await before.open('user-bob');
+    await before.service.revokeAllForUser('user-ada');
+    const reads = { ended: 0, byId: 0 };
+    let left = failures;
+    const gateway = {
+      ...before.gateway,
+      findRevokedSince: (since: Date) => {
+        reads.ended++;
+        return left-- > 0
+          ? Promise.reject(new Error('database is down'))
+          : before.gateway.findRevokedSince(since);
+      },
+      findById: (id: string) => {
+        reads.byId++;
+        return rowsReadable
+          ? before.gateway.findById(id)
+          : Promise.reject(new Error('database is down'));
+      },
+    } as unknown as ISessionGateway;
+    const service = restarted(gateway);
+    await service.onApplicationBootstrap();
+    return { service, ended, live, reads };
+  }
+
+  it('starts all the same, and knows that it does not know', async () => {
+    const { service, ended } = await startedBlind();
+
+    expect(service.endedKnown).toBe(false);
+    // The memory alone would let the ended session in.
+    expect(service.isEnded(ended)).toBe(false);
+  });
+
+  it('refuses an ended session meanwhile, by the mark on its own row', async () => {
+    const { service, ended, reads } = await startedBlind();
+
+    expect(await service.wasEnded(ended)).toBe(true);
+    expect(reads.byId).toBe(1);
+  });
+
+  it('lets a live session through meanwhile, at one read of its row each time it is asked', async () => {
+    const { service, live, reads } = await startedBlind();
+
+    expect(await service.wasEnded(live)).toBe(false);
+    expect(await service.wasEnded(live)).toBe(false);
+    expect(reads.byId).toBe(2);
+  });
+
+  it('does not let in a session that has no row at all', async () => {
+    const { service } = await startedBlind();
+
+    expect(await service.wasEnded('session-never')).toBe(true);
+  });
+
+  it('knows a session ended meanwhile from memory, without a read', async () => {
+    const { service, live, reads } = await startedBlind();
+
+    await service.revokeAllForUser('user-bob');
+
+    expect(await service.wasEnded(live)).toBe(true);
+    expect(reads.byId).toBe(0);
+  });
+
+  it('refuses with 503 and "try again" while even the row cannot be read, and not as an ended session', async () => {
+    const { service, live } = await startedBlind(1, false);
+
+    const err = await service.wasEnded(live).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ServiceUnavailableException);
+    expect((err as ServiceUnavailableException).getResponse()).toEqual({
+      code: 'SESSION_CHECK_UNAVAILABLE',
+      message:
+        'Whether this session is still open could not be checked. Try again in a moment.',
+    });
+  });
+
+  it('reads them again in the background, and from then on memory answers again', async () => {
+    const { service, ended, live, reads } = await startedBlind();
+    expect(reads).toEqual({ ended: 1, byId: 0 });
+
+    await jest.advanceTimersByTimeAsync(1_000);
+
+    expect(reads.ended).toBe(2);
+    expect(service.endedKnown).toBe(true);
+    expect(service.isEnded(ended)).toBe(true);
+    expect(await service.wasEnded(ended)).toBe(true);
+    expect(await service.wasEnded(live)).toBe(false);
+    expect(reads.byId).toBe(0);
+  });
+
+  it('keeps trying until the read succeeds, further apart each time, then stops', async () => {
+    const { service, reads } = await startedBlind(3);
+
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect([reads.ended, service.endedKnown]).toEqual([2, false]);
+    await jest.advanceTimersByTimeAsync(2_000);
+    expect([reads.ended, service.endedKnown]).toEqual([3, false]);
+    await jest.advanceTimersByTimeAsync(4_000);
+    expect([reads.ended, service.endedKnown]).toEqual([4, true]);
+
+    await jest.advanceTimersByTimeAsync(600_000);
+    expect(reads.ended).toBe(4);
+  });
+
+  it('waits no longer than half a minute between two tries', async () => {
+    const { reads } = await startedBlind(1_000);
+
+    // 1 + 2 + 4 + 8 + 16 s, then every 30 s.
+    await jest.advanceTimersByTimeAsync(31_000);
+    const afterBackoff = reads.ended;
+    await jest.advanceTimersByTimeAsync(90_000);
+
+    expect(afterBackoff).toBe(6);
+    expect(reads.ended).toBe(9);
+  });
+
+  it('stops trying when the API stops', async () => {
+    const { service, reads } = await startedBlind(1_000);
+
+    service.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(600_000);
+
+    expect(reads.ended).toBe(1);
   });
 });

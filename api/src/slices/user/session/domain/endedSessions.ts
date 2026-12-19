@@ -24,7 +24,11 @@
  *
  * **A restart.** The memory is empty after one. `SessionService` fills it
  * again at start from the session rows, which keep `revokedAt` for 30 days,
- * so a token of a session ended before the restart stays refused.
+ * so a token of a session ended before the restart stays refused. When
+ * that read fails the start goes on and this memory is known to be
+ * incomplete: until the read succeeds, which is tried again in the
+ * background, a session it does not know is asked of its own row
+ * (`SessionService.wasEnded`). Nothing is let through on a guess.
  */
 export class EndedSessions {
   /** Session id to the moment its last token has expired. */

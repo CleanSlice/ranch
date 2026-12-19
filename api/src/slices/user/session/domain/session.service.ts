@@ -1,5 +1,11 @@
 import { createHash, randomBytes } from 'crypto';
-import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { accessTokenLifeMs } from '#/user/auth/domain/accessTokenLife';
 import { AuthErrorCodes, unauthorized } from '#/user/auth/domain/auth.types';
@@ -34,6 +40,29 @@ const ENDED_CLOCK_ALLOWANCE_MS = 60_000;
  * in. 30 days is as long as an ended session's row is kept at all.
  */
 const ENDED_UNKNOWN_LIFE_MS = REVOKED_RETENTION_MS;
+/**
+ * When the ended sessions could not be read at start, they are read again
+ * after this long, then after twice as long each time, and never further
+ * apart than the cap: soon enough that a database that was a second late
+ * costs a second of row reads, and seldom enough that one that stays down
+ * is not hammered by this as well.
+ */
+const ENDED_RELOAD_FIRST_MS = 1_000;
+const ENDED_RELOAD_MAX_MS = 30_000;
+
+/**
+ * What a request is answered when its session can be checked neither in
+ * memory nor in the database. Not "the session has ended": that would have
+ * a console sign the person out over a database that was late. A 503 says
+ * what is true, that the question could not be answered, and what to do.
+ */
+export function sessionCheckUnavailable(): ServiceUnavailableException {
+  return new ServiceUnavailableException({
+    code: 'SESSION_CHECK_UNAVAILABLE',
+    message:
+      'Whether this session is still open could not be checked. Try again in a moment.',
+  });
+}
 
 type EndedListener = (sessionIds: readonly string[]) => void;
 
@@ -49,11 +78,19 @@ export interface ISessionRefreshResult {
  * not race each other.
  */
 @Injectable()
-export class SessionService implements OnApplicationBootstrap {
+export class SessionService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(SessionService.name);
   /** The ended sessions whose access tokens can still be alive (RANCH-79). */
   private readonly ended: EndedSessions;
   private readonly endedListeners = new Set<EndedListener>();
+  /**
+   * Whether the sessions ended before this start have been read back. While
+   * they have not, the memory holds only what ended since the start, and a
+   * session it does not know is asked of its row (`wasEnded`).
+   */
+  private endedLoaded = false;
+  private reloadTimer: ReturnType<typeof setTimeout> | undefined;
+  private stopped = false;
 
   constructor(
     private gateway: ISessionGateway,
@@ -74,28 +111,61 @@ export class SessionService implements OnApplicationBootstrap {
    * so the sessions ended within one token life are read back, each with
    * the moment it ended. One query, before the first request is served.
    *
-   * A database that cannot be read does not stop the start: sign-in itself
-   * would fail first. It is said in the log, because until the next start
-   * the tokens of sessions ended before this one are honoured again.
+   * A database that cannot be read does not stop the start, and does not
+   * let an ended session back in either. The memory is then known to be
+   * incomplete (`endedKnown`), every session it does not know is asked of
+   * its own row (`wasEnded`), and the read is tried again in the background
+   * until it succeeds.
    */
   async onApplicationBootstrap(): Promise<void> {
+    if (await this.loadEnded()) return;
+    this.loadEndedLater(ENDED_RELOAD_FIRST_MS);
+  }
+
+  onModuleDestroy(): void {
+    this.stopped = true;
+    if (this.reloadTimer) clearTimeout(this.reloadTimer);
+  }
+
+  /** Read the ended sessions back from their rows; whether it worked. */
+  private async loadEnded(): Promise<boolean> {
     try {
       const since = new Date(Date.now() - this.ended.lifeMs);
       const rows = await this.gateway.findRevokedSince(since);
       for (const row of rows) {
         this.ended.add([row.id], row.endedAt.getTime());
       }
+      this.endedLoaded = true;
       if (rows.length > 0) {
         this.logger.log(
           `Sessions ended before this start and still within one access-token life: ${rows.length}. Their tokens stay refused.`,
         );
       }
+      return true;
     } catch (err) {
       const kind = err instanceof Error ? err.name : typeof err;
       this.logger.warn(
-        `The sessions ended before this start could not be read (${kind}). Until they are, an access token of a session ended before this start is honoured until it expires.`,
+        `The sessions ended before this start could not be read (${kind}). Until they are, every request that names a session costs one read of that session's row, and the read is tried again.`,
       );
+      return false;
     }
+  }
+
+  private loadEndedLater(delayMs: number): void {
+    if (this.stopped) return;
+    this.reloadTimer = setTimeout(() => {
+      void this.loadEnded().then((loaded) => {
+        if (loaded) {
+          this.logger.log(
+            'The sessions ended before this start are read. Requests are checked in memory again.',
+          );
+          return;
+        }
+        this.loadEndedLater(Math.min(delayMs * 2, ENDED_RELOAD_MAX_MS));
+      });
+    }, delayMs);
+    // Never the reason a stopping process stays up.
+    this.reloadTimer.unref?.();
   }
 
   config(): ISessionConfig {
@@ -234,12 +304,47 @@ export class SessionService implements OnApplicationBootstrap {
   }
 
   /**
-   * Whether this session was ended and an access token of it can still be
-   * alive. Asked by everything that takes a console token as it is: the
-   * bearer guard and the chat surface. A lookup in memory, no database work.
+   * Whether the memory knows this session as ended, with an access token of
+   * it possibly still alive. A lookup in memory, no database work. The whole
+   * answer only when `endedKnown`; `wasEnded` is the question to ask.
    */
   isEnded(sessionId: string, at: number = Date.now()): boolean {
     return this.ended.has(sessionId, at);
+  }
+
+  /**
+   * Whether the memory is complete: the sessions ended before this start
+   * were read back. True a moment after every ordinary start.
+   */
+  get endedKnown(): boolean {
+    return this.endedLoaded;
+  }
+
+  /**
+   * Whether this session was ended. Asked by everything that takes a
+   * console token as it is: the bearer guard and the chat surface.
+   *
+   * Answered from memory, at no cost, whenever the memory is complete, and
+   * for every session it does know. Only while the read at start has not
+   * succeeded is a session the memory does not know looked up: one read by
+   * primary key per request, and a session whose row is marked ended, or
+   * that has no row, is refused. Every token that names a session names a
+   * row (`AuthService` signs no other), and a row leaves the table only
+   * after the session is over, so "no row" is never a live session.
+   *
+   * When that read fails too, nothing is known and nothing is let through:
+   * `sessionCheckUnavailable`, a 503.
+   */
+  async wasEnded(sessionId: string): Promise<boolean> {
+    if (this.ended.has(sessionId)) return true;
+    if (this.endedLoaded) return false;
+    let row: ISessionData | null;
+    try {
+      row = await this.gateway.findById(sessionId);
+    } catch {
+      throw sessionCheckUnavailable();
+    }
+    return row === null || row.revokedAt !== null;
   }
 
   /**

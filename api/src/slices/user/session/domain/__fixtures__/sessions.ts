@@ -96,7 +96,11 @@ export function memorySessionGateway() {
  * the session service of an installation where none has been ended.
  */
 export function noSessionsEnded(): SessionService {
-  return { isEnded: () => false } as unknown as SessionService;
+  return {
+    endedKnown: true,
+    isEnded: () => false,
+    wasEnded: () => Promise.resolve(false),
+  } as unknown as SessionService;
 }
 
 export interface ISessionHarness {
@@ -121,6 +125,9 @@ export function sessionHarness(
   const service = new SessionService(gateway, {
     get: (key: string) => env[key],
   } as unknown as ConfigService);
+  // An installation that has started with nothing to read back. A spec
+  // about a start builds its own service over `gateway`.
+  (service as unknown as { endedLoaded: boolean }).endedLoaded = true;
   const live = (sessionId: string) => {
     const row = rows.get(sessionId);
     return row ? service.isLive(row) : false;

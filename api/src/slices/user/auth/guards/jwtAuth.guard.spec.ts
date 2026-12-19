@@ -1,10 +1,15 @@
-import { UnauthorizedException } from '@nestjs/common';
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { ExecutionContext } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from './jwtAuth.guard';
 import type { IAuthTokenPayload } from '../domain/auth.types';
-import type { SessionService } from '#/user/session/domain/session.service';
+import { SessionService } from '#/user/session/domain/session.service';
+import type { ISessionGateway } from '#/user/session/domain/session.gateway';
 import {
   noSessionsEnded,
   sessionHarness,
@@ -298,5 +303,116 @@ describe('JwtAuthGuard — a token of an ended session (RANCH-79)', () => {
     const { context } = makeContext({ authorization: 'Bearer agent' });
 
     expect(guard.canActivate(context)).toBe(true);
+  });
+});
+
+/**
+ * RANCH-79 (A7), failing closed. When the sessions ended before this start
+ * could not be read, the guard's memory is not the whole truth, and a token
+ * that names a session is checked against that session's row instead: the
+ * one case in which this guard reads the database, one row per request,
+ * until the read at start has succeeded in the background.
+ */
+describe('JwtAuthGuard — while the ended sessions are not read yet (RANCH-79)', () => {
+  const tokenOf = (sub: string, sid?: string) => (): IAuthTokenPayload => ({
+    sub,
+    email: 'ada@example.com',
+    roles: ['Admin'] as IAuthTokenPayload['roles'],
+    ...(sid ? { sid } : {}),
+  });
+
+  /**
+   * A process whose read of the ended sessions has failed, over rows where
+   * user-ada's session was ended before it started and user-bob's is live.
+   */
+  async function startedBlind(rowsReadable = true) {
+    const before = sessionHarness();
+    const ended = await before.open('user-ada');
+    const live = await before.open('user-bob');
+    await before.service.revokeAllForUser('user-ada');
+    const rowReads: string[] = [];
+    const gateway = {
+      ...before.gateway,
+      findRevokedSince: () => Promise.reject(new Error('database is down')),
+      findById: (id: string) => {
+        rowReads.push(id);
+        return rowsReadable
+          ? before.gateway.findById(id)
+          : Promise.reject(new Error('database is down'));
+      },
+    } as unknown as ISessionGateway;
+    const sessions = new SessionService(gateway, {
+      get: () => undefined,
+    } as unknown as ConfigService);
+    await sessions.onApplicationBootstrap();
+    // The retry in the background is not what these cases are about.
+    sessions.onModuleDestroy();
+    return { sessions, ended, live, rowReads };
+  }
+
+  it('refuses the token of a session ended before the start, by the mark on its row', async () => {
+    const { sessions, ended } = await startedBlind();
+    const guard = makeGuard(tokenOf('user-ada', ended), false, sessions);
+    const { context, req } = makeContext({ authorization: 'Bearer good' });
+
+    const err = await Promise.resolve()
+      .then(() => guard.canActivate(context))
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(UnauthorizedException);
+    expect((err as UnauthorizedException).getResponse()).toEqual({
+      code: 'TOKEN_INVALID',
+      message: 'This session has ended. Sign in again.',
+    });
+    expect(req.user).toBeUndefined();
+  });
+
+  it('lets the token of a live session through, at one read of its row', async () => {
+    const { sessions, live, rowReads } = await startedBlind();
+    const guard = makeGuard(tokenOf('user-bob', live), false, sessions);
+    const { context, req } = makeContext({ authorization: 'Bearer good' });
+
+    await expect(
+      Promise.resolve().then(() => guard.canActivate(context)),
+    ).resolves.toBe(true);
+
+    expect(req.user?.sid).toBe(live);
+    expect(rowReads).toEqual([live]);
+  });
+
+  it('a token that names no session is let through as before, and nothing is read', async () => {
+    const { sessions, rowReads } = await startedBlind();
+    const guard = makeGuard(tokenOf('agent:agent-1'), false, sessions);
+    const { context, req } = makeContext({ authorization: 'Bearer agent' });
+
+    expect(guard.canActivate(context)).toBe(true);
+
+    expect(req.user?.sub).toBe('agent:agent-1');
+    expect(rowReads).toEqual([]);
+  });
+
+  it('a public route is not asked anything', async () => {
+    const { sessions, ended, rowReads } = await startedBlind();
+    const guard = makeGuard(tokenOf('user-ada', ended), true, sessions);
+    const { context } = makeContext({ authorization: 'Bearer good' });
+
+    expect(guard.canActivate(context)).toBe(true);
+    expect(rowReads).toEqual([]);
+  });
+
+  it('lets nobody with a session through while even the row cannot be read: 503, try again', async () => {
+    const { sessions, live } = await startedBlind(false);
+    const guard = makeGuard(tokenOf('user-bob', live), false, sessions);
+    const { context, req } = makeContext({ authorization: 'Bearer good' });
+
+    const err = await Promise.resolve()
+      .then(() => guard.canActivate(context))
+      .catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(ServiceUnavailableException);
+    expect((err as ServiceUnavailableException).getResponse()).toMatchObject({
+      code: 'SESSION_CHECK_UNAVAILABLE',
+    });
+    expect(req.user).toBeUndefined();
   });
 });

@@ -177,6 +177,16 @@ describe('TemplateMapper.toEntity: where a template came from', () => {
       'https://git.example.com/templates/docs-helper.git',
     ],
     [
+      'a token in the query',
+      `https://git.example.com/templates/docs-helper.git?private_token=${LITERAL}`,
+      'https://git.example.com/templates/docs-helper.git',
+    ],
+    [
+      'a token after the hash, beside one as the user',
+      `https://${LITERAL}@git.example.com/templates/docs-helper.git#${LITERAL}`,
+      'https://git.example.com/templates/docs-helper.git',
+    ],
+    [
       'a password in an ssh address',
       `ssh://git:${LITERAL}@git.example.com/templates/docs-helper.git`,
       'ssh://git@git.example.com/templates/docs-helper.git',

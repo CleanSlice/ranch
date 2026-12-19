@@ -86,6 +86,9 @@ export function manifestHoldsSecret(manifest: unknown): boolean {
  * address (`ssh://git@host/…`) the user is a login name and stays, and a
  * password goes. An address that is not a URL (`git@host:path`) has no
  * place for a password and is left as it is.
+ *
+ * A web address also loses what follows `?` or `#`: some hosts take a
+ * token as a query parameter, and a repository is named by its path alone.
  */
 export function sourceUrlAsRead(url: string): string;
 export function sourceUrlAsRead(url: string | null | undefined): string | null;
@@ -97,8 +100,10 @@ export function sourceUrlAsRead(url: string | null | undefined): string | null {
   } catch {
     return url;
   }
-  if (!parsed.username && !parsed.password) return url;
   const web = parsed.protocol === 'http:' || parsed.protocol === 'https:';
+  const tail = web ? url.search(/[?#]/) : -1;
+  if (tail >= 0) url = url.slice(0, tail);
+  if (!parsed.username && !parsed.password) return url;
   const user = web ? '' : parsed.username;
   // Cut from the text rather than rebuilt, so the rest of the address stays
   // exactly as it was written.

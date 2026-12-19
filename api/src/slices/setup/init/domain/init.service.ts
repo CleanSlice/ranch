@@ -1,13 +1,11 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { SessionSurface } from '#/user/session/domain/session.types';
-import * as bcrypt from 'bcrypt';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { UserMapper } from '#/user/user/data/user.mapper';
 import { UserRoleTypes } from '#/user/user/domain';
 import { AuthService } from '#/user/auth/domain';
 import type { IAuthSessionResult } from '#/user/auth/domain/auth.service';
-
-const BCRYPT_ROUNDS = 10;
+import { hashPassword } from '#/user/auth/domain/passwordHash';
 
 @Injectable()
 export class InitService {
@@ -40,7 +38,7 @@ export class InitService {
       data: {
         name,
         email: email.toLowerCase(),
-        password: await bcrypt.hash(password, BCRYPT_ROUNDS),
+        password: await hashPassword(password),
         role: UserRoleTypes.Owner,
         status: 'active',
       },

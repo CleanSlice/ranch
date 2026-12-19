@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import * as unzipper from 'unzipper';
+import { etagChecksum } from './etagChecksum';
 import { IMPORT_MAX_FILES } from './file.limits';
 import {
   buildFilesZip,
@@ -192,7 +193,7 @@ describe('validateTargets', () => {
 });
 
 describe('toArchiveEntries / expectedEtags', () => {
-  it('builds entries with md5 at the chosen paths and records the ETag each was planned against', () => {
+  it('builds entries with their checksum at the chosen paths and records the ETag each was planned against', () => {
     const entries = toArchiveEntries(
       [
         { name: 'SOUL.md', bytes: Buffer.from('new soul') },
@@ -207,7 +208,10 @@ describe('toArchiveEntries / expectedEtags', () => {
       ['SOUL.md', 8],
       ['docs/notes.md', 0],
     ]);
-    expect(entries[0].md5).toMatch(/^[0-9a-f]{32}$/);
+    expect(entries.map((e) => e.etagChecksum)).toEqual([
+      etagChecksum('new soul'),
+      etagChecksum(''),
+    ]);
     expect(expectedEtags(entries, existing)).toEqual({
       'SOUL.md': 'aaa',
       'docs/notes.md': null,

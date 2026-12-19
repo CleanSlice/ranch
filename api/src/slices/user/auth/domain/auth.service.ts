@@ -3,12 +3,12 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import * as bcrypt from 'bcrypt';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { ISettingGateway } from '#/setting/domain';
 import { SessionService } from '#/user/session/domain/session.service';
@@ -22,8 +22,11 @@ import {
   IAuthTokenPayload,
   unauthorized,
 } from './auth.types';
-
-const BCRYPT_ROUNDS = 10;
+import {
+  hashPassword,
+  passwordNeedsRehash,
+  verifyPassword,
+} from './passwordHash';
 
 type DurationString = `${number}${'s' | 'm' | 'h' | 'd'}`;
 
@@ -57,6 +60,8 @@ export interface IAuthSessionResult extends IAuthResult {
 
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
+
   constructor(
     private prisma: PrismaService,
     private mapper: UserMapper,
@@ -78,7 +83,7 @@ export class AuthService {
 
     if (!record) throw new UnauthorizedException('Invalid credentials');
 
-    const passwordMatch = await bcrypt.compare(password, record.password);
+    const passwordMatch = await verifyPassword(password, record.password);
     if (!passwordMatch) throw new UnauthorizedException('Invalid credentials');
 
     if (record.status === 'disabled') {
@@ -95,10 +100,44 @@ export class AuthService {
       });
     }
 
+    await this.upgradeStoredPassword(record.id, record.password, password);
+
     // Bounded housekeeping instead of a scheduler (research R7).
     await this.sessions.pruneForUser(current.id).catch(() => 0);
 
     return this.issueSession(this.mapper.toEntity(current), surface, userAgent);
+  }
+
+  /**
+   * A password stored the older way is stored again in the current one by the
+   * sign-in that has just checked it (RANCH-79): this is the only moment the
+   * server holds the password, so it is the only moment the hash can be
+   * remade. Called after the match and the disabled check, never before.
+   *
+   * The write names the hash that was checked, not only the account: if the
+   * password was changed while this sign-in was in flight, the new one stays.
+   * And it is housekeeping: when it fails the person is signed in all the
+   * same and the next sign-in tries again.
+   */
+  private async upgradeStoredPassword(
+    userId: string,
+    stored: string,
+    plain: string,
+  ): Promise<void> {
+    if (!passwordNeedsRehash(stored)) return;
+    try {
+      await this.prisma.user.updateMany({
+        where: { id: userId, password: stored },
+        data: { password: await hashPassword(plain) },
+      });
+    } catch (err) {
+      // The kind of error only: a database error can quote the query it
+      // refused, and this query carries two hashes.
+      const kind = err instanceof Error ? err.name : typeof err;
+      this.logger.warn(
+        `The stored password of ${userId} was not rewritten in the current form (${kind}); the next sign-in tries again`,
+      );
+    }
   }
 
   async register(
@@ -121,7 +160,7 @@ export class AuthService {
       throw new ConflictException('Email already registered');
     }
 
-    const hashed = await bcrypt.hash(password, BCRYPT_ROUNDS);
+    const hashed = await hashPassword(password);
     const created = await this.prisma.user.create({
       data: {
         ...this.mapper.toCreate({

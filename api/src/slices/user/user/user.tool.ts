@@ -28,6 +28,7 @@ import {
 } from './domain';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { PASSWORD_MAX_LENGTH } from '#/user/auth/domain/passwordHash';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -37,6 +38,7 @@ const emailSchema = z.string().email().describe('Login email');
 const passwordSchema = z
   .string()
   .min(8)
+  .max(PASSWORD_MAX_LENGTH)
   .describe('Initial password, at least 8 chars — it is never shown again');
 const statusSchema = z
   .enum(['active', 'invited', 'disabled'])

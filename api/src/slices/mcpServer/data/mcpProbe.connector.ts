@@ -1,8 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js';
-import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import type { Transport } from '@modelcontextprotocol/sdk/shared/transport.js';
 import { OutsideAddressService } from '#/setup/outsideAddress';
 import {
   IMcpProbeConnector,
@@ -11,6 +8,7 @@ import {
   type McpProbeHeaders,
 } from '../domain/mcpProbe.types';
 import type { McpServerTransportTypes } from '../domain/mcpServer.types';
+import { probeTransport } from './mcpProbe.transport';
 
 /** One handshake plus tools/list may not take longer than this. */
 const HANDSHAKE_TIMEOUT_MS = 10_000;
@@ -18,15 +16,16 @@ const HANDSHAKE_TIMEOUT_MS = 10_000;
 const CLIENT_INFO = { name: 'ranch-probe', version: '1.0.0' };
 
 /**
- * The MCP SDK's own client transports, used the way the runtime uses them
+ * The MCP SDK's client, speaking the two transports the runtime speaks
  * (`setup/mcp/data/mcp.gateway.ts`), so "the probe says reachable" and "the
  * agent can connect" mean the same thing. No auth provider: a probe never
  * runs an OAuth flow — a 401 is the finding, not an obstacle.
  *
- * The caller has held the address to the outside-address rule right before
- * this (RANCH-79). The transports open their own connections, so the rule
- * cannot pin them to the address it checked; `probeTransport` says what is
- * done instead.
+ * The transports are the probe's own (`mcpProbe.transport.ts`), not the
+ * SDK's: every request of a handshake goes through the outside-address
+ * rule's fetch, so it is made at an address the rule checked for that
+ * request, or not at all (RANCH-79). The service checks the address once
+ * before this; what is held here is everything after that check.
  */
 @Injectable()
 export class McpProbeConnector extends IMcpProbeConnector {
@@ -65,10 +64,10 @@ export class McpProbeConnector extends IMcpProbeConnector {
 }
 
 /**
- * The SDK reports an HTTP refusal as `StreamableHTTPError` / `SseError` with
- * the status in `code`; a 401 without an auth provider surfaces as
- * `UnauthorizedError` with no code at all. All three become one error the
- * service can reason about by status.
+ * The transports report an HTTP refusal as `McpProbeHttpError` already. What
+ * else can carry a status is read here: an error with the status in `code`,
+ * an `UnauthorizedError`, or a status folded into the message. All become
+ * one error the service can reason about by status.
  */
 function translate(error: unknown): Error {
   if (error instanceof McpProbeHttpError) return error;
@@ -81,64 +80,9 @@ function translate(error: unknown): Error {
   if (typeof code === 'number' && code >= 100 && code < 600) {
     return new McpProbeHttpError(code, message);
   }
-  // The SDK sometimes folds the status into the message only
-  // ("Error POSTing to endpoint (HTTP 405): ..."); read it back out.
   const inline = /HTTP (\d{3})/.exec(message);
   if (inline) return new McpProbeHttpError(Number(inline[1]), message);
   return error instanceof Error ? error : new Error(message);
-}
-
-/**
- * The SDK transport a probe uses, shaped so that no request of the
- * handshake follows a redirect: the address that was checked is the only
- * host a probe talks to, and the stored credential goes nowhere else.
- *
- * - Every request the transport shapes from `requestInit` (the POSTs of
- *   both transports) carries `redirect: 'error'`.
- * - The SSE stream is opened by an EventSource that takes a fetch: it gets
- *   the rule's, so that request is checked, made at the checked address,
- *   and a redirect is handed back, which the EventSource reads as a failure.
- * - The streamable transport's listening stream (a GET it opens after the
- *   handshake) is built without `requestInit` in SDK 1.10.0 and would
- *   follow a redirect. A probe never listens, so it is not opened at all.
- *   A later SDK takes a fetch for the whole transport; when this one is
- *   upgraded, hand it the rule's fetch and drop this (the spec beside this
- *   file fails on that upgrade to say so).
- */
-export function probeTransport(
-  target: URL,
-  transport: McpServerTransportTypes,
-  headers: McpProbeHeaders,
-  outside: Pick<OutsideAddressService, 'fetch'>,
-): Transport {
-  const requestInit: RequestInit = { headers, redirect: 'error' };
-  if (transport === 'sse') {
-    return new SSEClientTransport(target, {
-      requestInit,
-      // The SSE GET is made by an EventSource that ignores `requestInit`;
-      // it goes through the rule's fetch, with the header credential.
-      eventSourceInit: {
-        fetch: (input, init) =>
-          outside.fetch(String(input), {
-            ...(init as Omit<RequestInit, 'body'> | undefined),
-            redirect: 'manual',
-            headers: { ...headersOf(init?.headers), ...headers },
-          }),
-      },
-    });
-  }
-  const wire = new StreamableHTTPClientTransport(target, { requestInit });
-  (
-    wire as unknown as { _startOrAuthSse: (options: unknown) => Promise<void> }
-  )._startOrAuthSse = () => Promise.resolve();
-  return wire;
-}
-
-function headersOf(init: HeadersInit | undefined): Record<string, string> {
-  if (!init) return {};
-  if (init instanceof Headers) return Object.fromEntries(init.entries());
-  if (Array.isArray(init)) return Object.fromEntries(init);
-  return { ...init };
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {

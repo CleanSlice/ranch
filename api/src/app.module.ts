@@ -7,6 +7,7 @@ import { PrismaModule } from './slices/setup/prisma/prisma.module';
 import { HealthModule } from './slices/setup/health/health.module';
 import { InitModule } from './slices/setup/init/init.module';
 import { StartChecksModule } from './slices/setup/startChecks/startChecks.module';
+import { OutsideAddressModule } from './slices/setup/outsideAddress';
 
 // Feature slices
 import { AgentModule } from './slices/agent/agent/agent.module';
@@ -81,6 +82,8 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     InitModule,
     // What a start checks, and its report to the Owner (RANCH-79).
     StartChecksModule,
+    // The rule for addresses somebody supplied (RANCH-79); global.
+    OutsideAddressModule,
 
     // Feature slices
     WorkflowModule,

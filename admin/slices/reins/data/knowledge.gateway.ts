@@ -7,6 +7,7 @@ import { ErrorMapper } from '#error/data/error.mapper';
 import { IKnowledgeGateway } from '../domain/knowledge.gateway';
 import type {
   ICreateKnowledgeInput,
+  IDeleteOptions,
   IGraph,
   IGraphLabels,
   IImportJob,
@@ -29,6 +30,7 @@ import type {
 
 } from '../domain/knowledge.types';
 import { KnowledgeMapper } from './knowledge.mapper';
+import { throwIfDeletionRefused } from '../utils/deletionRefusal';
 
 /**
  * Pulls the human filename out of a Content-Disposition header, preferring
@@ -131,10 +133,19 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
     });
   }
 
-  remove(id: string): Promise<void> {
-    return this.execute(async () => {
-      await KnowledgesService.deleteKnowledge({ path: { id } });
-    });
+  async remove(id: string, options: IDeleteOptions = {}): Promise<void> {
+    const res = await this.execute(() =>
+      KnowledgesService.deleteKnowledge({
+        path: { id },
+        query: options.force ? { force: true } : undefined,
+      }),
+    );
+    // Outside execute(): its mapper would make a generic error of the
+    // refusal and drop the API's code, which is what tells "the index did
+    // not confirm" from every other refusal. The generated client never
+    // throws, so a refusal nobody looks for here reads as a deletion
+    // (RANCH-79).
+    throwIfDeletionRefused(res, 'The knowledge base');
   }
 
   index(id: string): Promise<void> {
@@ -333,12 +344,19 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
     });
   }
 
-  removeSource(id: string, sourceId: string): Promise<void> {
-    return this.execute(async () => {
-      await KnowledgeSourcesService.deleteKnowledgeSource({
+  async removeSource(
+    id: string,
+    sourceId: string,
+    options: IDeleteOptions = {},
+  ): Promise<void> {
+    const res = await this.execute(() =>
+      KnowledgeSourcesService.deleteKnowledgeSource({
         path: { knowledgeId: id, sourceId },
-      });
-    });
+        query: options.force ? { force: true } : undefined,
+      }),
+    );
+    // Outside execute(), for the reason given on `remove`.
+    throwIfDeletionRefused(res, 'The source');
   }
 
   reindexSource(id: string, sourceId: string): Promise<void> {

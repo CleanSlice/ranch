@@ -1,6 +1,7 @@
 import type { IKnowledgeGateway } from './knowledge.gateway';
 import type {
   ICreateKnowledgeInput,
+  IDeleteOptions,
   IGraph,
   IGraphLabels,
   IImportJob,
@@ -65,8 +66,8 @@ export class KnowledgeService {
     return this.gateway.update(id, input);
   }
 
-  remove(id: string): Promise<void> {
-    return this.gateway.remove(id);
+  remove(id: string, options?: IDeleteOptions): Promise<void> {
+    return this.gateway.remove(id, options);
   }
 
   index(id: string): Promise<void> {
@@ -137,8 +138,12 @@ export class KnowledgeService {
     return this.gateway.addSourcesFromSitemap(id, sitemapUrl, urlPrefix);
   }
 
-  removeSource(id: string, sourceId: string): Promise<void> {
-    return this.gateway.removeSource(id, sourceId);
+  removeSource(
+    id: string,
+    sourceId: string,
+    options?: IDeleteOptions,
+  ): Promise<void> {
+    return this.gateway.removeSource(id, sourceId, options);
   }
 
   reindexSource(id: string, sourceId: string): Promise<void> {

@@ -3,6 +3,9 @@ import type { IKnowledge } from '#reins/stores/knowledge';
 import { formatDateTime } from '#common/utils/format';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
 import { partState } from '#common/utils/partState';
+import { errorMessageOf } from '#reins/domain';
+import { indexDidNotConfirm } from '#reins/utils/deletionRefusal';
+import { isOwnerRole } from '#agent/utils/agentAccess';
 
 const store = useKnowledgeStore();
 // A base the Ranch assistant retrieves from is the Owner's to delete
@@ -53,6 +56,41 @@ function formatSize(bytes?: number): string {
   return `${bytes} B`;
 }
 
+// A base is deleted only once the retrieval index confirmed that it holds
+// nothing of its sources any more (RANCH-79). When it did not, the API
+// refuses and says why: the base stays in the list, and that sentence is
+// shown as received. Deleting without the index's confirmation is the
+// Owner's alone, here as in the API.
+const auth = useAuthStore();
+const isOwner = computed(() => isOwnerRole(auth.user?.role));
+// The id of the base a delete request is out for. The API waits for the
+// index before it answers, which can take most of a minute.
+const removing = ref<string | null>(null);
+const removeRefusal = ref<{
+  item: IKnowledge;
+  message: string;
+  canForce: boolean;
+} | null>(null);
+
+async function removeBase(item: IKnowledge, force: boolean) {
+  if (removing.value !== null) return;
+  removing.value = item.id;
+  removeRefusal.value = null;
+  try {
+    await store.remove(item.id, { force });
+  } catch (err) {
+    removeRefusal.value = {
+      item,
+      message: errorMessageOf(err, 'The knowledge base was not deleted.'),
+      canForce: indexDidNotConfirm(err),
+    };
+    return;
+  } finally {
+    removing.value = null;
+  }
+  await refresh();
+}
+
 async function onRemove(item: IKnowledge) {
   const ok = await confirmStore.ask({
     title: 'Delete knowledge?',
@@ -62,8 +100,21 @@ async function onRemove(item: IKnowledge) {
     variant: 'destructive',
   });
   if (!ok) return;
-  await store.remove(item.id);
-  await refresh();
+  await removeBase(item, false);
+}
+
+async function onForceRemove() {
+  const refusal = removeRefusal.value;
+  if (!refusal) return;
+  const ok = await confirmStore.ask({
+    title: 'Delete without the index?',
+    description: `Delete knowledge "${refusal.item.name}" although the index did not confirm removing its sources? The base, its sources and their files go. Whatever the index still holds of it stays there and can no longer be deleted from here. This cannot be undone.`,
+    confirmLabel: 'Delete without the index',
+    cancelLabel: 'Cancel',
+    variant: 'destructive',
+  });
+  if (!ok) return;
+  await removeBase(refusal.item, true);
 }
 </script>
 
@@ -98,6 +149,37 @@ async function onRemove(item: IKnowledge) {
       placeholder="Search by name, description or source"
       class="max-w-sm"
     />
+
+    <div
+      v-if="removeRefusal"
+      role="alert"
+      class="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm"
+    >
+      <p class="text-destructive">{{ removeRefusal.message }}</p>
+      <div class="mt-2 flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          :disabled="removing !== null"
+          @click="removeBase(removeRefusal.item, false)"
+        >
+          {{ removing !== null ? 'Deleting…' : 'Try again' }}
+        </Button>
+        <Button
+          v-if="removeRefusal.canForce && isOwner"
+          size="sm"
+          variant="ghost"
+          class="text-destructive"
+          :disabled="removing !== null"
+          @click="onForceRemove"
+        >
+          Delete without the index
+        </Button>
+        <Button size="sm" variant="ghost" @click="removeRefusal = null">
+          Dismiss
+        </Button>
+      </div>
+    </div>
 
     <LoadingTable
       v-if="part.state === 'loading'"
@@ -150,9 +232,10 @@ async function onRemove(item: IKnowledge) {
                   size="sm"
                   variant="ghost"
                   class="text-destructive"
+                  :disabled="removing !== null"
                   @click="onRemove(item)"
                 >
-                  Delete
+                  {{ removing === item.id ? 'Deleting…' : 'Delete' }}
                 </Button>
               </div>
             </TableCell>

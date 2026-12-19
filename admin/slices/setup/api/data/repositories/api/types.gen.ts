@@ -4496,7 +4496,14 @@ export type ImportStateResponseDto = {
    * Relative path under the agent S3 prefix where the storageState was saved. The runtime sees this as `<agentDir>/<path>` after the next S3 sync tick.
    */
   path: string;
+  /**
+   * Cookies stored.
+   */
   cookies: number;
+  /**
+   * Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.
+   */
+  leftOut: number;
 };
 
 export type CatalogueItemDto = {
@@ -4701,7 +4708,14 @@ export type ExtensionImportStateResponseDto = {
   accountId: string;
   service: string;
   accountKey: string;
+  /**
+   * Cookies stored.
+   */
   cookies: number;
+  /**
+   * Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.
+   */
+  leftOut: number;
 };
 
 export type HealthControllerCheckData = {
@@ -6992,7 +7006,12 @@ export type DeleteKnowledgeData = {
   path: {
     id: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Owner only. Delete the base even when the index did not confirm; what the index still holds stays there.
+     */
+    force?: boolean;
+  };
   url: "/knowledges/{id}";
 };
 
@@ -7242,7 +7261,12 @@ export type DeleteKnowledgeSourceData = {
     knowledgeId: string;
     sourceId: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Owner only. Delete the row and its file even when the index did not confirm; what the index still holds stays there.
+     */
+    force?: boolean;
+  };
   url: "/knowledges/{knowledgeId}/sources/{sourceId}";
 };
 

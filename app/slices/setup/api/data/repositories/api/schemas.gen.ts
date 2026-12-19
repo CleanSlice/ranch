@@ -9613,9 +9613,15 @@ export const ImportStateResponseDtoSchema = {
     },
     cookies: {
       type: "number",
+      description: "Cookies stored.",
+    },
+    leftOut: {
+      type: "number",
+      description:
+        "Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.",
     },
   },
-  required: ["ok", "path", "cookies"],
+  required: ["ok", "path", "cookies", "leftOut"],
 } as const;
 
 export const CatalogueItemDtoSchema = {
@@ -10025,7 +10031,13 @@ export const ExtensionImportStateResponseDtoSchema = {
     },
     cookies: {
       type: "number",
+      description: "Cookies stored.",
+    },
+    leftOut: {
+      type: "number",
+      description:
+        "Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.",
     },
   },
-  required: ["ok", "accountId", "service", "accountKey", "cookies"],
+  required: ["ok", "accountId", "service", "accountKey", "cookies", "leftOut"],
 } as const;

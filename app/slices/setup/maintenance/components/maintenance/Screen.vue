@@ -66,22 +66,8 @@
           :aria-label="$t('maintenance.ping_label')"
           @click="ping"
         >
-          <svg
-            class="maint-r1"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            stroke-linecap="round"
-            stroke-linejoin="round"
-            aria-hidden="true"
-          >
-            <path d="M21 12a9 9 0 11-3-6.7L21 8" />
-            <path d="M21 3v5h-5" />
-          </svg>
-          <span class="maint__core-brand">{{ BRAND }}</span>
+          <!-- The brand mark at the centre, as in the agent's own orbit. -->
+          <LandingBrandLogo variant="mark" :size="52" :label="null" />
         </button>
       </div>
 
@@ -370,13 +356,7 @@ onBeforeUnmount(() => {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
   box-shadow: 0 0 60px rgba(233, 160, 107, 0.18);
-}
-.maint__core-brand {
-  font-family: 'Unbounded', sans-serif;
-  font-size: 10px;
-  letter-spacing: 0.1em;
 }
 
 .maint__copy {

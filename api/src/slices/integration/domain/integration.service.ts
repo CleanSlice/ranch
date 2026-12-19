@@ -246,8 +246,27 @@ export class IntegrationService {
     return this.browserState.get(account.userId, profile);
   }
 
+  /**
+   * The row a person may remove: their own, and for the Owner anybody's.
+   * A row outlives the account that connected it, and nobody else could
+   * reach it or the credential stored under it (RANCH-79): the Owner is
+   * the one who clears what a start report names.
+   */
+  async accountToRemove(
+    userId: string,
+    id: string,
+  ): Promise<IIntegrationAccountData> {
+    const own = await this.gateway.findById(userId, id);
+    if (own) return own;
+    if (await this.owners.isOwner(userId)) {
+      const row = (await this.gateway.findGlobal()).find((a) => a.id === id);
+      if (row) return row;
+    }
+    throw new NotFoundException('Integration account not found');
+  }
+
   async disconnect(userId: string, id: string): Promise<void> {
-    const account = await this.requireAccount(userId, id);
+    const account = await this.accountToRemove(userId, id);
 
     if (account.mechanism === 'browser') {
       await this.browserState.delete(
@@ -258,7 +277,7 @@ export class IntegrationService {
       await this.secrets.delete(account.userId, this.secretKey(account));
     }
 
-    await this.gateway.delete(userId, id);
+    await this.gateway.delete(account.userId, id);
   }
 
   /**

@@ -227,7 +227,7 @@ export class IntegrationTool {
     template: 'Disconnect my «service» account',
     destructive: true,
     description:
-      'Disconnect an integration account of the person this call is made for: removes the row and wipes its stored credential (browser cookies or the secret value). Agents that used the «service:accountKey» profile lose access. Find the id with list_integration_accounts. ' +
+      'Disconnect an integration account of the person this call is made for: removes the row and wipes its stored credential (browser cookies or the secret value). Agents that used the «service:accountKey» profile lose access. Find the id with list_integration_accounts. The Owner may also remove an account somebody else connected, by the id a start report names (get_start_report). ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       id: z.string().min(1).describe('Integration account id.'),
@@ -247,7 +247,7 @@ export class IntegrationTool {
     // delete something that does not exist.
     let account: IIntegrationAccountData;
     try {
-      account = await this.service.getAccount(userId, id);
+      account = await this.service.accountToRemove(userId, id);
     } catch (e) {
       if (e instanceof NotFoundException) return ok({ error: NOT_FOUND });
       throw e;

@@ -85,6 +85,7 @@ interface Harness {
     connect: jest.Mock;
     openLogin: jest.Mock;
     getAccount: jest.Mock;
+    accountToRemove: jest.Mock;
     disconnect: jest.Mock;
   };
 }
@@ -113,6 +114,7 @@ function harness(): Harness {
     connect: jest.fn().mockResolvedValue(account()),
     openLogin: jest.fn().mockResolvedValue(loginInstruction()),
     getAccount: jest.fn().mockResolvedValue(account()),
+    accountToRemove: jest.fn().mockResolvedValue(account()),
     disconnect: jest.fn().mockResolvedValue(undefined),
   };
   const tool = new IntegrationTool(service as unknown as IntegrationService);
@@ -179,7 +181,7 @@ describe('IntegrationTool — who may use it', () => {
     );
 
     expect(service.listAccounts).toHaveBeenCalledWith('user-1');
-    expect(service.getAccount).toHaveBeenCalledWith('user-1', 'acc-1');
+    expect(service.accountToRemove).toHaveBeenCalledWith('user-1', 'acc-1');
     expect(service.disconnect).toHaveBeenCalledWith('user-1', 'acc-1');
   });
 
@@ -361,7 +363,7 @@ describe('IntegrationTool — disconnecting', () => {
       null,
       agent(),
     );
-    expect(service.getAccount).toHaveBeenCalledWith('user-1', 'acc-1');
+    expect(service.accountToRemove).toHaveBeenCalledWith('user-1', 'acc-1');
     expect(service.disconnect).toHaveBeenCalledWith('user-1', 'acc-1');
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain('"ok": true');
@@ -384,7 +386,7 @@ describe('IntegrationTool — disconnecting', () => {
 
   it('falls back to the accountKey when the account has no label', async () => {
     const { tool, service } = harness();
-    service.getAccount.mockResolvedValue(account({ label: null }));
+    service.accountToRemove.mockResolvedValue(account({ label: null }));
     const result = await tool.deleteIntegrationAccount(
       { id: 'acc-1' },
       null,
@@ -395,7 +397,7 @@ describe('IntegrationTool — disconnecting', () => {
 
   it('reports a missing account before asking for confirmation', async () => {
     const { tool, service } = harness();
-    service.getAccount.mockRejectedValue(new NotFoundException());
+    service.accountToRemove.mockRejectedValue(new NotFoundException());
     const result = await tool.deleteIntegrationAccount(
       { id: 'ghost' },
       null,

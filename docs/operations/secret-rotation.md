@@ -145,3 +145,32 @@ A signed-in console needs nothing: its session is a cookie the secret does
 not sign, and it renews its access token from it on the next request.
 
 Do it in a quiet hour, and restart the agents right after the API is up.
+
+## The browser pool token
+
+`BROWSER_POOL_TOKEN` is the one credential in front of the browser pool's
+control port: whoever holds it can drive every browser of the pool, with the
+signed-in profiles on it. The API puts it into the control address an agent's
+runtime connects with.
+
+Until RANCH-79 that address also went to people: the console's open and reset
+of a browser session returned it, and so did the `browser_session_open` and
+`browser_session_reset` tools, whose results stay in a conversation's
+transcript. From that release on the address goes to the agent runtime alone.
+**An installation that ran an earlier version treats the token as disclosed
+and replaces it once, after upgrading.** Transcripts written before are not
+rewritten; a new token is what makes the addresses in them useless.
+
+1. Generate a value (`openssl rand -hex 32`) and put it where the
+   installation keeps the secret: in a Terraform-managed cluster
+   `TF_VAR_browser_pool_token` and `terraform apply`; otherwise the
+   `BROWSER_POOL_TOKEN` key of the cluster secret the recipe uses; locally
+   the API's env file and the pool's `TOKEN` in `api/docker-compose.yml`,
+   which must be the same value.
+2. Restart the browser pool and the API together, so that both hold the new
+   value. Between the two restarts the API hands out addresses the pool
+   refuses.
+
+Agents need no restart: a runtime asks the API for a fresh address each time
+it opens a browser. A browser that is open during the restart is closed with
+the pool; its profile, and so its sign-in, stays on disk.

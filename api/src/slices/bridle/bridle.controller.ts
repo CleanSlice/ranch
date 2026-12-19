@@ -91,6 +91,7 @@ import {
   SendMessageDto,
   BridleHealthDto,
   BridleAgentHealthDto,
+  BridleConnectedAgentDto,
   BridleAttachmentDto,
   ArchiveTranscriptResponseDto,
   TranscriptQueryDto,
@@ -297,6 +298,23 @@ export class BridleController {
   }
 
   /**
+   * Whether this is a console session of a person who manages that agent
+   * (RANCH-79). The one question behind everything here that belongs to a
+   * manager and to nobody else with a signed token: a share visitor's
+   * conversation, another person's conversation, and how many browsers are
+   * connected. The attachment rule asks the same of `ConsoleReachService`
+   * (`BridleAttachmentService.fetchFor`). No session, no manager: an embed
+   * token and an agent's service token manage nothing, whatever roles they
+   * carry.
+   */
+  private managedBy(
+    session: IConsoleSession | null | undefined,
+    agentId: string,
+  ): Promise<boolean> {
+    return this.reach.manages(session, agentId);
+  }
+
+  /**
    * The acting token for one message of a console person (CLEAN-232), or
    * nothing for everyone else: an embed visitor, a share visitor, an
    * anonymous caller. Their turn carries no person and is a guest's.
@@ -457,9 +475,14 @@ export class BridleController {
    * `channel` is caller-chosen and the controller is public, so the name
    * alone must never open a conversation. Three namespaces, three rules:
    *
-   *   - `share-<visitorId>`: that very visitor (share headers) or any console
-   *     user; everyone else gets `SHARE_LINK_INVALID`, the same 403 whether or
-   *     not the channel exists.
+   *   - `share-<visitorId>`: that very visitor (share headers), or a console
+   *     session of a person who manages the agent; everyone else gets
+   *     `SHARE_LINK_INVALID`, the same 403 whether or not the channel
+   *     exists. It used to be the visitor or any verified token, which let
+   *     an embed token, another agent's service token and a console person
+   *     who does not manage the agent read and erase a visitor's
+   *     conversation (RANCH-79). "Manages", not "is an Admin": a User
+   *     manages the agents they created.
    *   - `anon-…` and `http-…`: minted by the hub itself for visitors who hold
    *     no credential at all, random and unguessable, so they stay open as
    *     before (specs/010 research R8, CLEAN-175 FR-007). Closing them would
@@ -487,8 +510,8 @@ export class BridleController {
   ): Promise<void> {
     if (channel.startsWith(SHARE_CLIENT_PREFIX)) {
       const requester = await this.resolveRequester(req, agentId);
-      if (requester.kind === 'jwt') return;
       if (requester.kind === 'share' && requester.clientId === channel) return;
+      if (await this.managedBy(requester.console, agentId)) return;
       throw new ForbiddenException({ code: ShareLinkErrorCodes.LinkInvalid });
     }
 
@@ -503,7 +526,7 @@ export class BridleController {
     if (requester.kind === 'jwt' && requester.clientId === channel) return;
     if (
       isAdminRequester(requester) &&
-      (await this.reach.manages(requester.console, agentId))
+      (await this.managedBy(requester.console, agentId))
     ) {
       return;
     }
@@ -770,15 +793,17 @@ export class BridleController {
    *
    * Share visitors are additionally owner-checked: `fetchFor` hands back null
    * for someone else's file, which lands on the same 404 as a deleted one, so
-   * a leaked id tells a visitor nothing. Console (JWT) callers keep today's
-   * unrestricted read — including objects stored before `owner` existed.
+   * a leaked id tells a visitor nothing. A signed caller reads what they
+   * uploaded and objects stored before `owner` existed; any object of the
+   * agent only as a console session of a person who manages it (RANCH-79).
    */
   @ApiOperation({
     description:
       'Download a chat attachment. Streams the stored bytes with their ' +
       'original content type. Requires a bearer token or the share-link ' +
-      'headers (`X-Share-Token` + `X-Share-Visitor`); a share visitor may ' +
-      'only read attachments they uploaded themselves.',
+      'headers (`X-Share-Token` + `X-Share-Visitor`). A caller reads the ' +
+      'attachments they uploaded themselves; a console session of a person ' +
+      'who manages the agent reads any attachment of it.',
     operationId: 'getBridleAttachment',
   })
   @ApiShareHeaders()
@@ -795,8 +820,8 @@ export class BridleController {
   @ApiForbiddenResponse({ description: SHARE_FORBIDDEN_DESCRIPTION })
   @ApiNotFoundResponse({
     description:
-      'No such attachment — or one belonging to another share visitor, which ' +
-      'answers with the same 404 so a leaked id reveals nothing.',
+      'No such attachment — or one the caller may not read, which answers ' +
+      'with the same 404 so a leaked id reveals nothing.',
   })
   @UseGuards(BridleChatAuthGuard)
   @Get(':agentId/attachment/:attachmentId')
@@ -944,19 +969,30 @@ export class BridleController {
     };
   }
 
+  // The three status routes are public: a widget asks whether the agent is
+  // there before it opens a socket. How many browsers are connected is how
+  // many people are talking to the agent right now, and that is for a
+  // console session of a person who manages it (RANCH-79). The count of the
+  // whole installation has no such person and is told to nobody.
+
   @ApiOperation({
-    description: 'Check overall hub status',
+    description:
+      'Check overall hub status: whether the hub answers and whether any ' +
+      'agent runtime is connected. Carries no count of connected browsers.',
     operationId: 'bridleHealth',
   })
   @FlatResponse()
   @ApiOkResponse({ type: BridleHealthDto })
   @Get('health')
-  async health() {
-    return this.hub.health();
+  async health(): Promise<BridleHealthDto> {
+    const { ok, agentConnected } = this.hub.health();
+    return { ok, agentConnected };
   }
 
   @ApiOperation({
-    description: 'Check agent connection status',
+    description:
+      'Check agent connection status. `browserClients` is present only for ' +
+      'a console session of a person who manages the agent.',
     operationId: 'bridleAgentHealth',
   })
   @FlatResponse()
@@ -965,29 +1001,46 @@ export class BridleController {
   async agentHealth(
     @Param('agentId') agentId: string,
     @Req() req: Record<string, unknown>,
-  ) {
-    await this.refuseHiddenAgent(this.consoleSessionOfRequest(req), agentId);
-    return this.hub.agentHealth(agentId);
+  ): Promise<BridleAgentHealthDto> {
+    const session = this.consoleSessionOfRequest(req);
+    await this.refuseHiddenAgent(session, agentId);
+    const { browserClients, ...status } = this.hub.agentHealth(agentId);
+    return (await this.managedBy(session, agentId))
+      ? { ...status, browserClients }
+      : status;
   }
 
   @ApiOperation({
-    description: 'List all connected agents',
+    description:
+      'List all connected agents. `clients` is present only on the agents ' +
+      'the caller manages, as a console session.',
     operationId: 'listAgents',
   })
   @FlatResponse()
+  @ApiOkResponse({ type: [BridleConnectedAgentDto] })
   @Get('list')
-  async listAgents(@Req() req: Record<string, unknown>) {
+  async listAgents(
+    @Req() req: Record<string, unknown>,
+  ): Promise<BridleConnectedAgentDto[]> {
+    const session = this.consoleSessionOfRequest(req);
     // Filtered for a console person whose lists hide some (CLEAN-231).
-    return this.reach.reached(
-      this.consoleSessionOfRequest(req),
+    const reached = await this.reach.reached(
+      session,
       this.hub.listAgents(),
       (agent) => agent.agentId,
+    );
+    return Promise.all(
+      reached.map(async ({ agentId, clients }) =>
+        (await this.managedBy(session, agentId))
+          ? { agentId, clients }
+          : { agentId },
+      ),
     );
   }
 
   @ApiOperation({
     description:
-      "Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
+      "Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
     operationId: 'getBridleTranscript',
   })
   @ApiShareHeaders()
@@ -1096,7 +1149,7 @@ export class BridleController {
 
   @ApiOperation({
     description:
-      "Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
+      "Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
     operationId: 'resetBridleTranscript',
   })
   @ApiQuery({
@@ -1149,7 +1202,7 @@ export class BridleController {
 
   @ApiOperation({
     description:
-      'Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor\'s own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user\'s id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.',
+      'Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only that visitor\'s own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user\'s id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.',
     operationId: 'archiveBridleTranscript',
   })
   @ApiQuery({

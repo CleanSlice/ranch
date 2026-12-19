@@ -2759,12 +2759,8 @@ export const BridleHealthDtoSchema = {
       type: "boolean",
       description: "Whether any agent runtime is connected via WebSocket",
     },
-    browserClients: {
-      type: "number",
-      description: "Number of browser clients connected",
-    },
   },
-  required: ["ok", "agentConnected", "browserClients"],
+  required: ["ok", "agentConnected"],
 } as const;
 
 export const BridleAgentHealthDtoSchema = {
@@ -2780,14 +2776,31 @@ export const BridleAgentHealthDtoSchema = {
     },
     browserClients: {
       type: "number",
-      description: "Number of browser clients connected to this agent",
+      description:
+        "Number of browser clients connected to this agent. Present only for a console session of a person who manages the agent.",
     },
     agentId: {
       type: "string",
       description: "Bot identifier",
     },
   },
-  required: ["ok", "agentConnected", "browserClients", "agentId"],
+  required: ["ok", "agentConnected", "agentId"],
+} as const;
+
+export const BridleConnectedAgentDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      description: "Agent identifier",
+    },
+    clients: {
+      type: "number",
+      description:
+        "Number of browser clients connected to this agent. Present only on agents the caller manages, as a console session.",
+    },
+  },
+  required: ["agentId"],
 } as const;
 
 export const TranscriptAttachmentDtoSchema = {
@@ -9395,16 +9408,11 @@ export const OpenSessionDtoSchema = {
   required: ["accountKey"],
 } as const;
 
-export const BrowserSessionConnectionDtoSchema = {
+export const BrowserSessionViewDtoSchema = {
   type: "object",
   properties: {
     session: {
       $ref: "#/components/schemas/BrowserSessionDto",
-    },
-    cdpUrl: {
-      type: "string",
-      description:
-        "CDP WebSocket URL. Carries a single-use launch payload and the pool token — never expose to UI, only to authenticated runtime calls.",
     },
     vncUrl: {
       type: "object",
@@ -9413,7 +9421,7 @@ export const BrowserSessionConnectionDtoSchema = {
       nullable: true,
     },
   },
-  required: ["session", "cdpUrl"],
+  required: ["session"],
 } as const;
 
 export const SetStatusDtoSchema = {

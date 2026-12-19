@@ -1251,10 +1251,6 @@ export type BridleHealthDto = {
    * Whether any agent runtime is connected via WebSocket
    */
   agentConnected: boolean;
-  /**
-   * Number of browser clients connected
-   */
-  browserClients: number;
 };
 
 export type BridleAgentHealthDto = {
@@ -1264,13 +1260,24 @@ export type BridleAgentHealthDto = {
    */
   agentConnected: boolean;
   /**
-   * Number of browser clients connected to this agent
+   * Number of browser clients connected to this agent. Present only for a console session of a person who manages the agent.
    */
-  browserClients: number;
+  browserClients?: number;
   /**
    * Bot identifier
    */
   agentId: string;
+};
+
+export type BridleConnectedAgentDto = {
+  /**
+   * Agent identifier
+   */
+  agentId: string;
+  /**
+   * Number of browser clients connected to this agent. Present only on agents the caller manages, as a console session.
+   */
+  clients?: number;
 };
 
 export type TranscriptAttachmentDto = {
@@ -4431,12 +4438,8 @@ export type OpenSessionDto = {
   loginUrl?: string;
 };
 
-export type BrowserSessionConnectionDto = {
+export type BrowserSessionViewDto = {
   session: BrowserSessionDto;
-  /**
-   * CDP WebSocket URL. Carries a single-use launch payload and the pool token — never expose to UI, only to authenticated runtime calls.
-   */
-  cdpUrl: string;
   /**
    * Live VNC URL (signed JWT, 15 min TTL). Send to the end user when they need to finish a 2FA/CAPTCHA flow manually.
    */
@@ -6288,7 +6291,7 @@ export type GetBridleAttachmentErrors = {
    */
   403: unknown;
   /**
-   * No such attachment — or one belonging to another share visitor, which answers with the same 404 so a leaked id reveals nothing.
+   * No such attachment — or one the caller may not read, which answers with the same 404 so a leaked id reveals nothing.
    */
   404: unknown;
 };
@@ -6446,8 +6449,10 @@ export type ListAgentsData = {
 };
 
 export type ListAgentsResponses = {
-  200: unknown;
+  200: Array<BridleConnectedAgentDto>;
 };
+
+export type ListAgentsResponse = ListAgentsResponses[keyof ListAgentsResponses];
 
 export type ResetBridleTranscriptData = {
   body?: never;
@@ -9086,6 +9091,13 @@ export type SecretControllerDeleteData = {
   url: "/agents/{agentId}/secrets";
 };
 
+export type SecretControllerDeleteErrors = {
+  /**
+   * SUBJECT_NOT_YOURS: the name is a connection another person signed in to (mcpOauth:<server>:<person>). That person and the Owner write it; nothing was changed.
+   */
+  403: unknown;
+};
+
 export type SecretControllerDeleteResponses = {
   200: SecretListDto;
 };
@@ -9118,6 +9130,13 @@ export type SecretControllerSetData = {
   url: "/agents/{agentId}/secrets";
 };
 
+export type SecretControllerSetErrors = {
+  /**
+   * SUBJECT_NOT_YOURS: the name is a connection another person signed in to (mcpOauth:<server>:<person>). That person and the Owner write it; nothing was changed.
+   */
+  403: unknown;
+};
+
 export type SecretControllerSetResponses = {
   200: SecretListDto;
 };
@@ -9132,6 +9151,13 @@ export type SecretControllerReplaceData = {
   };
   query?: never;
   url: "/agents/{agentId}/secrets/replace";
+};
+
+export type SecretControllerReplaceErrors = {
+  /**
+   * SUBJECT_NOT_YOURS: the name is a connection another person signed in to (mcpOauth:<server>:<person>). That person and the Owner write it; nothing was changed.
+   */
+  403: unknown;
 };
 
 export type SecretControllerReplaceResponses = {
@@ -9548,7 +9574,7 @@ export type OpenBrowserSessionData = {
 };
 
 export type OpenBrowserSessionResponses = {
-  200: BrowserSessionConnectionDto;
+  200: BrowserSessionViewDto;
 };
 
 export type OpenBrowserSessionResponse =
@@ -9596,7 +9622,7 @@ export type ResetBrowserSessionData = {
 };
 
 export type ResetBrowserSessionResponses = {
-  200: BrowserSessionConnectionDto;
+  200: BrowserSessionViewDto;
 };
 
 export type ResetBrowserSessionResponse =
@@ -9756,6 +9782,13 @@ export type ConnectIntegrationData = {
   path?: never;
   query?: never;
   url: "/integrations/accounts";
+};
+
+export type ConnectIntegrationErrors = {
+  /**
+   * The calling account is no longer a live Owner or Admin. Body is `{ code: 'INTEGRATION_OPERATOR_ONLY', message }`; nothing was written.
+   */
+  403: unknown;
 };
 
 export type ConnectIntegrationResponses = {

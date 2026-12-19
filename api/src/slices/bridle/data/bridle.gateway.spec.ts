@@ -410,3 +410,60 @@ describe('BridleGateway — agent_status carries the tool summary', () => {
     });
   });
 });
+
+/**
+ * An event about one conversation goes to that conversation (RANCH-79). The
+ * hub used to have a second way out, to every browser conversation of an
+ * agent, and the outcome of a file-change proposal left through it: a share
+ * visitor's socket received what a manager decided about the agent's files.
+ * The wide way is gone, so nothing can pick it up again by accident.
+ */
+describe('BridleGateway — an event goes to one conversation', () => {
+  const PROPOSALS = ['proposals'];
+
+  function twoConversations() {
+    const gateway = new BridleGateway();
+    const owner: Array<Record<string, unknown>> = [];
+    const visitor: Array<Record<string, unknown>> = [];
+    gateway.registerClient(
+      'admin',
+      'agent-1',
+      'socket-owner',
+      (data) => owner.push(data as Record<string, unknown>),
+      true,
+      undefined,
+      PROPOSALS,
+    );
+    gateway.registerClient(
+      'share-visitor-7',
+      'agent-1',
+      'socket-visitor',
+      (data) => visitor.push(data as Record<string, unknown>),
+      false,
+      undefined,
+      PROPOSALS,
+    );
+    const updatesOf = (events: Array<Record<string, unknown>>) =>
+      events.filter((e) => e.type === 'proposal_update');
+    return { gateway, owner, visitor, updatesOf };
+  }
+
+  it('delivers a proposal’s outcome to the conversation named and to no other of the agent', () => {
+    const { gateway, owner, visitor, updatesOf } = twoConversations();
+
+    gateway.sendToClient('admin', 'agent-1', {
+      type: 'proposal_update',
+      proposalId: 'p1',
+      status: 'applied',
+    });
+
+    expect(updatesOf(owner)).toHaveLength(1);
+    expect(updatesOf(visitor)).toHaveLength(0);
+  });
+
+  it('has no way to hand an event to every conversation of an agent', () => {
+    const { gateway } = twoConversations();
+
+    expect('sendToAgentClients' in gateway).toBe(false);
+  });
+});

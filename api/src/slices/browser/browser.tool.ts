@@ -3,7 +3,11 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import { CONFIRM_SENTENCE, confirmed, ok, requirePerson } from '#/mcp/tooling';
-import { IBrowserGateway, BrowserSessionStatusTypes } from './domain';
+import {
+  IBrowserGateway,
+  BrowserSessionStatusTypes,
+  viewOfConnection,
+} from './domain';
 
 const accountKeyParam = z
   .string()
@@ -21,10 +25,13 @@ const statusEnum = z.nativeEnum(BrowserSessionStatusTypes);
 
 /**
  * MCP tools the runtime calls before/after `browser_play` to mediate access
- * to the shared browser pool. The agent never sees the CDP URL — that goes
- * back to the runtime over an authenticated channel. The VNC URL is the
- * one piece the agent CAN surface to the end user (e.g. forward it via
- * Telegram so they can finish a 2FA login).
+ * to the shared browser pool. The agent never sees the pool's control
+ * address: a tool result is a model's context and a transcript, and that
+ * address carries the pool's shared token. The runtime gets it over its own
+ * door (`browser.internal.controller.ts`); an open and a reset here answer
+ * with `viewOfConnection` (RANCH-79). The VNC URL is the one piece the
+ * agent CAN surface to the end user (e.g. forward it via Telegram so they
+ * can finish a 2FA login).
  *
  * Audience `person` (CLEAN-232). The sessions belong to a console account,
  * and that account is the party the call is made for (`requirePerson`): the
@@ -47,7 +54,7 @@ export class BrowserTool {
     title: 'Open a browser session',
     template: 'Open a browser session for «account» at «login url»',
     description:
-      'Open or reuse a browser session for the given accountKey. Returns the session metadata and a VNC URL the user can open to finish a login manually. The runtime uses the returned cdpUrl internally — agents should not forward it anywhere. Pass loginUrl so the VNC view renders the right page immediately instead of about:blank.',
+      'Open or reuse a browser session for the given accountKey. Returns the session metadata and a VNC URL the user can open to finish a login manually. Pass loginUrl so the VNC view renders the right page immediately instead of about:blank.',
     parameters: z.object({
       accountKey: accountKeyParam,
       loginUrl: z
@@ -65,7 +72,11 @@ export class BrowserTool {
     httpRequest: Request,
   ) {
     const { userId } = requirePerson(httpRequest);
-    return ok(await this.gateway.openSession(userId, accountKey, loginUrl));
+    return ok(
+      viewOfConnection(
+        await this.gateway.openSession(userId, accountKey, loginUrl),
+      ),
+    );
   }
 
   @Tool({
@@ -106,7 +117,7 @@ export class BrowserTool {
     template: 'Reset the browser session «session»',
     destructive: true,
     description:
-      'Hard-reset a stuck session (e.g. after browser_play timed out). Returns a fresh CDP URL on the same profile. ' +
+      'Hard-reset a stuck session (e.g. after browser_play timed out): the browser is started again on the same profile. Returns the session metadata and a VNC URL. ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       sessionId: z.string(),
@@ -124,7 +135,9 @@ export class BrowserTool {
     const { sessionId } = args;
     const refusal = confirmed(args, `reset the browser session ${sessionId}`);
     if (refusal) return refusal;
-    return ok(await this.gateway.resetSession(userId, sessionId));
+    return ok(
+      viewOfConnection(await this.gateway.resetSession(userId, sessionId)),
+    );
   }
 
   @Tool({

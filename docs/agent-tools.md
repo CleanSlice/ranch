@@ -912,13 +912,13 @@ written once and no tool or route changes it.
 | `agent/peer/peerAdmin.tool.ts` | `manage-agent`, and a person: each tool answers for what the person the call is made for may see, so an agent acting for itself is refused. `set_agent_peer_visitors` takes somebody who manages both agents | `agents/:agentId/peers`: Owner, Admin; the writes are `@ManagesAgent`; `PUT …/peers/:peerId/visitors` |
 | `agent/peer/peerSelf.tool.ts` | `person` (CLEAN-236; it was `agent`, so a visitor with no account could connect and remove an agent's colleagues) | none: the colleagues of the agent the person is talking to, among the agents that person reaches |
 | `agent/peer/askAgent.tool.ts` | `agent` | none. The colleagues it offers and accepts are decided per call, for the party: see "Whose colleague" below |
-| `agent/secret/secret.tool.ts` | `manage-agent` | `agents/:agentId/secrets`: Admin by default, `@ManagesAgent` |
+| `agent/secret/secret.tool.ts` | `manage-agent` | `agents/:agentId/secrets`: Admin by default, `@ManagesAgent`. A name that is a person's connection (`mcpOauth:<server>:<person>`) is written by that person and the Owner only, on the routes and the tools alike (RANCH-79) |
 | `agent/shareLink/shareLink.tool.ts` | `admin` | `agents/:agentId/share-link`: User. Narrower than the route until "who may manage this agent" exists. The Ranch assistant's link is the Owner's on both (CLEAN-268) |
 | `agent/template/templateAdmin.tool.ts`, `agent/templateInstall/templateInstall.tool.ts` | `admin` | `templates`: no role stated |
 | `bridle/attachment.tool.ts` | `everyone` | none: reads an attachment of the calling agent |
 | `browser/browser.tool.ts` | `person` | `browser/sessions`: the caller's own sessions |
 | `chat/chat.tool.ts` | `admin` | `chats`: Owner, Admin |
-| `integration/integration.tool.ts` | `person` | `integrations`: the caller's own accounts |
+| `integration/integration.tool.ts` | `person` | `integrations`: the caller's own accounts. Connecting one is refused below Admin in the service, by the account as it is now: its credential is read for every agent of the installation (RANCH-79) |
 | `llm/llm.tool.ts` | `admin` | `llms`: no role stated |
 | `log/log.tool.ts` | `manage-agent` | `agents/:agentId/logs`: Admin by default, `@ManagesAgent` |
 | `mcpServer/mcpServer.tool.ts`, `mcpServer/mcpProbe.tool.ts`, `mcpServer/oauth/mcpOauth.tool.ts` | `admin` | `mcp-servers`: Owner, Admin |
@@ -1261,7 +1261,10 @@ The exceptions are credentials minted for the caller and handed over once:
 `create_api_key` (exactly as the console does), the extension token, an
 embed token. `api/src/slices/mcp/tool-secrets.spec.ts` feeds every tool that
 takes or lists a credential a sentinel and asserts it never comes back, the
-Owner's call included — add your tool there.
+Owner's call included — add your tool there. An address that carries a
+credential is a secret too: the browser tools answer an open and a reset
+with the session and the view link, never the pool's control address, whose
+query holds the pool's token (RANCH-79).
 `api/src/slices/setup/writeOnly/writeOnly.census.spec.ts` reads the slices
 and fails on a credential-shaped DTO field nobody filed, a response DTO that
 declares a stored secret, a catalogued setting or a pod env name that looks

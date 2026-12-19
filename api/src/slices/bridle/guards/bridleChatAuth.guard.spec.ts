@@ -77,9 +77,41 @@ describe('BridleChatAuthGuard — JWT callers', () => {
     const { context, req } = makeContext({ authorization: 'Bearer jwt-token' });
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(req.chatAuth).toEqual({ clientId: 'user-1', kind: 'jwt' });
+    expect(req.chatAuth).toEqual({
+      clientId: 'user-1',
+      kind: 'jwt',
+      console: { userId: 'user-1', sid: 'session-1', role: 'User' },
+    });
     expect(req.user?.sub).toBe('user-1');
   });
+
+  // What the attachment rule asks about (RANCH-79): "any object of this
+  // agent" is for a console session that manages it. The guard used to drop
+  // the session, so the service could not tell a person from a service
+  // token and let every signed token through.
+  it.each([
+    [
+      'an agent’s service token',
+      { sub: 'agent:agent-a', roles: ['Agent'] },
+      'agent:agent-a',
+    ],
+    [
+      'an embed token',
+      { sub: 'wslid-A1234567', roles: [], typ: 'embed' },
+      'wslid-A1234567',
+    ],
+  ])(
+    'leaves no console session behind for %s',
+    async (_name, payload, clientId) => {
+      const { guard } = makeGuard({ verify: () => payload });
+      const { context, req } = makeContext({
+        authorization: 'Bearer jwt-token',
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(req.chatAuth).toEqual({ clientId, kind: 'jwt' });
+    },
+  );
 
   it('gives the Owner the admin client id, and an Admin their own, both marked as administrators', async () => {
     // Same mapping as resolveRequester and the websocket handler, by the
@@ -94,6 +126,7 @@ describe('BridleChatAuthGuard — JWT callers', () => {
       clientId: 'admin',
       kind: 'jwt',
       isAdmin: true,
+      console: { userId: 'user-9', sid: 'session-1', role: 'Owner' },
     });
 
     const asAdmin = makeGuard({
@@ -105,6 +138,7 @@ describe('BridleChatAuthGuard — JWT callers', () => {
       clientId: 'user-7',
       kind: 'jwt',
       isAdmin: true,
+      console: { userId: 'user-7', sid: 'session-1', role: 'Admin' },
     });
   });
 

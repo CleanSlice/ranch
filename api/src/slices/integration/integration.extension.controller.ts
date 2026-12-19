@@ -24,9 +24,8 @@ import * as archiver from 'archiver';
 import { Request, Response } from 'express';
 import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { JwtAuthGuard, Public } from '#/user/auth/guards';
-import { hasAtLeastRole, UserRoleTypes } from '#/user/user/domain/user.types';
-import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IntegrationService } from './domain/integration.service';
+import { IntegrationOwnerService } from './domain/integrationOwner.service';
 import {
   ExtensionImportStateDto,
   ExtensionImportStateResponseDto,
@@ -60,7 +59,7 @@ export class IntegrationExtensionController {
   constructor(
     private readonly service: IntegrationService,
     private readonly jwt: JwtService,
-    private readonly access: AgentAccessService,
+    private readonly owners: IntegrationOwnerService,
   ) {}
 
   @Post('token')
@@ -110,9 +109,9 @@ export class IntegrationExtensionController {
     // The token lives up to a year; what it was minted with was true on that
     // day only. Asked again on every use, as the browser import does: an
     // account that is gone, disabled, or no longer may mint the token
-    // imports nothing (CLEAN-243).
-    const owner = await this.access.liveAccount(payload.sub);
-    if (!owner || !hasAtLeastRole(owner.role, UserRoleTypes.Admin)) {
+    // imports nothing (CLEAN-243). The same question the runtime's lookups
+    // ask of a row's owner, through the same helper (RANCH-79).
+    if (!(await this.owners.usable(payload.sub))) {
       this.logger.warn(
         `Integration extension token refused: sub=${payload.sub} may no longer import`,
       );

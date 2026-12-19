@@ -589,6 +589,10 @@ export class BridleClientWsHandler
         {
           clientId,
           kind,
+          // Who is asking, when it is a person: reading somebody else's
+          // file takes managing the agent, here as on the HTTP routes
+          // (RANCH-79).
+          ...(session ? { console: session } : {}),
         },
       );
     } catch (err) {

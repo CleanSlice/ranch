@@ -110,6 +110,20 @@ function makeController(stubs: IStubs = {}) {
       return { status: 'accepted', messageId: 'sent-1', ts: 1 };
     },
     limitRemaining: () => stubs.limitRemaining ?? null,
+    // The status routes. The counts are what the hub knows; who is told
+    // them is the controller's question (RANCH-79). `health` answers with a
+    // count on purpose, as a hub that still had one would.
+    health: () => ({ ok: true, agentConnected: true, browserClients: 9 }),
+    agentHealth: (agentId: string) => ({
+      ok: true,
+      agentConnected: true,
+      browserClients: 3,
+      agentId,
+    }),
+    listAgents: () => [
+      { agentId: 'agent-1', clients: 3 },
+      { agentId: 'agent-2', clients: 5 },
+    ],
   };
 
   const jwt = {
@@ -817,19 +831,105 @@ describe('BridleController — an attachment is sent by the shared rule', () => 
 describe('BridleController — transcripts on a share channel', () => {
   const SHARE_CHANNEL = 'share-visitor-7';
 
-  it('lets a console user read any share channel', async () => {
+  const BEARER = request({ authorization: 'Bearer jwt-token' });
+  const refused = { status: 403, response: { code: 'SHARE_LINK_INVALID' } };
+
+  it('lets a console session that manages the agent read a share channel', async () => {
     const { controller, fileCalls } = makeController({
       verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Admin'] }),
     });
 
-    const out = await controller.transcript(
-      AGENT,
-      request({ authorization: 'Bearer jwt-token' }),
-      { channel: SHARE_CHANNEL } as never,
-    );
+    const out = await controller.transcript(AGENT, BEARER, {
+      channel: SHARE_CHANNEL,
+    } as never);
 
     expect(out.channel).toBe(SHARE_CHANNEL);
     expect(fileCalls[0].path).toContain(`bridle:${SHARE_CHANNEL}.jsonl`);
+  });
+
+  it('asks whether the person manages the agent, not what their role is: a User who does reads it', async () => {
+    // A User manages the agents they created. The rule is the agent's, so
+    // their session opens its share conversations like an Admin's.
+    const { controller, fileCalls } = makeController({
+      verify: () => ({ sub: 'user-9', sid: 'session-9', roles: ['User'] }),
+      manages: (_session, agentId) => Promise.resolve(agentId === AGENT),
+    });
+
+    await controller.transcript(AGENT, BEARER, {
+      channel: SHARE_CHANNEL,
+    } as never);
+
+    expect(fileCalls[0].path).toContain(`bridle:${SHARE_CHANNEL}.jsonl`);
+  });
+
+  // A share conversation used to open to any signed token (RANCH-79): the
+  // check was "is a JWT". It is the visitor's, and a manager's.
+  it.each([
+    [
+      'another agent’s service token',
+      { sub: 'agent:agent-a', roles: ['Agent'] },
+    ],
+    [
+      'the agent’s own service token',
+      { sub: `agent:${AGENT}`, roles: ['Agent'] },
+    ],
+    [
+      'the Ranch admin agent’s token, which carries Owner',
+      { sub: 'agent:ranch-admin', roles: ['Owner'] },
+    ],
+    ['an embed token', { sub: 'wslid-A1234567', roles: [], typ: 'embed' }],
+    [
+      'an embed token minted with an administrator’s role',
+      { sub: 'kiosk', sid: 'session-1', roles: ['Owner'], typ: 'embed' },
+    ],
+  ])(
+    'refuses %s on all three routes, and reads nothing first',
+    async (_name, payload) => {
+      const { controller, hub, fileCalls } = makeController({
+        verify: () => payload,
+      });
+
+      await expect(
+        controller.transcript(AGENT, BEARER, {
+          channel: SHARE_CHANNEL,
+        } as never),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        controller.resetTranscript(AGENT, BEARER, SHARE_CHANNEL),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        controller.archiveTranscript(AGENT, BEARER, SHARE_CHANNEL),
+      ).rejects.toMatchObject(refused);
+
+      expect(fileCalls).toHaveLength(0);
+      expect(hub.syncAgent).not.toHaveBeenCalled();
+      expect(hub.resetConversation).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses a console session that does not manage the agent on all three routes', async () => {
+    // An Admin may talk to an agent they do not manage; its visitors'
+    // conversations are not theirs to read.
+    const { controller, hub, fileCalls } = makeController({
+      verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Admin'] }),
+      manages: () => Promise.resolve(false),
+    });
+
+    await expect(
+      controller.transcript(AGENT, BEARER, {
+        channel: SHARE_CHANNEL,
+      } as never),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      controller.resetTranscript(AGENT, BEARER, SHARE_CHANNEL),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      controller.archiveTranscript(AGENT, BEARER, SHARE_CHANNEL),
+    ).rejects.toMatchObject(refused);
+
+    expect(fileCalls).toHaveLength(0);
+    expect(hub.syncAgent).not.toHaveBeenCalled();
+    expect(hub.resetConversation).not.toHaveBeenCalled();
   });
 
   it('lets the visitor read their own channel', async () => {
@@ -1524,5 +1624,98 @@ describe('BridleController — request limits', () => {
       res,
     );
     expect(headers).toEqual({});
+  });
+});
+
+/**
+ * How many browsers are connected to an agent is how many people are talking
+ * to it right now. The three status routes are public and used to say it to
+ * anyone (RANCH-79); it is for a console session that manages the agent.
+ */
+describe('BridleController — connection counts go to managers', () => {
+  const BEARER = request({ authorization: 'Bearer jwt-token' });
+  const asAdmin = () => ({
+    sub: 'user-1',
+    sid: 'session-1',
+    roles: ['Admin'],
+  });
+
+  it('tells nobody the count of the whole installation', async () => {
+    const anonymous = makeController();
+    expect(await anonymous.controller.health()).toEqual({
+      ok: true,
+      agentConnected: true,
+    });
+  });
+
+  it('answers an anonymous caller without a count, for one agent and in the list', async () => {
+    const { controller } = makeController();
+
+    expect(await controller.agentHealth(AGENT, request({}))).toEqual({
+      ok: true,
+      agentConnected: true,
+      agentId: AGENT,
+    });
+    expect(await controller.listAgents(request({}))).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2' },
+    ]);
+  });
+
+  it('gives the count to a console session that manages the agent', async () => {
+    const { controller } = makeController({ verify: asAdmin });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).toEqual({
+      ok: true,
+      agentConnected: true,
+      browserClients: 3,
+      agentId: AGENT,
+    });
+  });
+
+  it('gives it in the list for the agents the person manages, and for no other', async () => {
+    const { controller } = makeController({
+      verify: asAdmin,
+      manages: (_session, agentId) => Promise.resolve(agentId === 'agent-2'),
+    });
+
+    expect(await controller.listAgents(BEARER)).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2', clients: 5 },
+    ]);
+  });
+
+  it('gives none to a console session that does not manage the agent', async () => {
+    const { controller } = makeController({
+      verify: asAdmin,
+      manages: () => Promise.resolve(false),
+    });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).toEqual({
+      ok: true,
+      agentConnected: true,
+      agentId: AGENT,
+    });
+    expect(await controller.listAgents(BEARER)).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2' },
+    ]);
+  });
+
+  it.each([
+    ['an agent’s service token', { sub: 'agent:agent-1', roles: ['Agent'] }],
+    [
+      'an embed token minted with an administrator’s role',
+      { sub: 'kiosk', sid: 'session-1', roles: ['Owner'], typ: 'embed' },
+    ],
+  ])('gives none to %s', async (_name, payload) => {
+    const { controller } = makeController({ verify: () => payload });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).not.toHaveProperty(
+      'browserClients',
+    );
+    for (const row of await controller.listAgents(BEARER)) {
+      expect(row).not.toHaveProperty('clients');
+    }
   });
 });

@@ -6,6 +6,11 @@ import {
   IBridleAttachmentGateway,
   IStoreAttachmentInput,
 } from '../domain/attachment.gateway';
+import {
+  ALLOWED_MIME_TYPES,
+  ATTACHMENT_STORE_PATH,
+  isAttachmentId,
+} from '../domain/attachment.constants';
 import type { IBridleStoredAttachment } from '../domain/bridle.types';
 
 /**
@@ -22,6 +27,12 @@ import type { IBridleStoredAttachment } from '../domain/bridle.types';
  * download route can reproduce the right headers, joined by the uploader's
  * chat identity (`owner`) so a share visitor can only read back their own
  * files.
+ *
+ * That folder is also part of the agent's workspace, which the file routes
+ * write to. `fetch` therefore answers only for what `store` leaves behind:
+ * an id it generated and the type it recorded. Every reader of an
+ * attachment (the download route, message expansion, the tools) comes
+ * through `fetch`, so the rule holds for all of them.
  */
 @Injectable()
 export class BridleAttachmentGateway extends IBridleAttachmentGateway {
@@ -66,18 +77,24 @@ export class BridleAttachmentGateway extends IBridleAttachmentGateway {
     agentId: string,
     attachmentId: string,
   ): Promise<IBridleStoredAttachment | null> {
+    // An id that `store` never gave out is not looked up at all: it would
+    // only name some other object under, or outside, the folder.
+    if (!isAttachmentId(attachmentId)) return null;
+
     const bucket = await this.requireBucket();
     const key = BridleAttachmentGateway.keyFor(agentId, attachmentId);
 
     try {
       const stored = await this.s3.downloadWithMetadata({ bucket, key });
+      // The type `store` recorded, and only a type an upload accepts. An
+      // object without it was put here some other way; the type the object
+      // itself carries is never used in its place.
+      const mimeType = stored.metadata.mime;
+      if (!mimeType || !ALLOWED_MIME_TYPES.includes(mimeType)) return null;
       return {
         id: attachmentId,
         name: decodeMeta(stored.metadata.name) || attachmentId,
-        mimeType:
-          stored.metadata.mime ||
-          stored.contentType ||
-          'application/octet-stream',
+        mimeType,
         size: stored.body.length,
         body: stored.body,
         // Undefined for objects uploaded before ownership was recorded; the
@@ -100,7 +117,7 @@ export class BridleAttachmentGateway extends IBridleAttachmentGateway {
 
   /** `agents/{agentId}/data/attachments/{uuid}` — id only, no user input. */
   static keyFor(agentId: string, attachmentId: string): string {
-    return `agents/${agentId}/data/attachments/${attachmentId}`;
+    return `agents/${agentId}/${ATTACHMENT_STORE_PATH}${attachmentId}`;
   }
 
   private async requireBucket(): Promise<string> {

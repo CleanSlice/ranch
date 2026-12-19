@@ -28,6 +28,7 @@ import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { AgentScoped, accessCallerOf } from '#/user/agentAccess/guards';
+import { sendDownload } from '#/setup/browserContent';
 import {
   TranscriptMessage,
   TranscriptReaderService,
@@ -349,12 +350,11 @@ export class MyChatController {
       TranscriptReaderService.withoutAgentText(messages),
     );
     const safeKey = session.sessionKey.replace(/[^\w.-]/g, '_');
-    res.setHeader('Content-Type', contentType);
-    res.setHeader(
-      'Content-Disposition',
-      `attachment; filename="chat-${safeKey}.${ext}"`,
-    );
-    res.end(body);
+    await sendDownload(res, {
+      body,
+      contentType,
+      filename: `chat-${safeKey}.${ext}`,
+    });
   }
 
   /**

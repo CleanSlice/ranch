@@ -26,8 +26,8 @@ import type { Response } from 'express';
 import { diskStorage } from 'multer';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
-import { pipeline } from 'stream/promises';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
+import { sendDownload, sendStoredContent } from '#/setup/browserContent';
 import { SourceService } from './domain/source.service';
 import { archiveMaxBytes } from './domain/archiveLimit';
 import { UploadLimitInterceptor } from './uploadLimit.interceptor';
@@ -68,24 +68,6 @@ interface UploadedDiskFileLike {
   originalname: string;
   size: number;
   path: string;
-}
-
-/**
- * RFC 6266 / 5987: an ASCII-only `filename` for old clients plus a UTF-8
- * `filename*` for everyone else, so a Cyrillic or Japanese document name
- * survives the round trip to the browser's download prompt.
- */
-function contentDisposition(
-  disposition: 'inline' | 'attachment',
-  filename: string,
-): string {
-  const fallback =
-    filename.replace(/[^\x20-\x7E]/g, '_').replace(/["\\]/g, '_') || 'download';
-  const encoded = encodeURIComponent(filename).replace(
-    /['()*]/g,
-    (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`,
-  );
-  return `${disposition}; filename="${fallback}"; filename*=UTF-8''${encoded}`;
 }
 
 @ApiTags('knowledge-sources')
@@ -151,13 +133,11 @@ export class SourceController {
       type: query.type,
     });
 
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader(
-      'Content-Disposition',
-      contentDisposition('attachment', `${knowledgeId}-sources.zip`),
-    );
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    await this.service.writeExport(knowledgeId, sources, res);
+    await sendDownload(res, {
+      contentType: 'application/zip',
+      filename: `${knowledgeId}-sources.zip`,
+      body: (out) => this.service.writeExport(knowledgeId, sources, out),
+    });
   }
 
   // @Res() bypasses the global ResponseInterceptor envelope so the browser
@@ -177,26 +157,16 @@ export class SourceController {
     @Res() res: Response,
   ): Promise<void> {
     const content = await this.service.readContent(knowledgeId, sourceId);
-    res.setHeader('Content-Type', content.contentType);
-    res.setHeader(
-      'Content-Disposition',
-      contentDisposition(query.disposition ?? 'inline', content.filename),
-    );
-    if (content.contentLength !== null) {
-      res.setHeader('Content-Length', content.contentLength.toString());
-    }
-    // Let the admin read the filename back off the blob response.
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    // pipeline() (unlike .pipe()) tears down the S3 stream when the client
-    // aborts, so a cancelled preview does not leak an SDK socket. Once headers
-    // are out an error can only cut the response short, which is what we want:
-    // a truncated download rather than a "complete" one.
-    try {
-      await pipeline(content.body, res);
-    } catch (err) {
-      if (!res.headersSent) throw err;
-      res.destroy();
-    }
+    // A source is whatever somebody uploaded, under the type their browser
+    // named: shown only when that type is one a browser renders harmlessly,
+    // a download otherwise, whatever disposition was asked for.
+    await sendStoredContent(res, {
+      body: content.body,
+      storedType: content.contentType,
+      filename: content.filename,
+      wantInline: (query.disposition ?? 'inline') === 'inline',
+      contentLength: content.contentLength,
+    });
   }
 
   @Post(':sourceId/reindex')

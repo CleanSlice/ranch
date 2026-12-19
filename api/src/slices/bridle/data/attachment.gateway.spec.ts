@@ -1,5 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
+import { ALLOWED_MIME_TYPES } from '../domain/attachment.constants';
 import { BridleAttachmentGateway } from './attachment.gateway';
+
+/** Ids of the shape an upload gives out. */
+const NO_SUCH_ID = '3c1e7f0e-2b6a-4d57-9a41-7f0c5d2e8b11';
+const LEGACY_ID = '9a7b2c44-0f1d-4e63-b2a8-1c5e6d7f8a90';
 
 /** Minimal S3Repository stub — records what was asked of it. */
 function makeS3Stub() {
@@ -110,8 +115,9 @@ describe('BridleAttachmentGateway — round trip', () => {
 
   it('returns null for a missing object rather than throwing', async () => {
     // The UI renders this as "no longer available"; a throw here would be a 500.
-    const { gateway } = makeGateway();
-    await expect(gateway.fetch('agent-1', 'not-there')).resolves.toBeNull();
+    const { gateway, s3 } = makeGateway();
+    await expect(gateway.fetch('agent-1', NO_SUCH_ID)).resolves.toBeNull();
+    expect(s3.downloadWithMetadata).toHaveBeenCalledTimes(1);
   });
 
   it('reads an object from another agent as missing', async () => {
@@ -195,14 +201,99 @@ describe('BridleAttachmentGateway — ownership metadata', () => {
 
   it('reports a legacy object without owner metadata as unowned', async () => {
     const { gateway, s3 } = makeGateway();
-    const key = BridleAttachmentGateway.keyFor('agent-1', 'legacy-1');
+    const key = BridleAttachmentGateway.keyFor('agent-1', LEGACY_ID);
     s3.objects.set(key, {
       body: Buffer.from('old'),
       contentType: 'text/plain',
       metadata: { name: 'old.txt', mime: 'text/plain' },
     });
 
-    const fetched = await gateway.fetch('agent-1', 'legacy-1');
+    const fetched = await gateway.fetch('agent-1', LEGACY_ID);
     expect(fetched!.owner).toBeUndefined();
+  });
+});
+
+/**
+ * The prefix is part of the agent's workspace, and a workspace write puts an
+ * object there as easily as an upload does (RANCH-79). What tells them apart
+ * is what `store()` leaves: an id it generated and the type it recorded.
+ * Anything else under the prefix is not an attachment and is not served.
+ */
+describe('BridleAttachmentGateway — only what an upload stored is served', () => {
+  const PLANTED_ID = '5d1f0a52-9a3c-4c1e-8f43-0b7d1c2e9a10';
+  const page = Buffer.from('<script>alert(document.domain)</script>');
+
+  it('does not find an id that is not a UUID, and reads nothing for it', async () => {
+    const { gateway, s3 } = makeGateway();
+    for (const id of [
+      'evil.html',
+      'legacy-1',
+      '../secrets/a1.json',
+      `${PLANTED_ID}.html`,
+      `${PLANTED_ID}/x`,
+      PLANTED_ID.toUpperCase(),
+      '',
+    ]) {
+      // Even with everything an upload writes, a name like this was never
+      // an id the upload gave out.
+      s3.objects.set(BridleAttachmentGateway.keyFor('agent-1', id), {
+        body: page,
+        contentType: 'text/plain',
+        metadata: { name: 'a.txt', mime: 'text/plain' },
+      });
+      await expect(gateway.fetch('agent-1', id)).resolves.toBeNull();
+    }
+    expect(s3.downloadWithMetadata).not.toHaveBeenCalled();
+  });
+
+  it('does not find an object without the type an upload records', async () => {
+    // What a workspace write leaves: the bytes and a type worked out from
+    // the path, no `mime` metadata.
+    const { gateway, s3 } = makeGateway();
+    s3.objects.set(BridleAttachmentGateway.keyFor('agent-1', PLANTED_ID), {
+      body: page,
+      contentType: 'text/html',
+      metadata: { origin: 'ranch' },
+    });
+
+    await expect(gateway.fetch('agent-1', PLANTED_ID)).resolves.toBeNull();
+  });
+
+  it('does not find an object whose recorded type no upload accepts', async () => {
+    const { gateway, s3 } = makeGateway();
+    for (const mime of ['text/html', 'image/svg+xml', 'IMAGE/PNG', '']) {
+      s3.objects.set(BridleAttachmentGateway.keyFor('agent-1', PLANTED_ID), {
+        body: page,
+        contentType: 'image/png',
+        metadata: { name: 'a.png', mime },
+      });
+      await expect(gateway.fetch('agent-1', PLANTED_ID)).resolves.toBeNull();
+    }
+  });
+
+  it('answers the recorded type, never the one the object carries', async () => {
+    const { gateway, s3 } = makeGateway();
+    s3.objects.set(BridleAttachmentGateway.keyFor('agent-1', PLANTED_ID), {
+      body: Buffer.from('x'),
+      contentType: 'text/html',
+      metadata: { name: 'a.png', mime: 'image/png' },
+    });
+
+    const fetched = await gateway.fetch('agent-1', PLANTED_ID);
+    expect(fetched!.mimeType).toBe('image/png');
+  });
+
+  it('serves every type an upload accepts', async () => {
+    const { gateway } = makeGateway();
+    for (const mimeType of ALLOWED_MIME_TYPES) {
+      const { id } = await gateway.store({
+        agentId: 'agent-1',
+        name: 'a',
+        mimeType,
+        body: Buffer.from('x'),
+      });
+      const fetched = await gateway.fetch('agent-1', id);
+      expect(fetched!.mimeType).toBe(mimeType);
+    }
   });
 });

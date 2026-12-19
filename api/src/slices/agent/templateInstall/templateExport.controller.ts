@@ -1,5 +1,6 @@
 import { Controller, Get, Param, Req, Res } from '@nestjs/common';
 import { TemplateScoped } from '#/agent/template/guards';
+import { sendDownload } from '#/setup/browserContent';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
@@ -39,9 +40,10 @@ export class TemplateExportController {
     const { filename, buffer } = await this.service.exportZip(id, {
       withoutScenarios,
     });
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Length', buffer.length.toString());
-    res.send(buffer);
+    await sendDownload(res, {
+      contentType: 'application/zip',
+      filename,
+      body: buffer,
+    });
   }
 }

@@ -129,14 +129,16 @@ async function download() {
         <p v-else-if="errorMessage" class="py-6 text-sm text-destructive">
           {{ errorMessage }}
         </p>
-        <!-- Only a PDF is framed, and the frame is sandboxed: whatever the
-             bytes turn out to be, they run no script and reach nothing of
-             this console. -->
+        <!-- Only a PDF is framed. The address is a blob typed with what the
+             API answered, and this branch is taken only when that type is
+             application/pdf: the browser hands the bytes to its PDF viewer,
+             which draws them or fails, and never reads them as a page. The
+             frame has no sandbox attribute because Chromium does not start
+             its PDF viewer in a sandboxed frame; it shows a broken page. -->
         <iframe
           v-else-if="preview?.url && kind === 'frame'"
           :src="preview.url"
           :title="source?.name"
-          sandbox=""
           class="h-full w-full rounded-md border bg-white"
         />
         <div

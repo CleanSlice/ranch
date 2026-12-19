@@ -13,7 +13,8 @@ import {
  * the explicit list in `#bridle/utils/viewableTypes`, decided by the type
  * the API answered with:
  *
- *  - `frame`: a PDF, in a sandboxed frame;
+ *  - `frame`: a PDF, in a frame that holds nothing else (its blob is typed
+ *             application/pdf, so only the browser's PDF viewer reads it);
  *  - `image`: a raster image, drawn with an `<img>`;
  *  - `text`:  plain text, Markdown or CSV, read and shown as text.
  *

@@ -87,8 +87,9 @@ export class BridleChatAuthGuard implements CanActivate {
         // one that does not exist (CLEAN-231). Embed tokens have no session
         // and are not asked.
         const params = req.params as Record<string, string> | undefined;
+        const session = consoleSessionOf(verified.payload);
         const admitted = await this.reach.admits(
-          consoleSessionOf(verified.payload),
+          session,
           params?.agentId ?? '',
         );
         if (!admitted) throw new NotFoundException(CHAT_AGENT_NOT_FOUND);
@@ -97,6 +98,9 @@ export class BridleChatAuthGuard implements CanActivate {
           clientId: identity.clientId,
           kind: 'jwt',
           ...(identity.isAdmin ? { isAdmin: true } : {}),
+          // The person behind the token, when there is one: the attachment
+          // rule asks whether they manage the agent (RANCH-79).
+          ...(session ? { console: session } : {}),
         };
         return true;
       }

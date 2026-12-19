@@ -79,6 +79,12 @@ describe('BridleGateway — several sockets on one conversation', () => {
 
     expect(gateway.agentHealth('agent-1').browserClients).toBe(2);
   });
+
+  it('keeps no count of the whole installation: nobody manages all of it (RANCH-79)', () => {
+    const { gateway } = twoTabs();
+
+    expect(gateway.health()).toEqual({ ok: true, agentConnected: true });
+  });
 });
 
 describe('BridleGateway — acknowledged sends', () => {

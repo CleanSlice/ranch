@@ -8,6 +8,8 @@ import { SIGNING_SECRET_ADVISED_LENGTH } from './signingSecret';
  * whole of what is said, and the line's name says about which thing.
  */
 export const START_REPORT_KINDS = {
+  integration_owner_not_operator:
+    'A connected integration account is not used by any agent: the account that connected it is gone, disabled or below Admin. An Owner or Admin connects the service again; the Owner removes this one, with its stored credential, through delete_integration_account and the id named here',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
   template_id_not_one_segment:
     "A template is stored under an id that holds a path separator; nothing is read, written or copied into an agent through this id any more. What was written through it earlier lies inside the template named by the first part of the id and is still copied into that template's agents: look at that template's files and delete what does not belong there. Then delete this row and install the template again under a plain id",

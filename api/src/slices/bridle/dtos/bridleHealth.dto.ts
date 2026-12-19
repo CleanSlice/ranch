@@ -1,5 +1,14 @@
-import { ApiProperty } from '@nestjs/swagger';
-import type { IBridleHealthData, IBridleAgentHealthData } from '../domain';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import type {
+  IBridleHealthData,
+  IBridleAgentHealthView,
+  IBridleConnectedAgentView,
+} from '../domain';
+
+// The status routes are public. A count of connected browsers is on them
+// only for a console session of a person who manages the agent, so it is
+// optional wherever it appears, and the installation-wide answer has none
+// (RANCH-79).
 
 export class BridleHealthDto implements IBridleHealthData {
   @ApiProperty({ example: true })
@@ -9,12 +18,9 @@ export class BridleHealthDto implements IBridleHealthData {
     description: 'Whether any agent runtime is connected via WebSocket',
   })
   agentConnected: boolean;
-
-  @ApiProperty({ description: 'Number of browser clients connected' })
-  browserClients: number;
 }
 
-export class BridleAgentHealthDto implements IBridleAgentHealthData {
+export class BridleAgentHealthDto implements IBridleAgentHealthView {
   @ApiProperty({ example: true })
   ok: boolean;
 
@@ -23,11 +29,23 @@ export class BridleAgentHealthDto implements IBridleAgentHealthData {
   })
   agentConnected: boolean;
 
-  @ApiProperty({
-    description: 'Number of browser clients connected to this agent',
+  @ApiPropertyOptional({
+    description:
+      'Number of browser clients connected to this agent. Present only for a console session of a person who manages the agent.',
   })
-  browserClients: number;
+  browserClients?: number;
 
   @ApiProperty({ description: 'Bot identifier' })
   agentId: string;
+}
+
+export class BridleConnectedAgentDto implements IBridleConnectedAgentView {
+  @ApiProperty({ description: 'Agent identifier' })
+  agentId: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Number of browser clients connected to this agent. Present only on agents the caller manages, as a console session.',
+  })
+  clients?: number;
 }

@@ -4,6 +4,12 @@ import { Agent } from '@prisma/client';
 import { AgentMapper } from '#/agent/agent/data/agent.mapper';
 import { PUBLIC_METADATA_KEY } from '#/user/auth/guards/public.decorator';
 import { ShareLimitsDto } from '#/agent/shareLink/dtos';
+import { BridleController } from '#/bridle/bridle.controller';
+import {
+  BridleAgentHealthDto,
+  BridleConnectedAgentDto,
+  BridleHealthDto,
+} from '#/bridle/dtos';
 import { AgentLimitController } from './agentLimit.controller';
 
 /**
@@ -99,4 +105,111 @@ describe('request limits stay off every anonymous surface', () => {
       expect(text).not.toContain(word);
     }
   });
+});
+
+/**
+ * The same kind of figure, on the hub's status routes (RANCH-79): how many
+ * browsers are connected to an agent is how many people are talking to it
+ * right now. The three routes are public, for a widget that asks whether the
+ * agent is there, and they used to say the number to anyone:
+ *
+ *   GET api/agent/health            the whole installation
+ *   GET api/agent/:agentId/health   one agent
+ *   GET api/agent/list              every connected agent
+ *
+ * It is for a console session of a person who manages the agent. This file
+ * is what notices if a count is put back on an answer anybody can ask for.
+ */
+describe('connection counts stay off every anonymous surface', () => {
+  const COUNT_FIELDS = ['browserClients', 'clients'];
+
+  const fieldsOf = (dto: { prototype: object }) =>
+    (
+      Reflect.getMetadata(
+        'swagger/apiModelPropertiesArray',
+        dto.prototype,
+      ) as string[]
+    ).map((field) => field.replace(/^:/, ''));
+
+  const isRequired = (dto: { prototype: object }, field: string) =>
+    (
+      Reflect.getMetadata(
+        'swagger/apiModelProperties',
+        dto.prototype,
+        field,
+      ) as { required?: boolean }
+    ).required !== false;
+
+  function statusRoutes(session: 'none' | 'not-a-manager') {
+    const hub = {
+      health: () => ({ ok: true, agentConnected: true }),
+      agentHealth: (agentId: string) => ({
+        ok: true,
+        agentConnected: true,
+        browserClients: 4,
+        agentId,
+      }),
+      listAgents: () => [{ agentId: 'agent-a', clients: 4 }],
+    };
+    const jwt = {
+      verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Admin'] }),
+    };
+    const reach = {
+      admits: () => Promise.resolve(true),
+      // The real answer for no session, and for a person who does not
+      // manage the agent.
+      manages: () => Promise.resolve(false),
+      reached: (_session: unknown, items: unknown[]) => Promise.resolve(items),
+    };
+    const rest = Array.from({ length: 10 }, () => ({}));
+    const controller = new (BridleController as unknown as new (
+      ...args: unknown[]
+    ) => BridleController)(hub, jwt, ...rest, reach);
+    const req = {
+      headers: session === 'none' ? {} : { authorization: 'Bearer token' },
+    };
+    return { controller, req };
+  }
+
+  it('the three routes are the ones named above', () => {
+    const handlers = BridleController.prototype as unknown as Record<
+      string,
+      object
+    >;
+    const path = (handler: string) =>
+      Reflect.getMetadata('path', handlers[handler]) as string;
+    expect(Reflect.getMetadata('path', BridleController)).toBe('api/agent');
+    expect(path('health')).toBe('health');
+    expect(path('agentHealth')).toBe(':agentId/health');
+    expect(path('listAgents')).toBe('list');
+  });
+
+  it('the installation-wide answer has no count to give', () => {
+    for (const field of COUNT_FIELDS) {
+      expect(fieldsOf(BridleHealthDto)).not.toContain(field);
+    }
+  });
+
+  it('a count is never a required part of an answer about an agent', () => {
+    expect(isRequired(BridleAgentHealthDto, 'browserClients')).toBe(false);
+    expect(isRequired(BridleConnectedAgentDto, 'clients')).toBe(false);
+  });
+
+  it.each(['none', 'not-a-manager'] as const)(
+    'the three routes answer without one (session: %s)',
+    async (session) => {
+      const { controller, req } = statusRoutes(session);
+      const answers = [
+        await controller.health(),
+        await controller.agentHealth('agent-a', req),
+        ...(await controller.listAgents(req)),
+      ];
+      expect(answers).toHaveLength(3);
+      for (const answer of answers) {
+        for (const field of COUNT_FIELDS) {
+          expect(answer).not.toHaveProperty(field);
+        }
+      }
+    },
+  );
 });

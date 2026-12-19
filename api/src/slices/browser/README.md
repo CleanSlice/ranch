@@ -9,8 +9,8 @@ three concrete problems we hit on Instagram automation:
    mints a 15-min VNC URL; the user opens it in their browser, logs in
    by hand, and the agent picks up where it left off.
 3. **Stuck sessions** — when `browser_play` times out at 120s, the
-   admin UI's "Reset" button drops the browser process and returns a
-   fresh CDP URL on the same profile (no need to re-login).
+   admin UI's "Reset" button drops the browser process and starts a
+   fresh one on the same profile (no need to re-login).
 
 ## Wire diagram
 
@@ -137,5 +137,8 @@ let them decide whether to log in again or reset the session.
   filesystem path. `accountKey` is validated against
   `^[a-zA-Z0-9_:\-]+$` in the DTO before it reaches the gateway.
 - The CDP URL embeds the pool token and launch args — never expose to
-  the agent or the UI. The VNC URL embeds a session-scoped 15-min JWT
-  and is safe to show in the admin and forward to the user.
+  the agent or the UI. Only the runtime's door
+  (`browser/internal/sessions`) returns it; the console routes and the
+  tools answer an open and a reset with `viewOfConnection`: the session
+  and the VNC URL (RANCH-79). The VNC URL embeds a session-scoped 15-min
+  JWT and is safe to show in the admin and forward to the user.

@@ -21,6 +21,7 @@ import {
   isSpreadsheetMimeType,
 } from './documentText.extractor';
 import type { IAttachmentRequester } from './chatIdentity';
+import { ConsoleReachService } from './consoleReach.service';
 import {
   BridleAttachmentKinds,
   BridlePartTypes,
@@ -69,7 +70,10 @@ export interface IExpandedAttachments {
  */
 @Injectable()
 export class BridleAttachmentService {
-  constructor(private readonly gateway: IBridleAttachmentGateway) {}
+  constructor(
+    private readonly gateway: IBridleAttachmentGateway,
+    private readonly reach: ConsoleReachService,
+  ) {}
 
   /** Validate and store one upload, returning what the message will carry. */
   async upload(input: IUploadAttachmentInput): Promise<IBridleAttachment> {
@@ -118,8 +122,14 @@ export class BridleAttachmentService {
    *
    * The rule, by requester kind:
    *
-   *   - `jwt`       — any object. The console's history views read everyone's
-   *                   attachments, including pre-ownership objects.
+   *   - `jwt`       — what they uploaded themselves, and objects stored
+   *                   before uploads had an owner. Any object of the agent
+   *                   only for a console session of a person who manages it:
+   *                   the console's history views read everyone's
+   *                   attachments, and a manager is who opens them. It used
+   *                   to be "any object" for every signed token, so an embed
+   *                   token or another agent's service token read a share
+   *                   visitor's file (RANCH-79).
    *   - `share`     — only objects they uploaded (`owner === clientId`). An id
    *                   is unguessable but it travels in a transcript, and one
    *                   leaked id plus any live link for the agent would
@@ -138,20 +148,33 @@ export class BridleAttachmentService {
   ): Promise<IBridleStoredAttachment | null> {
     const stored = await this.gateway.fetch(agentId, attachmentId);
     if (!stored) return null;
-    return BridleAttachmentService.mayRead(stored, requester) ? stored : null;
+    return (await this.mayRead(agentId, stored, requester)) ? stored : null;
   }
 
   /** The ownership rule itself — see `fetchFor`. Fails closed: an unknown
    *  kind reads nothing. */
-  private static mayRead(
+  private async mayRead(
+    agentId: string,
     stored: IBridleStoredAttachment,
     requester: IAttachmentRequester,
-  ): boolean {
-    if (requester.kind === 'jwt') return true;
+  ): Promise<boolean> {
     if (requester.kind === 'share') {
       return !!requester.clientId && stored.owner === requester.clientId;
     }
     if (requester.kind === 'anonymous') return stored.owner === undefined;
+    if (requester.kind === 'jwt') {
+      // An object from before uploads had an owner: no share visitor's file
+      // is one (their uploads were stamped from the first), a caller with no
+      // credential at all reads these, and a person's own old history is
+      // made of them.
+      if (stored.owner === undefined) return true;
+      if (!!requester.clientId && stored.owner === requester.clientId) {
+        return true;
+      }
+      // Somebody else's. Only a person who manages the agent; a token with
+      // no console session behind it manages nothing.
+      return this.reach.manages(requester.console, agentId);
+    }
     return false;
   }
 

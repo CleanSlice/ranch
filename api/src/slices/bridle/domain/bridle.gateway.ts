@@ -101,16 +101,9 @@ export abstract class IBridleGateway {
   /** Send an event to every socket open on this conversation (clientId +
    * agentId), numbered and kept for replay like the agent's own events. */
   abstract sendToClient(clientId: string, agentId: string, data: unknown): void;
-  /**
-   * Hand an event to every browser conversation of `agentId` (CLEAN-112:
-   * `proposal_update` must flip the card in every open tab). Only sockets
-   * that declared `capability` at handshake receive it when one is given.
-   */
-  abstract sendToAgentClients(
-    agentId: string,
-    data: unknown,
-    capability?: string,
-  ): void;
+  // There is no send to every conversation of an agent, on purpose
+  // (RANCH-79): the one there was carried a proposal's outcome to share
+  // visitors. An event about a conversation is addressed to it.
   /**
    * Events routed to this conversation after `lastSeq`, oldest first — what a
    * browser missed while it was reconnecting. Empty when nothing is buffered

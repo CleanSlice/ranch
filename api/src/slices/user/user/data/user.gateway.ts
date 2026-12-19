@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import * as bcrypt from 'bcrypt';
 import { PrismaService } from '#/setup/prisma/prisma.service';
+import { hashPassword } from '#/user/auth/domain/passwordHash';
 import { IUserGateway, type IUserCreateOptions } from '../domain/user.gateway';
 import {
   IUserData,
@@ -8,8 +8,6 @@ import {
   IUpdateUserData,
 } from '../domain/user.types';
 import { UserMapper } from './user.mapper';
-
-const BCRYPT_ROUNDS = 10;
 
 @Injectable()
 export class UserGateway extends IUserGateway {
@@ -36,7 +34,7 @@ export class UserGateway extends IUserGateway {
     data: ICreateUserData,
     opts: IUserCreateOptions = {},
   ): Promise<IUserData> {
-    const password = await bcrypt.hash(data.password, BCRYPT_ROUNDS);
+    const password = await hashPassword(data.password);
     // One transaction with whatever the caller seeds for the account
     // (RANCH-8): it never exists without it, not even between statements.
     return this.prisma.$transaction(async (tx) => {
@@ -56,7 +54,7 @@ export class UserGateway extends IUserGateway {
         ...(data.name && { name: data.name }),
         ...(data.email && { email: data.email.toLowerCase() }),
         ...(data.password && {
-          password: await bcrypt.hash(data.password, BCRYPT_ROUNDS),
+          password: await hashPassword(data.password),
         }),
         ...(data.role && { role: this.mapper.toAssignableRole(data.role) }),
         ...(data.status && { status: data.status }),

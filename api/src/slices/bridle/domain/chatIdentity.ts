@@ -29,6 +29,13 @@ export interface IChatAuth {
   kind: 'jwt' | 'share';
   /** A `jwt` whose token carries an administrator's role (CLEAN-236). */
   isAdmin?: boolean;
+  /**
+   * Set only when the bearer was a person's own console token (RANCH-79).
+   * What reading somebody else's attachment takes is managing the agent,
+   * and only a person does: without this the attachment rule could not tell
+   * a person from an embed token or an agent's service token.
+   */
+  console?: IConsoleSession;
 }
 
 /**

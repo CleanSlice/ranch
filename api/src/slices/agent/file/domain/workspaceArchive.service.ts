@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import * as crypto from 'crypto';
 import * as unzipper from 'unzipper';
+import { etagChecksum } from './etagChecksum';
 import { WorkspaceFiles } from './workspaceFiles';
 import {
   IMPORT_MAX_ARCHIVE_BYTES,
@@ -179,7 +179,7 @@ export class WorkspaceArchiveService {
       entries.push({
         path: r.path,
         size: bytes.length,
-        md5: crypto.createHash('md5').update(bytes).digest('hex'),
+        etagChecksum: etagChecksum(bytes),
         bytes,
       });
     }
@@ -251,7 +251,7 @@ export class WorkspaceArchiveService {
         });
         continue;
       }
-      if (current.etag === entry.md5) {
+      if (current.etag === entry.etagChecksum) {
         counts.unchanged += 1;
         rows.push({ path: entry.path, action: 'unchanged', size: entry.size });
         continue;
@@ -400,7 +400,10 @@ export class WorkspaceArchiveService {
       }
       const current = byPath.get(entry.path);
       if (!current) out.set(entry.path, 'add');
-      else if (current.etag.includes('-') || current.etag !== entry.md5)
+      else if (
+        current.etag.includes('-') ||
+        current.etag !== entry.etagChecksum
+      )
         out.set(entry.path, 'change');
       else out.set(entry.path, 'unchanged');
     }

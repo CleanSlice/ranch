@@ -58,6 +58,16 @@ export interface IMcpOauthBundle {
   lastUsedAt?: number;
 }
 
+/**
+ * A person may connect only their own account, or the agent-wide connection
+ * of an agent they manage (RANCH-8, owner decision C11). The agent secret
+ * store answers a write to somebody else's connection with the same words
+ * (RANCH-79).
+ */
+export const SUBJECT_NOT_YOURS =
+  'You can connect only your own account, or the agent-wide connection of ' +
+  'an agent you manage. Only the Owner connects an account for another person.';
+
 /** Prefix every bundle's secret name starts with. */
 export const MCP_OAUTH_SECRET_PREFIX = 'mcpOauth:';
 

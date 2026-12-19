@@ -30,6 +30,7 @@ import {
   isEphemeralSubject,
   mcpOauthSecretKey,
   parseMcpOauthSecretKey,
+  SUBJECT_NOT_YOURS,
 } from './mcpOauth.types';
 
 const base64url = (buf: Buffer): string => buf.toString('base64url');
@@ -46,13 +47,9 @@ export const EPHEMERAL_BUNDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SWEEP_INITIAL_DELAY_MS = 5 * 60 * 1000;
 
-/**
- * A person may connect only their own account, or the agent-wide connection
- * of an agent they manage (RANCH-8, owner decision C11).
- */
-export const SUBJECT_NOT_YOURS =
-  'You can connect only your own account, or the agent-wide connection of ' +
-  'an agent you manage. Only the Owner connects an account for another person.';
+// The sentence lives with the names it is about, so the agent secret store
+// can say it without importing this service (RANCH-79).
+export { SUBJECT_NOT_YOURS };
 
 /** The callback's answer when whoever started a sign-in may no longer finish it. */
 export const SIGNIN_NO_LONGER_ALLOWED =

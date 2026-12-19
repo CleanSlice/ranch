@@ -5,6 +5,11 @@ import type { ISecretGateway } from './domain';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
+import {
+  mcpOauthSecretKey,
+  SUBJECT_NOT_YOURS,
+} from '#/mcpServer/oauth/domain/mcpOauth.types';
+import { MemorySecretGateway } from './domain/__fixtures__/memorySecret.gateway';
 
 /**
  * These tools put credentials within a model's reach. The property worth
@@ -387,3 +392,223 @@ describe('SecretTool — a value never leaves through any tool', () => {
     ).rejects.toThrow('bucket unreachable');
   });
 });
+
+/**
+ * RANCH-79 (A23). A tool server a person signed in to is stored among the
+ * agent's secrets under a name that carries that person
+ * (`mcpOauth:<server>:<person>`). Whoever manages the agent could write,
+ * delete or replace that name and so swap or drop a colleague's connection.
+ * The name is the person's: they and the Owner write it, nobody else.
+ *
+ * Both providers, because the name a caller sends differs: AWS takes the key
+ * whole, the file store lists and accepts `<scope>/<key>` as well.
+ */
+describe.each(['aws', 'file'] as const)(
+  "SecretTool — a person's connection is theirs (%s store)",
+  (provider) => {
+    const THEIRS = mcpOauthSecretKey('srv-1', 'user-b');
+    const MINE = mcpOauthSecretKey('srv-1', 'admin-1');
+    const AGENT_WIDE = mcpOauthSecretKey('srv-1');
+    const AGENTS_OWN = mcpOauthSecretKey('srv-1', 'agent-a');
+    /** The name as this provider lists it. */
+    const listed = (key: string) =>
+      provider === 'file' ? `agent-a/${key}` : key;
+
+    const world = () => {
+      const agents = {
+        findById: jest
+          .fn()
+          .mockResolvedValue({ ...agentRow, createdById: 'user-b' }),
+      };
+      const store = new MemorySecretGateway(provider, 'agent-a', {
+        [listed('plain:key')]: 'plain-value',
+        [listed(AGENT_WIDE)]: 'agent-wide-bundle',
+        [listed(AGENTS_OWN)]: 'agents-own-bundle',
+        [listed(THEIRS)]: SENTINEL,
+        [listed(MINE)]: 'admin-bundle',
+      });
+      const tool = new SecretTool(
+        agents as unknown as IAgentGateway,
+        store,
+        permissionOver(agents),
+      );
+      return { tool, store };
+    };
+
+    const admin = () =>
+      asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin, 'admin-1');
+    const owner = () =>
+      asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Owner, 'owner-1');
+    /** The person the connection belongs to; they created the agent. */
+    const themselves = () =>
+      asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.User, 'user-b');
+
+    const refused = (result: {
+      isError?: boolean;
+      content: { text: string }[];
+    }) => {
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain(SUBJECT_NOT_YOURS);
+      expect(textOf(result)).not.toContain(SENTINEL);
+    };
+
+    it.each([
+      ['the key as stored', THEIRS],
+      ['the name as listed', listed(THEIRS)],
+    ])(
+      'an Admin who manages the agent does not set it (%s)',
+      async (_n, key) => {
+        const { tool, store } = world();
+        const before = store.snapshot();
+        refused(
+          await tool.setAgentSecret(
+            { agentId: 'agent-a', key, value: 'attacker-bundle' },
+            null,
+            admin(),
+          ),
+        );
+        expect(store.snapshot()).toEqual(before);
+      },
+    );
+
+    it('an Admin does not delete it, and is told before being asked to confirm', async () => {
+      const { tool, store } = world();
+      const before = store.snapshot();
+      refused(
+        await tool.deleteAgentSecret(
+          { agentId: 'agent-a', key: listed(THEIRS) },
+          null,
+          admin(),
+        ),
+      );
+      refused(
+        await tool.deleteAgentSecret(
+          { agentId: 'agent-a', key: THEIRS, confirm: true },
+          null,
+          admin(),
+        ),
+      );
+      expect(store.snapshot()).toEqual(before);
+    });
+
+    it('an Admin does not overwrite it through a replace', async () => {
+      const { tool, store } = world();
+      const before = store.snapshot();
+      refused(
+        await tool.replaceAgentSecrets(
+          {
+            agentId: 'agent-a',
+            store: { 'plain:key': 'new', [THEIRS]: 'attacker-bundle' },
+            confirm: true,
+          },
+          null,
+          admin(),
+        ),
+      );
+      expect(store.snapshot()).toEqual(before);
+    });
+
+    it('a replace by an Admin that leaves it out keeps it, and removes the rest', async () => {
+      const { tool, store } = world();
+      const result = await tool.replaceAgentSecrets(
+        { agentId: 'agent-a', store: { 'plain:key': 'new' }, confirm: true },
+        null,
+        admin(),
+      );
+      expect(result.isError).toBeUndefined();
+      expect(textOf(result)).not.toContain(SENTINEL);
+      expect(textOf(result)).toContain('1 connection');
+      // Theirs stays, value and all; the Admin's own and the agent's went
+      // with everything else the new store does not name.
+      expect(store.snapshot()).toEqual({
+        [listed('plain:key')]: 'new',
+        [listed(THEIRS)]: SENTINEL,
+      });
+    });
+
+    it('the person themselves sets and deletes their own', async () => {
+      const { tool, store } = world();
+      const set = await tool.setAgentSecret(
+        { agentId: 'agent-a', key: THEIRS, value: 'fresh-bundle' },
+        null,
+        themselves(),
+      );
+      expect(set.isError).toBeUndefined();
+      expect(store.snapshot()[listed(THEIRS)]).toBe('fresh-bundle');
+
+      const gone = await tool.deleteAgentSecret(
+        { agentId: 'agent-a', key: listed(THEIRS), confirm: true },
+        null,
+        themselves(),
+      );
+      expect(gone.isError).toBeUndefined();
+      expect(store.snapshot()).not.toHaveProperty([listed(THEIRS)]);
+      // …and not their colleague's.
+      refused(
+        await tool.deleteAgentSecret(
+          { agentId: 'agent-a', key: MINE, confirm: true },
+          null,
+          themselves(),
+        ),
+      );
+    });
+
+    it('the Owner writes, deletes and replaces any of them', async () => {
+      const { tool, store } = world();
+      const set = await tool.setAgentSecret(
+        { agentId: 'agent-a', key: THEIRS, value: 'owner-bundle' },
+        null,
+        owner(),
+      );
+      expect(set.isError).toBeUndefined();
+      expect(store.snapshot()[listed(THEIRS)]).toBe('owner-bundle');
+
+      const gone = await tool.deleteAgentSecret(
+        { agentId: 'agent-a', key: listed(MINE), confirm: true },
+        null,
+        owner(),
+      );
+      expect(gone.isError).toBeUndefined();
+      expect(store.snapshot()).not.toHaveProperty([listed(MINE)]);
+
+      const replaced = await tool.replaceAgentSecrets(
+        { agentId: 'agent-a', store: { only: 'this' }, confirm: true },
+        null,
+        owner(),
+      );
+      expect(replaced.isError).toBeUndefined();
+      expect(store.snapshot()).toEqual({ [listed('only')]: 'this' });
+    });
+
+    it('the agent acting for itself replaces the store whole, as before', async () => {
+      const { tool, store } = world();
+      await tool.replaceAgentSecrets(
+        { agentId: 'agent-a', store: {}, confirm: true },
+        null,
+        operator(),
+      );
+      expect(store.snapshot()).toEqual({});
+    });
+
+    it('a plain key, the agent-wide connection and the agent’s own stay a manager’s to write', async () => {
+      const { tool, store } = world();
+      for (const key of ['plain:key', AGENT_WIDE, AGENTS_OWN, MINE]) {
+        const set = await tool.setAgentSecret(
+          { agentId: 'agent-a', key, value: 'changed' },
+          null,
+          admin(),
+        );
+        expect(set.isError).toBeUndefined();
+        expect(store.snapshot()[listed(key)]).toBe('changed');
+        const gone = await tool.deleteAgentSecret(
+          { agentId: 'agent-a', key: listed(key), confirm: true },
+          null,
+          admin(),
+        );
+        expect(gone.isError).toBeUndefined();
+        expect(store.snapshot()).not.toHaveProperty([listed(key)]);
+      }
+      expect(store.snapshot()).toEqual({ [listed(THEIRS)]: SENTINEL });
+    });
+  },
+);

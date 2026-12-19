@@ -16,10 +16,10 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Request } from 'express';
-import { IBrowserGateway } from './domain';
+import { IBrowserGateway, viewOfConnection } from './domain';
 import {
-  BrowserSessionConnectionDto,
   BrowserSessionDto,
+  BrowserSessionViewDto,
   OpenSessionDto,
   SetStatusDto,
 } from './dtos';
@@ -50,19 +50,23 @@ export class BrowserController {
   @Post()
   @ApiOperation({
     summary:
-      'Open or reuse a browser session for the given accountKey. Returns a CDP URL the runtime uses to connect a Playwright/CDP client.',
+      'Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only.',
     operationId: 'openBrowserSession',
   })
-  @ApiOkResponse({ type: BrowserSessionConnectionDto })
+  @ApiOkResponse({ type: BrowserSessionViewDto })
   async open(
     @Body() dto: OpenSessionDto,
     @Req() req: Request & { user: IAuthTokenPayload },
-  ): Promise<BrowserSessionConnectionDto> {
-    return (await this.gateway.openSession(
-      req.user.sub,
-      dto.accountKey,
-      dto.loginUrl,
-    )) as BrowserSessionConnectionDto;
+  ): Promise<BrowserSessionViewDto> {
+    // The view, never the connection (RANCH-79): the control address
+    // carries the pool's shared token and no console page needs it.
+    return viewOfConnection(
+      await this.gateway.openSession(
+        req.user.sub,
+        dto.accountKey,
+        dto.loginUrl,
+      ),
+    );
   }
 
   @Get(':id')
@@ -84,18 +88,15 @@ export class BrowserController {
   @Post(':id/reset')
   @ApiOperation({
     summary:
-      'Discard the current browser instance for this session and return a fresh CDP URL. Use when a browser_play call has been stuck on a 120s timeout.',
+      'Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link.',
     operationId: 'resetBrowserSession',
   })
-  @ApiOkResponse({ type: BrowserSessionConnectionDto })
+  @ApiOkResponse({ type: BrowserSessionViewDto })
   async reset(
     @Param('id') id: string,
     @Req() req: Request & { user: IAuthTokenPayload },
-  ): Promise<BrowserSessionConnectionDto> {
-    return (await this.gateway.resetSession(
-      req.user.sub,
-      id,
-    )) as BrowserSessionConnectionDto;
+  ): Promise<BrowserSessionViewDto> {
+    return viewOfConnection(await this.gateway.resetSession(req.user.sub, id));
   }
 
   @Post(':id/status')

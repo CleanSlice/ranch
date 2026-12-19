@@ -11,12 +11,37 @@ import { UserRoleTypes } from '#/user/user/domain';
  * the confirmation gate on the two that interrupt a session; CLEAN-232 took
  * the `userId` argument away, because it was whatever the model wrote: any
  * agent runtime could open, reset or list the sessions of any user it named.
+ *
+ * RANCH-79 (A11): the gateway answers an open and a reset with the pool's
+ * control address, which carries the pool's shared token. That is for the
+ * agent's runtime, through its own door (`browser.internal.controller.ts`).
+ * A tool result lands in a model's context and a transcript, so the stub
+ * below answers the way the real gateway does and the tools must leave the
+ * address behind.
  */
+const POOL_TOKEN = 'POOL-TOKEN-SENTINEL-91c2';
+const CONTROL_ADDRESS = `ws://pool.internal:3000/chromium?token=${POOL_TOKEN}&launch=%7B%7D`;
+const VIEW_LINK = 'https://pool.example.com/live?id=s&token=view-only';
+const sessionRow = () => ({
+  id: 's',
+  userId: 'u',
+  accountKey: 'instagram:miybot',
+  status: 'active',
+  lastUsedAt: new Date('2026-12-19T10:00:00.000Z'),
+  createdAt: new Date('2026-12-19T09:00:00.000Z'),
+  updatedAt: new Date('2026-12-19T10:00:00.000Z'),
+});
+const connection = () => ({
+  session: sessionRow(),
+  cdpUrl: CONTROL_ADDRESS,
+  vncUrl: VIEW_LINK,
+});
+
 const harness = () => {
   const gateway = {
-    openSession: jest.fn(async () => ({ sessionId: 's', vncUrl: 'vnc://x' })),
+    openSession: jest.fn(async () => connection()),
     closeSession: jest.fn(async () => undefined),
-    resetSession: jest.fn(async () => ({ cdpUrl: 'ws://fresh' })),
+    resetSession: jest.fn(async () => connection()),
     mintVncUrl: jest.fn(async () => 'vnc://login'),
     setStatus: jest.fn(async () => ({ id: 's', status: 'idle' })),
     findAll: jest.fn(async () => []),
@@ -70,7 +95,59 @@ describe('BrowserTool — destructive tools require confirm', () => {
       forUser(),
     );
     expect(gateway.resetSession).toHaveBeenCalledWith('u', 's');
-    expect(textOf(result)).toContain('ws://fresh');
+    expect(result.isError).toBeUndefined();
+    expect(textOf(result)).toContain(VIEW_LINK);
+  });
+});
+
+describe('BrowserTool — the control address stays with the runtime (RANCH-79)', () => {
+  const expectView = (result: { content: { text: string }[] }) => {
+    const text = textOf(result);
+    expect(text).not.toContain('cdpUrl');
+    expect(text).not.toContain(POOL_TOKEN);
+    expect(text).not.toContain('ws://');
+    // What a person can use is all that is left: the session and the link
+    // to look at it.
+    expect(JSON.parse(text)).toEqual({
+      session: JSON.parse(JSON.stringify(sessionRow())) as unknown,
+      vncUrl: VIEW_LINK,
+    });
+  };
+
+  it('opening a session answers with the session and the view link only', async () => {
+    const { tool } = harness();
+    expectView(
+      await tool.open({ accountKey: 'instagram:miybot' }, null, forUser()),
+    );
+  });
+
+  it('resetting a session answers with the session and the view link only', async () => {
+    const { tool } = harness();
+    expectView(
+      await tool.reset({ sessionId: 's', confirm: true }, null, forUser()),
+    );
+  });
+
+  it('a field the gateway grows later does not travel either', async () => {
+    const { tool, gateway } = harness();
+    gateway.openSession.mockResolvedValue({
+      ...connection(),
+      poolToken: POOL_TOKEN,
+    } as never);
+    expectView(
+      await tool.open({ accountKey: 'instagram:miybot' }, null, forUser()),
+    );
+  });
+
+  it('no tool promises the model a control address', () => {
+    const proto = BrowserTool.prototype as unknown as Record<string, object>;
+    for (const method of ['open', 'reset']) {
+      const metadata = Reflect.getMetadata(
+        MCP_TOOL_METADATA_KEY,
+        proto[method],
+      ) as ToolMetadata;
+      expect(metadata.description).not.toMatch(/cdp/i);
+    }
   });
 });
 

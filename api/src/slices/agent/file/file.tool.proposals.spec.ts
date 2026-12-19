@@ -91,7 +91,12 @@ function harness() {
   const archive = {
     validate: jest.fn().mockResolvedValue({
       entries: [
-        { path: 'SOUL.md', size: 3, md5: 'x', bytes: Buffer.from('new') },
+        {
+          path: 'SOUL.md',
+          size: 3,
+          etagChecksum: 'x',
+          bytes: Buffer.from('new'),
+        },
       ],
       wrapperStripped: null,
     }),

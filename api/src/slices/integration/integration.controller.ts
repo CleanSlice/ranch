@@ -11,6 +11,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBearerAuth,
+  ApiForbiddenResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
@@ -71,6 +72,14 @@ export class IntegrationController {
     operationId: 'connectIntegration',
   })
   @ApiOkResponse({ type: IntegrationAccountDto })
+  // The role guard read the token; the service asks the account as it is
+  // now, through the helper the runtime's lookups use (RANCH-79). A session
+  // that outlived a demotion makes no row those lookups would pass over.
+  @ApiForbiddenResponse({
+    description:
+      'The calling account is no longer a live Owner or Admin. Body is ' +
+      "`{ code: 'INTEGRATION_OPERATOR_ONLY', message }`; nothing was written.",
+  })
   async connect(
     @Body() dto: ConnectIntegrationDto,
     @Req() req: Request & { user: IAuthTokenPayload },

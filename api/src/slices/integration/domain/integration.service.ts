@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   Optional,
@@ -11,6 +12,11 @@ import {
   IUserBrowserStatePayload,
 } from '#/user/browserState/domain';
 import { IIntegrationGateway } from './integration.gateway';
+import {
+  INTEGRATION_OPERATOR_ONLY,
+  INTEGRATION_OPERATOR_ONLY_CODE,
+  IntegrationOwnerService,
+} from './integrationOwner.service';
 import { findCatalogueItem, INTEGRATION_CATALOGUE } from './catalogue';
 import {
   IIntegrationAccountData,
@@ -34,6 +40,12 @@ import {
  *    no per-user identity; it lists every integration and dereferences
  *    each account's own `userId` to read the underlying cookie/secret
  *    store. No identity matching, no fan-out.
+ *
+ * Because the runtime path names no person, a row counts there only while
+ * the account it belongs to is a live Owner or Admin
+ * (`IntegrationOwnerService`, RANCH-79): every runtime read below passes
+ * the rows through that one question, and `connect` asks it before a row
+ * is made, for the route, the tool and the extension alike.
  */
 @Injectable()
 export class IntegrationService {
@@ -41,6 +53,7 @@ export class IntegrationService {
     private gateway: IIntegrationGateway,
     private secrets: IUserSecretGateway,
     private browserState: IUserBrowserStateGateway,
+    private owners: IntegrationOwnerService,
     @Optional() private config?: ConfigService,
   ) {}
 
@@ -67,6 +80,15 @@ export class IntegrationService {
     accountKey: string,
     label?: string,
   ): Promise<IIntegrationAccountData> {
+    // Asked of the account as it is now, whatever the caller's token or
+    // acting party said: every door that makes a row comes through here.
+    if (!(await this.owners.usable(userId))) {
+      throw new ForbiddenException({
+        code: INTEGRATION_OPERATOR_ONLY_CODE,
+        message: INTEGRATION_OPERATOR_ONLY,
+      });
+    }
+
     const item = this.requireCatalogueItem(service);
 
     const existing = await this.gateway.findByServiceAccount(
@@ -123,9 +145,11 @@ export class IntegrationService {
         `Service "${service}" uses mechanism "${item.mechanism}". Login instructions are only valid for browser-mechanism services.`,
       );
     }
-    const existing = (await this.gateway.findGlobal(service)).find(
-      (a) => a.accountKey === accountKey,
-    );
+    // A row of an account that is gone, disabled or no longer an operator
+    // is nobody's to continue: the instructions are given without it.
+    const existing = (
+      await this.owners.usableRows(await this.gateway.findGlobal(service))
+    ).find((a) => a.accountKey === accountKey);
     return this.buildLoginInstructions(
       { accountId: existing?.id ?? '', accountKey },
       item,
@@ -199,12 +223,14 @@ export class IntegrationService {
   }
 
   /**
-   * Runtime discovery — every integration in the instance. The runtime's
-   * `integration_list` tool exposes this so an agent picks the exact
-   * `browser_play` profile (`<service>:<accountKey>`) instead of guessing.
+   * Runtime discovery — every integration of the instance that a live
+   * operator owns. The runtime's `integration_list` tool exposes this so an
+   * agent picks the exact `browser_play` profile (`<service>:<accountKey>`)
+   * instead of guessing; a row whose owner no longer counts would be a
+   * profile that resolves to nothing.
    */
-  listAllForRuntime(): Promise<IIntegrationAccountData[]> {
-    return this.gateway.findGlobal();
+  async listAllForRuntime(): Promise<IIntegrationAccountData[]> {
+    return this.owners.usableRows(await this.gateway.findGlobal());
   }
 
   /**
@@ -244,8 +270,13 @@ export class IntegrationService {
   async resolveSecretsForRuntime(
     service?: string,
   ): Promise<Record<string, string>> {
-    const accounts = (await this.gateway.findGlobal(service)).filter(
-      (a) => a.mechanism === 'secret' && a.status === 'connected',
+    // Connected, and connected by an account that is a live operator
+    // today. The owner is asked before the store is read: a credential of
+    // somebody who is gone is not fetched and then dropped.
+    const accounts = await this.owners.usableRows(
+      (await this.gateway.findGlobal(service)).filter(
+        (a) => a.mechanism === 'secret' && a.status === 'connected',
+      ),
     );
     if (accounts.length === 0) return {};
 
@@ -276,7 +307,13 @@ export class IntegrationService {
 
   // ── internals ────────────────────────────────────────────────────────────
 
-  /** Resolve a `<service>:<accountKey>` profile string to its account. */
+  /**
+   * Resolve a `<service>:<accountKey>` profile string to its account: the
+   * newest among the rows that are connected and belong to a live operator.
+   * It used to be the newest row of anybody in any state, so a row somebody
+   * had only started, or one of an account long gone, stood in front of the
+   * one that works (RANCH-79).
+   */
   private async findAccountByProfile(
     profile: string,
   ): Promise<IIntegrationAccountData | null> {
@@ -284,8 +321,13 @@ export class IntegrationService {
     if (sep === -1) return null;
     const service = profile.slice(0, sep);
     const accountKey = profile.slice(sep + 1);
-    const matches = await this.gateway.findGlobal(service);
-    return matches.find((m) => m.accountKey === accountKey) ?? null;
+    const matches = await this.owners.usableRows(
+      (await this.gateway.findGlobal(service)).filter(
+        (m) => m.accountKey === accountKey && m.status === 'connected',
+      ),
+    );
+    matches.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+    return matches[0] ?? null;
   }
 
   private requireCatalogueItem(service: string): IIntegrationCatalogueItem {

@@ -12,6 +12,7 @@ import { IntegrationTool } from './integration.tool';
 import { IntegrationInternalController } from './integration.internal.controller';
 import { IntegrationExtensionController } from './integration.extension.controller';
 import { IntegrationService } from './domain/integration.service';
+import { IntegrationOwnerService } from './domain/integrationOwner.service';
 import { IIntegrationGateway } from './domain/integration.gateway';
 import { IntegrationGateway } from './data/integration.gateway';
 import { IntegrationMapper } from './data/integration.mapper';
@@ -36,6 +37,7 @@ import { IntegrationMapper } from './data/integration.mapper';
   providers: [
     IntegrationMapper,
     IntegrationService,
+    IntegrationOwnerService,
     IntegrationTool,
     BridleApiKeyGuard,
     {

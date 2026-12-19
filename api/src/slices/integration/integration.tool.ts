@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -17,6 +18,10 @@ import {
 } from '#/mcp/tooling';
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { IntegrationService } from './domain/integration.service';
+import {
+  INTEGRATION_OPERATOR_ONLY,
+  INTEGRATION_OPERATOR_ONLY_CODE,
+} from './domain/integrationOwner.service';
 import type { IIntegrationAccountData } from './domain/integration.types';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
@@ -72,6 +77,14 @@ const NOT_FOUND =
  * party the call is made for (`requirePerson`). The `userId` argument these
  * tools used to take was whatever the model wrote, so any agent runtime
  * could list, connect or wipe the accounts of any user it could name.
+ *
+ * Connecting is for an Owner or Admin, as on the console routes (RANCH-79):
+ * a connected account is read by the runtime's installation-wide lookups,
+ * so a row is made only by an account those lookups would use. The service
+ * asks, of the account as it is today; this file only words the refusal.
+ * Reading and removing one's own rows stays any person's: a row somebody
+ * below Admin made before that rule is theirs to take away, with its stored
+ * credential.
  */
 @ToolAudience('person')
 @Injectable()
@@ -123,7 +136,7 @@ export class IntegrationTool {
     title: 'Connect an integration account',
     template: 'Connect my «service» account «label»',
     description:
-      'Start connecting an account on a catalogue service for the person this call is made for. Idempotent on (person, service, accountKey): calling again returns the existing row. The account stays "pending" until the credential is stored — for a browser service call request_integration_login next; for a secret service the person enters the value in the console. Returns the account without any credential.',
+      'Start connecting an account on a catalogue service for the person this call is made for, who must be an Owner or Admin: a connected account is shared with every agent of the installation. Idempotent on (person, service, accountKey): calling again returns the existing row. The account stays "pending" until the credential is stored — for a browser service call request_integration_login next; for a secret service the person enters the value in the console. Returns the account without any credential.',
     parameters: z.object({
       service: z
         .string()
@@ -157,6 +170,13 @@ export class IntegrationTool {
       );
       return ok(this.present(account));
     } catch (e) {
+      // The person is not an Owner or Admin today: said in words they can
+      // act on, and nothing was written.
+      if (isOperatorOnly(e)) {
+        return err(
+          `${INTEGRATION_OPERATOR_ONLY} Say so to the person in one sentence; do not try it another way.`,
+        );
+      }
       // Unknown service key: the service names the catalogue, the tool
       // names the tool that reads it.
       if (e instanceof BadRequestException) {
@@ -258,4 +278,15 @@ export class IntegrationTool {
   private displayName(account: IIntegrationAccountData): string {
     return account.label ?? account.accountKey;
   }
+}
+
+/** The service's refusal to make a row for an account that is no operator. */
+function isOperatorOnly(e: unknown): boolean {
+  if (!(e instanceof ForbiddenException)) return false;
+  const body = e.getResponse();
+  return (
+    typeof body === 'object' &&
+    body !== null &&
+    (body as { code?: unknown }).code === INTEGRATION_OPERATOR_ONLY_CODE
+  );
 }

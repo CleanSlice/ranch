@@ -5,7 +5,14 @@ import {
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { IntegrationTool } from './integration.tool';
-import type { IntegrationService } from './domain/integration.service';
+import { IntegrationService } from './domain/integration.service';
+import {
+  INTEGRATION_OPERATOR_ONLY,
+  IntegrationOwnerService,
+} from './domain/integrationOwner.service';
+import type { IUserGateway } from '#/user/user/domain/user.gateway';
+import { MemoryAgentAccessGateway } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import type {
   IIntegrationAccountData,
   ILoginInstructionData,
@@ -398,5 +405,116 @@ describe('IntegrationTool — disconnecting', () => {
     expect(textOf(result)).toContain('not found');
     expect(textOf(result)).toContain('list_integration_accounts');
     expect(service.disconnect).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A row is connected by an operator (RANCH-79). The console routes were
+ * always an Admin's; the tool was any person's, so rows came from accounts
+ * that never were operators, and the runtime's installation-wide lookups
+ * read them. The rule sits in the service, so the tool and the route answer
+ * alike; these cases run the tool against the real service.
+ */
+describe('IntegrationTool — connecting is for an operator', () => {
+  const people = [
+    { id: 'admin-1', role: UserRoleTypes.Admin, status: 'active' },
+    { id: 'user-1', role: UserRoleTypes.User, status: 'active' },
+  ];
+
+  function real(rows: IIntegrationAccountData[] = []) {
+    const table = [...rows];
+    const gateway = {
+      findByServiceAccount: () => Promise.resolve(null),
+      findById: (userId: string, id: string) =>
+        Promise.resolve(
+          table.find((a) => a.userId === userId && a.id === id) ?? null,
+        ),
+      create: jest.fn((data: { userId: string; service: string }) =>
+        Promise.resolve(account({ ...data, id: 'acc-new' })),
+      ),
+      delete: jest.fn().mockResolvedValue(undefined),
+    };
+    const browserState = { delete: jest.fn().mockResolvedValue(undefined) };
+    const users = {
+      findById: (id: string) =>
+        Promise.resolve(people.find((p) => p.id === id) ?? null),
+    };
+    const owners = new IntegrationOwnerService(
+      new AgentAccessService(
+        new MemoryAgentAccessGateway([]),
+        users as unknown as IUserGateway,
+      ),
+    );
+    const service = new IntegrationService(
+      gateway as never,
+      {} as never,
+      browserState as never,
+      owners,
+    );
+    return { tool: new IntegrationTool(service), gateway, browserState };
+  }
+
+  const actingFor = (role: UserRoleTypes, userId: string) =>
+    asPerson(request([UserRoleTypes.Agent]), role, userId);
+
+  it('refuses a person below Admin with a sentence, and writes no row', async () => {
+    const { tool, gateway } = real();
+
+    const result = await tool.createIntegrationAccount(
+      { service: 'instagram', accountKey: 'bakery' },
+      null,
+      actingFor(UserRoleTypes.User, 'user-1'),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(INTEGRATION_OPERATOR_ONLY);
+    expect(gateway.create).not.toHaveBeenCalled();
+  });
+
+  it('asks about the account as it is today, not the role the call arrived with', async () => {
+    // The party says Admin; the account has since become a User.
+    const { tool, gateway } = real();
+
+    const result = await tool.createIntegrationAccount(
+      { service: 'instagram', accountKey: 'bakery' },
+      null,
+      actingFor(UserRoleTypes.Admin, 'user-1'),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(gateway.create).not.toHaveBeenCalled();
+  });
+
+  it('connects for an Admin', async () => {
+    const { tool, gateway } = real();
+
+    const result = await tool.createIntegrationAccount(
+      { service: 'instagram', accountKey: 'bakery' },
+      null,
+      actingFor(UserRoleTypes.Admin, 'admin-1'),
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(gateway.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('still lets a person below Admin remove a row of their own and its stored credential', async () => {
+    // Rows such a person made before this rule are theirs to take away:
+    // refusing would leave their stored credential with no door to it.
+    const mine = account({ id: 'acc-mine', userId: 'user-1' });
+    const { tool, gateway, browserState } = real([mine]);
+
+    const result = await tool.deleteIntegrationAccount(
+      { id: 'acc-mine', confirm: true },
+      null,
+      actingFor(UserRoleTypes.User, 'user-1'),
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(browserState.delete).toHaveBeenCalledWith(
+      'user-1',
+      'instagram:miybot',
+    );
+    expect(gateway.delete).toHaveBeenCalledWith('user-1', 'acc-mine');
   });
 });

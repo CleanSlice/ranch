@@ -6,6 +6,7 @@ import { MemoryAgentAccessGateway } from '#/user/agentAccess/domain/__fixtures__
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IntegrationExtensionController } from './integration.extension.controller';
 import type { IntegrationService } from './domain/integration.service';
+import { IntegrationOwnerService } from './domain/integrationOwner.service';
 
 /**
  * The integration token lives up to a year (CLEAN-243). `import-state` asks
@@ -39,7 +40,13 @@ function harness(
       ...(typ ? { typ } : {}),
     }),
   } as unknown as JwtService;
-  const controller = new IntegrationExtensionController(service, jwt, access);
+  // The one question of the slice, "may rows of this account be written
+  // and used today" (RANCH-79), asked through the helper the lookups use.
+  const controller = new IntegrationExtensionController(
+    service,
+    jwt,
+    new IntegrationOwnerService(access),
+  );
   const importAs = (who: string) => {
     sub = who;
     return controller.importState(

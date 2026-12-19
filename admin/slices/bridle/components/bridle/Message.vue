@@ -11,6 +11,7 @@ import { Button } from '#theme/components/ui/button'
 import { cn } from '#theme/utils/cn'
 import { formatClock, formatDateTime } from '#common/utils/format'
 import { deliveryFailureReason } from '../../utils/delivery'
+import { isViewableType } from '../../utils/viewableTypes'
 
 const props = defineProps<{
   message: IBridleMessageData
@@ -157,12 +158,15 @@ onBeforeUnmount(() => {
           />
 
           <!-- An url-less chip is a replayed attachment whose stored object is
-               gone — still named, no longer clickable. -->
+               gone — still named, no longer clickable. The address is a blob
+               of this console's origin: only a type on the viewable list
+               opens in a tab, any other is saved under its name. -->
           <component
             :is="part.url ? 'a' : 'div'"
             v-else-if="part.type === BridlePartTypes.File"
             :href="part.url || undefined"
-            :target="part.url ? '_blank' : undefined"
+            :target="part.url && isViewableType(part.mimeType) ? '_blank' : undefined"
+            :download="part.url && !isViewableType(part.mimeType) ? part.name : undefined"
             :rel="part.url ? 'noopener' : undefined"
             :title="part.url ? part.name : 'Attachment is no longer available'"
             class="flex items-center gap-2 px-2 py-1 rounded border text-xs"

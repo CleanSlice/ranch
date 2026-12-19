@@ -10,6 +10,7 @@ import {
 } from '#theme/components/ui/sheet';
 import type { ISource, ISourcePreview } from '#reins/stores/knowledge';
 import { formatBytes } from '#reins/domain';
+import { previewKind, type PreviewKind } from '#reins/utils/previewKind';
 
 const props = defineProps<{
   knowledgeId: string;
@@ -27,29 +28,16 @@ const errorMessage = ref<string | null>(null);
 // would blank it, so they outlive the sheet and go on unmount only.
 const externalUrls: string[] = [];
 
-type PreviewKind = 'frame' | 'text' | 'none';
-
-// What the browser can render inside an iframe or we can dump as text. Office
-// formats fall through to "none": no plugin renders them client-side, so the
-// sheet offers the download instead.
-function kindFor(contentType: string): PreviewKind {
-  const type = contentType.split(';')[0].trim().toLowerCase();
-  if (type === 'application/pdf' || type === 'text/html' || type.startsWith('image/')) {
-    return 'frame';
-  }
-  if (
-    type.startsWith('text/') ||
-    type === 'application/json' ||
-    type === 'application/xml' ||
-    type === 'application/csv'
-  ) {
-    return 'text';
-  }
-  return 'none';
+// What the sheet frames, draws or shows as text is decided by an explicit
+// list (`#reins/utils/previewKind`). Office formats fall through to "none":
+// no plugin renders them client-side, so the sheet offers the download
+// instead. An HTML page or an SVG is shown as its source text.
+function kindFor(contentType: string, source: ISource | null): PreviewKind {
+  return previewKind(contentType, source?.mimeType);
 }
 
 const kind = computed<PreviewKind>(() =>
-  preview.value ? kindFor(preview.value.contentType) : 'none',
+  preview.value ? kindFor(preview.value.contentType, props.source) : 'none',
 );
 
 const open = computed(() => props.source !== null);
@@ -73,7 +61,7 @@ async function load(source: ISource) {
       return;
     }
     preview.value = p;
-    if (kindFor(p.contentType) === 'text') {
+    if (kindFor(p.contentType, source) === 'text') {
       text.value = await p.blob.text();
     }
   } catch (err: unknown) {
@@ -104,8 +92,12 @@ onBeforeUnmount(() => {
   externalUrls.length = 0;
 });
 
+// A new tab shows the blob as a page of this console's origin, so only a
+// type the store made an address for (the viewable list) may open in one.
+const canOpenInTab = computed(() => !!preview.value?.url);
+
 function openInNewTab() {
-  if (!preview.value) return;
+  if (!preview.value?.url) return;
   // Fresh URL for the other tab so closing this sheet cannot pull it away.
   const url = URL.createObjectURL(preview.value.blob);
   externalUrls.push(url);
@@ -137,12 +129,26 @@ async function download() {
         <p v-else-if="errorMessage" class="py-6 text-sm text-destructive">
           {{ errorMessage }}
         </p>
+        <!-- Only a PDF is framed, and the frame is sandboxed: whatever the
+             bytes turn out to be, they run no script and reach nothing of
+             this console. -->
         <iframe
-          v-else-if="preview && kind === 'frame'"
+          v-else-if="preview?.url && kind === 'frame'"
           :src="preview.url"
           :title="source?.name"
+          sandbox=""
           class="h-full w-full rounded-md border bg-white"
         />
+        <div
+          v-else-if="preview?.url && kind === 'image'"
+          class="flex h-full items-center justify-center overflow-auto rounded-md border bg-muted/40 p-3"
+        >
+          <img
+            :src="preview.url"
+            :alt="source?.name"
+            class="max-h-full max-w-full object-contain"
+          />
+        </div>
         <pre
           v-else-if="preview && kind === 'text'"
           class="h-full overflow-auto rounded-md border bg-muted/40 p-3 text-xs whitespace-pre-wrap break-words"
@@ -156,7 +162,7 @@ async function download() {
       </div>
 
       <SheetFooter class="gap-2">
-        <Button variant="outline" :disabled="!preview" @click="openInNewTab">
+        <Button v-if="canOpenInTab" variant="outline" @click="openInNewTab">
           Open in new tab
         </Button>
         <Button :disabled="!source" @click="download">Download</Button>

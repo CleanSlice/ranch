@@ -38,6 +38,7 @@ import { newChatFailureNotice, newChatRefusalCode } from '../utils/newChat'
 import { INTERIM_TURN, foldReplayedInterim, interimStep, isReplayBlock, trailingBlock } from '../utils/interim'
 import { openCitedSource, setCitedSourceRating } from '../utils/citedSource'
 import { describeCitedSourceError } from '../utils/citedSourceFile'
+import { bareType, isViewableImage } from '../utils/viewableTypes'
 import {
   mergeProposals,
   proposalMessageId,
@@ -1667,7 +1668,10 @@ export const useBridleStore = defineStore('bridle', {
             // rather than dropping it from the person's own view.
           }
         }
-        const url = URL.createObjectURL(entry.file)
+        // The chip decides by the type the upload was accepted under, so the
+        // blob carries that type too: a picked file may report none, and a
+        // blob with no type is one the browser would guess.
+        const url = URL.createObjectURL(new Blob([entry.file], { type: entry.mimeType }))
         c.echoUrls.push(url)
         echoParts.push({
           type: BridlePartTypes.File,
@@ -2692,11 +2696,17 @@ export const useBridleStore = defineStore('bridle', {
               )
               if (!res.ok) throw new Error(`attachment fetch ${res.status}`)
               const blob = await res.blob()
-              if (att.kind === BridleAttachmentKinds.Image) {
+              // What the transcript says of the file was written by the
+              // agent's runtime. The type the API answered with is the one
+              // the upload recorded, and it alone decides: a raster image
+              // is drawn, anything else is a chip that opens or saves by
+              // the viewable list.
+              const type = bareType(blob.type)
+              if (att.kind === BridleAttachmentKinds.Image && isViewableImage(type)) {
                 parts.push({
                   type: BridlePartTypes.Image,
                   base64: await readAsBase64(blob),
-                  mediaType: att.mimeType,
+                  mediaType: type,
                 })
               } else {
                 const url = URL.createObjectURL(blob)
@@ -2705,7 +2715,7 @@ export const useBridleStore = defineStore('bridle', {
                   type: BridlePartTypes.File,
                   url,
                   name: att.name,
-                  mimeType: att.mimeType,
+                  mimeType: type,
                 })
               }
             } catch {

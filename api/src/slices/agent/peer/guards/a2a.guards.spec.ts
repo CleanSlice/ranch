@@ -5,6 +5,7 @@ import { A2aCardGuard, A2aPeerGuard } from './a2a.guards';
 import type { IA2aRequest } from './a2a.guards';
 import type { IPeerGateway } from '../domain/peer.gateway';
 import { UserRoleTypes } from '#/user/user/domain';
+import type { SessionService } from '#/user/session/domain/session.service';
 import { NotFoundException } from '@nestjs/common';
 import {
   peerAccessOver,
@@ -36,6 +37,8 @@ function makeHarness(
     verify?: () => unknown;
     /** Who is denied which agents (CLEAN-236). Nobody, unless said. */
     world?: IPeerWorld;
+    /** The console sessions that were ended (RANCH-79). None, unless said. */
+    ended?: string[];
   } = {},
 ) {
   const rows = options.rows ?? [];
@@ -65,7 +68,10 @@ function makeHarness(
   const { permission } = peerAccessOver(agents, options.world);
 
   return {
-    cardGuard: new A2aCardGuard(jwt, peers, permission),
+    cardGuard: new A2aCardGuard(jwt, peers, permission, {
+      wasEnded: (sid: string) =>
+        Promise.resolve((options.ended ?? []).includes(sid)),
+    } as unknown as SessionService),
     peerGuard: new A2aPeerGuard(peers),
     peers: peerMocks,
     jwt,
@@ -350,6 +356,44 @@ describe('A2aCardGuard — a console token reads the card of an agent its person
 
     await expect(
       cardGuard.canActivate(contextFor(request(`Bearer ${VALID}`, 'agent-b'))),
+    ).resolves.toBe(true);
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). The card route takes a console token by itself,
+ * past the global guard, so it asks about the session by itself too: a
+ * person whose session was ended reads no card with the token they kept.
+ */
+describe('A2aCardGuard — a console session that was ended (RANCH-79)', () => {
+  const asOwner = (sid: string) => () => ({
+    sub: 'u1',
+    email: 'u@x',
+    roles: [UserRoleTypes.Owner],
+    sid,
+  });
+
+  it('refuses the token of an ended session like any credential that is no good', async () => {
+    const { cardGuard } = makeHarness({
+      verify: asOwner('session-1'),
+      ended: ['session-1'],
+    });
+    const req = request('Bearer console.jwt.token');
+
+    await expect(cardGuard.canActivate(contextFor(req))).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    expect(req.user).toBeUndefined();
+  });
+
+  it('lets the token of a session that goes on read the card', async () => {
+    const { cardGuard } = makeHarness({
+      verify: asOwner('session-2'),
+      ended: ['session-1'],
+    });
+
+    await expect(
+      cardGuard.canActivate(contextFor(request('Bearer console.jwt.token'))),
     ).resolves.toBe(true);
   });
 });

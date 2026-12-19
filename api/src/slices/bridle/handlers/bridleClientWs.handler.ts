@@ -66,6 +66,13 @@ interface IShareSocketAuth {
  * `client.data`, like the share pair: it belongs to this one socket, and two
  * admins on the shared `admin` conversation must never mint for each other.
  */
+/**
+ * What a socket of an ended console session is told (RANCH-79): the code
+ * both consoles renew on. A code of its own would be shown as an unknown
+ * error by one console and ignored by the other.
+ */
+const SESSION_ENDED_SOCKET_CODE = 'TOKEN_EXPIRED';
+
 interface IConsoleSocketAuth extends IConsoleSession {
   /** Which console this is, as the socket declared it. Display only. */
   surface?: BridleSurfaceTypes;
@@ -135,6 +142,7 @@ export class BridleClientWsHandler
 
   private stopListening: (() => void) | undefined;
   private stopListeningRemoved: (() => void) | undefined;
+  private stopListeningEnded: (() => void) | undefined;
 
   onModuleInit(): void {
     // A change of somebody's access applies to their very next action
@@ -148,11 +156,40 @@ export class BridleClientWsHandler
     this.stopListeningRemoved = this.reach.onRemoved((userId) => {
       this.dropAll(userId);
     });
+    // A session that was ended (RANCH-79): a sign-out, a new password, a
+    // new role. The account is still there, and so may be its other
+    // sessions; only the sockets of the ended one are closed.
+    this.stopListeningEnded = this.reach.onSessionsEnded((sessionIds) => {
+      this.dropEnded(sessionIds);
+    });
   }
 
   onModuleDestroy(): void {
     this.stopListening?.();
     this.stopListeningRemoved?.();
+    this.stopListeningEnded?.();
+  }
+
+  /**
+   * Close every socket of the console sessions that have just ended, on
+   * whatever agent, without asking anything. Each is told `TOKEN_EXPIRED`
+   * first, the code both consoles renew on: the renewal is refused for an
+   * ended session, and the console then says the session is over instead of
+   * reconnecting for ever. A socket of another session of the same person
+   * is not touched: the tab a password was changed in stays connected.
+   */
+  private dropEnded(sessionIds: readonly string[]): void {
+    const ended = new Set(sessionIds);
+    for (const client of this.openSockets()) {
+      const session = client.data?.console as IConsoleSocketAuth | undefined;
+      if (!session || !ended.has(session.sid)) continue;
+      const agentId = client.data?.agentId as string | undefined;
+      this.logger.log(
+        `Browser dropped, session ended: clientId=${String(client.data?.clientId)} agentId=${String(agentId)}`,
+      );
+      client.emit('bridle_error', { code: SESSION_ENDED_SOCKET_CODE, agentId });
+      client.disconnect();
+    }
   }
 
   /**
@@ -280,6 +317,8 @@ export class BridleClientWsHandler
     let share: IShareSocketAuth | undefined;
     let user: IBridleUserIdentity | undefined;
     let consoleAuth: IConsoleSocketAuth | undefined;
+    // The token verified and names a console session that was ended.
+    let sessionOver = false;
 
     if (auth.token) {
       // Authenticated path takes PRECEDENCE over the public/anon path: a
@@ -295,6 +334,16 @@ export class BridleClientWsHandler
       } catch (err) {
         payload = null;
         verifyError = err;
+      }
+      // A console session that was ended (RANCH-79) is a dead token from
+      // that moment, though it still verifies, and is treated as one below:
+      // refused, or left to a share pair or a public embed to decide. A
+      // question that cannot be answered counts as a yes: nobody connects
+      // on a guess, and the console's one renewal is the retry.
+      const tokenSession = consoleSessionOf(payload);
+      if (tokenSession) {
+        sessionOver = await this.reach.ended(tokenSession).catch(() => true);
+        if (sessionOver) payload = null;
       }
 
       // A signed token with neither an admin role nor a `sub` proves nothing
@@ -334,9 +383,10 @@ export class BridleClientWsHandler
         // `INVALID_TOKEN` keeps its historical name for the embed SDK.
         // follow-up: embed SDK refresh path (the public-agent branch above
         // still degrades a dead token to anonymous for that reason).
-        const code =
-          verifyError &&
-          classifyJwtError(verifyError) === AuthErrorCodes.TokenExpired
+        const code = sessionOver
+          ? SESSION_ENDED_SOCKET_CODE
+          : verifyError &&
+              classifyJwtError(verifyError) === AuthErrorCodes.TokenExpired
             ? 'TOKEN_EXPIRED'
             : 'INVALID_TOKEN';
         this.logger.warn(`Browser connection rejected: ${code}`);

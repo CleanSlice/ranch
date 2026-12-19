@@ -39,6 +39,7 @@ export class ActivityWsHandler
   private subscription: Subscription | undefined;
   private exchangeSubscription: Subscription | undefined;
   private stopListening: (() => void) | undefined;
+  private stopListeningEnded: (() => void) | undefined;
   /** Every socket of the feed, by socket id. */
   private readonly open = new Map<string, Socket>();
 
@@ -62,12 +63,23 @@ export class ActivityWsHandler
         if (session?.userId === userId) socket.disconnect(true);
       }
     });
+    // A session that was ended loses its feed with it (RANCH-79); another
+    // session of the same person keeps its own.
+    this.stopListeningEnded = this.reach.onSessionsEnded((sessionIds) => {
+      for (const socket of this.open.values()) {
+        const session = socket.data?.session as IConsoleSession | undefined;
+        if (session && sessionIds.includes(session.sid)) {
+          socket.disconnect(true);
+        }
+      }
+    });
   }
 
   onModuleDestroy(): void {
     this.subscription?.unsubscribe();
     this.exchangeSubscription?.unsubscribe();
     this.stopListening?.();
+    this.stopListeningEnded?.();
   }
 
   async handleConnection(client: Socket): Promise<void> {
@@ -91,7 +103,8 @@ export class ActivityWsHandler
       return;
     }
     // A disabled or deleted account's token still verifies until it
-    // expires; its feed does not open (RANCH-8, FR-009).
+    // expires; its feed does not open (RANCH-8, FR-009). Nor does the feed
+    // of a session that was ended (RANCH-79): `live` knows both.
     if (!(await this.reach.live(session).catch(() => false))) {
       client.disconnect(true);
       return;

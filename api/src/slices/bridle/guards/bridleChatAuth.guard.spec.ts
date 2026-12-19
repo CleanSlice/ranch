@@ -26,6 +26,8 @@ interface IStubs {
     visitorId: string,
   ) => Promise<string>;
   admits?: (session: unknown, agentId: string) => Promise<boolean>;
+  /** The console sessions that were ended (RANCH-79); default: none. */
+  ended?: string[];
 }
 
 function makeGuard(stubs: IStubs = {}) {
@@ -51,7 +53,11 @@ function makeGuard(stubs: IStubs = {}) {
   // The access lists are not what these tests are about: every console
   // person is admitted unless a test says otherwise.
   const admits = jest.fn(stubs.admits ?? (() => Promise.resolve(true)));
-  const reach = { admits } as unknown as ConsoleReachService;
+  const reach = {
+    admits,
+    ended: (session: { sid: string } | null) =>
+      Promise.resolve(!!session && (stubs.ended ?? []).includes(session.sid)),
+  } as unknown as ConsoleReachService;
 
   return {
     guard: new BridleChatAuthGuard(jwt, shareLinks, reach),
@@ -470,4 +476,51 @@ describe('BridleChatAuthGuard — purpose tokens (RANCH-8)', () => {
       expect(admits).not.toHaveBeenCalled();
     },
   );
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A console session that was ended (a sign-out, a
+ * new password, a disabling, a new role, a deletion) is no chat credential
+ * from that moment, though its access token still verifies. The answer is
+ * the one the consoles renew on, in words that say what happened; not the
+ * "Agent not found" of a hidden agent, which would send the person looking
+ * for an agent instead of signing in.
+ */
+describe('BridleChatAuthGuard — a console session that was ended (RANCH-79)', () => {
+  it('answers 401 TOKEN_INVALID with what happened, and never asks the lists', async () => {
+    const { guard, admits } = makeGuard({ ended: ['session-1'] });
+    const { context, req } = makeContext({ authorization: 'Bearer jwt-token' });
+
+    const err = await guard.canActivate(context).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(UnauthorizedException);
+    expect((err as UnauthorizedException).getResponse()).toEqual({
+      code: 'TOKEN_INVALID',
+      message: 'This session has ended. Sign in again.',
+    });
+    expect(req.chatAuth).toBeUndefined();
+    expect(req.user).toBeUndefined();
+    expect(admits).not.toHaveBeenCalled();
+  });
+
+  it('lets another session of the same person through', async () => {
+    const { guard } = makeGuard({ ended: ['session-0'] });
+    const { context, req } = makeContext({ authorization: 'Bearer jwt-token' });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(req.chatAuth?.console?.sid).toBe('session-1');
+  });
+
+  it('lets a valid share pair decide when one rides along, as for any unusable token', async () => {
+    const { guard } = makeGuard({ ended: ['session-1'] });
+    const { context, req } = makeContext({
+      authorization: 'Bearer jwt-token',
+      'x-share-token': 'sl_live',
+      'x-share-visitor': 'v-1',
+    });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(req.chatAuth).toEqual({ clientId: 'share-v-1', kind: 'share' });
+    expect(req.user).toBeUndefined();
+  });
 });

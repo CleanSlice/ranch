@@ -20,6 +20,7 @@ describe('ActivityWsHandler', () => {
       dead?: string[];
     } = {},
   ) {
+    let sessionsEnded: ((sessionIds: readonly string[]) => void) | undefined;
     const changes = new Subject<Record<string, unknown>>();
     const exchanges = new Subject<Record<string, unknown>>();
     const activity = {
@@ -46,6 +47,13 @@ describe('ActivityWsHandler', () => {
           !(options.dead ?? []).includes(session.userId),
       ),
       onRemoved: jest.fn(() => () => undefined),
+      // RANCH-79: told which console sessions have just ended.
+      onSessionsEnded: jest.fn(
+        (listener: (sessionIds: readonly string[]) => void) => {
+          sessionsEnded = listener;
+          return () => undefined;
+        },
+      ),
     };
     const handler = new ActivityWsHandler(
       activity as never,
@@ -85,7 +93,17 @@ describe('ActivityWsHandler', () => {
     const settle = async () => {
       for (let i = 0; i < 12; i++) await Promise.resolve();
     };
-    return { handler, changes, exchanges, connect, settle, reach };
+    const endSessions = (...sessionIds: string[]) =>
+      sessionsEnded?.(sessionIds);
+    return {
+      handler,
+      changes,
+      exchanges,
+      connect,
+      settle,
+      reach,
+      endSessions,
+    };
   }
 
   const person = (userId: string, role = 'User') => ({
@@ -129,6 +147,28 @@ describe('ActivityWsHandler', () => {
       expect(
         (await connect(person('u1'))).socket.disconnect,
       ).not.toHaveBeenCalled();
+    });
+  });
+
+  // RANCH-79 (A7). The handshake of an ended session is refused by
+  // `ConsoleReachService.live`, which knows ended sessions (its own spec);
+  // what is this handler's is the feed that is already open.
+  describe('a console session that was ended (RANCH-79)', () => {
+    it('loses its feed at once; the person other session and other people keep theirs', async () => {
+      const { connect, endSessions } = build();
+      const old = await connect({ sub: 'u1', sid: 'sid-old', roles: ['User'] });
+      const kept = await connect({
+        sub: 'u1',
+        sid: 'sid-kept',
+        roles: ['User'],
+      });
+      const other = await connect(person('u2'));
+
+      endSessions('sid-old');
+
+      expect(old.socket.disconnect).toHaveBeenCalledWith(true);
+      expect(kept.socket.disconnect).not.toHaveBeenCalled();
+      expect(other.socket.disconnect).not.toHaveBeenCalled();
     });
   });
 

@@ -326,7 +326,7 @@ async function onSaveAndContinue() {
             <Label :for="keyOf(field.group, field.name)">
               {{ field.label }}
             </Label>
-            <span v-if="locked(field)" class="text-xs text-muted-foreground" data-owner-only>
+            <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
               {{ OWNER_ONLY_MARK }}
             </span>
           </div>
@@ -336,7 +336,7 @@ async function onSaveAndContinue() {
                 {{ field.label }}
               </Label>
               <span class="flex items-center gap-2">
-                <span v-if="locked(field)" class="text-xs text-muted-foreground" data-owner-only>
+                <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
                   {{ OWNER_ONLY_MARK }}
                 </span>
                 <SecretState :set="settingStore.isSet(field.group, field.name)" />
@@ -378,7 +378,7 @@ async function onSaveAndContinue() {
               <Label :for="keyOf(field.group, field.name)">
                 {{ field.label }}
               </Label>
-              <span v-if="locked(field)" class="text-xs text-muted-foreground" data-owner-only>
+              <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
                 {{ OWNER_ONLY_MARK }}
               </span>
             </div>

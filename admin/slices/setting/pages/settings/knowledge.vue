@@ -516,7 +516,7 @@ async function onSave(): Promise<void> {
           <template v-else>
             <div class="flex items-center justify-between gap-2">
               <Label :for="`knowledge-${field.name}`">{{ field.label }}</Label>
-              <span v-if="locked(field)" class="text-xs text-muted-foreground" data-owner-only>
+              <span v-if="locked(field)" class="shrink-0 whitespace-nowrap text-xs text-muted-foreground" data-owner-only>
                 {{ OWNER_ONLY_MARK }}
               </span>
             </div>

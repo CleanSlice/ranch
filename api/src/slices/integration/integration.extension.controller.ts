@@ -34,6 +34,7 @@ import {
 } from './dtos';
 import { captureBackgroundError } from '#/setup/sentry';
 import { sendDownload } from '#/setup/browserContent';
+import { withoutRanchSessionCookies } from '#/user/session/domain/ranchSessionCookie';
 
 interface IIntegrationExtensionTokenPayload {
   /** Ranch user that minted the token (audit/replay). Owns the imported cookies. */
@@ -118,11 +119,22 @@ export class IntegrationExtensionController {
       throw new UnauthorizedException('Invalid extension token');
     }
 
+    // Ranch's own sign-in is not a site's and is not stored with one
+    // (RANCH-79). The extension leaves it out since 0.7.0; a build from
+    // before still sends it, and the token is the only thing this route
+    // knows of its caller.
+    const { kept, leftOut } = withoutRanchSessionCookies(dto.cookies);
+    if (leftOut > 0) {
+      this.logger.warn(
+        `Integration import for ${dto.service}:${dto.accountKey} carried ${leftOut} of Ranch's own session cookie(s); left out. sub=${payload.sub} runs an extension older than 0.7.0.`,
+      );
+    }
+
     const account = await this.service.connectAndImport(
       payload.sub,
       dto.service,
       dto.accountKey,
-      dto.cookies,
+      kept,
       dto.origins as never,
       dto.userAgent,
     );
@@ -132,7 +144,8 @@ export class IntegrationExtensionController {
       accountId: account.id,
       service: account.service,
       accountKey: account.accountKey,
-      cookies: dto.cookies.length,
+      cookies: kept.length,
+      leftOut,
     };
   }
 

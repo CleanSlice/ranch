@@ -11,6 +11,7 @@ import {
   IUserBrowserStateGateway,
   IUserBrowserStatePayload,
 } from '#/user/browserState/domain';
+import { withoutRanchSessionCookies } from '#/user/session/domain/ranchSessionCookie';
 import { IIntegrationGateway } from './integration.gateway';
 import {
   INTEGRATION_OPERATOR_ONLY,
@@ -209,9 +210,13 @@ export class IntegrationService {
       );
     }
 
+    // Ranch's own sign-in is not a site's and is never stored where an
+    // agent's runtime reads (RANCH-79). The routes leave it out to say how
+    // many; this is the last line before the store, for any caller.
+    const { kept } = withoutRanchSessionCookies(cookies);
     const payload: IUserBrowserStatePayload = {
       ...(userAgent ? { userAgent } : {}),
-      storageState: { cookies, origins: origins ?? [] },
+      storageState: { cookies: kept, origins: origins ?? [] },
     };
     await this.browserState.set(
       account.userId,

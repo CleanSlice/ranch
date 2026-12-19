@@ -114,7 +114,9 @@ describe('TemplateGateway: a row and its files under an id of one path segment',
     expect(template.create).toHaveBeenCalledTimes(1);
   });
 
-  it.each(NESTED_IDS)(
+  // A leading dot is refused for a new id and is still one segment: such a
+  // row keeps its own prefix, which `templateId.spec.ts` holds.
+  it.each(NESTED_IDS.filter((id) => id !== '.support'))(
     'deletes the row %p and no stored file: the prefix would be inside another template',
     async (id) => {
       const { gateway, template, sent } = build();

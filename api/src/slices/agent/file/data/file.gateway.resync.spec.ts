@@ -102,15 +102,7 @@ describe('S3FileGateway.resyncFromTemplate (CLEAN-56)', () => {
 // neither a row that already fails the rule nor a caller that skipped it can
 // seed an agent from somebody else's template.
 describe('S3FileGateway: a template id that is not one path segment copies nothing', () => {
-  it.each([
-    't1/skills',
-    '../t1',
-    '..',
-    '.t1',
-    't1\\skills',
-    '',
-    'a'.repeat(65),
-  ])(
+  it.each(['t1/skills', '../t1', '..', 't1\\skills', ''])(
     'seed and resync refuse %p before anything is listed',
     async (templateId) => {
       const { gateway, copied, send } = buildGateway({

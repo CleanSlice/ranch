@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { StartReportService } from '#/setup/startChecks/startReport.service';
 import { ITemplateGateway } from '#/agent/template/domain';
-import { isTemplateId } from '#/agent/template/domain/templateId';
+import { isStoredTemplateId } from '#/agent/template/domain/templateId';
 import { isSecretStorePath } from '#/agent/file/domain/secretStorePaths';
 import { ITemplateFileGateway } from './templateFile.gateway';
 
@@ -56,7 +56,7 @@ export class TemplateFileStartCheck implements OnApplicationBootstrap {
   private async reportSecretStoreFiles(): Promise<void> {
     for (const template of await this.templates.findAll()) {
       // No key is built from such an id; the template slice reports the row.
-      if (!isTemplateId(template.id)) continue;
+      if (!isStoredTemplateId(template.id)) continue;
       let paths: string[];
       try {
         paths = (await this.files.list(template.id)).map((node) => node.path);

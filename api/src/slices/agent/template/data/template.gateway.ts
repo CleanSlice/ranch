@@ -21,7 +21,7 @@ import {
 } from '../domain/manifestAsRead';
 import {
   assertTemplateId,
-  isTemplateId,
+  isStoredTemplateId,
   templateKeyPrefix,
 } from '../domain/templateId';
 import { TemplateMapper } from './template.mapper';
@@ -269,7 +269,7 @@ export class TemplateGateway extends ITemplateGateway {
     // A row whose id is not one path segment can be removed, and that is
     // all: `templates/<id>/` would be a folder inside another template, so
     // no key is built from it and no stored file goes with it (RANCH-79).
-    if (!isTemplateId(id)) {
+    if (!isStoredTemplateId(id)) {
       this.logger.warn(
         'A template whose id is not one path segment was deleted; its row is gone and no stored file was touched.',
       );

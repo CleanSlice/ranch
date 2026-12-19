@@ -62,9 +62,7 @@ const NESTED_IDS = [
   'support\\skills',
   '../support',
   '..',
-  '.support',
   '',
-  'a'.repeat(65),
 ];
 
 describe('S3TemplateFileGateway: no storage key from an id that is not one segment', () => {

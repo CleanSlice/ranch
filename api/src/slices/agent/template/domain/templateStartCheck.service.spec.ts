@@ -55,7 +55,10 @@ describe('TemplateStartCheck: templates whose id is not one path segment', () =>
       template('docs-helper', 'Docs Helper'),
       template('support/skills', 'Nested'),
       template('template-0b9f6a3e-6c1d-4f0e-9d7a-2f1c3b4a5d6e', 'Made here'),
+      // Refused for a new id, and one segment all the same: it keeps its
+      // own files and is not named.
       template('.hidden', 'Hidden'),
+      template('support\\notes', 'Backslash'),
     ]);
     await check.onApplicationBootstrap();
 
@@ -67,7 +70,7 @@ describe('TemplateStartCheck: templates whose id is not one path segment', () =>
       },
       {
         kind: 'template_id_not_one_segment',
-        name: 'Hidden (.hidden)',
+        name: 'Backslash (support\\notes)',
         text: START_REPORT_KINDS.template_id_not_one_segment,
       },
     ]);

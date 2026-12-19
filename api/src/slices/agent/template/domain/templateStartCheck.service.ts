@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { StartReportService } from '#/setup/startChecks/startReport.service';
 import { ITemplateGateway } from './template.gateway';
-import { isTemplateId } from './templateId';
+import { isStoredTemplateId } from './templateId';
 
 /**
  * What a start says about the templates it finds (RANCH-79).
@@ -60,7 +60,7 @@ export class TemplateStartCheck implements OnApplicationBootstrap {
 
   private async reportIdsOfSeveralSegments(): Promise<void> {
     for (const template of await this.templates.findAll()) {
-      if (isTemplateId(template.id)) continue;
+      if (isStoredTemplateId(template.id)) continue;
       this.report.add(
         'template_id_not_one_segment',
         `${template.name} (${template.id})`,

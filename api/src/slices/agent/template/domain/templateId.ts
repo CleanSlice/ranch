@@ -44,6 +44,26 @@ export function isTemplateId(id: unknown): boolean {
   );
 }
 
+/**
+ * What a row made before the rule may still be: one path segment, whatever
+ * else it holds. A space, an `@` or a seventieth character never put a
+ * template's files inside another template's; a separator did. So a stored
+ * id of one segment goes on building its key, and its template is read,
+ * exported and copied into agents as before, while a new id has to pass
+ * `isTemplateId`. Refusing every older row that only looks unusual would
+ * leave it with no way out: it could not even be exported to be installed
+ * again under a plain id.
+ */
+export function isStoredTemplateId(id: unknown): boolean {
+  return (
+    typeof id === 'string' &&
+    id.length > 0 &&
+    id !== '.' &&
+    id !== '..' &&
+    !/[/\\\0]/.test(id)
+  );
+}
+
 /** The 400 for an id that fails the rule. The id itself is not repeated. */
 export function templateIdRefusal(
   what = 'The template id',
@@ -63,8 +83,10 @@ export function assertTemplateId(id: unknown): void {
 /**
  * `templates/<id>/`, the prefix a template's files are kept under. The only
  * place that key is spelled: an id that is not one segment builds none.
+ * Asked with `isStoredTemplateId`, not the stricter rule for a new id, so
+ * a row older than that rule keeps its files.
  */
 export function templateKeyPrefix(id: string): string {
-  assertTemplateId(id);
+  if (!isStoredTemplateId(id)) throw templateIdRefusal();
   return `templates/${id}/`;
 }

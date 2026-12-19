@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -14,6 +15,10 @@ import {
 } from '@aws-sdk/client-s3';
 import { ISettingGateway } from '#/setting/domain';
 import { templateKeyPrefix } from '#/agent/template/domain/templateId';
+import {
+  SECRET_STORE_REFUSAL,
+  isSecretStorePath,
+} from '#/agent/file/domain/secretStorePaths';
 import { ITemplateFileGateway } from '../domain/templateFile.gateway';
 import {
   ITemplateFileContent,
@@ -100,6 +105,7 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
 
   async save(templateId: string, path: string, content: string): Promise<void> {
     this.assertSafePath(path);
+    this.assertNotSecretStore(path);
     this.assertWritableExt(path);
 
     const bytes = Buffer.byteLength(content, 'utf-8');
@@ -137,16 +143,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     files: ITemplateFileUpload[],
   ): Promise<void> {
     const prefix = this.prefix(templateId);
+    this.checkUploads(files);
     const { client, bucket } = await this.connect();
-
-    for (const file of files) {
-      this.assertSafePath(file.path);
-      if (file.buffer.byteLength > MAX_BYTES) {
-        throw new BadRequestException(
-          `File ${file.path} too large (${file.buffer.byteLength} > ${MAX_BYTES} bytes)`,
-        );
-      }
-    }
 
     for (const file of files) {
       await client.send(
@@ -157,6 +155,18 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
           ContentType: file.contentType ?? this.contentType(file.path),
         }),
       );
+    }
+  }
+
+  checkUploads(files: ITemplateFileUpload[]): void {
+    for (const file of files) {
+      this.assertSafePath(file.path);
+      this.assertNotSecretStore(file.path);
+      if (file.buffer.byteLength > MAX_BYTES) {
+        throw new BadRequestException(
+          `File ${file.path} too large (${file.buffer.byteLength} > ${MAX_BYTES} bytes)`,
+        );
+      }
     }
   }
 
@@ -205,6 +215,17 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     const segments = path.split('/');
     if (segments.some((s) => s === '..' || s === '.')) {
       throw new BadRequestException('Path traversal not allowed');
+    }
+  }
+
+  // A template's files are copied to the same paths in the workspace of
+  // every agent made from it, and these paths are where an agent keeps its
+  // secrets, its bot token and its people's browser sessions. Nothing is
+  // written there, whoever asks and by whichever route, tool or install:
+  // every write to a template passes `save` or `uploadMany` (RANCH-79).
+  private assertNotSecretStore(path: string): void {
+    if (isSecretStorePath(path)) {
+      throw new ForbiddenException(SECRET_STORE_REFUSAL);
     }
   }
 

@@ -392,3 +392,71 @@ describe('TemplateInstallService: an install stays inside its archive', () => {
     });
   });
 });
+
+/**
+ * RANCH-79: what a template holds is copied to the same paths in the
+ * workspace of every agent made from it, and some of those paths are an
+ * agent's secret stores. An archive that ships a file there is installed
+ * without it, and the result says which file was left out: one stray file
+ * does not fail an install, and it does not travel either.
+ */
+describe('TemplateInstallService: an archive does not bring files into the secret stores', () => {
+  const archive = () =>
+    zipOf({
+      'agent.yaml': manifestYaml({ agent: '.agent' }),
+      '.agent/SOUL.md': 'shipped',
+      '.agent/data/seed.json': '{}',
+      '.agent/data/secrets/agent.json': '{"OPENAI_API_KEY":"planted"}',
+      '.agent/data/channels/telegram.json': '{"botToken":"planted"}',
+      '.agent/data/channels.json': '{"botToken":"planted"}',
+      '.agent/browser-state/u1/state.json': '{"cookies":"planted"}',
+    });
+
+  const LEFT_OUT = [
+    'browser-state/u1/state.json',
+    'data/channels.json',
+    'data/channels/telegram.json',
+    'data/secrets/agent.json',
+  ];
+
+  it('installs the rest and names each file it left out', async () => {
+    const h = build();
+
+    const result = await h.service.install(await archive(), {});
+
+    expect(h.uploads.map((u) => u.path).sort()).toEqual([
+      'SOUL.md',
+      'data/seed.json',
+    ]);
+    expect(result.filesUploaded).toBe(2);
+    expect(
+      JSON.stringify(h.uploads.map((u) => u.buffer.toString())),
+    ).not.toContain('planted');
+    const warning = result.warnings.find((w) => w.includes('secret'));
+    expect(warning).toBeDefined();
+    for (const path of LEFT_OUT) expect(warning).toContain(path);
+    expect(warning).not.toContain('planted');
+  });
+
+  it('says so in the preview, and counts only what would be installed', async () => {
+    const h = build();
+
+    const preview = await h.service.preview(await archive(), {});
+
+    expect(preview.files.agentFiles).toBe(2);
+    const warning = preview.warnings.find((w) => w.includes('secret'));
+    expect(warning).toBeDefined();
+    for (const path of LEFT_OUT) expect(warning).toContain(path);
+  });
+
+  it('says nothing of it for an archive that ships none', async () => {
+    const h = build();
+    const zip = await zipOf({
+      'agent.yaml': manifestYaml({ agent: '.agent' }),
+      '.agent/SOUL.md': 'shipped',
+    });
+
+    const result = await h.service.install(zip, {});
+    expect(result.warnings.filter((w) => w.includes('secret'))).toEqual([]);
+  });
+});

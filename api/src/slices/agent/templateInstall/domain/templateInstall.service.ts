@@ -9,6 +9,7 @@ import * as path from 'path';
 import { ITemplateGateway, ITemplateData } from '#/agent/template/domain';
 import type { TemplateAudienceTypes } from '#/agent/template/domain/template.types';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
+import { isSecretStorePath } from '#/agent/file/domain/secretStorePaths';
 import { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
 import { ISkillGateway } from '#/skill/domain/skill.gateway';
 import { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
@@ -69,6 +70,10 @@ const RENDERABLE_EXTENSIONS = new Set([
   '.yaml',
   '.txt',
 ]);
+
+// How many left-out files a warning names before it counts the rest: a
+// warning is one line a person reads, not a listing.
+const LEFT_OUT_NAMED = 20;
 
 @Injectable()
 export class TemplateInstallService {
@@ -170,10 +175,14 @@ export class TemplateInstallService {
     const existing = await this.templateGateway.findById(manifest.metadata.id);
     const warnings = await this.collectWarnings(manifest, existing);
 
-    const [agentFiles, scenarioFiles] = await Promise.all([
-      this.countFiles(agentDir),
+    // Counted as an install would upload them: without the files it leaves
+    // out, which the preview names as the install will (RANCH-79).
+    const [agentSet, scenarioFiles] = await Promise.all([
+      this.agentFilesOf(agentDir),
       scenariosDir ? this.countFiles(scenariosDir) : Promise.resolve(0),
     ]);
+    const agentFiles = agentSet.kept.length;
+    warnings.push(...this.leftOutWarning(agentSet.leftOut));
 
     const declaredSkills = await Promise.all(
       (manifest.skills ?? []).map(async (s) => ({
@@ -302,11 +311,12 @@ export class TemplateInstallService {
       await this.templateFileGateway.wipe(existing.id);
     }
 
-    const filesUploaded = await this.uploadAgentFiles(
+    const { uploaded: filesUploaded, leftOut } = await this.uploadAgentFiles(
       manifest.metadata.id,
       agentDir,
       params,
     );
+    warnings.push(...this.leftOutWarning(leftOut));
 
     // Resolve skills + attach. Missing → warning; install proceeds.
     const skillRefs = manifest.skills ?? [];
@@ -533,18 +543,17 @@ export class TemplateInstallService {
     templateId: string,
     agentDir: string,
     params: IInstallParamValues,
-  ): Promise<number> {
+  ): Promise<{ uploaded: number; leftOut: string[] }> {
     // Files from the manifest's `.agent/` dir are stored at the template's
     // S3 prefix root — WITHOUT the `.agent/` segment. The runtime maps its
     // local agentDir (e.g. `.agent/`) 1:1 onto the agent's S3 prefix, so
     // a leading `.agent/` here would land at `.agent/.agent/` on the pod
     // and be ignored. `.paddock/config.json` lives in the
     // Template.paddockConfig column; scenarios become DB rows.
-    const agentFiles = await this.collectFiles(agentDir);
+    const { kept, leftOut } = await this.agentFilesOf(agentDir);
     const uploads: { path: string; buffer: Buffer; contentType?: string }[] =
       [];
-    for (const abs of agentFiles) {
-      const rel = path.relative(agentDir, abs).split(path.sep).join('/');
+    for (const { abs, rel } of kept) {
       const buffer = await fs.readFile(abs);
       const ext = path.extname(abs).toLowerCase();
       const finalBuffer = RENDERABLE_EXTENSIONS.has(ext)
@@ -559,7 +568,42 @@ export class TemplateInstallService {
     if (uploads.length > 0) {
       await this.templateFileGateway.uploadMany(templateId, uploads);
     }
-    return uploads.length;
+    return { uploaded: uploads.length, leftOut };
+  }
+
+  /**
+   * The files an archive ships for the agent, by their path in the
+   * template, and those among them that are left out (RANCH-79). A
+   * template's files are copied to the same paths in the workspace of every
+   * agent made from it, so a file on a secret-store path is never read and
+   * never uploaded: the gateway would refuse it, and one stray file should
+   * not fail a whole install. It is named in the result instead.
+   */
+  private async agentFilesOf(agentDir: string): Promise<{
+    kept: { abs: string; rel: string }[];
+    leftOut: string[];
+  }> {
+    const kept: { abs: string; rel: string }[] = [];
+    const leftOut: string[] = [];
+    for (const abs of await this.collectFiles(agentDir)) {
+      const rel = path.relative(agentDir, abs).split(path.sep).join('/');
+      if (isSecretStorePath(rel)) leftOut.push(rel);
+      else kept.push({ abs, rel });
+    }
+    return { kept, leftOut: leftOut.sort() };
+  }
+
+  /** The warning for files left out of an install, or none. */
+  private leftOutWarning(leftOut: string[]): string[] {
+    if (leftOut.length === 0) return [];
+    const named = leftOut.slice(0, LEFT_OUT_NAMED).join(', ');
+    const more =
+      leftOut.length > LEFT_OUT_NAMED
+        ? ` and ${leftOut.length - LEFT_OUT_NAMED} more`
+        : '';
+    return [
+      `Left out of the template: ${named}${more}. These paths are an agent's secret stores (its secrets, channel settings and saved browser sessions), and a template brings nothing into them.`,
+    ];
   }
 
   // Reads `.paddock/config.json` from the directory that holds `scenarios/`.

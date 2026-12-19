@@ -38,6 +38,7 @@ import {
   curatedOverLimit,
 } from '../domain/file.limits';
 import { IImportStageMeta } from '../domain/import.types';
+import { isSecretStorePath } from '../domain/secretStorePaths';
 import {
   FileKind,
   SNIFF_BYTES,
@@ -598,6 +599,10 @@ export class S3FileGateway extends IFileGateway {
         // Skip legacy `.agent/*` keys from old template installs — they
         // map to `.agent/.agent/*` on the pod and runtime ignores them.
         if (rel.startsWith('.agent/')) continue;
+        // A template brings nothing into an agent's secret stores, whatever
+        // it holds under those paths and however they are spelled: they are
+        // written through the Secrets and Channels settings only (RANCH-79).
+        if (isSecretStorePath(rel)) continue;
         await client.send(
           new CopyObjectCommand({
             Bucket: bucket,
@@ -669,6 +674,10 @@ export class S3FileGateway extends IFileGateway {
         // Skip legacy `.agent/*` keys from old template installs — they
         // map to `.agent/.agent/*` on the pod and runtime ignores them.
         if (rel.startsWith('.agent/')) continue;
+        // A template brings nothing into an agent's secret stores, whatever
+        // it holds under those paths and however they are spelled: they are
+        // written through the Secrets and Channels settings only (RANCH-79).
+        if (isSecretStorePath(rel)) continue;
         await client.send(
           new CopyObjectCommand({
             Bucket: bucket,

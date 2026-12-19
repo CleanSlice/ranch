@@ -17,7 +17,9 @@
  *     answers its rows through a presenter, never as the gateway gave them.
  *  6. A route or a tool that holds the raw workspace gateway is filed with
  *     the fixed paths it touches; the file surfaces hold `WorkspaceFiles`,
- *     through which the secret stores are write-only (RANCH-8).
+ *     through which the secret stores are write-only (RANCH-8). A template's
+ *     files are copied into its agents' workspaces, so nothing is written
+ *     to a template on those paths and the copy skips them (RANCH-79).
  *
  * And the helpers themselves: what `writeOnly`, `secretWrite`,
  * `envAsRead`, `runtimeServersAsRead` and `scrubSecrets` promise.
@@ -513,6 +515,105 @@ describe('6. a route or a tool that holds the raw workspace gateway is filed', (
       (file) => !holdsRaw(join(SLICES, file)),
     );
     expect(stale).toEqual([]);
+  });
+});
+
+// ── 6, continued: template files (RANCH-79) ──────────────────
+
+/**
+ * A template's files are copied to the same paths in the workspace of every
+ * agent made from it, so a file a template holds under a secret-store path
+ * would become that agent's stored secrets. Two places keep it out, and
+ * both are read here so that a new writer or a new copy is noticed:
+ *
+ *  - every write to a template goes through `ITemplateFileGateway`, whose
+ *    writing methods refuse a secret-store path; a route or a tool that
+ *    holds the gateway is filed with what it writes;
+ *  - the copy from a template into an agent (`seedFromTemplate` at the
+ *    first deploy, `resyncFromTemplate` at every restart) skips such paths,
+ *    which is the half that protects an installation whose templates
+ *    already hold them.
+ */
+const TEMPLATE_FILE_HOLDERS: Record<string, string> = {
+  'agent/templateFile/templateFile.controller.ts':
+    'save() and uploadMany(), which refuse a secret-store path; checkUploads() is asked before the wipe of an upload',
+  'rancher/rancher.tool.ts':
+    'write_template_file goes through save(); the other two tools list and read',
+};
+
+/** The text of a method of a class, from its declaration to its closing brace. */
+function methodBody(source: string, declaration: string): string {
+  const start = source.indexOf(declaration);
+  if (start < 0) return '';
+  const end = source.indexOf('\n  }\n', start);
+  return source.slice(start, end < 0 ? undefined : end);
+}
+
+describe('6. template files never reach a secret store', () => {
+  const sources = files(
+    SLICES,
+    (p) => p.endsWith('.controller.ts') || p.endsWith('.tool.ts'),
+  );
+  const holdsTemplateFiles = (file: string) =>
+    /(?:private|readonly|public)[\s\w]*?\s\w+\??:\s*ITemplateFileGateway\b/.test(
+      read(file),
+    );
+
+  it('every route or tool that holds the template file gateway is filed', () => {
+    const holders = sources.filter(holdsTemplateFiles).map(rel);
+    expect(holders.sort()).toEqual(Object.keys(TEMPLATE_FILE_HOLDERS).sort());
+  });
+
+  it('every write of the gateway refuses a secret-store path first', () => {
+    const gateway = read(
+      join(SLICES, 'agent/templateFile/data/templateFile.gateway.ts'),
+    );
+    const refuses = methodBody(gateway, '  private assertNotSecretStore(');
+    expect(refuses).toContain('isSecretStorePath(path)');
+    expect(refuses).toContain('SECRET_STORE_REFUSAL');
+
+    // The only two methods that send a write.
+    expect(gateway.match(/new PutObjectCommand\(/g)).toHaveLength(2);
+    const save = methodBody(gateway, '  async save(');
+    const uploadMany = methodBody(gateway, '  async uploadMany(');
+    const check = methodBody(gateway, '  checkUploads(');
+    expect(save).toContain('new PutObjectCommand(');
+    expect(uploadMany).toContain('new PutObjectCommand(');
+    expect(check).toContain('this.assertNotSecretStore(file.path)');
+    // The refusal stands before the write in each.
+    expect(save.indexOf('this.assertNotSecretStore(path)')).toBeGreaterThan(-1);
+    expect(save.indexOf('this.assertNotSecretStore(path)')).toBeLessThan(
+      save.indexOf('new PutObjectCommand('),
+    );
+    expect(uploadMany.indexOf('this.checkUploads(files)')).toBeGreaterThan(-1);
+    expect(uploadMany.indexOf('this.checkUploads(files)')).toBeLessThan(
+      uploadMany.indexOf('new PutObjectCommand('),
+    );
+  });
+
+  it('an upload asks before it wipes', () => {
+    const upload = methodBody(
+      read(join(SLICES, 'agent/templateFile/templateFile.controller.ts')),
+      '  async upload(',
+    );
+    const asked = upload.indexOf('this.fileGateway.checkUploads(');
+    expect(asked).toBeGreaterThan(-1);
+    expect(asked).toBeLessThan(upload.indexOf('this.fileGateway.wipe('));
+  });
+
+  it('the copy from a template into an agent skips a secret-store path, at the first deploy and at every restart', () => {
+    const gateway = read(join(SLICES, 'agent/file/data/file.gateway.ts'));
+    for (const copy of [
+      '  async seedFromTemplate(',
+      '  async resyncFromTemplate(',
+    ]) {
+      const body = methodBody(gateway, copy);
+      const skipped = body.indexOf('if (isSecretStorePath(rel)) continue;');
+      expect(skipped).toBeGreaterThan(-1);
+      expect(skipped).toBeLessThan(body.indexOf('new CopyObjectCommand('));
+    }
+    // And nothing else copies an object: these two loops are all of it.
+    expect(gateway.match(/new CopyObjectCommand\(/g)).toHaveLength(2);
   });
 });
 

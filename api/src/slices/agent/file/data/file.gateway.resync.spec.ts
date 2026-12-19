@@ -148,3 +148,50 @@ describe('S3FileGateway: a template id that is not one path segment copies nothi
     ]);
   });
 });
+
+// RANCH-79: a template's files are copied to the same paths in the agent's
+// workspace, and some of those paths are where an agent keeps its secrets,
+// its bot token and its people's browser sessions. Whatever a template holds
+// there is not copied, on the first deploy or on any restart: an agent's
+// secret stores are written through its Secrets and Channels settings only.
+describe('S3FileGateway: the copy from a template leaves the secret stores alone', () => {
+  const SECRET_STORE_KEYS = [
+    'data/secrets/agent.json',
+    'data/secrets/users/u1.json',
+    'data/channels/telegram.json',
+    'data/channels.json',
+    'browser-state/u1/state.json',
+    // Spelled another way: a pod's file system may not tell these apart.
+    'Data/Secrets/agent.json',
+    'DATA/channels.json',
+    'Browser-State/u1/state.json',
+  ];
+  const ORDINARY_KEYS = ['SOUL.md', 'skills/x/SKILL.md', 'browser-state.md'];
+
+  it('seedFromTemplate copies none of them into a new agent', async () => {
+    const { gateway, copied } = buildGateway({
+      agentRootKeys: [],
+      templateKeys: [...SECRET_STORE_KEYS, ...ORDINARY_KEYS, 'data/seed.json'],
+    });
+    await expect(gateway.seedFromTemplate('a1', 't1')).resolves.toBe(4);
+    expect(copied.sort()).toEqual([
+      'agents/a1/SOUL.md',
+      'agents/a1/browser-state.md',
+      'agents/a1/data/seed.json',
+      'agents/a1/skills/x/SKILL.md',
+    ]);
+  });
+
+  it('resyncFromTemplate copies none of them at a restart', async () => {
+    const { gateway, copied } = buildGateway({
+      agentRootKeys: [],
+      templateKeys: [...SECRET_STORE_KEYS, ...ORDINARY_KEYS],
+    });
+    await expect(gateway.resyncFromTemplate('a1', 't1')).resolves.toBe(3);
+    expect(copied.sort()).toEqual([
+      'agents/a1/SOUL.md',
+      'agents/a1/browser-state.md',
+      'agents/a1/skills/x/SKILL.md',
+    ]);
+  });
+});

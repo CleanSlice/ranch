@@ -1,5 +1,6 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ISettingGateway } from '#/setting/domain';
+import { SECRET_STORE_REFUSAL } from '#/agent/file/domain/secretStorePaths';
 import { S3TemplateFileGateway } from './templateFile.gateway';
 
 /**
@@ -108,6 +109,87 @@ describe('S3TemplateFileGateway: no storage key from an id that is not one segme
     expect(written()).toEqual([
       'templates/template-1/SOUL.md',
       'templates/docs_helper.v2/a/b.md',
+    ]);
+  });
+});
+
+// What a template holds under these paths lands, at the same paths, in the
+// workspace of every agent made from it: its secrets, its bot token, its
+// people's browser sessions (`agent/file/domain/secretStorePaths.ts`).
+const SECRET_STORE_SPELLINGS = [
+  'data/secrets/agent.json',
+  'data/secrets/users/u1.json',
+  'data/channels/telegram.json',
+  'data/channels.json',
+  'browser-state/u1/state.json',
+  'Data/Secrets/agent.json',
+  'data//secrets/agent.json',
+  'data/%73ecrets/agent.json',
+  'BROWSER-STATE/u1/state.json',
+];
+
+describe('S3TemplateFileGateway: nothing is written on a secret-store path', () => {
+  const buffer = Buffer.from('{}');
+
+  it.each(SECRET_STORE_SPELLINGS)('save refuses %s', async (path) => {
+    const { gateway, sent } = buildGateway();
+    await expect(gateway.save('t1', path, '{}')).rejects.toMatchObject({
+      status: 403,
+      message: SECRET_STORE_REFUSAL,
+    });
+    expect(sent).toEqual([]);
+  });
+
+  it.each(SECRET_STORE_SPELLINGS)('uploadMany refuses %s', async (path) => {
+    const { gateway, sent } = buildGateway();
+    await expect(
+      gateway.uploadMany('t1', [{ path, buffer }]),
+    ).rejects.toMatchObject({ status: 403, message: SECRET_STORE_REFUSAL });
+    expect(sent).toEqual([]);
+  });
+
+  it('uploadMany writes none of a set that holds one', async () => {
+    const { gateway, written } = buildGateway();
+    await expect(
+      gateway.uploadMany('t1', [
+        { path: 'SOUL.md', buffer },
+        { path: 'data/secrets/agent.json', buffer },
+        { path: 'skills/faq/SKILL.md', buffer },
+      ]),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(written()).toEqual([]);
+  });
+
+  it('checkUploads says the same before anything is sent, so a caller can ask before it wipes', () => {
+    const { gateway, sent } = buildGateway();
+    expect(() =>
+      gateway.checkUploads([
+        { path: 'SOUL.md', buffer },
+        { path: 'browser-state/u1/state.json', buffer },
+      ]),
+    ).toThrow(SECRET_STORE_REFUSAL);
+    expect(() =>
+      gateway.checkUploads([{ path: '../SOUL.md', buffer }]),
+    ).toThrow(BadRequestException);
+    expect(() =>
+      gateway.checkUploads([{ path: 'SOUL.md', buffer }]),
+    ).not.toThrow();
+    expect(sent).toEqual([]);
+  });
+
+  it('still writes what only looks alike', async () => {
+    const { gateway, written } = buildGateway();
+    await gateway.save('t1', 'data/secrets.md', 'notes');
+    await gateway.save('t1', 'skills/data/secrets/README.md', 'notes');
+    await gateway.uploadMany('t1', [
+      { path: 'data/seed.json', buffer },
+      { path: 'browser-state.md', buffer },
+    ]);
+    expect(written()).toEqual([
+      'templates/t1/data/secrets.md',
+      'templates/t1/skills/data/secrets/README.md',
+      'templates/t1/data/seed.json',
+      'templates/t1/browser-state.md',
     ]);
   });
 });

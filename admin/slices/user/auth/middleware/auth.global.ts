@@ -9,6 +9,10 @@ export default defineNuxtRouteMiddleware((to) => {
 
   if (!authStore.isAuthenticated) {
     if (isLoginPage) return;
+    // The API is being updated: the session may well be alive, it just could
+    // not be asked. The maintenance screen owns the page until the API is
+    // back, and then the console reloads into the session (RANCH-84).
+    if (useMaintenanceStore().active) return;
     // The session ended mid-use: the in-place dialog owns the screen and the
     // page must stay where it is, so a stray programmatic navigation is
     // dropped instead of bouncing to /login.

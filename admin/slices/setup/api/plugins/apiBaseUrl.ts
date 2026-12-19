@@ -10,6 +10,14 @@ interface RetriableRequestConfig extends InternalAxiosRequestConfig {
 /** 401 codes that mean "the bearer is dead, the session may not be". */
 const REFRESHABLE_CODES = new Set(['TOKEN_EXPIRED', 'TOKEN_INVALID']);
 
+/** The API did not answer, or the edge answered for it (RANCH-84). */
+function isApiLost(error: unknown, status: number | undefined): boolean {
+  const e = error as { response?: unknown; code?: string } | null;
+  if (e?.code === 'ERR_CANCELED') return false;
+  if (!e?.response) return true;
+  return status === 502 || status === 503 || status === 504;
+}
+
 export default defineNuxtPlugin({
   name: 'api-base-url',
   setup() {
@@ -43,6 +51,8 @@ export default defineNuxtPlugin({
     // Interceptors run outside any component / Nuxt context; hand pinia in
     // explicitly instead of relying on injection.
     const getAuthStore = () => useAuthStore(nuxtApp.$pinia);
+    const getMaintenanceStore = () => useMaintenanceStore(nuxtApp.$pinia);
+    getMaintenanceStore().configure(apiUrl);
 
     // Set baseURL + Authorization on every request. hey-api's setConfig
     // reassigns instance.defaults to a fresh object which axios doesn't
@@ -79,6 +89,12 @@ export default defineNuxtPlugin({
         const status = error?.response?.status;
         const requestConfig = error?.config as RetriableRequestConfig | undefined;
         const url = String(requestConfig?.url ?? '');
+        // No answer at all, or a gateway error: ask the edge whether the API
+        // is being updated (RANCH-84). Only its marker on `/health` puts the
+        // screen up, so the API's own 502/503 and a dropped network do not.
+        if (import.meta.client && isApiLost(error, status)) {
+          void getMaintenanceStore().check();
+        }
         if (
           !import.meta.client ||
           status !== 401 ||

@@ -1097,6 +1097,22 @@
       "not_found.lede": "0da9b43fe0e5",
       "not_found.title": "31ca59b864d2"
     },
+    "setup/maintenance:ru": {
+      "maintenance.agent_label": "97c91bfaed6c",
+      "maintenance.badge": "7a99811ebf6b",
+      "maintenance.check_now": "2937cffb37ab",
+      "maintenance.checks": "43673a7bbbeb",
+      "maintenance.hint_idle": "5ea7d4a05925",
+      "maintenance.hint_lit": "39baa9c7c173",
+      "maintenance.home": "3a78695388b3",
+      "maintenance.lede": "8fa3c4d92cb3",
+      "maintenance.next_check": "2e83401c6cf3",
+      "maintenance.ping_label": "70d8d5178755",
+      "maintenance.status_checking": "bb6b75d8eb27",
+      "maintenance.status_request": "88bdc1dfa8a9",
+      "maintenance.status_waiting": "a889795a1306",
+      "maintenance.title": "e996a59aadd5"
+    },
     "share:ru": {
       "share.info.attachments": "634de1147750",
       "share.info.attachments_count": "e162ea4735ae",

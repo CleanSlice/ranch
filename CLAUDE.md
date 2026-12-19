@@ -20,7 +20,9 @@ to run Ranch on this machine, follow "Run Ranch locally" in `AGENTS.md`. Changes
 pull request into `main`.
 
 Whoever you are: never write a customer's name, an internal address or a key
-into this repository. It is public, history included.
+into this repository. It is public, history included. A link to a task on the
+team's tracker (`https://tasks.dreamvention.com/dreamvention/browse/RANCH-<n>/`)
+is not an internal address: it may go into a pull request or a spec.
 
 ## Engineering rules
 
@@ -201,6 +203,14 @@ Task: RANCH-123
 Checked: cd app && bun test slices/chat; the chat at 390 and 1440 px.
 Twin consoles: the same change in admin and app.
 ```
+
+**Releases:** a release is the version in the root `package.json`; after a
+merge into `main`, *Release Platform* tags `v<version>` and publishes it. The
+bump is a commit in a pull request, never a push or a web-editor edit on
+`main`: either in the feature's own PR, or in a PR of its own (team work:
+branch `chore/RANCH-<n>-release`, commit `chore(release): <version> (RANCH-<n>)`).
+`bun run release patch` (or `minor`) changes the file only; push no `v*` tag
+yourself, since a pushed tag releases whatever commit it points at.
 
 **Plans (`SpecKit`):** `.specify/memory/constitution.md` holds the principles a
 plan is checked against at its Constitution Check gate — slice boundaries, twin

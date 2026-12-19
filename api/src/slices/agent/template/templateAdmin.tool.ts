@@ -476,6 +476,8 @@ export class TemplateAdminTool implements IConditionallyListedTool {
     effect: 'write',
     title: 'Change who sees a template',
     template: 'Offer the template «name» to users',
+    // `agents: "deny"` takes Users' agents away, like set_user_templates.
+    destructive: true,
     description:
       'Change who sees a template (RANCH-61): private (its creator and the ' +
       'Owner), admins (every Administrator), users (also what the User role ' +

@@ -157,6 +157,49 @@ make deploy
 make k8s-secrets   # Interactive — will ask for DATABASE_URL
 ```
 
+The target also writes `JWT_SECRET`, the secret the API signs every token
+with, into `ranch-api-env`: generated on the first run, and kept as the
+cluster holds it on every later one.
+
+An installation whose `ranch-api-env` was created before the target wrote
+that key has none, and its API will not start on a new image until it does.
+This adds the key and leaves the others as they are:
+
+```bash
+kubectl -n platform patch secret ranch-api-env --type merge \
+  -p "{\"stringData\":{\"JWT_SECRET\":\"$(openssl rand -hex 32 | tr -d '\r\n')\"}}"
+```
+
+Then restart the API, and every agent after it: tokens signed before stop
+working ([secret rotation, "The signing secret"](../operations/secret-rotation.md#the-signing-secret)).
+
+**The signing secret is required.** A released API (any built image) does not
+start when `JWT_SECRET` is missing, empty, or a value printed in this
+repository. It exits with one line that names the setting. A run from source
+(`bun run dev`) keeps working without one and says so in its log.
+
+The plain manifests in `k8s/deploy` do not use `ranch-api-env`: the API and
+the browser pool read `JWT_SECRET`, `BRIDLE_API_KEY` and `BROWSER_POOL_TOKEN`
+from the secret `ranch-secrets`, which no manifest creates. Terraform creates
+it from `TF_VAR_jwt_secret` and its siblings
+([`terraform/README.md`](../../terraform/README.md)). Without Terraform, this
+creates it with generated values:
+
+```bash
+gen() { openssl rand -hex 32 | tr -d '\r\n'; }
+kubectl -n platform create secret generic ranch-secrets \
+  --from-literal=JWT_SECRET="$(gen)" \
+  --from-literal=BRIDLE_API_KEY="$(gen)" \
+  --from-literal=BROWSER_POOL_TOKEN="$(gen)"
+```
+
+`create` refuses when the secret exists, so it cannot replace a signing
+secret that is in use. `BRIDLE_API_KEY` is the hub key: agents are given it
+from Settings → Bridle, so the same value is typed there
+([secret rotation, "The hub key"](../operations/secret-rotation.md#the-hub-key)).
+Replacing the signing secret later ends every token it signed:
+[secret rotation, "The signing secret"](../operations/secret-rotation.md#the-signing-secret).
+
 ## Forking for Your Organization
 
 Ranch is designed to be forked per-organization:

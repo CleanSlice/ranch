@@ -92,5 +92,7 @@ docker run --rm -p 3000:3000 -p 7900:7900 \
 ```
 
 Then hit `http://localhost:7900/live?id=test&token=<a JWT you sign with the
-same secret>`. The dev JWT_SECRET above matches ranch-api's `.env` default,
-so a token minted by a local API will verify against this container.
+same secret>`. The value above is the development value, which a local API
+signs with when its `api/.env` sets no `JWT_SECRET`. A fresh clone gets a
+generated one there: pass that value here instead, so a token minted by the
+local API verifies against this container.

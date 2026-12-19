@@ -171,6 +171,9 @@ describe('every route asks for a role', () => {
         // from it (RANCH-62). An Admin sets a number for single Users only.
         'GET /role-offer',
         'PUT /role-offer/quota',
+        // What the start of the API found about how the installation is
+        // configured (RANCH-79): which setting to change is the Owner's.
+        'GET /start-report',
       ].sort(),
     );
   });

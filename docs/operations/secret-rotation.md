@@ -109,3 +109,39 @@ overlap. A running runtime is checked only when it connects. So:
 
 Agents cannot chat between step 2 and their restart: do it in a quiet hour,
 and restart them right after the API is up.
+
+## The signing secret
+
+`JWT_SECRET` signs every token the API issues: a console's access token, the
+service token each agent is deployed with, extension tokens, embed tokens,
+open links to a file and browser view links. Two things read it: the API, and
+the browser pool, which checks view links with the same value.
+
+A released build does not start when `JWT_SECRET` is missing, empty, or a
+value printed in the Ranch repository (RANCH-79); it exits with one line that
+names the setting. An installation that ran on such a value sets a private
+one, as below, before it upgrades.
+
+**A new signing secret ends every token the old one signed, the agents'
+included.** The API holds one secret at a time, so there is no overlap: from
+its restart on, a token signed before is refused. An agent keeps the token it
+was deployed with (it lasts a year), so every agent is restarted after the
+API, and comes back with a token signed with the new secret. In order:
+
+1. Generate a value (`openssl rand -hex 32`) and put it where the
+   installation keeps the secret: in a Terraform-managed cluster
+   `TF_VAR_jwt_secret` and `terraform apply`; otherwise the `JWT_SECRET` key
+   of the cluster secret the recipe uses (`ranch-secrets` for `k8s/deploy`,
+   `ranch-api-env` for `k8s/platform`); locally `api/.env`. `make k8s-secrets`
+   keeps the secret the cluster holds, so it does not rotate one.
+2. Restart the API and the browser pool, so that both hold the new value.
+3. Restart every agent: the Agents page, `restart_template_agents` per
+   template, and the Ranch assistant by the Owner. Until its restart an
+   agent's calls to the API are refused.
+4. Issue again what people hold outside a console: extension tokens, embed
+   tokens, open links.
+
+A signed-in console needs nothing: its session is a cookie the secret does
+not sign, and it renews its access token from it on the next request.
+
+Do it in a quiet hour, and restart the agents right after the API is up.

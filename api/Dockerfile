@@ -45,8 +45,11 @@ COPY --from=builder /build/runtime ./runtime
 # /rancher/template POST. RANCHER_TEMPLATE_DIR / RANCHER_PADDOCK_DIR in
 # k8s point at this location.
 COPY rancher ./rancher
+# An image is a released build whatever it was built with: an empty build
+# argument must not leave the variable empty, or the API would take itself
+# for a run from source and start on the development signing secret.
 ARG RANCH_VERSION=dev
-ENV RANCH_VERSION=${RANCH_VERSION}
+ENV RANCH_VERSION=${RANCH_VERSION:-dev}
 ENV PORT=3333
 EXPOSE 3333
 CMD ["bun", "run", "start:prod"]

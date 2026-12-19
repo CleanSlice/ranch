@@ -82,6 +82,8 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'setting/setting.tool.ts': 'admin',
   // POST /settings/github/check: no role stated, so Admin (CLEAN-275).
   'setting/githubToken.tool.ts': 'admin',
+  // GET /start-report: @Roles(Owner) (RANCH-79).
+  'setup/startChecks/startReport.tool.ts': 'owner',
   'skill/skill.tool.ts': 'admin',
   // `GET me/stats` is `@Roles(User)`: a person's own statistics (CLEAN-258).
   // The installation's are `admin`, on the method (METHOD_AUDIENCE).

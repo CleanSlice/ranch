@@ -14,6 +14,7 @@ import {
 } from './data';
 import { PrismaModule } from '#/setup/prisma';
 import { AuthModule } from '../user/auth/auth.module';
+import { ranchJwtOptions } from '../user/auth/ranchJwtOptions';
 import { BridleApiKeyGuard } from '../bridle/guards/bridleApiKey.guard';
 import { FileModule } from '#/agent/file/file.module';
 import { BridleModule } from '#/bridle/bridle.module';
@@ -25,9 +26,9 @@ import { BridleModule } from '#/bridle/bridle.module';
  * - MCP tools `browser_session_*` (consumed by agent runtimes)
  * - Profile filesystem path namespaced by userId — see BrowserlessClient
  *
- * The module imports JwtModule with the same secret as the platform JWT
- * so VNC URLs can be signed and later validated by the browser-pool
- * sidecar without a round-trip to ranch-api.
+ * The module imports JwtModule with the same secret and algorithm as the
+ * platform JWT so VNC URLs can be signed and later validated by the
+ * browser-pool sidecar without a round-trip to ranch-api.
  */
 @Module({
   imports: [
@@ -40,9 +41,7 @@ import { BridleModule } from '#/bridle/bridle.module';
     forwardRef(() => BridleModule),
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get('JWT_SECRET', 'dev-secret-change-me'),
-      }),
+      useFactory: (config: ConfigService) => ranchJwtOptions(config),
       inject: [ConfigService],
     }),
   ],

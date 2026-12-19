@@ -16,6 +16,12 @@ import {
   captureProcessError,
   initSentry,
 } from './slices/setup/sentry';
+import {
+  SigningSecretRefusal,
+  resolveSigningSecret,
+  type ISigningSecret,
+} from './slices/setup/startChecks/signingSecret';
+import { StartReportService } from './slices/setup/startChecks/startReport.service';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { originAllowed } from '#/agent/agent/domain/origin';
 
@@ -41,7 +47,28 @@ process.on('uncaughtException', (err) => {
   captureProcessError(err, 'uncaughtException');
 });
 
+/**
+ * The signing secret this start runs on, or the end of the start (RANCH-79).
+ *
+ * A released build with no `JWT_SECRET`, a blank one or one printed in the
+ * repository stops here, before the module graph is built, so the operator
+ * reads one line that names the setting and says how to make one, and not a
+ * stack trace from the container. A run from source goes on with the
+ * development value. `process.env` already holds what the env file gave:
+ * `ConfigModule.forRoot` read it when `AppModule` was imported.
+ */
+function signingSecretOrExit(): ISigningSecret {
+  try {
+    return resolveSigningSecret(process.env);
+  } catch (err) {
+    if (!(err instanceof SigningSecretRefusal)) throw err;
+    console.error(`Ranch API did not start: ${err.message}`);
+    process.exit(1);
+  }
+}
+
 async function bootstrap() {
+  const signing = signingSecretOrExit();
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
   // Behind the load balancer, read the client address from X-Forwarded-For
   // so per-IP limits count real clients, not the balancer (CLEAN-201).
@@ -160,16 +187,19 @@ async function bootstrap() {
   fs.writeFileSync('swagger-spec.json', JSON.stringify(document));
   SwaggerModule.setup('api', app, document);
 
-  if (!process.env.JWT_SECRET) {
-    // Every JwtModule falls back to the same dev secret, so tokens still
-    // verify across slices — but never run a real deployment like this.
-    new Logger('Bootstrap').warn(
-      'JWT_SECRET is not set; using the shared dev fallback secret',
-    );
-  }
+  // What the signing secret has to say, once: the development value of a run
+  // from source, or a private secret that is short. Neither stops a start;
+  // the short one is also a line of the start report.
+  const startLog = new Logger('Bootstrap');
+  for (const warning of signing.warnings) startLog.warn(warning);
+  const startReport = app.get(StartReportService);
+  if (signing.short) startReport.add('short_signing_secret', 'JWT_SECRET');
 
   const port = process.env.PORT || 3000;
   await app.listen(port);
+  // After `listen`: every module's start hooks have run, so every slice that
+  // reports at start has added its lines.
+  startReport.logAtStart();
 
   console.log(`Ranch API running on: http://localhost:${port}`);
   console.log(`Swagger UI: http://localhost:${port}/api`);

@@ -36,9 +36,46 @@ variable "database_url" {
   sensitive = true
 }
 
+# The API's signing secret (JWT_SECRET in ranch-secrets). A released API does
+# not start without a private one, so what would stop it is refused here, at
+# plan, before anything is applied. Length is not checked: changing a secret
+# that works ends every token it signed.
 variable "jwt_secret" {
   type      = string
   sensitive = true
+
+  validation {
+    condition     = trimspace(var.jwt_secret) != ""
+    error_message = "jwt_secret is empty. Generate one with: openssl rand -hex 32"
+  }
+
+  validation {
+    condition     = !startswith(lower(trimspace(var.jwt_secret)), "generate-with")
+    error_message = "jwt_secret still holds the placeholder of terraform.tfvars.example. Generate one with: openssl rand -hex 32"
+  }
+
+  # Every value this repository prints where the signing secret goes: the list
+  # the API refuses to start on (PRINTED_SIGNING_SECRETS in
+  # api/src/slices/setup/startChecks/signingSecret.ts). The two are held
+  # together by scripts/signing-secret-twin.test.ts. A plan that passes this
+  # is also how an installation learns its secret is private without anyone
+  # reading it.
+  validation {
+    condition = !contains([
+      "dev-secret-change-me",
+      "bridle-dev-secret",
+      "ranch-dev-secret",
+      "generate-with: openssl rand -hex 32",
+      "MARKER-281-jwt",
+      "test",
+      "a2a-test",
+      "handover-test-secret",
+      "acting-party-test-secret",
+      "not-ours",
+      "not-the-api-secret",
+    ], trimspace(var.jwt_secret))
+    error_message = "jwt_secret is a value printed in the Ranch repository, which anyone can read. Generate one with: openssl rand -hex 32"
+  }
 }
 
 variable "bridle_api_key" {

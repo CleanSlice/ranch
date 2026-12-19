@@ -6,6 +6,7 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './slices/setup/prisma/prisma.module';
 import { HealthModule } from './slices/setup/health/health.module';
 import { InitModule } from './slices/setup/init/init.module';
+import { StartChecksModule } from './slices/setup/startChecks/startChecks.module';
 
 // Feature slices
 import { AgentModule } from './slices/agent/agent/agent.module';
@@ -78,6 +79,8 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     PrismaModule,
     HealthModule,
     InitModule,
+    // What a start checks, and its report to the Owner (RANCH-79).
+    StartChecksModule,
 
     // Feature slices
     WorkflowModule,

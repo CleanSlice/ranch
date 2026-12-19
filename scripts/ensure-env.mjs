@@ -3,12 +3,21 @@
 // nothing created it. Without it the API has no DATABASE_URL and listens on
 // 3000, which is the console's port, and both consoles have no API address.
 //
-// Each package's `predev` runs this from its own directory. It copies
-// `.env.example` to `.env` once and never touches a `.env` that exists: the
+// Each package's `predev` runs this from its own directory. It writes `.env`
+// from `.env.example` once and never touches a `.env` that exists: the
 // example holds local defaults only, and a person's own values win.
-import { copyFileSync, existsSync } from 'node:fs';
+//
+// One line is not copied (RANCH-79). The example's `JWT_SECRET` is printed in
+// a public repository, so the new `.env` gets a generated one instead. The
+// local browser pool reads the same file (`api/docker-compose.yml` takes
+// `JWT_SECRET` from `api/.env`), so the links the API signs still open.
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+
+// An assignment at the start of a line: not a comment, not another name.
+const SIGNING_SECRET_LINE = /^JWT_SECRET=.*$/m;
 
 /**
  * @param {string} dir a package directory
@@ -19,7 +28,14 @@ export function ensureEnv(dir) {
   if (existsSync(target)) return 'kept';
   const example = join(dir, '.env.example');
   if (!existsSync(example)) return 'no-example';
-  copyFileSync(example, target);
+  const text = readFileSync(example, 'utf8');
+  // `.` stops before a line break of either kind, so the ending is kept. A
+  // function, so nothing in the secret is read as a replacement pattern.
+  const secret = randomBytes(32).toString('hex');
+  writeFileSync(
+    target,
+    text.replace(SIGNING_SECRET_LINE, () => `JWT_SECRET=${secret}`),
+  );
   return 'created';
 }
 

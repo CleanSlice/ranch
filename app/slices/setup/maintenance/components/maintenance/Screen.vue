@@ -10,7 +10,9 @@
     aria-labelledby="maint-title"
   >
     <header class="maint__header">
-      <span class="maint__brand">{{ BRAND }}</span>
+      <!-- The landing's own lockup, so the lettering is the logo's. -->
+      <LandingBrandLogo variant="full" :size="28" />
+
       <span class="maint__badge">
         <span class="maint__badge-dot maint-dot" aria-hidden="true" />{{
           $t('maintenance.badge')
@@ -131,9 +133,6 @@
 </template>
 
 <script setup lang="ts">
-/** The brand is a name, not copy: the same in every language. */
-const BRAND = 'RANCH';
-
 interface IOrbitNode {
   id: number;
   left: string;
@@ -262,12 +261,6 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   padding: 22px 28px;
-}
-.maint__brand {
-  font-family: 'Unbounded', sans-serif;
-  font-weight: 600;
-  font-size: 15px;
-  letter-spacing: 0.12em;
 }
 .maint__badge {
   display: inline-flex;

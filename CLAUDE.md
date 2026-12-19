@@ -162,10 +162,22 @@ short tail. That is the whole description.
 The tail, one line each: `Task: RANCH-<n>` (team work only); `Checked:` the
 commands that ran and the visual check, or "no UI change"; and, when a twin
 slice was touched, `Twin consoles:` which console changed and, if only one
-did, why the other needed nothing. No file-by-file lists, no type or interface listings, no
-heading trees, no retelling of the diff, no jargon a newcomer would have to
-look up: the diff is one click away. Name code only where the reader needs it
-to find the change. An example of the shape:
+did, why the other needed nothing. No file-by-file lists, no type or interface
+listings, no heading trees, no retelling of the diff, no jargon a newcomer
+would have to look up: the diff is one click away. Name code only where the
+reader needs it to find the change.
+
+A change that shows on screen gets a Before | After pair right after the
+paragraphs: the affected route on `main` and on the branch, same viewport,
+taken with Playwright. Screenshots are never committed. Once the PR has its
+number, attach them to the prerelease `pr-screenshots`, which stores images
+and ships nothing (`gh release upload pr-screenshots pr-<number>-before.png
+pr-<number>-after.png --clobber`), and link them from
+`https://github.com/CleanSlice/ranch/releases/download/pr-screenshots/<file>`.
+Without write access to the repository, drag them into the description on
+github.com instead. No UI change: no screenshots, and `Checked:` says so.
+
+An example of the shape:
 
 ```text
 fix(chat): keep an unsent message when switching agents (RANCH-123)
@@ -180,6 +192,10 @@ throws it away. It stays in memory and never goes to the server.
 
 Saving it in the browser would also survive a reload, but on a shared computer
 the next person would see someone else's draft. Nothing to migrate.
+
+| Before | After |
+| --- | --- |
+| ![](…/pr-screenshots/pr-412-before.png) | ![](…/pr-screenshots/pr-412-after.png) |
 
 Task: RANCH-123
 Checked: cd app && bun test slices/chat; the chat at 390 and 1440 px.

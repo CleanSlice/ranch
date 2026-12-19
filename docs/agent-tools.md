@@ -102,7 +102,12 @@ specs, `api/src/slices/mcp/testing.ts` has `asTrustedAgent`, `asPerson`,
   argument of the wrong type, or outside a length, a range or a format the
   schema states, refuses the call before the tool runs, in a sentence that
   names the argument and what was expected and never repeats what was sent.
-  A default fills in. So a tool reads only what it declares, and an `args`
+  A default fills in. A `null` for an argument that is optional and not
+  `.nullable()` is read as not sent, at the top and inside every declared
+  object, because some models send null for "nothing": the tool sees the
+  argument absent, never as null. So declare `.nullable()` where null means
+  something ("clear this field"), and only there; a null for a required
+  argument refuses. So a tool reads only what it declares, and an `args`
   it passes whole to a service holds nothing else. Declare a plain
   `z.object`: no `.passthrough()`, no `.strict()`, no catch-all. An argument
   that has to be open-ended (a map whose keys the caller chooses, free-form

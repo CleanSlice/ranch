@@ -1408,6 +1408,158 @@ describe('McpToolsHandler — a tool receives what its schema declares (RANCH-79
     expect(receivedBy(run)).toEqual({ id: 'thing-1', kind: 'string' });
   });
 
+  describe('a `null` sent for "nothing"', () => {
+    it('reaches the tool as an argument that was not sent, when the argument is optional', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            label: z.string().optional(),
+            limit: z.number().int().optional(),
+          }),
+        ),
+      ]);
+
+      const result = await callWith('update_thing', {
+        id: 'thing-1',
+        label: null,
+        limit: null,
+      });
+
+      expect(result.content[0].text).toBe('ran');
+      expect(receivedBy(run)).toEqual({ id: 'thing-1' });
+    });
+
+    it('lets a default the schema declares fill in', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            kind: z.enum(['string', 'json']).optional().default('string'),
+          }),
+        ),
+      ]);
+
+      await callWith('update_thing', { id: 'thing-1', kind: null });
+
+      expect(receivedBy(run)).toEqual({ id: 'thing-1', kind: 'string' });
+    });
+
+    it('arrives as null where the schema says null means something', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            description: z.string().nullable().optional(),
+          }),
+        ),
+      ]);
+
+      await callWith('update_thing', { id: 'thing-1', description: null });
+
+      expect(receivedBy(run)).toEqual({ id: 'thing-1', description: null });
+    });
+
+    it('refuses the call when the argument is required', async () => {
+      const { callWith } = makeHarness([
+        tool(z.object({ id: z.string(), label: z.string().optional() })),
+      ]);
+
+      const result = await callWith('update_thing', { id: null, label: null });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        '`id`: expected string, received null',
+      );
+      expect(result.content[0].text).not.toContain('`label`');
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('is dropped inside a declared object and inside a list of them', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            setup: z
+              .object({ image: z.string(), tag: z.string().optional() })
+              .optional(),
+            ranges: z
+              .array(z.object({ sheet: z.string(), to: z.string().optional() }))
+              .optional(),
+          }),
+        ),
+      ]);
+
+      await callWith('update_thing', {
+        id: 'thing-1',
+        setup: { image: 'bakery', tag: null },
+        ranges: [
+          { sheet: 'first', to: null },
+          { sheet: 'second', to: 'B2' },
+        ],
+      });
+
+      expect(receivedBy(run)).toEqual({
+        id: 'thing-1',
+        setup: { image: 'bakery' },
+        ranges: [{ sheet: 'first' }, { sheet: 'second', to: 'B2' }],
+      });
+    });
+
+    it('is kept inside an argument declared as open-ended', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            config: z.record(z.unknown()).optional(),
+            value: z.unknown(),
+          }),
+        ),
+      ]);
+      const args = {
+        id: 'thing-1',
+        config: { retries: null, nested: { also: null } },
+        value: null,
+      };
+
+      await callWith('update_thing', args);
+
+      expect(receivedBy(run)).toEqual(args);
+    });
+
+    it('does not turn a number sent as text into a number', async () => {
+      const { callWith } = makeHarness([
+        tool(z.object({ id: z.string(), limit: z.number().optional() })),
+      ]);
+
+      const result = await callWith('update_thing', {
+        id: 'thing-1',
+        limit: '20',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        '`limit`: expected number, received string',
+      );
+      expect(run).not.toHaveBeenCalled();
+    });
+  });
+
+  it('reads a declared argument from the call itself, never from a `__proto__` key in it', async () => {
+    const { callWith } = makeHarness([
+      tool(z.object({ id: z.string(), force: z.boolean().optional() })),
+    ]);
+
+    await callWith(
+      'update_thing',
+      JSON.parse('{"id":"thing-1","label":null,"__proto__":{"force":true}}'),
+    );
+
+    const received = receivedBy(run) as { force?: boolean };
+    expect(received).toEqual({ id: 'thing-1' });
+    expect(received.force).toBeUndefined();
+  });
+
   it('refuses a tool whose declaration is not a schema, rather than run it unparsed', async () => {
     const { callWith } = makeHarness([
       tool({ type: 'object' } as unknown as z.ZodTypeAny),

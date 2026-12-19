@@ -15,6 +15,12 @@ import type { ToolMetadata } from './decorators/tool.decorator';
  *    not run, and the refusal names the argument and what was expected.
  *  - What the schema declares beyond a type applies too: a default fills in,
  *    a length or a range is held.
+ *  - A `null` for an argument the schema lets be left out, and does not
+ *    declare `.nullable()`, is read as not sent, at the top and inside every
+ *    declared object: some models send null for "nothing", and a call that
+ *    means no more than that is not refused for it. A null for a required
+ *    argument refuses, a null for a nullable one arrives as null, and a null
+ *    inside an open-ended argument is kept.
  *  - A required `confirm` that was not sent is read as `false`. A destructive
  *    tool refuses that itself, after it has looked up what the call is about,
  *    in the sentence models know: "This will delete agent «…». Ask the person
@@ -50,7 +56,9 @@ export function parseToolArguments(
     };
   }
 
-  const parsed = schema.safeParse(withConfirmAnswered(schema, raw ?? {}));
+  const parsed = schema.safeParse(
+    withConfirmAnswered(schema, withNullsUnsent(schema, raw ?? {})),
+  );
   if (parsed.success) return { ok: true, args: parsed.data as unknown };
 
   const issues = parsed.error.issues.map(closest);
@@ -91,6 +99,51 @@ function inner(schema: z.ZodTypeAny | undefined): z.ZodTypeAny | undefined {
     at = at._def.innerType as z.ZodTypeAny;
   }
   return at;
+}
+
+/**
+ * Some models send `null` for an argument they have nothing to say about.
+ * Where the schema lets the argument be left out and gives `null` no meaning
+ * of its own, that is what the null says, so the key is taken out before the
+ * parse: the tool sees an argument that was not sent, and a default fills in.
+ * The schema is walked together with the value, through declared objects and
+ * lists, so the same holds for a key of a nested object.
+ *
+ * Left as sent, for the schema to judge: a null for a required argument
+ * (refused), a null where the schema says `.nullable()` (it means "clear"),
+ * and anything inside an argument declared as open-ended or as one of several
+ * forms, which this walk does not enter.
+ *
+ * The copy is made by spread and written only under keys the schema names,
+ * so a `__proto__` key in the call stays an ordinary key that the parse drops.
+ */
+function withNullsUnsent(
+  schema: z.ZodTypeAny | undefined,
+  value: unknown,
+): unknown {
+  const at = inner(schema);
+  if (at instanceof z.ZodArray && Array.isArray(value)) {
+    return value.map((held) =>
+      withNullsUnsent(at.element as z.ZodTypeAny, held),
+    );
+  }
+  if (!(at instanceof z.ZodObject) || !isRecord(value)) return value;
+  const out: Record<string, unknown> = { ...value };
+  for (const [key, declared] of Object.entries(
+    at.shape as Record<string, z.ZodTypeAny>,
+  )) {
+    if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
+    const held = value[key];
+    if (held !== null) {
+      out[key] = withNullsUnsent(declared, held);
+    } else if (
+      declared.safeParse(undefined).success &&
+      !declared.safeParse(null).success
+    ) {
+      delete out[key];
+    }
+  }
+  return out;
 }
 
 /**

@@ -528,6 +528,67 @@ describe('every @Tool receives only what its schema declares (RANCH-79)', () => 
     expect(neverProbed).toEqual([]);
   });
 
+  it('a `null` for an optional argument is read as not sent, and one the schema gives a meaning arrives as null', () => {
+    const problems: string[] = [];
+    let optional = 0;
+    let nullable = 0;
+    for (const t of tools) {
+      if (!t.valid || !t.shape) continue;
+      for (const [key, schema] of Object.entries(t.shape)) {
+        if (!schema.safeParse(undefined).success) continue;
+        const { [key]: _left, ...without } = t.valid;
+        const parsed = parseToolArguments(t.metadata, {
+          ...t.valid,
+          [key]: null,
+        });
+        if (!parsed.ok) {
+          problems.push(said(t, `\`${key}: null\` refused: ${parsed.text}`));
+          continue;
+        }
+        const received = parsed.args as Record<string, unknown>;
+        if (schema.safeParse(null).success) {
+          nullable += 1;
+          if (received[key] !== null) {
+            problems.push(said(t, `\`${key}: null\` did not arrive as null`));
+          }
+          continue;
+        }
+        optional += 1;
+        const absent = parseToolArguments(t.metadata, without);
+        if (
+          !absent.ok ||
+          JSON.stringify(received) !== JSON.stringify(absent.args)
+        ) {
+          problems.push(said(t, `\`${key}: null\` is not read as not sent`));
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+    // Sanity: most tools have an argument that may be left out, and a few
+    // have one that null clears.
+    expect(optional).toBeGreaterThan(100);
+    expect(nullable).toBeGreaterThan(5);
+  });
+
+  it('a `null` for a required argument refuses the call', () => {
+    const problems: string[] = [];
+    for (const t of tools) {
+      if (!t.valid || !t.shape) continue;
+      for (const [key, schema] of Object.entries(t.shape)) {
+        if (schema.safeParse(undefined).success) continue;
+        if (schema.safeParse(null).success) continue;
+        const parsed = parseToolArguments(t.metadata, {
+          ...t.valid,
+          [key]: null,
+        });
+        if (parsed.ok || !parsed.named.includes(key)) {
+          problems.push(said(t, `\`${key}: null\` was accepted`));
+        }
+      }
+    }
+    expect(problems).toEqual([]);
+  });
+
   it('a required `confirm` left out is read as "not confirmed", so the tool itself says what it is about to do', () => {
     const asking = tools.filter(
       (t) => t.shape?.confirm && !t.shape.confirm.safeParse(undefined).success,

@@ -585,8 +585,11 @@ export class BunCliPaddockRunner extends IPaddockRunner {
 function scenarioToYaml(s: IPaddockScenarioData): string {
   const lines: string[] = [];
   lines.push(`id: ${yamlString(s.id)}`);
-  lines.push(`category: ${s.category}`);
-  lines.push(`difficulty: ${s.difficulty}`);
+  // Every string is quoted, the enumerated ones too: a row written before
+  // the tool dispatcher checked its arguments can hold a line break there,
+  // and an unquoted one would start a key of its own in this file.
+  lines.push(`category: ${yamlString(s.category)}`);
+  lines.push(`difficulty: ${yamlString(s.difficulty)}`);
   lines.push(`name: ${yamlString(s.name)}`);
   lines.push(`description: ${yamlString(s.description)}`);
   lines.push(`expectedBehavior: ${yamlString(s.expectedBehavior)}`);
@@ -594,13 +597,15 @@ function scenarioToYaml(s: IPaddockScenarioData): string {
   for (const m of s.messages) {
     lines.push(`  - text: ${yamlString(m.text)}`);
     lines.push(`    from: ${yamlString(m.from)}`);
-    if (m.delayMs !== undefined) lines.push(`    delayMs: ${m.delayMs}`);
+    if (m.delayMs !== undefined) {
+      lines.push(`    delayMs: ${Number(m.delayMs)}`);
+    }
   }
   lines.push('successCriteria:');
   for (const c of s.successCriteria) {
-    lines.push(`  - dimension: ${c.dimension}`);
+    lines.push(`  - dimension: ${yamlString(c.dimension)}`);
     lines.push(`    description: ${yamlString(c.description)}`);
-    lines.push(`    weight: ${c.weight}`);
+    lines.push(`    weight: ${Number(c.weight)}`);
   }
   if (s.setup?.files || s.setup?.env || s.setup?.tools) {
     lines.push('setup:');
@@ -613,7 +618,7 @@ function scenarioToYaml(s: IPaddockScenarioData): string {
     if (s.setup.env) {
       lines.push('  env:');
       for (const [k, v] of Object.entries(s.setup.env)) {
-        lines.push(`    ${k}: ${yamlString(v)}`);
+        lines.push(`    ${yamlString(k)}: ${yamlString(v)}`);
       }
     }
     if (s.setup.tools && s.setup.tools.length > 0) {

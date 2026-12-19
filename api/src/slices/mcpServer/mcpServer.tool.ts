@@ -218,7 +218,9 @@ export class McpServerTool implements IConditionallyListedTool {
     parameters: z.object({
       id: z.string().describe('MCP server id (list_mcp_servers has them)'),
       name: z.string().optional(),
-      description: z.string().optional(),
+      // null clears the description; the dispatcher reads a null as "not
+      // sent" unless the schema says null means something.
+      description: z.string().nullable().optional(),
       url: z.string().optional(),
       transport: z.enum(TRANSPORTS).optional(),
       authType: z.enum(AUTH_TYPES).optional(),

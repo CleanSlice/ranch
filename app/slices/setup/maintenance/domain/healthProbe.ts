@@ -7,6 +7,11 @@
  * being updated": a request that got nothing back at all is the person's
  * network, or a host without the contract, and is not called maintenance.
  *
+ * The status is not always 503: Traefik's errors middleware keeps the status
+ * it caught, so a pod dying mid-request gives `502` with the same marker
+ * (seen on a production rollout). Any gateway status, 502 to 504, counts
+ * when it carries the marker; the API never sets the marker itself.
+ *
  * The probe is a plain GET with no credentials and no custom header, so the
  * browser sends it without a preflight, and the edge's
  * `Access-Control-Allow-Origin: *` is enough to read the answer.
@@ -43,6 +48,11 @@ export function parseRetryAfter(value: string | null): number {
   return Math.min(MAX_RETRY_MS, Math.max(MIN_RETRY_MS, seconds * 1000));
 }
 
+/** The statuses the edge's errors middleware catches (`502-504`). */
+function isGatewayStatus(status: number): boolean {
+  return status >= 502 && status <= 504;
+}
+
 async function readCode(res: Response): Promise<string | null> {
   try {
     const body = (await res.json()) as { code?: unknown } | null;
@@ -69,7 +79,7 @@ export async function probeHealth(
     const marked =
       res.headers.get(MAINTENANCE_HEADER) === '1' ||
       (await readCode(res)) === MAINTENANCE_CODE;
-    if (res.status === 503 && marked) {
+    if (isGatewayStatus(res.status) && marked) {
       return {
         verdict: 'maintenance',
         retryAfterMs: parseRetryAfter(res.headers.get('Retry-After')),

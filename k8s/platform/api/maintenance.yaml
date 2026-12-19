@@ -108,13 +108,18 @@ spec:
     query: /health
 ---
 # `/health` alone, exact, on the API host: the same backend as `ranch-api`,
-# with the middleware above. The longer path wins over the `/` of `ranch-api`.
+# with the middleware above. The priority is set by hand: left to Traefik's
+# default (the length of the rule), the `/` router of `ranch-api` took
+# `/health` for as long as the restarting pod was not ready, and answered a
+# bare `no available server` with no marker. Measured on a rollout of the
+# production API, reproduced on Traefik 3.6.13, fixed by this line.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: ranch-api-health
   namespace: platform
   annotations:
+    traefik.ingress.kubernetes.io/router.priority: "10000"
     traefik.ingress.kubernetes.io/router.middlewares: platform-ranch-api-maintenance@kubernetescrd
 spec:
   ingressClassName: traefik

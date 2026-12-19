@@ -1,5 +1,9 @@
+import 'reflect-metadata';
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
+import { MCP_TOOL_METADATA_KEY } from '#/mcp/decorators';
+import type { ToolMetadata } from '#/mcp/decorators';
+import { toolMetadataProblems } from '#/mcp/services/mcp-registry.service';
 import { TemplateAdminTool } from './templateAdmin.tool';
 import type { ITemplateData } from './domain';
 import type { ITemplateGateway } from './domain';
@@ -476,5 +480,21 @@ describe('restart_template_agents — agents the caller may not manage', () => {
     expect(text).toContain('"skipped": 1');
     expect(text).toContain('Nothing was restarted.');
     expect(text).not.toContain('agent-ranch');
+  });
+});
+
+describe('set_template_audience — metadata', () => {
+  const metadata = Reflect.getMetadata(
+    MCP_TOOL_METADATA_KEY,
+    TemplateAdminTool.prototype.setTemplateAudience,
+  ) as ToolMetadata;
+
+  // `agents: "deny"` takes Users' agents away, so the tool is destructive like
+  // its twin set_user_templates, and the boot check then insists on `confirm`.
+  it('is marked destructive and passes the boot check', () => {
+    expect(metadata.name).toBe('set_template_audience');
+    expect(metadata.destructive).toBe(true);
+    expect(metadata.description).toContain('confirm');
+    expect(toolMetadataProblems(metadata)).toEqual([]);
   });
 });

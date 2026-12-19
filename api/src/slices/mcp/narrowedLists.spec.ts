@@ -819,7 +819,17 @@ function toolFiles(dir: string): string[] {
 }
 
 /**
- * The tools of one file whose method asks `reachableIds`, itself or through
+ * How code asks `AgentAccessService` for a caller's reach: the reach itself,
+ * and the two that hand it back already cut to the agents that still exist
+ * (RANCH-79). A reading that knew the first alone lost sight of a file the
+ * day it moved to one of the others.
+ */
+const ASKS_THE_REACH = ['reachableIds(', 'reachOverRecords(', 'recordsReach('];
+const asksTheReach = (source: string) =>
+  ASKS_THE_REACH.some((call) => source.includes(call));
+
+/**
+ * The tools of one file whose method asks the reach, itself or through
  * a method of its class that does. The code is formatted by prettier, so a
  * member of a class starts at two spaces and ends at a line that is `  }`.
  */
@@ -848,7 +858,7 @@ function reachTools(source: string): string[] {
       const name = nameOf(member);
       if (!name || asks.has(name)) continue;
       const calls =
-        member.includes('reachableIds(') ||
+        asksTheReach(member) ||
         [...asks].some((helper) => member.includes(`this.${helper}(`));
       if (calls) {
         asks.add(name);
@@ -1894,7 +1904,7 @@ function writesOutsideTheManageRule(source: string): string[] {
     return found;
   };
   const managing = calling(['manageable(', 'canManage(']);
-  const reaching = calling(['reachableIds(', '.reaches(']);
+  const reaching = calling([...ASKS_THE_REACH, '.reaches(']);
   return members
     .filter((member) => member.includes('  @Tool({'))
     .filter((member) => /effect: 'write'/.test(member))
@@ -1989,13 +1999,13 @@ function reachServices(dir: string): string[] {
     }
     if (!entry.name.endsWith('.ts')) return [];
     if (/\.(spec|tool|controller)\.ts$/.test(entry.name)) return [];
-    return readFileSync(path, 'utf8').includes('reachableIds(')
-      ? [entry.name]
-      : [];
+    return asksTheReach(readFileSync(path, 'utf8')) ? [entry.name] : [];
   });
 }
 
 const REACH_SERVICES: Record<string, string> = {
+  'apiKey.service.ts':
+    'create_api_key: no list of records. The reach of the person the key is for decides whether a key is issued at all (RANCH-79): one that hides an agent gets a refusal in its own sentence, never a narrowed answer',
   'agentAccess.service.ts':
     'the rule itself; get_user_agent_access and set_user_agent_access read their views through it, and ask the reach for `scope` in their own file, so they are filed above',
   'consoleReach.service.ts':

@@ -125,6 +125,8 @@ A plan is not approved, and work is not done, until:
 2. Typecheck and tests pass for every project touched, and the PR names the
    commands that were run. "Should be fine" is not a result.
 3. The twin-console check from Principle II is stated in the PR, in words.
+   Both go in the short tail of a plain-language description, in the shape
+   `CLAUDE.md` gives under *Pull request descriptions*.
 4. Anything a reviewer would have to take on trust — a threshold, a timeout, a
    retry count, a magic number — carries the reason it has that value.
 
@@ -142,4 +144,4 @@ change what is required. When an amendment makes `CLAUDE.md` or a file under
 A principle that is waived in three consecutive plans is not being followed, and
 should be amended or removed rather than quietly ignored.
 
-**Version**: 1.1.1 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-11-30
+**Version**: 1.1.2 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-19

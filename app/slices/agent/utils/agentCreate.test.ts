@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { AGENT_NAME_MAX, createMissingKey, newAgentEntry } from './agentCreate';
+import { AGENT_NAME_MAX, createMissingKey, nameTakenAmong, newAgentEntry } from './agentCreate';
 
 const offer = (
   canCreate: boolean,
@@ -48,5 +48,19 @@ describe('createMissingKey', () => {
   test('a picked template and a name are enough; the name counts trimmed', () => {
     expect(createMissingKey('t1', 'Desk')).toBe(null);
     expect(createMissingKey('t1', `  ${'x'.repeat(AGENT_NAME_MAX)}  `)).toBe(null);
+  });
+});
+
+// RANCH-73: said while typing, so the hand-over never starts for it.
+describe('nameTakenAmong', () => {
+  test('one of the person’s names, trimmed and in any case', () => {
+    expect(nameTakenAmong('Weekly report', ['Weekly report'])).toBe(true);
+    expect(nameTakenAmong('  weekly REPORT ', ['Weekly report '])).toBe(true);
+  });
+
+  test('a new name, or none yet', () => {
+    expect(nameTakenAmong('Weekly reports', ['Weekly report'])).toBe(false);
+    expect(nameTakenAmong('   ', [''])).toBe(false);
+    expect(nameTakenAmong('Anything', [])).toBe(false);
   });
 });

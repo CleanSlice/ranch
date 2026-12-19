@@ -59,3 +59,15 @@ export function createMissingKey(
   if (trimmed.length > AGENT_NAME_MAX) return 'create.name_too_long';
   return null;
 }
+
+/**
+ * Whether the person already has an agent by this name (RANCH-73): the API
+ * refuses it with NAME_TAKEN, comparing trimmed and case-insensitive, and the
+ * page says so while the name is typed, before Put on the orbit sets the
+ * hand-over going only to bring it back. The API still decides.
+ */
+export function nameTakenAmong(name: string, ownNames: readonly string[]): boolean {
+  const wanted = name.trim().toLowerCase();
+  if (!wanted) return false;
+  return ownNames.some((n) => n.trim().toLowerCase() === wanted);
+}

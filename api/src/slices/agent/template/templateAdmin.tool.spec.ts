@@ -484,9 +484,13 @@ describe('restart_template_agents — agents the caller may not manage', () => {
 });
 
 describe('set_template_audience — metadata', () => {
+  const method = Object.getOwnPropertyDescriptor(
+    TemplateAdminTool.prototype,
+    'setTemplateAudience',
+  )?.value as object;
   const metadata = Reflect.getMetadata(
     MCP_TOOL_METADATA_KEY,
-    TemplateAdminTool.prototype.setTemplateAudience,
+    method,
   ) as ToolMetadata;
 
   // `agents: "deny"` takes Users' agents away, so the tool is destructive like

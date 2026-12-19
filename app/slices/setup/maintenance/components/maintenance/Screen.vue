@@ -307,11 +307,16 @@ onBeforeUnmount(() => {
   stroke-width: 0.25;
   stroke-dasharray: 1 1.4;
 }
+/* A ring is a square box as large as its orbit, and the outer ones lie over
+   the inner ones: the box lets clicks through, only its agents take them.
+   Otherwise the outer ring swallows every click on an inner agent. */
 .maint__ring {
   position: absolute;
+  pointer-events: none;
 }
 .maint__node {
   position: absolute;
+  pointer-events: auto;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: linear-gradient(135deg, #4a3356, #1a1421);

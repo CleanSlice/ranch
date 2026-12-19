@@ -18,7 +18,10 @@ import {
   LightragHttpClient,
   LightragRequestConfig,
 } from '../lightrag/data/lightragHttp.client';
-import { routeLightragConfig } from '../lightrag/data/lightragRouting';
+import {
+  poolsThatStillAnswer,
+  routeLightragConfig,
+} from '../lightrag/data/lightragRouting';
 import { SourceService } from '../../reins/source/domain/source.service';
 import { ISourceData } from '../../reins/source/domain/source.types';
 import { IInstanceGateway } from '../instance/domain/instance.gateway';
@@ -634,5 +637,132 @@ describe('resolveAdoptedReferences (CLEAN-138)', () => {
     );
     expect(same).toBe(resolved);
     expect(still.sourceId).toBeNull();
+  });
+});
+
+/**
+ * A deletion during the move off the shared pool (RANCH-79). It went to one
+ * pool, the one that takes writes. A source already copied into the base's
+ * own instance kept its copy in the shared pool, which is the pool the base
+ * still answers from until the move is done.
+ */
+describe('a deletion reaches every pool that still answers for the base', () => {
+  const shared: LightragRequestConfig = {
+    url: SHARED_ENDPOINT,
+    apiKey: 'k',
+    enabled: true,
+  };
+  const own = { url: K1_ENDPOINT, apiKey: 'k', enabled: true };
+  const midMove = {
+    migrationState: 'inProgress',
+    instanceState: 'ready',
+    instanceEndpoint: K1_ENDPOINT,
+  };
+
+  test('mid-move with its instance ready: the shared pool and its own, which takes the writes', () => {
+    expect(poolsThatStillAnswer(shared, midMove)).toEqual([
+      { pool: 'shared', takesWrites: false, config: shared },
+      { pool: 'own', takesWrites: true, config: own },
+    ]);
+  });
+
+  test('an instance that exists and is not ready is still asked, and cannot confirm', () => {
+    const pools = poolsThatStillAnswer(shared, {
+      ...midMove,
+      instanceState: 'failed',
+    });
+
+    expect(pools.map((p) => [p.pool, p.config.enabled, p.takesWrites])).toEqual(
+      [
+        ['shared', true, true],
+        ['own', false, false],
+      ],
+    );
+  });
+
+  test('a base that never had an instance: the shared pool alone', () => {
+    expect(
+      poolsThatStillAnswer(shared, {
+        migrationState: 'notStarted',
+        instanceState: 'absent',
+        instanceEndpoint: null,
+      }),
+    ).toEqual([{ pool: 'shared', takesWrites: true, config: shared }]);
+  });
+
+  test('a moved base: its own instance alone', () => {
+    expect(
+      poolsThatStillAnswer(shared, { ...midMove, migrationState: 'done' }),
+    ).toEqual([{ pool: 'own', takesWrites: true, config: own }]);
+  });
+
+  test('a base with no row has no pool, and nothing is routed for it', () => {
+    expect(poolsThatStillAnswer(shared, null)).toEqual([]);
+    // It used to fall through to the shared pool: an upload for a base
+    // deleted a moment ago landed there under no base at all.
+    for (const intent of ['read', 'write'] as const) {
+      expect(
+        routeLightragConfig(shared, null, { knowledgeId: 'gone', intent })
+          .enabled,
+      ).toBe(false);
+    }
+  });
+
+  test('one source indexed in both pools: each pool is asked to delete its own copy', async () => {
+    const held = new Map<string, Map<string, string[]>>([
+      [SHARED_ENDPOINT, new Map([['track-shared', ['doc-shared-copy']]])],
+      [K1_ENDPOINT, new Map([['track-own', ['doc-own-copy']]])],
+    ]);
+    const deleted: Array<[string, string[]]> = [];
+    const answer = (body: unknown) =>
+      new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    const fetchImpl = jest.fn((url: string, init?: RequestInit) => {
+      const { origin, pathname } = new URL(url);
+      const tracks = held.get(origin) ?? new Map<string, string[]>();
+      if (pathname.startsWith('/documents/track_status/')) {
+        const track = decodeURIComponent(pathname.split('/').pop() ?? '');
+        return Promise.resolve(
+          answer({
+            documents: (tracks.get(track) ?? []).map((id) => ({
+              id,
+              status: 'processed',
+            })),
+          }),
+        );
+      }
+      if (pathname === '/documents/delete_document') {
+        const ids = (JSON.parse(init?.body as string) as { doc_ids: string[] })
+          .doc_ids;
+        deleted.push([origin, ids]);
+        for (const [track, docs] of tracks) {
+          tracks.set(
+            track,
+            docs.filter((d) => !ids.includes(d)),
+          );
+        }
+        return Promise.resolve(answer({ status: 'deletion_started' }));
+      }
+      return Promise.resolve(new Response('not found', { status: 404 }));
+    });
+    const client = new LightragHttpClient({
+      resolveConfig: () => Promise.resolve(shared),
+      resolvePools: () =>
+        Promise.resolve(poolsThatStillAnswer(shared, midMove)),
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const result = await client.deleteDocuments('k1', [
+      'track-own',
+      'track-shared',
+    ]);
+
+    expect(result.confirmed).toBe(true);
+    expect(deleted.sort(([a], [b]) => a.localeCompare(b))).toEqual([
+      [K1_ENDPOINT, ['doc-own-copy']],
+      [SHARED_ENDPOINT, ['doc-shared-copy']],
+    ]);
   });
 });

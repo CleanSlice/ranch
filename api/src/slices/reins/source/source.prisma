@@ -13,6 +13,11 @@ model Source {
   content       String?
   sizeBytes     Int?
   lightragDocId String?
+  // The handle this source held in the shared pool when its base began to
+  // move to its own index (RANCH-79). The re-ingest overwrites lightragDocId
+  // with the own index's handle; this one is what lets a deletion still name
+  // the shared copy. Null outside a move.
+  sharedPoolHandle String?
   // Honest per-source ingestion state (queued | processing | indexed |
   // failed). lightragDocId only means "handed over"; this means what it says.
   indexState    String    @default("queued")

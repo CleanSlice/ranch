@@ -185,6 +185,24 @@ const NOTHING_IN_THE_INDEX: IIndexDeleteResult = {
   pools: [],
 };
 
+/** Every handle a row holds: its current one and the shared pool's. */
+function handlesOf(
+  rows: Array<{
+    lightragDocId: string | null;
+    sharedPoolHandle: string | null;
+  }>,
+): string[] {
+  const handles = rows
+    .flatMap((r) => [r.lightragDocId, r.sharedPoolHandle])
+    .filter((v): v is string => v !== null && v.length > 0);
+  return [...new Set(handles)];
+}
+
+/** The shared pool was asked and holds nothing of what was named any more. */
+function sharedPoolConfirmed(result: IIndexDeleteResult): boolean {
+  return result.pools.some((p) => p.pool === 'shared' && p.confirmed);
+}
+
 function normalizeName(name: string): string {
   return name.trim().toLowerCase();
 }
@@ -1722,13 +1740,49 @@ export class SourceGateway extends ISourceGateway {
     }
     const record = await this.prisma.source.findUnique({
       where: { id: source.id },
-      select: { lightragDocId: true },
+      select: { lightragDocId: true, sharedPoolHandle: true },
     });
+    // Both handles, to every pool that still answers for the base: during
+    // the move off the shared pool the row's own handle names the copy in
+    // the base's instance, and the copy the base still answers from is the
+    // other one.
+    const handles = record === null ? [] : handlesOf([record]);
     // Never handed over: there is nothing to ask the index about.
-    if (!record?.lightragDocId) return NOTHING_IN_THE_INDEX;
-    return this.lightrag.deleteDocuments(source.knowledgeId, [
-      record.lightragDocId,
-    ]);
+    if (handles.length === 0) return NOTHING_IN_THE_INDEX;
+    const result = await this.lightrag.deleteDocuments(
+      source.knowledgeId,
+      handles,
+    );
+    if (
+      !result.confirmed &&
+      record?.sharedPoolHandle &&
+      sharedPoolConfirmed(result)
+    ) {
+      // The row stays, the shared copy is gone: nothing to name there now.
+      try {
+        await this.prisma.source.update({
+          where: { id: source.id },
+          data: { sharedPoolHandle: null },
+        });
+      } catch (err) {
+        if (!isRowGone(err)) throw err;
+      }
+    }
+    return result;
+  }
+
+  async keepSharedPoolHandle(sourceId: string): Promise<void> {
+    const record = await this.prisma.source.findUnique({
+      where: { id: sourceId },
+      select: { lightragDocId: true, sharedPoolHandle: true },
+    });
+    // Kept once. A move that restarts after some sources were re-ingested
+    // must not take the own instance's handle for the shared pool's.
+    if (!record?.lightragDocId || record.sharedPoolHandle) return;
+    await this.prisma.source.update({
+      where: { id: sourceId },
+      data: { sharedPoolHandle: record.lightragDocId },
+    });
   }
 
   async resetIndexClaim(source: ISourceData): Promise<void> {
@@ -1750,9 +1804,15 @@ export class SourceGateway extends ISourceGateway {
       indexRequeuedOverAt: null,
     });
     if (docId !== null) {
-      const removed = await this.lightrag.deleteDocuments(source.knowledgeId, [
-        docId,
-      ]);
+      // Where the writes go, and nowhere else: the claim is being replaced,
+      // not removed. During a move the copy in the shared pool is what the
+      // base still answers from, and the row keeps that handle
+      // (sharedPoolHandle is not touched here) for the deletion that comes.
+      const removed = await this.lightrag.deleteDocuments(
+        source.knowledgeId,
+        [docId],
+        { only: 'writes' },
+      );
       if (!removed.confirmed) {
         // The row is already back in the queue, which is what this is for.
         // What the index kept is said here, since no row points at it now.
@@ -1768,14 +1828,25 @@ export class SourceGateway extends ISourceGateway {
       return unconfirmedBecause(STILL_BEING_SENT);
     }
     const records = await this.prisma.source.findMany({
-      where: { knowledgeId, lightragDocId: { not: null } },
-      select: { lightragDocId: true },
+      where: {
+        knowledgeId,
+        OR: [
+          { lightragDocId: { not: null } },
+          { sharedPoolHandle: { not: null } },
+        ],
+      },
+      select: { lightragDocId: true, sharedPoolHandle: true },
     });
-    const handles = records
-      .map((r) => r.lightragDocId)
-      .filter((v): v is string => v !== null);
+    const handles = handlesOf(records);
     if (handles.length === 0) return NOTHING_IN_THE_INDEX;
-    return this.lightrag.deleteDocuments(knowledgeId, handles);
+    const result = await this.lightrag.deleteDocuments(knowledgeId, handles);
+    if (!result.confirmed && sharedPoolConfirmed(result)) {
+      await this.prisma.source.updateMany({
+        where: { knowledgeId, sharedPoolHandle: { not: null } },
+        data: { sharedPoolHandle: null },
+      });
+    }
+    return result;
   }
 
   private async ingestByType(source: ISourceData): Promise<string> {

@@ -237,6 +237,15 @@ export interface IIndexPoolDeleteResult {
  * off are all "not confirmed", each with its reason. Deleting is never an
  * exception to catch and log: the caller gets this and decides what stays.
  */
+/**
+ * Narrows a deletion to the pool the base's writes go to. For a claim that
+ * is being replaced, not removed: the copy the base still answers from
+ * during a move stays where it is.
+ */
+export interface IIndexDeleteScope {
+  only: 'writes';
+}
+
 export interface IIndexDeleteResult {
   confirmed: boolean;
   /** The reasons of the pools that did not confirm; null when confirmed. */

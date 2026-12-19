@@ -14,6 +14,7 @@ import {
   IDocumentRecord,
   IPipelineStatus,
   IIndexDeleteResult,
+  IIndexDeleteScope,
 } from './lightrag.types';
 
 export abstract class ILightragClient {
@@ -43,6 +44,7 @@ export abstract class ILightragClient {
   abstract deleteDocuments(
     knowledgeId: string,
     handles: string[],
+    scope?: IIndexDeleteScope,
   ): Promise<IIndexDeleteResult>;
   abstract getTrackStatus(
     knowledgeId: string,

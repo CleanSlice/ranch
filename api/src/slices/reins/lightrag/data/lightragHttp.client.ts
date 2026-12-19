@@ -29,6 +29,7 @@ import {
   IDocumentRecord,
   IPipelineStatus,
   IIndexDeleteResult,
+  IIndexDeleteScope,
   IIndexPoolDeleteResult,
   IndexPoolTypes,
   LightragClientError,
@@ -137,11 +138,23 @@ export type LightragConfigResolver = (
 /** One pool a base's documents can be in, and how to reach it. */
 export interface ILightragPool {
   pool: IndexPoolTypes;
+  /** Whether a new upload for the base goes to this pool. */
+  takesWrites: boolean;
   config: LightragRequestConfig;
 }
 
+/** Every pool that can still hold documents of a base (lightragRouting.ts). */
+export type LightragPoolsResolver = (
+  knowledgeId: string,
+) => Promise<ILightragPool[]>;
+
 export interface LightragHttpClientOptions {
   resolveConfig: LightragConfigResolver;
+  /**
+   * Where a deletion has to go. Without it there is one pool, the one that
+   * takes the base's writes.
+   */
+  resolvePools?: LightragPoolsResolver;
   fetchImpl?: FetchImpl;
 }
 
@@ -154,6 +167,7 @@ interface ResolvedRequestConfig {
 export class LightragHttpClient extends ILightragClient {
   private readonly logger = new Logger(LightragHttpClient.name);
   private readonly resolveConfig: LightragConfigResolver;
+  private readonly resolvePools: LightragPoolsResolver | null;
   private readonly fetchImpl: FetchImpl;
   /** `${baseUrl} ${via}` pairs already announced in the log, once each. */
   private readonly contextPathsSeen = new Set<string>();
@@ -161,6 +175,7 @@ export class LightragHttpClient extends ILightragClient {
   constructor(options: LightragHttpClientOptions) {
     super();
     this.resolveConfig = options.resolveConfig;
+    this.resolvePools = options.resolvePools ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
@@ -454,13 +469,14 @@ export class LightragHttpClient extends ILightragClient {
   async deleteDocuments(
     knowledgeId: string,
     handles: string[],
+    scope?: IIndexDeleteScope,
   ): Promise<IIndexDeleteResult> {
     const wanted = [...new Set(handles.filter((h) => h.length > 0))];
     if (wanted.length === 0) {
       return { confirmed: true, reason: null, pools: [] };
     }
     const deadline = Date.now() + DELETE_BUDGET_MS;
-    const pools = await this.poolsOf(knowledgeId);
+    const pools = await this.poolsOf(knowledgeId, scope);
     if (pools.length === 0) {
       return {
         confirmed: false,
@@ -482,14 +498,34 @@ export class LightragHttpClient extends ILightragClient {
     };
   }
 
-  /** The pools a base's documents can be in. */
-  private async poolsOf(knowledgeId: string): Promise<ILightragPool[]> {
-    return [
-      {
-        pool: 'shared',
-        config: await this.resolveConfig({ knowledgeId, intent: 'write' }),
-      },
-    ];
+  /**
+   * The pools a base's documents can be in. During the move off the shared
+   * pool that is two: the shared one, which the base still answers from, and
+   * its own, which the re-ingest fills. A deletion that went only where the
+   * writes go left the copy people were still being answered from (RANCH-79).
+   * Every handle is asked of every pool: a pool that does not know a handle
+   * holds nothing under it, which is a confirmation.
+   */
+  private async poolsOf(
+    knowledgeId: string,
+    scope?: IIndexDeleteScope,
+  ): Promise<ILightragPool[]> {
+    const pools =
+      this.resolvePools !== null
+        ? await this.resolvePools(knowledgeId)
+        : [
+            {
+              pool: 'shared' as const,
+              takesWrites: true,
+              config: await this.resolveConfig({
+                knowledgeId,
+                intent: 'write',
+              }),
+            },
+          ];
+    return scope?.only === 'writes'
+      ? pools.filter((p) => p.takesWrites)
+      : pools;
   }
 
   /**

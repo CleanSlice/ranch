@@ -136,6 +136,13 @@ export abstract class ISourceGateway {
    * row that was indexed from the file).
    */
   abstract resetIndexClaim(source: ISourceData): Promise<void>;
+  /**
+   * Put aside the handle the source holds now, as its handle in the shared
+   * pool, unless one is kept already. Called when its base begins to move to
+   * its own index, before the re-ingest overwrites the handle: it is what
+   * lets a deletion during the move name the shared copy (RANCH-79).
+   */
+  abstract keepSharedPoolHandle(sourceId: string): Promise<void>;
   /** `removeFromIndex` for every source of a base, as one answer. */
   abstract removeAllByKnowledge(
     knowledgeId: string,

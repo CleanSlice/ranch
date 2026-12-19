@@ -565,6 +565,17 @@ export class SourceService {
     return this.gateway.waitForSourceIndexed(source.id);
   }
 
+  /**
+   * `requeueSource` for a base that begins to move off the shared pool.
+   * The handle of the copy in the shared pool is put aside first: the
+   * re-ingest overwrites the row's handle, and a deletion during the move
+   * has to reach both copies (RANCH-79).
+   */
+  async requeueForMove(sourceId: string): Promise<void> {
+    await this.gateway.keepSharedPoolHandle(sourceId);
+    await this.requeueSource(sourceId);
+  }
+
   requeueSource(sourceId: string): Promise<void> {
     return this.gateway.updateIndexState(sourceId, {
       indexState: 'queued',

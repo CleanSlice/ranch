@@ -726,3 +726,125 @@ describe('LightragHttpClient.deleteDocuments: confirmed, or not and why', () => 
     });
   });
 });
+
+describe('LightragHttpClient.deleteDocuments: more than one pool', () => {
+  const SHARED = 'http://lightrag-shared:9621';
+  const OWN = 'http://lightrag-own:9621';
+  const cfg = (url: string, enabled = true) => ({ url, apiKey: 'k', enabled });
+  const json = (body: unknown) =>
+    new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+
+  /** Two pools on two hosts; `down` names the hosts that answer 502. */
+  function twoPools(down: string[] = []) {
+    const held = new Map<string, Map<string, string[]>>([
+      [SHARED, new Map([['track-shared', ['doc-s']]])],
+      [OWN, new Map([['track-own', ['doc-o']]])],
+    ]);
+    const deleted: Array<[string, string[]]> = [];
+    const fetchImpl: FetchMock = jest.fn((url: string, init?: RequestInit) => {
+      const { origin, pathname } = new URL(url);
+      if (down.includes(origin)) {
+        return Promise.resolve(new Response('bad gateway', { status: 502 }));
+      }
+      const tracks = held.get(origin) ?? new Map<string, string[]>();
+      if (pathname.startsWith('/documents/track_status/')) {
+        const track = decodeURIComponent(pathname.split('/').pop() ?? '');
+        return Promise.resolve(
+          json({
+            documents: (tracks.get(track) ?? []).map((id) => ({
+              id,
+              status: 'processed',
+            })),
+          }),
+        );
+      }
+      const ids = (JSON.parse(init?.body as string) as { doc_ids: string[] })
+        .doc_ids;
+      deleted.push([origin, ids]);
+      for (const [track, docs] of tracks) {
+        tracks.set(
+          track,
+          docs.filter((d) => !ids.includes(d)),
+        );
+      }
+      return Promise.resolve(json({ status: 'deletion_started' }));
+    });
+    const client = new LightragHttpClient({
+      resolveConfig: () => Promise.resolve(cfg(OWN)),
+      resolvePools: () =>
+        Promise.resolve([
+          { pool: 'shared', takesWrites: false, config: cfg(SHARED) },
+          { pool: 'own', takesWrites: true, config: cfg(OWN) },
+        ]),
+      fetchImpl: fetchImpl as unknown as FetchImpl,
+    });
+    return { client, deleted, held };
+  }
+
+  it('asks every pool about every handle and is confirmed when all confirmed', async () => {
+    const { client, deleted } = twoPools();
+
+    const result = await client.deleteDocuments('k1', [
+      'track-own',
+      'track-shared',
+    ]);
+
+    expect(result.confirmed).toBe(true);
+    expect(result.pools.map((p) => [p.pool, p.confirmed])).toEqual([
+      ['shared', true],
+      ['own', true],
+    ]);
+    expect(deleted.sort(([a], [b]) => a.localeCompare(b))).toEqual([
+      [OWN, ['doc-o']],
+      [SHARED, ['doc-s']],
+    ]);
+  });
+
+  it('a pool that is down does not keep the other from deleting, and is named', async () => {
+    const { client, deleted } = twoPools([OWN]);
+
+    const result = await client.deleteDocuments('k1', [
+      'track-own',
+      'track-shared',
+    ]);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain("the base's own index");
+    expect(result.reason).not.toContain('the shared index');
+    expect(result.pools.map((p) => [p.pool, p.confirmed])).toEqual([
+      ['shared', true],
+      ['own', false],
+    ]);
+    expect(deleted).toEqual([[SHARED, ['doc-s']]]);
+  });
+
+  it('asked for the pool that takes writes, leaves the other alone', async () => {
+    const { client, deleted, held } = twoPools();
+
+    const result = await client.deleteDocuments(
+      'k1',
+      ['track-own', 'track-shared'],
+      { only: 'writes' },
+    );
+
+    expect(result.confirmed).toBe(true);
+    expect(deleted).toEqual([[OWN, ['doc-o']]]);
+    expect(held.get(SHARED)?.get('track-shared')).toEqual(['doc-s']);
+  });
+
+  it('is not confirmed for a base that no pool answers for', async () => {
+    const client = new LightragHttpClient({
+      resolveConfig: () => Promise.resolve(cfg(SHARED)),
+      resolvePools: () => Promise.resolve([]),
+      fetchImpl: jest.fn() as unknown as FetchImpl,
+    });
+
+    const result = await client.deleteDocuments('gone', ['track-1']);
+
+    expect(result.confirmed).toBe(false);
+    expect(result.reason).toContain('no index answers');
+  });
+});

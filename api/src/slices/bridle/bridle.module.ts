@@ -22,6 +22,7 @@ import { ShareLinkModule } from '#/agent/shareLink/shareLink.module';
 import { AgentLimitModule } from '#/agent/limit/agentLimit.module';
 import { KnowledgeModule } from '#/reins/knowledge/knowledge.module';
 import { SourceModule } from '#/reins/source/source.module';
+import { ranchJwtOptions } from '#/user/auth/ranchJwtOptions';
 import { SourceAccessService } from './domain/sourceAccess.service';
 import { ConsoleReachService } from './domain/consoleReach.service';
 import { ActivityService } from './activity/activity.service';
@@ -84,10 +85,8 @@ import { ActivityController } from './activity/activity.controller';
     forwardRef(() => SourceModule),
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get('JWT_SECRET', 'dev-secret-change-me'),
-        signOptions: { expiresIn: '24h' },
-      }),
+      useFactory: (config: ConfigService) =>
+        ranchJwtOptions(config, { expiresIn: '24h' }),
       inject: [ConfigService],
     }),
   ],

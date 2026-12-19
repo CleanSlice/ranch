@@ -3,6 +3,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { PrismaModule } from '#/setup/prisma';
 import { AuthModule } from '#/user/auth/auth.module';
+import { ranchJwtOptions } from '#/user/auth/ranchJwtOptions';
 import { UserSecretModule } from '#/user/secret/secret.module';
 import { UserBrowserStateModule } from '#/user/browserState/browserState.module';
 import { BridleApiKeyGuard } from '#/bridle/guards/bridleApiKey.guard';
@@ -23,9 +24,7 @@ import { IntegrationMapper } from './data/integration.mapper';
     UserBrowserStateModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get('JWT_SECRET', 'dev-secret-change-me'),
-      }),
+      useFactory: (config: ConfigService) => ranchJwtOptions(config),
       inject: [ConfigService],
     }),
   ],

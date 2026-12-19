@@ -12,6 +12,7 @@ import { JwtAuthGuard } from './guards/jwtAuth.guard';
 import { RolesGuard } from './guards/roles.guard';
 import { ApiKeyGuard } from './guards/apiKey.guard';
 import { ScopesGuard } from './guards/scopes.guard';
+import { ranchJwtOptions } from './ranchJwtOptions';
 
 @Global()
 @Module({
@@ -22,13 +23,11 @@ import { ScopesGuard } from './guards/scopes.guard';
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET') ?? 'dev-secret-change-me',
-        signOptions: {
+      useFactory: (config: ConfigService) =>
+        ranchJwtOptions(config, {
           expiresIn: (config.get<string>('JWT_EXPIRES_IN') ??
             '15m') as `${number}${'s' | 'm' | 'h' | 'd'}`,
-        },
-      }),
+        }),
     }),
   ],
   controllers: [AuthController],

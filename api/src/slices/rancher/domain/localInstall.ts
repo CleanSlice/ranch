@@ -1,3 +1,5 @@
+import { isReleasedBuild } from '#/setup/releasedBuild';
+
 /**
  * Whether this API is a local install: started from a checkout on somebody's
  * machine, beside the services `api/docker-compose.yml` brings up (RANCH-31).
@@ -8,12 +10,12 @@
  *
  * The rule is the absence of a baked version. A built image always carries
  * `RANCH_VERSION`; `bun run start:dev`, which is what `ranch dev` runs, has
- * none. `NODE_ENV` cannot say it: production runs with `NODE_ENV=dev`. The
- * error-tracking config tells a built image from a local run by the same
- * variable (`setup/sentry/sentry.config.ts`).
+ * none. `NODE_ENV` cannot say it: production runs with `NODE_ENV=dev`. It is
+ * the inverse of `isReleasedBuild` (`setup/releasedBuild.ts`), which holds the
+ * rule.
  */
 export function isLocalInstall(env: {
   RANCH_VERSION?: string | undefined;
 }): boolean {
-  return !env.RANCH_VERSION?.trim();
+  return !isReleasedBuild(env);
 }

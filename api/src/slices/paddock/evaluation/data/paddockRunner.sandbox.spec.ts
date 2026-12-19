@@ -355,7 +355,7 @@ describe('BunCliPaddockRunner — what an evaluation runs with (CLEAN-281)', () 
       ]),
     );
     const yaml = Object.values(spawned[0].yaml).join('\n');
-    expect(yaml).toContain('FEATURE_FLAG: "on"');
+    expect(yaml).toContain('"FEATURE_FLAG": "on"');
     expect(yaml).toContain('"notes.md": "kept"');
     for (const gone of [
       'TELEGRAM_BOT_ADMIN_IDS',

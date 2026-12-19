@@ -570,6 +570,25 @@ describe('every @Tool receives only what its schema declares (RANCH-79)', () => 
     expect(nullable).toBeGreaterThan(5);
   });
 
+  it('the updates whose stored value a null clears still receive that null', () => {
+    // Their gateways clear on null. Read as not sent, the call would answer
+    // success and change nothing.
+    const cleared: Array<[string, string]> = [
+      ['update_paddock_scenario', 'setup'],
+      ['update_mcp_server', 'description'],
+    ];
+    for (const [name, key] of cleared) {
+      const tool = tools.find((t) => t.name === name);
+      const parsed = parseToolArguments(tool!.metadata, {
+        ...tool!.valid,
+        [key]: null,
+      });
+      expect(parsed.ok && (parsed.args as Record<string, unknown>)[key]).toBe(
+        null,
+      );
+    }
+  });
+
   it('a `null` for a required argument refuses the call', () => {
     const problems: string[] = [];
     for (const t of tools) {

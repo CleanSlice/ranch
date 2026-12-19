@@ -22,6 +22,7 @@ import * as bcrypt from 'bcrypt';
  * One thing follows for operators: an image older than this change cannot
  * check an argon2id hash, so after a rollback past it the accounts that have
  * signed in meanwhile cannot sign in until the newer image is back.
+ * `docs/operations/password-storage.md` says it to them.
  */
 
 /**
@@ -39,6 +40,14 @@ export const PASSWORD_HASH_PARAMS = {
   timeCost: 2,
   parallelism: 1,
 } as const;
+
+/**
+ * The longest password any input accepts, in characters. The whole password
+ * is hashed, which bcrypt never did (it read 72 bytes and dropped the rest),
+ * so without a ceiling one request could make the server hash megabytes.
+ * Far above anything a person or a password manager makes.
+ */
+export const PASSWORD_MAX_LENGTH = 1024;
 
 /**
  * `Algorithm.Argon2id` and `Version.V0x13` of the library, by value: it

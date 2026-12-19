@@ -100,9 +100,9 @@ export const SIGNING_SECRET_ADVISED_LENGTH = 32;
 
 const HOW_TO_MAKE_ONE =
   'Generate a private one (openssl rand -hex 32), set it as JWT_SECRET for ' +
-  'the API and for the browser pool, and start again. Every token signed ' +
-  'before the change stops working: people sign in again, and agents are ' +
-  'restarted after the API.';
+  'the API and for the browser pool, and start again. Tokens signed before ' +
+  'the change stop working, so restart the agents after the API ' +
+  '(docs/operations/secret-rotation.md, "The signing secret").';
 
 /** Thrown for a released build that has no private signing secret. */
 export class SigningSecretRefusal extends Error {

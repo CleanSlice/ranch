@@ -447,7 +447,7 @@ describe('AuthService — mintEmbedToken gives no token a longer life than 7 day
 
   it('says the life the token got in expiresAt', async () => {
     const { service } = makeDeps({ users: [] });
-    const real = new JwtService({ secret: 'a-test-secret-of-some-length' });
+    const real = new JwtService({ secret: 'test' });
     (service as unknown as { jwt: JwtService }).jwt = real;
     const before = Date.now();
 

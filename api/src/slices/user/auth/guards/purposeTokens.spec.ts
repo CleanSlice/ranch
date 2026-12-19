@@ -9,6 +9,7 @@ import {
   isPurposeToken,
   type IAuthTokenPayload,
 } from '../domain/auth.types';
+import { noSessionsEnded } from '#/user/session/domain/__fixtures__/sessions';
 
 /**
  * RANCH-8, audit §3 (FR-007, FR-008). Every token issued for one narrow job
@@ -27,7 +28,7 @@ function guard(payload: Record<string, unknown>) {
     }),
   } as unknown as JwtService;
   const reflector = { getAllAndOverride: () => false } as unknown as Reflector;
-  return new JwtAuthGuard(jwt, reflector);
+  return new JwtAuthGuard(jwt, reflector, noSessionsEnded());
 }
 
 function context() {

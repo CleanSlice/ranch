@@ -84,6 +84,8 @@ describe('effective caller: a person’s console token', () => {
       kind: 'person',
       userId: 'user-o',
       role: UserRoleTypes.Owner,
+      // The session of their own token (RANCH-79). It grants nothing.
+      sid: 'sid-user-o',
     });
     expect(callerIsOperator(req)).toBe(true);
     expect(callerIsOwner(req)).toBe(true);

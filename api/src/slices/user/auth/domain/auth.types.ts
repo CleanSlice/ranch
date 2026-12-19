@@ -9,8 +9,10 @@ export interface IAuthTokenPayload {
   roles: UserRoleTypes[];
   /**
    * Session id for console tokens (login / register / setup-init / refresh).
-   * Absent on agent service, embed and extension tokens. Informational: no
-   * guard requires it — revocation lands at the next refresh (research R3).
+   * Absent on agent service, embed and extension tokens. No guard requires
+   * it, and none looks the session up; what a guard does ask is whether the
+   * session was ended, a question answered from memory
+   * (`SessionService.isEnded`, RANCH-79).
    */
   sid?: string;
   /**
@@ -154,6 +156,14 @@ export type ICallerParty =
       kind: 'person';
       userId: string;
       role: UserRoleTypes;
+      /**
+       * The console session the person is in (RANCH-79): the `sid` of
+       * their own console token, or of the acting token an agent presented
+       * for them. It grants nothing. It is what lets a person who changes
+       * their own password keep the session they asked from while every
+       * other one ends. Absent when the party was not built from a token.
+       */
+      sid?: string;
       grantedThroughAssistant?: true;
       /**
        * With `grantedThroughAssistant` only: who ticked the ability in the
@@ -237,6 +247,24 @@ export function unauthorized(code: AuthErrorCode): UnauthorizedException {
   return new UnauthorizedException({
     code,
     message: AUTH_ERROR_MESSAGES[code],
+  });
+}
+
+/**
+ * The 401 for an access token whose session was ended: by a sign-out, or by
+ * a change to its account (RANCH-79, FR-036).
+ *
+ * The code is `TOKEN_INVALID` on purpose and not a new one. Both consoles
+ * already know what to do with it: renew once, and when the renewal is
+ * refused, which it is for an ended session, show that the session is over.
+ * A code they did not know would leave the page failing request after
+ * request. The sentence is for whoever reads the answer itself: it says
+ * what happened and what to do, and nothing about why the session ended.
+ */
+export function sessionEnded(): UnauthorizedException {
+  return new UnauthorizedException({
+    code: AuthErrorCodes.TokenInvalid,
+    message: 'This session has ended. Sign in again.',
   });
 }
 

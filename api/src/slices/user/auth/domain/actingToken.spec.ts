@@ -11,6 +11,7 @@ import {
   agentBearer,
   makeActingParty,
 } from './__fixtures__/actingParty';
+import { noSessionsEnded } from '#/user/session/domain/__fixtures__/sessions';
 
 /**
  * The acting token (CLEAN-232): proof that a tool call is made for one
@@ -59,6 +60,9 @@ describe('ActingPartyService.resolve: a valid token', () => {
       kind: 'person',
       userId: 'user-admin',
       role: UserRoleTypes.Admin,
+      // The session the message came from (RANCH-79): what a change of the
+      // person's own password keeps.
+      sid,
     });
   });
 
@@ -73,6 +77,7 @@ describe('ActingPartyService.resolve: a valid token', () => {
       kind: 'person',
       userId: 'user-admin',
       role: UserRoleTypes.User,
+      sid,
     });
   });
 
@@ -86,7 +91,12 @@ describe('ActingPartyService.resolve: a valid token', () => {
         kind: 'person',
         token,
       }),
-    ).toEqual({ kind: 'person', userId: 'user-1', role: UserRoleTypes.User });
+    ).toEqual({
+      kind: 'person',
+      userId: 'user-1',
+      role: UserRoleTypes.User,
+      sid,
+    });
   });
 });
 
@@ -142,6 +152,7 @@ describe('ActingPartyService.resolve: a token that does not check out is a guest
         kind: 'person',
         userId: 'user-owner',
         role: UserRoleTypes.Owner,
+        sid,
       });
 
       jest.setSystemTime(new Date(Date.now() + 2 * MINUTE_MS));
@@ -386,13 +397,23 @@ describe('ActingPartyService.resolve: a person’s own console token', () => {
         consoleBearer('user-1', [UserRoleTypes.User]),
         undefined,
       ),
-    ).toEqual({ kind: 'person', userId: 'user-1', role: UserRoleTypes.User });
+    ).toEqual({
+      kind: 'person',
+      userId: 'user-1',
+      role: UserRoleTypes.User,
+      sid: 'sid-user-1',
+    });
     expect(
       await service.resolve(
         consoleBearer('user-a', [UserRoleTypes.Admin]),
         null,
       ),
-    ).toEqual({ kind: 'person', userId: 'user-a', role: UserRoleTypes.Admin });
+    ).toEqual({
+      kind: 'person',
+      userId: 'user-a',
+      role: UserRoleTypes.Admin,
+      sid: 'sid-user-a',
+    });
   });
 
   it('ignores the actor: a User cannot state trusted, nor another person', async () => {
@@ -408,6 +429,7 @@ describe('ActingPartyService.resolve: a person’s own console token', () => {
       kind: 'person',
       userId: 'user-1',
       role: UserRoleTypes.User,
+      sid: 'sid-user-1',
     };
 
     expect(await service.resolve(user, { kind: 'trusted' })).toEqual(asUser);
@@ -437,7 +459,7 @@ describe('an acting token as a bearer', () => {
     const reflector = {
       getAllAndOverride: () => false,
     } as unknown as Reflector;
-    return new JwtAuthGuard(jwt, reflector);
+    return new JwtAuthGuard(jwt, reflector, noSessionsEnded());
   }
 
   function contextFor(token: string) {

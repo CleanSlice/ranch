@@ -10,7 +10,7 @@ import {
 import { randomUUID } from 'crypto';
 import { createTwoFilesPatch, structuredPatch } from 'diff';
 import { IAgentGateway } from '#/agent/agent/domain';
-import { IBridleGateway, PROPOSALS_CAPABILITY } from '#/bridle/domain';
+import { IBridleGateway } from '#/bridle/domain';
 import type {
   IBridleProposalEvent,
   IBridleProposalUpdateEvent,
@@ -528,8 +528,16 @@ export class FileProposalService {
     this.hub.sendToClient(row.clientId, row.chatAgentId, event);
   }
 
+  /**
+   * Tell the conversation the proposal was made in what became of it, and
+   * nobody else (RANCH-79). This used to go to every browser conversation of
+   * the agent, a share visitor's included. A proposal made outside a
+   * conversation has no client: its row carries the default channel name,
+   * nobody is watching a card, and the state is read on the next fetch.
+   */
   private async publishUpdate(row: IFileChangeProposal): Promise<void> {
     if (row.status === 'pending') return;
+    if (!row.clientId) return;
     const event: IBridleProposalUpdateEvent = {
       type: 'proposal_update',
       ts: Date.now(),
@@ -546,7 +554,7 @@ export class FileProposalService {
           : undefined,
       reason: row.reason,
     };
-    this.hub.sendToAgentClients(row.chatAgentId, event, PROPOSALS_CAPABILITY);
+    this.hub.sendToClient(row.channel, row.chatAgentId, event);
   }
 }
 

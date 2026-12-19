@@ -84,11 +84,19 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
   } as unknown as PrismaService;
 
   const signed: Array<Record<string, unknown>> = [];
+  /** The options each token was signed with, in the order of `signed`. */
+  const signedWith: Array<{ expiresIn?: string } | undefined> = [];
   const jwt = {
-    signAsync: jest.fn(async (payload: Record<string, unknown>) => {
-      signed.push(payload);
-      return `jwt-${signed.length}`;
-    }),
+    signAsync: jest.fn(
+      async (
+        payload: Record<string, unknown>,
+        options?: { expiresIn?: string },
+      ) => {
+        signed.push(payload);
+        signedWith.push(options);
+        return `jwt-${signed.length}`;
+      },
+    ),
     decode: jest.fn(() => ({ exp: 0 })),
   } as unknown as JwtService;
 
@@ -142,6 +150,7 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
   return {
     service,
     signed,
+    signedWith,
     sessions,
     sessionsStub,
     prisma,
@@ -362,6 +371,99 @@ describe('AuthService — mintEmbedToken (CLEAN-175)', () => {
 
     expect(signed[0]).toMatchObject({ roles: ['User'], typ: 'embed' });
     expect(signed[1]).toMatchObject({ roles: ['Owner'], typ: 'embed' });
+  });
+});
+
+/**
+ * RANCH-79 (A29, FR-038). An embed token is rendered into a page, so it is
+ * read by whoever reads the page: no kind of it outlives 7 days. A plain
+ * token that asks for more is given 7 days, and the answer's `expiresAt`
+ * says so. The administrator kind keeps the refusal it always had.
+ */
+describe('AuthService — mintEmbedToken gives no token a longer life than 7 days (RANCH-79)', () => {
+  it.each(['365d', '8d', '169h', '700000s'])(
+    'signs a plain token for 7d when %p is asked for',
+    async (expiresIn) => {
+      const { service, signedWith } = makeDeps({ users: [] });
+
+      await service.mintEmbedToken({
+        sub: 'wslid-A1234567',
+        roles: ['User'] as never,
+        expiresIn,
+      });
+
+      expect(signedWith).toEqual([{ expiresIn: '7d' }]);
+    },
+  );
+
+  it.each(['7d', '168h', '1h', '90s'])(
+    'signs a plain token for %p as asked, being no longer than the limit',
+    async (expiresIn) => {
+      const { service, signedWith } = makeDeps({ users: [] });
+
+      await service.mintEmbedToken({ sub: 'wslid-A1234567', expiresIn });
+
+      expect(signedWith).toEqual([{ expiresIn }]);
+    },
+  );
+
+  it('keeps 15 minutes for a request that names no life', async () => {
+    const { service, signedWith } = makeDeps({ users: [] });
+
+    await service.mintEmbedToken({ sub: 'wslid-A1234567' });
+
+    expect(signedWith).toEqual([{ expiresIn: '15m' }]);
+  });
+
+  it('gives the limit to a token whose Owner role was stripped: it is a plain one', async () => {
+    const { service, signed, signedWith } = makeDeps({ users: [] });
+
+    await service.mintEmbedToken({
+      sub: 'kiosk',
+      roles: ['Owner', 'User'] as never,
+      expiresIn: '30d',
+    });
+
+    expect(signed[0]).toMatchObject({ roles: ['User'] });
+    expect(signedWith).toEqual([{ expiresIn: '7d' }]);
+  });
+
+  it('refuses the administrator kind that asks for more, as before, and signs nothing', async () => {
+    const { service, signed } = makeDeps({ users: [] });
+
+    await expect(
+      service.mintEmbedToken({
+        sub: 'kiosk',
+        roles: ['Admin'] as never,
+        allowAdminRoles: true,
+        expiresIn: '30d',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: 'expiresIn exceeds the 7d maximum for admin embed tokens',
+    });
+    expect(signed).toHaveLength(0);
+  });
+
+  it('says the life the token got in expiresAt', async () => {
+    const { service } = makeDeps({ users: [] });
+    const real = new JwtService({ secret: 'a-test-secret-of-some-length' });
+    (service as unknown as { jwt: JwtService }).jwt = real;
+    const before = Date.now();
+
+    const { token, expiresAt } = await service.mintEmbedToken({
+      sub: 'wslid-A1234567',
+      expiresIn: '365d',
+    });
+
+    const sevenDays = 7 * 86_400_000;
+    expect(expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + sevenDays - 1_000,
+    );
+    expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + sevenDays);
+    expect(real.verify<{ exp: number }>(token).exp * 1000).toBe(
+      expiresAt.getTime(),
+    );
   });
 });
 

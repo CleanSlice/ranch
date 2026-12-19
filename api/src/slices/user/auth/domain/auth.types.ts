@@ -70,6 +70,24 @@ export function isPurposeToken(payload: unknown): boolean {
   return (PURPOSE_TOKEN_TYPES as readonly unknown[]).includes(typ);
 }
 
+/**
+ * The longest an embed token lives, whatever was asked for and whichever
+ * kind it is (RANCH-79, FR-038).
+ *
+ * An embed token is rendered into a page, so everybody who reads the page
+ * reads it, and there is no session behind it to end: its expiry is the only
+ * thing that ever takes it back. 7 days is the limit the administrator kind
+ * always had; a visitor's token had none, and one minted for a year stayed a
+ * working credential for a year after the key that made it was revoked. The
+ * lasting credential is the API key on the integrator's server, which mints
+ * a fresh token whenever a page is rendered.
+ *
+ * One number for both kinds. A plain token that asks for more is given this
+ * much and the answer's `expiresAt` says so; the administrator kind is
+ * refused, as it was (`AuthService.mintEmbedToken`).
+ */
+export const EMBED_MAX_TTL = '7d';
+
 /** True for a verified payload that `mintEmbedToken` produced. */
 export function isEmbedToken(payload: unknown): boolean {
   return (

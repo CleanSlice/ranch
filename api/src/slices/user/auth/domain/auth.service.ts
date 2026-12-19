@@ -18,6 +18,7 @@ import { UserMapper } from '../../user/data/user.mapper';
 import { IUserData, UserRoleTypes } from '../../user/domain';
 import {
   AuthErrorCodes,
+  EMBED_MAX_TTL,
   IAuthResult,
   IAuthTokenPayload,
   unauthorized,
@@ -30,7 +31,6 @@ import {
 
 type DurationString = `${number}${'s' | 'm' | 'h' | 'd'}`;
 
-const ADMIN_EMBED_MAX_TTL: DurationString = '7d';
 /** Must match the `JwtModule` default in auth.module.ts / init.module.ts. */
 const DEFAULT_JWT_EXPIRES_IN: DurationString = '15m';
 
@@ -286,9 +286,15 @@ export class AuthService {
    * key cannot escalate a visitor to platform admin even if the caller
    * passes those roles in the body. Keys carrying the `embed:mint-admin`
    * scope set `allowAdminRoles` at the controller: the roles are then kept
-   * verbatim, but the TTL falls under the same cap as admin embed tokens —
-   * the long-lived credential must stay the server-side key, never the
-   * browser JWT.
+   * verbatim.
+   *
+   * No token minted here lives longer than `EMBED_MAX_TTL`, where the reason
+   * is written (RANCH-79). A plain token that asks for more is signed for
+   * the limit, and `expiresAt` in the answer says what it got: an
+   * integration that asked for a year keeps working and mints again sooner.
+   * A token that carries Owner or Admin and asks for more is refused, as
+   * before: nobody should find out from an expiry that an administrator's
+   * token is shorter than they thought.
    *
    * Every token minted here carries `typ: 'embed'`. It is a chat-only
    * credential: `JwtAuthGuard` and `A2aCardGuard` refuse it, the bridle
@@ -311,15 +317,14 @@ export class AuthService {
     const isAdminToken = roles.some(
       (r) => r === UserRoleTypes.Owner || r === UserRoleTypes.Admin,
     );
-    const expiresIn = (claims.expiresIn ?? '15m') as DurationString;
-    if (
-      isAdminToken &&
-      durationToMs(expiresIn) > durationToMs(ADMIN_EMBED_MAX_TTL)
-    ) {
+    const asked = (claims.expiresIn ?? '15m') as DurationString;
+    const overLimit = durationToMs(asked) > durationToMs(EMBED_MAX_TTL);
+    if (isAdminToken && overLimit) {
       throw new BadRequestException(
-        `expiresIn exceeds the ${ADMIN_EMBED_MAX_TTL} maximum for admin embed tokens`,
+        `expiresIn exceeds the ${EMBED_MAX_TTL} maximum for admin embed tokens`,
       );
     }
+    const expiresIn: DurationString = overLimit ? EMBED_MAX_TTL : asked;
     // A client id the hub keeps for itself, or one an agent runtime reads as
     // its own turn (CLEAN-232). The DTO refuses these first; a caller that
     // skips the DTO gets the same answer.

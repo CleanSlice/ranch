@@ -224,7 +224,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({
     summary:
-      'Mint a short-lived browser embed JWT for the bridle widget. Auth: API key with embed:mint scope. Owner/Admin roles are stripped from the result unless the key also carries embed:mint-admin — then they are kept and the TTL is capped at 7d.',
+      'Mint a short-lived browser embed JWT for the bridle widget. Auth: API key with embed:mint scope. No token lives longer than 7d: a longer `expiresIn` is given 7d, and `expiresAt` says what the token got. Owner/Admin roles are stripped from the result unless the key also carries embed:mint-admin — then they are kept, and a longer `expiresIn` is refused (400).',
   })
   embedToken(
     @Req() req: Request & { apiKey: IApiKeyData },

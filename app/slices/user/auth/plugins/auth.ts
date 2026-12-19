@@ -15,10 +15,27 @@ export default defineNuxtPlugin({
   parallel: false,
   // `auth-di` must provide $authService before init() → refresh() runs here.
   dependsOn: ['api-base-url', 'auth-di'],
-  async setup() {
+  async setup(nuxtApp) {
     if (!import.meta.client) return;
     const authStore = useAuthStore();
     if (restoresSession(window.location.pathname)) await authStore.init();
+
+    // The API is back after an update (RANCH-84). Someone who was working
+    // keeps the page: the token is renewed and the page's data asked for
+    // again. A page that was opened during the update never learnt whose it
+    // is, so it loads again from the start.
+    const maintenance = useMaintenanceStore();
+    watch(
+      () => maintenance.recoveredAt,
+      async () => {
+        if (!authStore.user) {
+          reloadNuxtApp({ force: true });
+          return;
+        }
+        await authStore.ensureFresh();
+        await nuxtApp.runWithContext(() => refreshNuxtData());
+      },
+    );
 
     // Browsers throttle timers in background tabs, so the proactive refresh
     // can fire late or not at all; catching up when the tab comes back is

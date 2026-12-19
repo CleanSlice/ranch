@@ -265,7 +265,11 @@ export const useAuthStore = defineStore('auth', () => {
       return;
     }
     try {
-      await refresh();
+      const ok = await refresh();
+      // No session came back. When the edge says the API is being updated,
+      // the maintenance screen takes this page instead of the login form
+      // (RANCH-84); waiting here lets the middleware see it.
+      if (!ok && !accessToken.value) await useMaintenanceStore().check();
     } finally {
       isHydrated.value = true;
     }

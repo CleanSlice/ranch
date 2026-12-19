@@ -1,0 +1,88 @@
+# Manually-triggered ops helper (RANCH-84): applies the maintenance answer for
+# the API host, k8s/deploy/31-api-maintenance.yaml, with the same
+# KUBECONFIG_B64 the other ops jobs use, and checks it end to end. k8s/deploy
+# is not applied by the release, so this is how that file reaches the cluster.
+# Idempotent: safe to run again after any change to the file.
+#
+# What it proves without taking the API down:
+#   - Traefik will answer for an API with no ready pod (allowEmptyServices);
+#     without it the marker can never be served, so the job fails loudly;
+#   - the maintenance service itself answers 503 + X-Ranch-Maintenance;
+#   - the live API still answers /health with 200 through the new route.
+# The real check is the next rollout: `curl -i <api>/health` while the pod
+# restarts should show the marker.
+
+name: Ops - apply API maintenance answer
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: ops-api-maintenance
+  cancel-in-progress: false
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: k8s/deploy/31-api-maintenance.yaml
+      API_HEALTH: https://api.ranch.cleanslice.org/health
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure kubectl
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+          kubectl version --client=true
+
+      # The marker is served by Traefik for a service with no endpoints. Without
+      # allowEmptyServices Traefik drops the route instead and answers 404, and
+      # nothing in this file can change that.
+      - name: Traefik serves services with no ready pod
+        run: |
+          args=$(kubectl get deploy -A -l app.kubernetes.io/name=traefik \
+            -o jsonpath='{range .items[*]}{.spec.template.spec.containers[0].args}{"\n"}{end}')
+          if [ -z "$args" ]; then
+            echo "::error::no Traefik deployment found (label app.kubernetes.io/name=traefik)"; exit 1
+          fi
+          echo "$args" | tr ',' '\n' | grep -iE 'allowEmptyServices|image' || true
+          if ! echo "$args" | grep -q 'kubernetesingress.allowEmptyServices=true'; then
+            echo "::error::Traefik runs without providers.kubernetesingress.allowEmptyServices=true: the marker cannot be served"
+            exit 1
+          fi
+
+      - name: Traefik Middleware CRD is installed
+        run: kubectl get crd middlewares.traefik.io
+
+      - name: Diff against the cluster
+        run: kubectl diff -f "$MANIFEST" || true
+
+      - name: Apply
+        run: kubectl apply -f "$MANIFEST"
+
+      - name: Wait for the maintenance service
+        run: kubectl -n platform rollout status deploy/ranch-api-maintenance --timeout=120s
+
+      - name: The maintenance service answers with the marker
+        run: |
+          kubectl -n platform port-forward svc/ranch-api-maintenance 18080:80 >/dev/null 2>&1 &
+          pf=$!
+          sleep 3
+          headers=$(curl -s -D - -o body.json http://127.0.0.1:18080/health)
+          kill $pf
+          echo "$headers"; cat body.json; echo
+          echo "$headers" | grep -q '^HTTP/1.1 503' || { echo "::error::expected 503"; exit 1; }
+          echo "$headers" | grep -qi '^x-ranch-maintenance: 1' || { echo "::error::no X-Ranch-Maintenance header"; exit 1; }
+          grep -q '"code":"MAINTENANCE"' body.json || { echo "::error::no MAINTENANCE code in the body"; exit 1; }
+
+      - name: The live API still answers /health through the new route
+        run: |
+          kubectl -n platform get ingress ranch-api ranch-api-health
+          for i in 1 2 3 4 5 6; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$API_HEALTH")
+            [ "$code" = 200 ] && { echo "$API_HEALTH -> 200"; exit 0; }
+            echo "attempt $i: $code"; sleep 5
+          done
+          echo "::error::$API_HEALTH did not answer 200"; exit 1

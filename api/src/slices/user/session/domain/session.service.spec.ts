@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { SessionService } from './session.service';
 import { ISessionGateway, IPruneSessionsBefore } from './session.gateway';
 import { ICreateSessionData, ISessionData } from './session.types';
+import { sessionHarness } from './__fixtures__/sessions';
 
 const DAY_MS = 86_400_000;
 
@@ -340,5 +341,300 @@ describe('SessionService — a sign-in belongs to its console', () => {
       );
       expect(await service.revoke(script.secret, surface)).toBe(false);
     }
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A password change, a disabling, a change of role
+ * and a deletion end the account's sessions, and an ended session is known
+ * at once: nobody waits for its access token to run out.
+ */
+describe('SessionService — ending every session of an account (RANCH-79)', () => {
+  it('ends every live session of the account and says how many', async () => {
+    const { service, open, live } = sessionHarness();
+    const first = await open('user-1', 'admin');
+    const second = await open('user-1', 'app');
+    const script = await open('user-1', null);
+
+    expect(await service.revokeAllForUser('user-1')).toBe(3);
+
+    expect([first, second, script].map(live)).toEqual([false, false, false]);
+  });
+
+  it('keeps the named session and ends the others', async () => {
+    const { service, open, liveOf } = sessionHarness();
+    const kept = await open('user-1');
+    await open('user-1');
+    await open('user-1', 'app');
+
+    expect(await service.revokeAllForUser('user-1', kept)).toBe(2);
+
+    expect(liveOf('user-1')).toEqual([kept]);
+  });
+
+  it("leaves another account's sessions alone", async () => {
+    const { service, open, liveOf } = sessionHarness();
+    await open('user-1');
+    const foreign = await open('user-2');
+
+    await service.revokeAllForUser('user-1');
+
+    expect(liveOf('user-2')).toEqual([foreign]);
+  });
+
+  it('an ended session cannot be renewed', async () => {
+    const { service } = sessionHarness();
+    const issue = await service.create('user-1', 'admin');
+
+    await service.revokeAllForUser('user-1');
+
+    expect(await codeOf(service.refresh(issue.secret, 'admin'))).toBe(
+      'SESSION_EXPIRED',
+    );
+  });
+});
+
+describe('SessionService — what a change to an account ends (RANCH-79, FR-036)', () => {
+  async function twoSessions() {
+    const harness = sessionHarness();
+    const here = await harness.open('user-ada');
+    const elsewhere = await harness.open('user-ada', 'app');
+    const bystander = await harness.open('user-bob');
+    return { ...harness, here, elsewhere, bystander };
+  }
+
+  it('a password the person set themselves ends every session but the one they did it in', async () => {
+    const { service, liveOf, here } = await twoSessions();
+
+    const ended = await service.endAfterAccountChange({
+      userId: 'user-ada',
+      password: true,
+      by: { userId: 'user-ada', sessionId: here },
+    });
+
+    expect(ended).toBe(1);
+    expect(liveOf('user-ada')).toEqual([here]);
+  });
+
+  it('a password somebody else set ends all of them, and not the sessions of whoever set it', async () => {
+    const { service, liveOf, bystander } = await twoSessions();
+
+    const ended = await service.endAfterAccountChange({
+      userId: 'user-ada',
+      password: true,
+      by: { userId: 'user-bob', sessionId: bystander },
+    });
+
+    expect(ended).toBe(2);
+    expect(liveOf('user-ada')).toEqual([]);
+    expect(liveOf('user-bob')).toEqual([bystander]);
+  });
+
+  it('a password set with nobody named (an agent acting for itself) ends all of them', async () => {
+    const { service, liveOf } = await twoSessions();
+
+    await service.endAfterAccountChange({ userId: 'user-ada', password: true });
+
+    expect(liveOf('user-ada')).toEqual([]);
+  });
+
+  it('a password the person set themselves from no known session ends all of them', async () => {
+    const { service, liveOf } = await twoSessions();
+
+    await service.endAfterAccountChange({
+      userId: 'user-ada',
+      password: true,
+      by: { userId: 'user-ada' },
+    });
+
+    expect(liveOf('user-ada')).toEqual([]);
+  });
+
+  it.each([
+    ['disabling', { disabled: true }],
+    ['a change of role', { role: true }],
+    ['a deletion', { removed: true }],
+  ])('%s ends all of them, whoever did it', async (_what, change) => {
+    const { service, liveOf, here, bystander } = await twoSessions();
+
+    const ended = await service.endAfterAccountChange({
+      userId: 'user-ada',
+      ...change,
+      // Even with a password set in the same change, from the person's own
+      // session: a disabled account keeps none.
+      password: true,
+      by: { userId: 'user-ada', sessionId: here },
+    });
+
+    expect(ended).toBe(2);
+    expect(liveOf('user-ada')).toEqual([]);
+    expect(liveOf('user-bob')).toEqual([bystander]);
+  });
+
+  it('a change of name or email ends nothing', async () => {
+    const { service, liveOf, here, elsewhere } = await twoSessions();
+
+    const ended = await service.endAfterAccountChange({
+      userId: 'user-ada',
+      by: { userId: 'user-bob' },
+    });
+
+    expect(ended).toBe(0);
+    expect(liveOf('user-ada')).toEqual([here, elsewhere]);
+  });
+});
+
+describe('SessionService — an ended session is known at once (RANCH-79)', () => {
+  const MINUTE_MS = 60_000;
+
+  it('knows the session a person signed out of', async () => {
+    const { service } = sessionHarness();
+    const issue = await service.create('user-1', 'admin');
+    expect(service.isEnded(issue.sessionId)).toBe(false);
+
+    await service.revoke(issue.secret, 'admin');
+
+    expect(service.isEnded(issue.sessionId)).toBe(true);
+  });
+
+  it('knows the sessions a change to the account ended, and not the one that was kept', async () => {
+    const { service, open } = sessionHarness();
+    const kept = await open('user-1');
+    const other = await open('user-1');
+
+    await service.revokeAllForUser('user-1', kept);
+
+    expect(service.isEnded(other)).toBe(true);
+    expect(service.isEnded(kept)).toBe(false);
+  });
+
+  it('tells whoever listens which sessions ended, until they stop listening', async () => {
+    const { service, open } = sessionHarness();
+    const first = await open('user-1');
+    const second = await open('user-1');
+    const heard: string[][] = [];
+    const stop = service.onEnded((ids) => heard.push([...ids]));
+
+    await service.revokeAllForUser('user-1');
+    stop();
+    await open('user-1');
+    await service.revokeAllForUser('user-1');
+
+    expect(heard).toHaveLength(1);
+    expect([...heard[0]].sort()).toEqual([first, second].sort());
+  });
+
+  it('tells nobody when nothing ended', async () => {
+    const { service } = sessionHarness();
+    const heard: string[][] = [];
+    service.onEnded((ids) => heard.push([...ids]));
+
+    await service.revokeAllForUser('user-nobody');
+
+    expect(heard).toEqual([]);
+  });
+
+  it('a listener that throws does not keep the others from hearing', async () => {
+    const { service, open } = sessionHarness();
+    const session = await open('user-1');
+    const heard: string[][] = [];
+    service.onEnded(() => {
+      throw new Error('socket layer down');
+    });
+    service.onEnded((ids) => heard.push([...ids]));
+
+    await expect(service.revokeAllForUser('user-1')).resolves.toBe(1);
+
+    expect(heard).toEqual([[session]]);
+  });
+
+  it('remembers for 15 minutes and a minute for clocks by default', async () => {
+    const { service, open } = sessionHarness();
+    const session = await open('user-1');
+    const endedAt = Date.now();
+
+    await service.revokeAllForUser('user-1');
+
+    expect(service.isEnded(session, endedAt + 15 * MINUTE_MS)).toBe(true);
+    expect(service.isEnded(session, endedAt + 17 * MINUTE_MS)).toBe(false);
+  });
+
+  it('remembers for 7 days where JWT_EXPIRES_IN is 7 days, not for 15 minutes', async () => {
+    const { service, open } = sessionHarness({ JWT_EXPIRES_IN: '7d' });
+    const session = await open('user-1');
+    const endedAt = Date.now();
+
+    await service.revokeAllForUser('user-1');
+
+    expect(service.isEnded(session, endedAt + 6 * DAY_MS)).toBe(true);
+    expect(service.isEnded(session, endedAt + 7 * DAY_MS)).toBe(true);
+    expect(service.isEnded(session, endedAt + 7 * DAY_MS + 2 * MINUTE_MS)).toBe(
+      false,
+    );
+  });
+
+  it('remembers for 30 days when JWT_EXPIRES_IN cannot be read: too long, never too short', async () => {
+    const { service, open } = sessionHarness({ JWT_EXPIRES_IN: 'soon' });
+    const session = await open('user-1');
+    const endedAt = Date.now();
+
+    await service.revokeAllForUser('user-1');
+
+    expect(service.isEnded(session, endedAt + 29 * DAY_MS)).toBe(true);
+  });
+});
+
+describe('SessionService — after a restart (RANCH-79)', () => {
+  /** A second service over the same rows: the process that starts next. */
+  function restarted(
+    gateway: ISessionGateway,
+    env: Record<string, string> = {},
+  ): SessionService {
+    return new SessionService(gateway, {
+      get: (key: string) => env[key],
+    } as unknown as ConfigService);
+  }
+
+  it('knows again the sessions ended before it, from their rows', async () => {
+    const env = { JWT_EXPIRES_IN: '7d' };
+    const { service, gateway, rows, open } = sessionHarness(env);
+    const session = await open('user-1');
+    await service.revokeAllForUser('user-1');
+    const threeDaysAgo = new Date(Date.now() - 3 * DAY_MS);
+    rows.set(session, { ...rows.get(session)!, revokedAt: threeDaysAgo });
+
+    const next = restarted(gateway, env);
+    expect(next.isEnded(session)).toBe(false);
+    await next.onApplicationBootstrap();
+
+    expect(next.isEnded(session)).toBe(true);
+    // Counted from when the session ended, not from the restart.
+    expect(next.isEnded(session, threeDaysAgo.getTime() + 8 * DAY_MS)).toBe(
+      false,
+    );
+  });
+
+  it('does not read back a session whose every token has expired by itself', async () => {
+    const { service, gateway, rows, open } = sessionHarness();
+    const session = await open('user-1');
+    await service.revokeAllForUser('user-1');
+    rows.set(session, {
+      ...rows.get(session)!,
+      revokedAt: new Date(Date.now() - 3_600_000),
+    });
+
+    const next = restarted(gateway);
+    await next.onApplicationBootstrap();
+
+    expect(next.isEnded(session)).toBe(false);
+  });
+
+  it('starts all the same when the rows cannot be read', async () => {
+    const gateway = {
+      findRevokedSince: () => Promise.reject(new Error('database is down')),
+    } as unknown as ISessionGateway;
+    const next = restarted(gateway);
+
+    await expect(next.onApplicationBootstrap()).resolves.toBeUndefined();
   });
 });

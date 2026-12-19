@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import {
+  IEndedSession,
   IPruneSessionsBefore,
   ISessionGateway,
 } from '../domain/session.gateway';
@@ -48,6 +49,35 @@ export class SessionGateway extends ISessionGateway {
       where: { id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+  }
+
+  async revokeAllForUser(
+    userId: string,
+    exceptSessionId?: string,
+  ): Promise<string[]> {
+    // `UPDATE … RETURNING`: the rows are ended and named in one statement,
+    // so a session opened between a read and a write cannot slip through
+    // unnamed. `revokedAt: null` keeps the time of one already ended.
+    const ended = await this.prisma.session.updateManyAndReturn({
+      where: {
+        userId,
+        revokedAt: null,
+        ...(exceptSessionId ? { id: { not: exceptSessionId } } : {}),
+      },
+      data: { revokedAt: new Date() },
+      select: { id: true },
+    });
+    return ended.map((row) => row.id);
+  }
+
+  async findRevokedSince(since: Date): Promise<IEndedSession[]> {
+    const rows = await this.prisma.session.findMany({
+      where: { revokedAt: { gte: since } },
+      select: { id: true, revokedAt: true },
+    });
+    return rows.flatMap((row) =>
+      row.revokedAt ? [{ id: row.id, endedAt: row.revokedAt }] : [],
+    );
   }
 
   async pruneForUser(

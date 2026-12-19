@@ -48,6 +48,25 @@ function makePrismaStub() {
         return { count };
       },
     ),
+    // What PostgreSQL does for `UPDATE … RETURNING`: the rows it changed.
+    updateManyAndReturn: jest.fn(
+      async ({ where, data }: { where: Record<string, any>; data: any }) => {
+        const changed: Array<{ id: string }> = [];
+        for (const r of Object.values(rows)) {
+          if (r.userId !== where.userId) continue;
+          if (where.revokedAt === null && r.revokedAt !== null) continue;
+          if (where.id?.not !== undefined && r.id === where.id.not) continue;
+          Object.assign(r, data);
+          changed.push({ id: r.id });
+        }
+        return changed;
+      },
+    ),
+    findMany: jest.fn(async ({ where }: { where: Record<string, any> }) =>
+      Object.values(rows)
+        .filter((r) => r.revokedAt && r.revokedAt >= where.revokedAt.gte)
+        .map((r) => ({ id: r.id, revokedAt: r.revokedAt })),
+    ),
     deleteMany: jest.fn(async ({ where }: { where: Record<string, any> }) => {
       let count = 0;
       for (const [id, r] of Object.entries(rows)) {
@@ -140,5 +159,87 @@ describe('SessionGateway', () => {
     expect(rows[foreign.id]).toBeDefined();
     expect(rows[stale.id]).toBeUndefined();
     expect(rows[revoked.id]).toBeUndefined();
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). Nothing could end every session of an account: a
+ * password change, a disabling and a deletion left them all live.
+ */
+describe('SessionGateway — ending every session of an account (RANCH-79)', () => {
+  it('ends every live session of that account and says which', async () => {
+    const { gateway, rows } = makeGateway();
+    const first = await gateway.create(baseInput('user-1', 'h-1'));
+    const second = await gateway.create(baseInput('user-1', 'h-2'));
+
+    const ended = await gateway.revokeAllForUser('user-1');
+
+    expect([...ended].sort()).toEqual([first.id, second.id].sort());
+    expect(rows[first.id].revokedAt).toBeInstanceOf(Date);
+    expect(rows[second.id].revokedAt).toBeInstanceOf(Date);
+  });
+
+  it('keeps the named session', async () => {
+    const { gateway, rows } = makeGateway();
+    const kept = await gateway.create(baseInput('user-1', 'h-1'));
+    const other = await gateway.create(baseInput('user-1', 'h-2'));
+
+    const ended = await gateway.revokeAllForUser('user-1', kept.id);
+
+    expect(ended).toEqual([other.id]);
+    expect(rows[kept.id].revokedAt).toBeNull();
+    expect(rows[other.id].revokedAt).toBeInstanceOf(Date);
+  });
+
+  it("leaves another account's sessions alone", async () => {
+    const { gateway, rows } = makeGateway();
+    await gateway.create(baseInput('user-1', 'h-1'));
+    const foreign = await gateway.create(baseInput('user-2', 'h-2'));
+
+    await gateway.revokeAllForUser('user-1');
+
+    expect(rows[foreign.id].revokedAt).toBeNull();
+  });
+
+  it('does not end a session twice: one already ended keeps its time and is not named', async () => {
+    const { gateway, rows } = makeGateway();
+    const old = await gateway.create(baseInput('user-1', 'h-1'));
+    const live = await gateway.create(baseInput('user-1', 'h-2'));
+    const longAgo = new Date(Date.now() - DAY_MS);
+    rows[old.id].revokedAt = longAgo;
+
+    const ended = await gateway.revokeAllForUser('user-1');
+
+    expect(ended).toEqual([live.id]);
+    expect(rows[old.id].revokedAt).toBe(longAgo);
+  });
+
+  it('asks the database in one statement that answers with the rows it changed', async () => {
+    const { gateway, session } = makeGateway();
+    await gateway.create(baseInput('user-1', 'h-1'));
+
+    await gateway.revokeAllForUser('user-1', 'session-kept');
+
+    expect(session.updateManyAndReturn).toHaveBeenCalledTimes(1);
+    expect(session.updateManyAndReturn.mock.calls[0][0]).toMatchObject({
+      where: { userId: 'user-1', revokedAt: null, id: { not: 'session-kept' } },
+      select: { id: true },
+    });
+  });
+
+  it('reads back what was ended since a moment, for the start after a restart', async () => {
+    const { gateway, rows } = makeGateway();
+    const recent = await gateway.create(baseInput('user-1', 'h-1'));
+    const old = await gateway.create(baseInput('user-1', 'h-2'));
+    await gateway.create(baseInput('user-1', 'h-3'));
+    const hourAgo = new Date(Date.now() - 3_600_000);
+    rows[recent.id].revokedAt = hourAgo;
+    rows[old.id].revokedAt = new Date(Date.now() - 10 * DAY_MS);
+
+    const found = await gateway.findRevokedSince(
+      new Date(Date.now() - 7 * DAY_MS),
+    );
+
+    expect(found).toEqual([{ id: recent.id, endedAt: hourAgo }]);
   });
 });

@@ -1,9 +1,12 @@
 import { createHash, randomBytes } from 'crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { accessTokenLifeMs } from '#/user/auth/domain/accessTokenLife';
 import { AuthErrorCodes, unauthorized } from '#/user/auth/domain/auth.types';
+import { EndedSessions } from './endedSessions';
 import { ISessionGateway } from './session.gateway';
 import {
+  IAccountSessionChange,
   ISessionConfig,
   ISessionCookieOptions,
   ISessionData,
@@ -21,6 +24,19 @@ const REVOKED_RETENTION_MS = 30 * DAY_MS;
 const DEFAULT_IDLE_DAYS = 7;
 const DEFAULT_ABSOLUTE_DAYS = 30;
 
+/** Added to the token life an ended session is remembered for: clocks. */
+const ENDED_CLOCK_ALLOWANCE_MS = 60_000;
+/**
+ * How long an ended session is remembered when `JWT_EXPIRES_IN` cannot be
+ * read. The signer refuses such a value, so no token should exist under it;
+ * if this reading and the signer ever disagree, remembering too long costs a
+ * little memory and remembering too short would let an ended session back
+ * in. 30 days is as long as an ended session's row is kept at all.
+ */
+const ENDED_UNKNOWN_LIFE_MS = REVOKED_RETENTION_MS;
+
+type EndedListener = (sessionIds: readonly string[]) => void;
+
 export interface ISessionRefreshResult {
   session: ISessionData;
   cookieMaxAgeSeconds: number;
@@ -33,11 +49,54 @@ export interface ISessionRefreshResult {
  * not race each other.
  */
 @Injectable()
-export class SessionService {
+export class SessionService implements OnApplicationBootstrap {
+  private readonly logger = new Logger(SessionService.name);
+  /** The ended sessions whose access tokens can still be alive (RANCH-79). */
+  private readonly ended: EndedSessions;
+  private readonly endedListeners = new Set<EndedListener>();
+
   constructor(
     private gateway: ISessionGateway,
     private configService: ConfigService,
-  ) {}
+  ) {
+    const life = accessTokenLifeMs(
+      this.configService.get<string>('JWT_EXPIRES_IN'),
+    );
+    this.ended = new EndedSessions(
+      (life ?? ENDED_UNKNOWN_LIFE_MS) + ENDED_CLOCK_ALLOWANCE_MS,
+    );
+  }
+
+  /**
+   * A start, which is also a restart: the memory of ended sessions is empty,
+   * and an access token of a session ended an hour ago is still signed and
+   * not yet expired. The rows remember (`revokedAt` is kept for 30 days),
+   * so the sessions ended within one token life are read back, each with
+   * the moment it ended. One query, before the first request is served.
+   *
+   * A database that cannot be read does not stop the start: sign-in itself
+   * would fail first. It is said in the log, because until the next start
+   * the tokens of sessions ended before this one are honoured again.
+   */
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      const since = new Date(Date.now() - this.ended.lifeMs);
+      const rows = await this.gateway.findRevokedSince(since);
+      for (const row of rows) {
+        this.ended.add([row.id], row.endedAt.getTime());
+      }
+      if (rows.length > 0) {
+        this.logger.log(
+          `Sessions ended before this start and still within one access-token life: ${rows.length}. Their tokens stay refused.`,
+        );
+      }
+    } catch (err) {
+      const kind = err instanceof Error ? err.name : typeof err;
+      this.logger.warn(
+        `The sessions ended before this start could not be read (${kind}). Until they are, an access token of a session ended before this start is honoured until it expires.`,
+      );
+    }
+  }
 
   config(): ISessionConfig {
     return {
@@ -123,7 +182,91 @@ export class SessionService {
     const found = await this.gateway.findByHash(this.hash(secret));
     if (!found || found.revokedAt || found.surface !== surface) return false;
     await this.gateway.revoke(found.id);
+    // Signed out means signed out: the access token still in the tab, or
+    // copied from it, is refused from now on and not when it runs out.
+    this.noteEnded([found.id]);
     return true;
+  }
+
+  /**
+   * End every session of one account, but `exceptSessionId` when it is
+   * given (RANCH-79, FR-036). Answers with how many were ended. Each is
+   * known as ended from this moment (`isEnded`), and whoever listens
+   * (`onEnded`) is told, so its open sockets close.
+   */
+  async revokeAllForUser(
+    userId: string,
+    exceptSessionId?: string,
+  ): Promise<number> {
+    if (!userId) return 0;
+    const ended = await this.gateway.revokeAllForUser(userId, exceptSessionId);
+    this.noteEnded(ended);
+    return ended.length;
+  }
+
+  /**
+   * What a change to an account does to its sessions (RANCH-79, FR-036).
+   * The rule is here, once, and both doors call it after the change is
+   * saved: the user routes and the user tools.
+   *
+   * - **Disabled, deleted, or given another role**: every session ends.
+   *   The role is written into each access token, so a token from before
+   *   the change would go on carrying the old one.
+   * - **A new password**: every session ends, except the one the change was
+   *   made in when the person changed their own. Whoever knew the old
+   *   password is out; the person who has just typed the new one is not
+   *   thrown out of the page they typed it on. When somebody else set it,
+   *   or the caller's own session is not known, nothing is kept.
+   * - **Anything else** (a name, an email): nothing ends.
+   *
+   * Answers with how many sessions ended.
+   */
+  async endAfterAccountChange(change: IAccountSessionChange): Promise<number> {
+    if (change.removed || change.disabled || change.role) {
+      return this.revokeAllForUser(change.userId);
+    }
+    if (!change.password) return 0;
+    const own = change.by?.userId === change.userId;
+    return this.revokeAllForUser(
+      change.userId,
+      own ? change.by?.sessionId || undefined : undefined,
+    );
+  }
+
+  /**
+   * Whether this session was ended and an access token of it can still be
+   * alive. Asked by everything that takes a console token as it is: the
+   * bearer guard and the chat surface. A lookup in memory, no database work.
+   */
+  isEnded(sessionId: string, at: number = Date.now()): boolean {
+    return this.ended.has(sessionId, at);
+  }
+
+  /**
+   * Called with the ids of sessions that have just ended. The chat hub uses
+   * it to close the sockets those sessions hold open: an open socket is a
+   * request that never ends. Returns the function that stops listening.
+   */
+  onEnded(listener: EndedListener): () => void {
+    this.endedListeners.add(listener);
+    return () => this.endedListeners.delete(listener);
+  }
+
+  private noteEnded(sessionIds: readonly string[]): void {
+    if (sessionIds.length === 0) return;
+    this.ended.add(sessionIds);
+    for (const listener of this.endedListeners) {
+      try {
+        listener(sessionIds);
+      } catch (err) {
+        // The sessions are ended whatever a listener does with the news.
+        this.logger.warn(
+          `An ended-session listener failed: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
   }
 
   /** Bounded housekeeping, run on login (research R7). */

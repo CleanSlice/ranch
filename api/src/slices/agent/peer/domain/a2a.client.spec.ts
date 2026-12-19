@@ -1,8 +1,9 @@
+import { Readable } from 'node:stream';
 import {
-  A2aClient,
-  assertPublicPeerAddress,
-  assertResolvesPublic,
-} from './a2a.client';
+  outsideAddressServiceFor,
+  type OutsideAddressService,
+} from '#/setup/outsideAddress';
+import { A2aClient } from './a2a.client';
 import { DelegationErrorCodes, PeerCardUnreachableError } from './peer.types';
 import { A2aTaskStates, type IA2aSendMessageParams } from './a2a.types';
 import { A2aDialects } from './a2a.legacy';
@@ -71,6 +72,14 @@ const params: IA2aSendMessageParams = {
   },
 };
 
+/**
+ * The client over a stubbed fetch: these cases are about what the client
+ * makes of an answer. The address rule has its own cases at the end, over
+ * the real service.
+ */
+const over = (fetchMock: jest.Mock) =>
+  ({ fetch: fetchMock }) as unknown as OutsideAddressService;
+
 const CARD_URL = 'https://api.test/a2a/agents/b/.well-known/agent-card.json';
 const RPC_URL = 'https://api.test/a2a/agents/b';
 const TOKEN = 'ap_' + 'x'.repeat(43);
@@ -86,9 +95,9 @@ describe('A2aClient.fetchCard', () => {
   it('reads a card with the credential issued for that connection', async () => {
     fetchMock.mockResolvedValue(respond({ json: card }));
 
-    await expect(new A2aClient().fetchCard(CARD_URL, TOKEN)).resolves.toEqual(
-      card,
-    );
+    await expect(
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
+    ).resolves.toEqual(card);
     expect(fetchMock).toHaveBeenCalledWith(
       CARD_URL,
       expect.objectContaining({
@@ -108,7 +117,7 @@ describe('A2aClient.fetchCard', () => {
     );
 
     await expect(
-      new A2aClient().fetchCard(CARD_URL, TOKEN),
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
     ).rejects.toMatchObject({
       kind: 'invalid',
       message: expect.stringContaining(
@@ -122,14 +131,14 @@ describe('A2aClient.fetchCard', () => {
     fetchMock.mockRejectedValue(new Error('ECONNREFUSED'));
 
     await expect(
-      new A2aClient().fetchCard(CARD_URL, TOKEN),
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
     ).rejects.toBeInstanceOf(PeerCardUnreachableError);
   });
 
   it('sends no Authorization header at all without a credential (CLEAN-95)', async () => {
     fetchMock.mockResolvedValue(respond({ json: card }));
 
-    await new A2aClient().fetchCard(CARD_URL);
+    await new A2aClient(over(fetchMock)).fetchCard(CARD_URL);
 
     const headers = fetchMock.mock.calls[0][1].headers as Record<
       string,
@@ -142,7 +151,7 @@ describe('A2aClient.fetchCard', () => {
     fetchMock.mockResolvedValue(respond({ json: { hello: 'world' } }));
 
     await expect(
-      new A2aClient().fetchCard(CARD_URL, TOKEN),
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
     ).rejects.toMatchObject({ kind: 'invalid' });
   });
 
@@ -152,9 +161,9 @@ describe('A2aClient.fetchCard', () => {
     });
     fetchMock.mockRejectedValue(timeout);
 
-    await expect(new A2aClient().fetchCard(CARD_URL, TOKEN)).rejects.toThrow(
-      /did not answer in time/,
-    );
+    await expect(
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
+    ).rejects.toThrow(/did not answer in time/);
   });
 
   it('carries the status through when the card route refuses', async () => {
@@ -163,23 +172,23 @@ describe('A2aClient.fetchCard', () => {
     );
 
     await expect(
-      new A2aClient().fetchCard(CARD_URL, TOKEN),
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
     ).rejects.toMatchObject({ status: 401 });
   });
 
   it('refuses a body that is not JSON', async () => {
     fetchMock.mockResolvedValue(respond({ jsonThrows: true }));
 
-    await expect(new A2aClient().fetchCard(CARD_URL, TOKEN)).rejects.toThrow(
-      /not valid JSON/,
-    );
+    await expect(
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
+    ).rejects.toThrow(/not valid JSON/);
   });
 
   it('refuses a document that parses but is not an agent card', async () => {
     fetchMock.mockResolvedValue(respond({ json: { hello: 'world' } }));
 
     await expect(
-      new A2aClient().fetchCard(CARD_URL, TOKEN),
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
     ).rejects.toMatchObject({
       kind: 'invalid',
       message: expect.stringMatching(/not an agent card/),
@@ -206,7 +215,10 @@ describe('A2aClient.fetchCard', () => {
       }),
     );
 
-    const card = await new A2aClient().fetchCard(CARD_URL, TOKEN);
+    const card = await new A2aClient(over(fetchMock)).fetchCard(
+      CARD_URL,
+      TOKEN,
+    );
 
     expect(card.name).toBe('Legacy Agent');
     expect(card.supportedInterfaces).toEqual([
@@ -233,7 +245,10 @@ describe('A2aClient.fetchCard', () => {
       }),
     );
 
-    const card = await new A2aClient().fetchCard(CARD_URL, TOKEN);
+    const card = await new A2aClient(over(fetchMock)).fetchCard(
+      CARD_URL,
+      TOKEN,
+    );
 
     expect(card.supportedInterfaces).toEqual([
       {
@@ -262,7 +277,10 @@ describe('A2aClient.fetchCard', () => {
       }),
     );
 
-    const card = await new A2aClient().fetchCard(CARD_URL, TOKEN);
+    const card = await new A2aClient(over(fetchMock)).fetchCard(
+      CARD_URL,
+      TOKEN,
+    );
 
     expect(card.supportedInterfaces[0]).toEqual({
       url: 'https://legacy.example/rpc',
@@ -285,7 +303,7 @@ describe('A2aClient.fetchCard', () => {
     );
 
     await expect(
-      new A2aClient().fetchCard(CARD_URL, TOKEN),
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
     ).rejects.toMatchObject({
       kind: 'invalid',
       message: 'This card declares A2A 0.3.0 but names no address to call',
@@ -297,9 +315,9 @@ describe('A2aClient.fetchCard', () => {
       respond({ json: { ...card, supportedInterfaces: [] } }),
     );
 
-    await expect(new A2aClient().fetchCard(CARD_URL, TOKEN)).rejects.toThrow(
-      /not an agent card/,
-    );
+    await expect(
+      new A2aClient(over(fetchMock)).fetchCard(CARD_URL, TOKEN),
+    ).rejects.toThrow(/not an agent card/);
   });
 });
 
@@ -314,7 +332,12 @@ describe('A2aClient.sendMessage', () => {
   it('sends a JSON-RPC SendMessage with the version header and the credential', async () => {
     fetchMock.mockResolvedValue(respond({ json: { result: { task } } }));
 
-    await new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000);
+    await new A2aClient(over(fetchMock)).sendMessage(
+      RPC_URL,
+      TOKEN,
+      params,
+      1000,
+    );
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe(RPC_URL);
@@ -336,7 +359,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ json: { result: { task } } }));
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).resolves.toEqual({ task });
   });
 
@@ -354,7 +377,7 @@ describe('A2aClient.sendMessage', () => {
       }),
     );
 
-    const reply = await new A2aClient().sendMessage(
+    const reply = await new A2aClient(over(fetchMock)).sendMessage(
       RPC_URL,
       TOKEN,
       params,
@@ -378,7 +401,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ json: { result: { huh: true } } }));
 
     await expect(
-      new A2aClient().sendMessage(
+      new A2aClient(over(fetchMock)).sendMessage(
         RPC_URL,
         TOKEN,
         params,
@@ -395,7 +418,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ status: 401 }));
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({ code: DelegationErrorCodes.Unauthorized });
   });
 
@@ -403,7 +426,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ status: 403 }));
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({ code: DelegationErrorCodes.Unauthorized });
   });
 
@@ -413,7 +436,7 @@ describe('A2aClient.sendMessage', () => {
     );
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({
       code: DelegationErrorCodes.Unreachable,
       message: expect.stringContaining('500'),
@@ -435,7 +458,7 @@ describe('A2aClient.sendMessage', () => {
     );
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({
       code: DelegationErrorCodes.Error,
       message: 'Send a structured DataPart',
@@ -448,7 +471,7 @@ describe('A2aClient.sendMessage', () => {
     );
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({
       code: DelegationErrorCodes.Unreachable,
       message:
@@ -463,7 +486,7 @@ describe('A2aClient.sendMessage', () => {
     );
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({
       code: DelegationErrorCodes.Unreachable,
       message: expect.stringContaining('404'),
@@ -474,7 +497,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockRejectedValue(new Error('socket hang up'));
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({ code: DelegationErrorCodes.Unreachable });
   });
 
@@ -488,7 +511,7 @@ describe('A2aClient.sendMessage', () => {
     );
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({
       code: DelegationErrorCodes.Error,
       message: 'This agent does not support X',
@@ -504,7 +527,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ json: { result: { message } } }));
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).resolves.toEqual({ message });
   });
 
@@ -512,7 +535,7 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ json: { result: { hello: 1 } } }));
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({
       code: DelegationErrorCodes.Error,
       message: 'answered with neither a task nor a message',
@@ -525,7 +548,7 @@ describe('A2aClient.sendMessage', () => {
     );
 
     await expect(
-      new A2aClient().sendMessage(RPC_URL, TOKEN, params, 1000),
+      new A2aClient(over(fetchMock)).sendMessage(RPC_URL, TOKEN, params, 1000),
     ).rejects.toMatchObject({ code: DelegationErrorCodes.Error });
   });
 
@@ -533,71 +556,199 @@ describe('A2aClient.sendMessage', () => {
     fetchMock.mockResolvedValue(respond({ json: { result: { task } } }));
     const spy = jest.spyOn(AbortSignal, 'timeout');
 
-    await new A2aClient().sendMessage(RPC_URL, TOKEN, params, 120_000);
+    await new A2aClient(over(fetchMock)).sendMessage(
+      RPC_URL,
+      TOKEN,
+      params,
+      120_000,
+    );
 
     expect(spy).toHaveBeenCalledWith(125_000);
     spy.mockRestore();
   });
 });
 
-describe('SSRF guard (CLEAN-95)', () => {
-  const bad = (url: string) =>
-    expect(() => assertPublicPeerAddress(url)).toThrow(
-      PeerCardUnreachableError,
-    );
-  const good = (url: string) =>
-    expect(() => assertPublicPeerAddress(url)).not.toThrow();
+/**
+ * The address a card names is remote content, and the address a person
+ * pastes is a person's: both are called under the outside-address rule
+ * (RANCH-79), and the rule sits where the request is made, so no caller of
+ * this client can dial around it. The rule's own cases are in
+ * `setup/outsideAddress/outsideAddress.spec.ts`; these hold the client to it.
+ */
+describe('the address rule on a peer call (RANCH-79)', () => {
+  const PUBLIC = '93.184.216.34';
+  let globalFetch: jest.Mock;
 
-  it('refuses private and local literals in every spelling', () => {
-    bad('http://127.0.0.1/x');
-    bad('http://10.1.2.3/x');
-    bad('http://172.20.0.1/x');
-    bad('http://192.168.1.1/x');
-    bad('http://169.254.169.254/latest/meta-data');
-    bad('http://0.0.0.0/x');
-    bad('http://localhost/x');
-    bad('http://foo.internal/x');
-    bad('http://[::1]/x');
-    bad('http://[0:0:0:0:0:0:0:1]/x');
-    bad('http://[::ffff:127.0.0.1]/x');
-    bad('http://[fe80::1]/x');
-    bad('http://[fd00::1]/x');
+  beforeEach(() => {
+    globalFetch = jest.fn();
+    global.fetch = globalFetch as unknown as typeof fetch;
   });
 
-  it('refuses curl-style numeric shorthand instead of normalising it', () => {
-    bad('http://2130706433/x');
-    bad('http://0x7f000001/x');
-    bad('http://017700000001/x');
-    bad('http://127.1/x');
-  });
+  /** Names that resolve, and a transport that answers a task to anybody. */
+  function wired(
+    policy: { internalHosts?: string[]; runFromSource?: boolean } = {},
+    names: Record<string, string> = { 'peer.example.com': PUBLIC },
+  ) {
+    const transport = jest.fn(async (..._args: unknown[]) => ({
+      status: 200,
+      statusText: 'OK',
+      headers: [['content-type', 'application/json']] as [string, string][],
+      body: Readable.from([Buffer.from(JSON.stringify({ result: { task } }))]),
+    }));
+    const service = outsideAddressServiceFor(policy, {
+      lookup: (host) =>
+        names[host]
+          ? Promise.resolve([{ address: names[host], family: 4 }])
+          : Promise.reject(new Error('ENOTFOUND')),
+      transport,
+    });
+    return { client: new A2aClient(service), transport };
+  }
 
-  it('lets public addresses and names through', () => {
-    good('https://other.example/a2a/agents/x');
-    good('http://8.8.8.8/x');
-    good('http://[2001:db8::1]/x');
-  });
+  it.each([
+    ['file:///etc/passwd'],
+    ['data:application/json,{}'],
+    ['ftp://peer.example.com/a2a'],
+    ['http://peer.example.com/a2a'],
+    ['https://169.254.169.254/latest/meta-data'],
+    ['https://someone:word@peer.example.com/a2a'],
+  ])('sendMessage refuses %s before any request', async (url) => {
+    const { client, transport } = wired();
 
-  it('the pre-flight resolver refuses a name that points at a private address', async () => {
-    // localhost is the one name every environment resolves privately —
-    // bypass the literal layer by calling the resolver directly.
     await expect(
-      assertResolvesPublic('http://localhost/x'),
-    ).rejects.toBeInstanceOf(PeerCardUnreachableError);
+      client.sendMessage(url, TOKEN, params, 1000),
+    ).rejects.toMatchObject({ code: DelegationErrorCodes.AddressRefused });
+    expect(transport).not.toHaveBeenCalled();
+    expect(globalFetch).not.toHaveBeenCalled();
   });
 
-  it('resolution failure passes — the fetch itself will name the problem', async () => {
-    await expect(
-      assertResolvesPublic('http://definitely-not-a-real-host.invalid/x'),
-    ).resolves.toBeUndefined();
+  it.each([
+    ['file:///etc/passwd'],
+    ['http://peer.example.com/.well-known/agent-card.json'],
+    ['https://10.0.0.5/.well-known/agent-card.json'],
+  ])('fetchCard refuses %s before any request', async (url) => {
+    const { client, transport } = wired();
+
+    await expect(client.fetchCard(url, TOKEN)).rejects.toMatchObject({
+      name: 'PeerCardUnreachableError',
+      kind: 'invalid',
+    });
+    expect(transport).not.toHaveBeenCalled();
+    expect(globalFetch).not.toHaveBeenCalled();
   });
 
-  it('never blocks anything when the dev override is on', () => {
+  it('A2A_ALLOW_PRIVATE_PEERS changes nothing', async () => {
     process.env.A2A_ALLOW_PRIVATE_PEERS = 'true';
     try {
-      good('http://127.0.0.1/x');
-      good('http://localhost:4444/a2a/agents/mock-1');
+      const { client, transport } = wired();
+      await expect(
+        client.sendMessage(
+          'http://127.0.0.1:4444/a2a/agents/mock-1',
+          TOKEN,
+          params,
+          1000,
+        ),
+      ).rejects.toMatchObject({ code: DelegationErrorCodes.AddressRefused });
+      await expect(
+        client.fetchCard('http://localhost:4444/a2a/agents/mock-1'),
+      ).rejects.toMatchObject({ kind: 'invalid' });
+      expect(transport).not.toHaveBeenCalled();
+      expect(globalFetch).not.toHaveBeenCalled();
     } finally {
       delete process.env.A2A_ALLOW_PRIVATE_PEERS;
     }
+  });
+
+  it('does not say what a name resolved to', async () => {
+    const { client } = wired({}, { 'inside.example.com': '10.42.7.19' });
+
+    const refusal = await client
+      .fetchCard('https://inside.example.com/.well-known/agent-card.json')
+      .catch((e: Error) => e);
+    expect((refusal as Error).message).not.toContain('10.42.7.19');
+    const nowhere = await client
+      .fetchCard('https://inside.example.com/.well-known/agent-card.json')
+      .catch((e: Error) => e);
+    expect((nowhere as Error).message).toBe((refusal as Error).message);
+  });
+
+  it('calls a public https peer at the address that was checked', async () => {
+    const { client, transport } = wired();
+
+    await client.sendMessage(
+      'https://peer.example.com/a2a/agents/x',
+      TOKEN,
+      params,
+      1000,
+    );
+
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(transport.mock.calls[0][0]).toMatchObject({
+      method: 'POST',
+      addresses: [{ address: PUBLIC, family: 4 }],
+    });
+    expect(globalFetch).not.toHaveBeenCalled();
+  });
+
+  it('calls a host the Owner listed, over plain http and on a private address', async () => {
+    const { client, transport } = wired(
+      { internalHosts: ['agents.corp.example.com'] },
+      { 'agents.corp.example.com': '10.0.0.9' },
+    );
+
+    await client.sendMessage(
+      'http://agents.corp.example.com/a2a/agents/x',
+      TOKEN,
+      params,
+      1000,
+    );
+
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('a run from source calls a mock peer on the developer’s machine', async () => {
+    const { client, transport } = wired(
+      { runFromSource: true },
+      { localhost: '127.0.0.1' },
+    );
+
+    await client.sendMessage(
+      'http://localhost:4444/a2a/agents/mock-1',
+      TOKEN,
+      params,
+      1000,
+    );
+
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('calls an agent of this installation at this API’s own address, whatever that address is', async () => {
+    // The caller built the address from this API's own base (an Owner-only
+    // setting or the environment), and says so: that host is the
+    // installation's own for this call, and for nothing else.
+    const { client, transport } = wired(
+      {},
+      { 'ranch-api.platform.svc': '10.43.0.12' },
+    );
+
+    await client.sendMessage(
+      'http://ranch-api.platform.svc:3000/a2a/agents/b',
+      TOKEN,
+      params,
+      1000,
+      A2aDialects.V1,
+      { installationOwn: true },
+    );
+    expect(transport).toHaveBeenCalledTimes(1);
+
+    await expect(
+      client.sendMessage(
+        'http://ranch-api.platform.svc:3000/a2a/agents/b',
+        TOKEN,
+        params,
+        1000,
+      ),
+    ).rejects.toMatchObject({ code: DelegationErrorCodes.AddressRefused });
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 });

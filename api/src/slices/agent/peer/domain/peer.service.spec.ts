@@ -8,6 +8,7 @@ import {
 import type { IPeerGateway } from './peer.gateway';
 import type { AgentCardService } from './agentCard.service';
 import type { A2aClient } from './a2a.client';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IA2aAgentCard } from './a2a.types';
 import type { ICallerParty } from '#/user/auth/domain/auth.types';
@@ -205,6 +206,15 @@ function makeHarness(
     permission,
     delegations,
     users as never,
+    // Every name is a public host here; nothing is requested, the client
+    // above is a stub.
+    outsideAddressServiceFor(
+      {},
+      {
+        lookup: () =>
+          Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+      },
+    ),
   );
   return { service, peers, rows, fetchCard, cards };
 }
@@ -351,9 +361,12 @@ describe('PeerService.connect', () => {
     await service.connect('a', 'b', OWNER);
 
     const [row] = Object.values(rows);
+    // At this API's own address, and said to be so: that host is the
+    // installation's own for the read (RANCH-79).
     expect(fetchCard).toHaveBeenCalledWith(
       'https://api.test/a2a/agents/b/.well-known/agent-card.json',
       row.token,
+      { installationOwn: true },
     );
   });
 
@@ -614,6 +627,42 @@ describe('PeerService — importing an external agent by URL (CLEAN-95)', () => 
       ),
     ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
   });
+
+  it('refuses a card address over plain http, before any request (RANCH-79)', async () => {
+    const { service, fetchCard, rows } = makeHarness();
+
+    await expect(
+      service.connectByUrl(
+        'a',
+        'http://other.example/a2a/agents/agent-x',
+        undefined,
+        OWNER,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+    expect(fetchCard).not.toHaveBeenCalled();
+    expect(Object.keys(rows)).toHaveLength(0);
+  });
+
+  it.each([
+    ['http://other.example/jsonrpc'],
+    ['ftp://other.example/jsonrpc'],
+    ['file:///etc/passwd'],
+    ['data:application/json,{}'],
+  ])(
+    'refuses a card whose interface is %s, at import (RANCH-79)',
+    async (url) => {
+      const { service, rows } = makeHarness({
+        externalCard: foreignCard('Foreign Bot', [
+          { url, protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
+        ]),
+      });
+
+      await expect(
+        service.connectByUrl('a', EXT_BASE, undefined, OWNER),
+      ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+      expect(Object.keys(rows)).toHaveLength(0);
+    },
+  );
 
   it('persists nothing when the card cannot be fetched', async () => {
     const { service, rows } = makeHarness({
@@ -986,6 +1035,35 @@ describe('PeerService — refreshing holds a card to the import bar (CLEAN-97)',
       'https://other.example/a2a/agents/agent-x',
     );
   });
+
+  it.each([
+    ['http://other.example/jsonrpc'],
+    ['ftp://other.example/jsonrpc'],
+    ['file:///etc/passwd'],
+  ])(
+    'refuses a refreshed card whose interface is %s, keeping the old one (RANCH-79)',
+    async (url) => {
+      const { service, fetchCard, rows } = makeHarness();
+      const imported = await service.connectByUrl(
+        'a',
+        EXT_BASE,
+        undefined,
+        OWNER,
+      );
+      fetchCard.mockResolvedValueOnce(
+        foreignCard('Foreign Bot', [
+          { url, protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
+        ]),
+      );
+
+      await expect(
+        service.refresh('a', imported.id, OWNER),
+      ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+      expect(
+        Object.values(rows)[0].cardSnapshot.supportedInterfaces[0].url,
+      ).toBe('https://other.example/a2a/agents/agent-x');
+    },
+  );
 
   it('leaves internal peers alone: their card interface IS this installation', async () => {
     const { service } = makeHarness();

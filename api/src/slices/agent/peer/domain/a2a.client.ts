@@ -1,7 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import * as crypto from 'crypto';
-import * as dns from 'dns/promises';
-import * as net from 'net';
+import {
+  OutsideAddressRefused,
+  OutsideAddressService,
+  internalHostOf,
+} from '#/setup/outsideAddress';
 import {
   A2A_VERSION,
   A2A_VERSION_HEADER,
@@ -34,6 +37,21 @@ const CARD_TIMEOUT_MS = 10_000;
 /** Headroom over the peer's own wait, so its stated timeout wins the race. */
 const CLIENT_TIMEOUT_MARGIN_MS = 5_000;
 
+/** A card is a small document; a reply is text. Past these it is not one. */
+const CARD_MAX_BYTES = 2 * 1024 * 1024;
+const REPLY_MAX_BYTES = 16 * 1024 * 1024;
+
+/**
+ * How one call is made. `installationOwn` is said by a caller that built
+ * the address from this API's own base (`AgentCardService`), which is an
+ * Owner-only setting or the environment: the host of that address is then
+ * this installation's own for the call. It is never said for an address a
+ * person pasted or a card named.
+ */
+export interface IA2aCallOptions {
+  installationOwn?: boolean;
+}
+
 /** Enough of a failing body to diagnose, not enough to flood a log line. */
 const BODY_EXCERPT_CHARS = 200;
 
@@ -46,20 +64,35 @@ const FAILED_RPC_BODY_CHARS = 8_000;
  * task. Every failure is translated into a code the caller can turn into
  * product wording — a delegating agent must be able to tell the person *why*
  * it came back empty-handed, and "TypeError: fetch failed" is not that.
+ *
+ * Both requests go through the outside-address rule's own fetch (RANCH-79):
+ * the address is checked where the request is made, so every caller is held
+ * to it, and the connection goes to the address that was checked. https
+ * only, public addresses only, the Owner's internal host list and (in a run
+ * from source) the developer's machine as the exceptions. A redirect is
+ * handed back and reported, never followed.
  */
 @Injectable()
 export class A2aClient {
   private readonly logger = new Logger(A2aClient.name);
+
+  constructor(private readonly outside: OutsideAddressService) {}
 
   /**
    * Reads a card at connect and refresh time. Validated beyond "it parsed":
    * a snapshot missing skills or an interface is useless later, and failing
    * now names the problem while an operator is still looking at the screen.
    */
-  async fetchCard(cardUrl: string, token?: string): Promise<IA2aAgentCard> {
+  async fetchCard(
+    cardUrl: string,
+    token?: string,
+    options: IA2aCallOptions = {},
+  ): Promise<IA2aAgentCard> {
     let response: Response;
     try {
-      response = await fetch(cardUrl, {
+      response = await this.outside.fetch(cardUrl, {
+        ...ownHost(cardUrl, options),
+        maxBytes: CARD_MAX_BYTES,
         headers: {
           // External agents may serve their card openly (CLEAN-95): no
           // credential means no Authorization header, not an empty one.
@@ -75,6 +108,11 @@ export class A2aClient {
         signal: AbortSignal.timeout(CARD_TIMEOUT_MS),
       });
     } catch (err) {
+      if (err instanceof OutsideAddressRefused) {
+        // The rule's own sentence: it names the host and what to do, and
+        // nothing the host resolved to.
+        throw new PeerCardUnreachableError(err.message, undefined, 'invalid');
+      }
       throw new PeerCardUnreachableError(
         `Could not reach the card at ${cardUrl}: ${describe(err)}`,
       );
@@ -139,14 +177,14 @@ export class A2aClient {
   /**
    * Hands a task to a peer and waits for its reply.
    *
-   * SECURITY NOTE. `interfaceUrl` comes from a stored card snapshot, and a
-   * card is remote content. For internal rows every snapshot was read from
-   * this API's own route — the URL is ours. External rows (CLEAN-95) are
-   * exactly the foreseen case: import vets the card's interface URL before
-   * anything is saved (CLEAN-97), and delegation re-checks it with
-   * `assertPublicPeerAddress` / `assertResolvesPublic` before any request
-   * goes out. DNS rebinding between the check and the connect is accepted as
-   * out of scope.
+   * SECURITY NOTE. For an outside agent `interfaceUrl` comes from a stored
+   * card snapshot, and a card is remote content: import vets it before
+   * anything is saved (CLEAN-97), and this request is made under the
+   * outside-address rule whatever the caller checked (RANCH-79), to the
+   * address the rule resolved and checked, so a name that answers
+   * differently a moment later changes nothing. For an agent of this Ranch
+   * the caller does not take the address from the snapshot at all: it
+   * builds it from this API's own base (`DelegationService`).
    *
    * The spec lets a peer answer a blocking SendMessage with either a task or
    * a plain message, and most public agents choose the message for a direct
@@ -159,6 +197,7 @@ export class A2aClient {
     params: IA2aSendMessageParams,
     timeoutMs: number,
     dialect: A2aDialect = A2aDialects.V1,
+    options: IA2aCallOptions = {},
   ): Promise<A2aSendMessageResult> {
     // 0.3 has a different method name, no version header (its absence is how
     // a 0.3 server knows the caller is one of its own) and its own spelling
@@ -166,7 +205,9 @@ export class A2aClient {
     const legacy = dialect === A2aDialects.Legacy;
     let response: Response;
     try {
-      response = await fetch(interfaceUrl, {
+      response = await this.outside.fetch(interfaceUrl, {
+        ...ownHost(interfaceUrl, options),
+        maxBytes: REPLY_MAX_BYTES,
         method: 'POST',
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -185,6 +226,12 @@ export class A2aClient {
         signal: AbortSignal.timeout(timeoutMs + CLIENT_TIMEOUT_MARGIN_MS),
       });
     } catch (err) {
+      if (err instanceof OutsideAddressRefused) {
+        throw new DelegationError(
+          DelegationErrorCodes.AddressRefused,
+          err.message,
+        );
+      }
       throw new DelegationError(
         DelegationErrorCodes.Unreachable,
         `could not be reached: ${describe(err)}`,
@@ -275,116 +322,16 @@ function legacyProtocolVersion(value: unknown): string | null {
 }
 
 /**
- * SSRF guard for operator-supplied peer addresses (CLEAN-95). External card
- * URLs and the interface URLs inside fetched cards are remote content, so a
- * request to them must never be allowed to reach loopback, RFC1918 ranges or
- * the cloud metadata endpoint.
- *
- * Layers: (1) this literal check — private names, IP literals in any
- * spelling (IPv6 accepts global unicast 2000::/3 only, which also refuses
- * `::ffff:` mapped v4 and unabbreviated loopback; curl-style numeric
- * shorthand like `2130706433` or `0x7f000001` is refused outright);
- * (2) `assertResolvesPublic` below, a pre-flight DNS check for hostnames;
- * (3) no redirect is ever followed (`redirect: 'manual'`, reported as a
- * refusal with its target). Residual risk, accepted
- * and documented: the connection itself may re-resolve (DNS rebinding
- * TOCTOU). `A2A_ALLOW_PRIVATE_PEERS=true` lifts the guard for local
- * development, where the mock peer IS loopback.
+ * The host of an address the caller vouched for as this installation's own.
+ * Nothing for any other call: the Owner's list alone decides those.
  */
-export function assertPublicPeerAddress(rawUrl: string): void {
-  if (process.env.A2A_ALLOW_PRIVATE_PEERS === 'true') return;
-
-  const host = hostOf(rawUrl);
-
-  const privateName =
-    host === 'localhost' ||
-    host.endsWith('.localhost') ||
-    host.endsWith('.local') ||
-    host.endsWith('.internal');
-
-  if (privateName || isPrivateIpLiteral(host) || isNumericShorthand(host)) {
-    throw new PeerCardUnreachableError(
-      `The address ${host} is a private or local host — external peers must be publicly reachable`,
-      undefined,
-      'invalid',
-    );
-  }
-}
-
-/**
- * Second SSRF layer: a public-looking hostname may resolve to a private
- * address. Resolution FAILURE passes — the fetch that follows will report it
- * honestly — but a resolved private address refuses before any request.
- */
-export async function assertResolvesPublic(rawUrl: string): Promise<void> {
-  if (process.env.A2A_ALLOW_PRIVATE_PEERS === 'true') return;
-
-  const host = hostOf(rawUrl);
-  if (net.isIP(host)) return; // literals were vetted synchronously
-
-  let addresses: Array<{ address: string }>;
-  try {
-    addresses = await dns.lookup(host, { all: true });
-  } catch {
-    return;
-  }
-
-  for (const { address } of addresses) {
-    if (isPrivateIpLiteral(address)) {
-      throw new PeerCardUnreachableError(
-        `${host} resolves to a private address (${address}) — external peers must be publicly reachable`,
-        undefined,
-        'invalid',
-      );
-    }
-  }
-}
-
-function hostOf(rawUrl: string): string {
-  try {
-    return new URL(rawUrl).hostname
-      .toLowerCase()
-      .replace(/^\[|\]$/g, '')
-      .replace(/\.$/, '');
-  } catch {
-    throw new PeerCardUnreachableError(
-      `Not a valid URL: ${rawUrl}`,
-      undefined,
-      'invalid',
-    );
-  }
-}
-
-/** True for any IP literal that is not plainly public. */
-function isPrivateIpLiteral(host: string): boolean {
-  const kind = net.isIP(host);
-  if (kind === 6) {
-    // Allow global unicast (2000::/3) only. Everything else — loopback in
-    // any spelling, link-local, ULA, mapped v4, `::` — is refused.
-    const first = parseInt(host.split(':', 1)[0] || '0', 16);
-    return Number.isNaN(first) || first < 0x2000 || first > 0x3fff;
-  }
-  if (kind === 4) {
-    const [a, b] = host.split('.').map(Number);
-    return (
-      a === 0 ||
-      a === 10 ||
-      a === 127 ||
-      (a === 100 && b >= 64 && b <= 127) ||
-      (a === 169 && b === 254) ||
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168)
-    );
-  }
-  return false;
-}
-
-/** `2130706433`, `0x7f000001`, `017700000001`, `127.1` — curl-style IPv4
- *  shorthand that `net.isIP` does not recognise but `fetch` would connect
- *  to. Never a legitimate agent address; refused rather than normalised. */
-function isNumericShorthand(host: string): boolean {
-  if (net.isIP(host) === 4) return false;
-  return /^[\d.]+$/.test(host) || /^0x[0-9a-f]+$/i.test(host);
+function ownHost(
+  url: string,
+  options: IA2aCallOptions,
+): { installationHosts?: string[] } {
+  if (!options.installationOwn) return {};
+  const host = internalHostOf(url);
+  return host ? { installationHosts: [host] } : {};
 }
 
 const isCard = isA2aCardShape;

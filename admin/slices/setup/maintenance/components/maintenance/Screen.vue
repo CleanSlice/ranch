@@ -5,7 +5,7 @@
        The twin of the app console's screen, in the admin's own look. -->
   <div
     v-if="maintenance.active"
-    class="fixed inset-0 z-[200] flex flex-col overflow-y-auto bg-neutral-50 text-neutral-900"
+    class="fixed inset-0 z-[200] flex flex-col overflow-x-hidden overflow-y-auto bg-neutral-50 text-neutral-900"
     role="dialog"
     aria-modal="true"
     aria-labelledby="maint-title"
@@ -114,6 +114,15 @@ const maintenance = useMaintenanceStore();
 const lastCheck = computed(() =>
   maintenance.checking ? 'checking…' : 'just now · still updating',
 );
+
+// The page behind keeps scrolling otherwise, and its scrollbar stands next
+// to the screen's own: one scrollbar while the screen is up, the screen's.
+function lockPageScroll(locked: boolean) {
+  if (!import.meta.client) return;
+  document.documentElement.style.overflow = locked ? 'hidden' : '';
+}
+watch(() => maintenance.active, lockPageScroll, { immediate: true });
+onBeforeUnmount(() => lockPageScroll(false));
 </script>
 
 <style scoped>

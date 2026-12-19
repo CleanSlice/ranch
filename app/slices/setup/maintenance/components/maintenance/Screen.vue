@@ -223,9 +223,18 @@ function ping() {
   waveTimer = setTimeout(() => (waves.value = []), WAVE_MS);
 }
 
+// The page behind keeps scrolling otherwise, and its scrollbar stands next
+// to the screen's own: one scrollbar while the screen is up, the screen's.
+function lockPageScroll(locked: boolean) {
+  if (!import.meta.client) return;
+  document.documentElement.style.overflow = locked ? 'hidden' : '';
+}
+watch(shown, lockPageScroll, { immediate: true });
+
 onBeforeUnmount(() => {
   if (clock) clearInterval(clock);
   if (waveTimer) clearTimeout(waveTimer);
+  lockPageScroll(false);
 });
 </script>
 
@@ -234,6 +243,7 @@ onBeforeUnmount(() => {
   position: fixed;
   inset: 0;
   z-index: 200;
+  overflow-x: hidden;
   overflow-y: auto;
   display: flex;
   flex-direction: column;

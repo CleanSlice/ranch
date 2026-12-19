@@ -1,5 +1,9 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import * as YAML from 'yaml';
+import {
+  isTemplateId,
+  templateIdRefusal,
+} from '#/agent/template/domain/templateId';
 import { IManifestGateway } from '../domain/manifest.gateway';
 import {
   IManifest,
@@ -110,6 +114,16 @@ export class ManifestGateway extends IManifestGateway {
         if (typeof meta[k] !== 'string' || meta[k] === '') {
           errors.push(`metadata.${k}: required, must be non-empty string`);
         }
+      }
+      // The id names where the template's files are kept: one path segment
+      // (RANCH-79). Refused on its own, with its code, whatever else is
+      // wrong with the manifest.
+      if (
+        typeof meta.id === 'string' &&
+        meta.id !== '' &&
+        !isTemplateId(meta.id)
+      ) {
+        throw templateIdRefusal('template.yaml: metadata.id');
       }
       if (meta.i18n !== undefined) {
         if (

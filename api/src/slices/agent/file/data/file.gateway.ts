@@ -18,6 +18,7 @@ import {
 } from '@aws-sdk/client-s3';
 import * as archiver from 'archiver';
 import { ISettingGateway } from '#/setting/domain';
+import { templateKeyPrefix } from '#/agent/template/domain/templateId';
 import { IFileGateway, type IExportOptions } from '../domain/file.gateway';
 import {
   IFileChunk,
@@ -566,9 +567,10 @@ export class S3FileGateway extends IFileGateway {
   // agents/{agentId}/. Skips agents that already have files (re-deploys
   // must not overwrite evolved state). Returns the number of files copied.
   async seedFromTemplate(agentId: string, templateId: string): Promise<number> {
+    // No key from an id that is not one path segment (RANCH-79).
+    const srcPrefix = templateKeyPrefix(templateId);
     const { client, bucket } = await this.connect();
     const destPrefix = this.prefix(agentId);
-    const srcPrefix = `templates/${templateId}/`;
 
     const existing = await client.send(
       new ListObjectsV2Command({
@@ -621,9 +623,10 @@ export class S3FileGateway extends IFileGateway {
     agentId: string,
     templateId: string,
   ): Promise<number> {
+    // No key from an id that is not one path segment (RANCH-79).
+    const srcPrefix = templateKeyPrefix(templateId);
     const { client, bucket } = await this.connect();
     const destPrefix = this.prefix(agentId);
-    const srcPrefix = `templates/${templateId}/`;
 
     // One-time heal: drop any stray `agents/{id}/.agent/*` keys left over
     // from the legacy templateInstall layout. The runtime never reads them

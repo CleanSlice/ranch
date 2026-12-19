@@ -14,6 +14,11 @@ import {
   IUpdateTemplateData,
   TemplateAudienceTypes,
 } from '../domain/template.types';
+import {
+  assertTemplateId,
+  isTemplateId,
+  templateKeyPrefix,
+} from '../domain/templateId';
 import { TemplateMapper } from './template.mapper';
 
 @Injectable()
@@ -64,6 +69,9 @@ export class TemplateGateway extends ITemplateGateway {
   async createWithId(
     data: ICreateTemplateData & { id: string },
   ): Promise<ITemplateData> {
+    // The one way a row gets an id somebody chose (an install, the built-in
+    // template): one path segment, or no row (RANCH-79).
+    assertTemplateId(data.id);
     const record = await this.prisma.template.create({
       data: { ...this.mapper.toCreate(data), id: data.id },
       include: {
@@ -194,8 +202,17 @@ export class TemplateGateway extends ITemplateGateway {
 
   async delete(id: string): Promise<void> {
     await this.prisma.template.delete({ where: { id } });
+    // A row whose id is not one path segment can be removed, and that is
+    // all: `templates/<id>/` would be a folder inside another template, so
+    // no key is built from it and no stored file goes with it (RANCH-79).
+    if (!isTemplateId(id)) {
+      this.logger.warn(
+        'A template whose id is not one path segment was deleted; its row is gone and no stored file was touched.',
+      );
+      return;
+    }
     try {
-      await this.wipeS3Prefix(`templates/${id}/`);
+      await this.wipeS3Prefix(templateKeyPrefix(id));
     } catch (err) {
       this.logger.warn(
         `S3 cleanup failed for template ${id}: ${(err as Error).message}`,

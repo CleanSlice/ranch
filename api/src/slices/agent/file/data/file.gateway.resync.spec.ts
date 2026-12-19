@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { S3FileGateway } from './file.gateway';
 import { ISettingGateway } from '#/setting/domain';
 
@@ -48,7 +49,7 @@ function buildGateway(setup: {
   jest
     .spyOn(gateway as unknown as { connect: () => Promise<unknown> }, 'connect')
     .mockResolvedValue({ client: { send }, bucket: 'b' });
-  return { gateway, copied };
+  return { gateway, copied, send };
 }
 
 describe('S3FileGateway.resyncFromTemplate (CLEAN-56)', () => {
@@ -93,5 +94,57 @@ describe('S3FileGateway.resyncFromTemplate (CLEAN-56)', () => {
     });
     await gateway.resyncFromTemplate('a1', 't1');
     expect(copied).toContain('agents/a1/agent.config.json');
+  });
+});
+
+// RANCH-79: the copy reads `templates/<id>/`. An id that is not one path
+// segment names files inside another template's prefix, so it builds no key:
+// neither a row that already fails the rule nor a caller that skipped it can
+// seed an agent from somebody else's template.
+describe('S3FileGateway: a template id that is not one path segment copies nothing', () => {
+  it.each([
+    't1/skills',
+    '../t1',
+    '..',
+    '.t1',
+    't1\\skills',
+    '',
+    'a'.repeat(65),
+  ])(
+    'seed and resync refuse %p before anything is listed',
+    async (templateId) => {
+      const { gateway, copied, send } = buildGateway({
+        agentRootKeys: [],
+        templateKeys: ['SOUL.md', 'skills/x/SKILL.md'],
+      });
+      for (const copy of [
+        () => gateway.seedFromTemplate('a1', templateId),
+        () => gateway.resyncFromTemplate('a1', templateId),
+      ]) {
+        const err: unknown = await copy().then(
+          () => null,
+          (e: unknown) => e,
+        );
+        expect(err).toBeInstanceOf(BadRequestException);
+        expect(
+          ((err as BadRequestException).getResponse() as { code?: string })
+            .code,
+        ).toBe('TEMPLATE_ID_SHAPE');
+      }
+      expect(send).not.toHaveBeenCalled();
+      expect(copied).toEqual([]);
+    },
+  );
+
+  it('still seeds from a plain id', async () => {
+    const { gateway, copied } = buildGateway({
+      agentRootKeys: [],
+      templateKeys: ['SOUL.md', 'skills/x/SKILL.md'],
+    });
+    await expect(gateway.seedFromTemplate('a1', 't1')).resolves.toBe(2);
+    expect(copied).toEqual([
+      'agents/a1/SOUL.md',
+      'agents/a1/skills/x/SKILL.md',
+    ]);
   });
 });

@@ -13,6 +13,7 @@ import {
   S3ServiceException,
 } from '@aws-sdk/client-s3';
 import { ISettingGateway } from '#/setting/domain';
+import { templateKeyPrefix } from '#/agent/template/domain/templateId';
 import { ITemplateFileGateway } from '../domain/templateFile.gateway';
 import {
   ITemplateFileContent,
@@ -32,8 +33,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
   }
 
   async list(templateId: string): Promise<ITemplateFileNode[]> {
-    const { client, bucket } = await this.connect();
     const prefix = this.prefix(templateId);
+    const { client, bucket } = await this.connect();
 
     const out: ITemplateFileNode[] = [];
     let continuationToken: string | undefined;
@@ -64,8 +65,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
 
   async read(templateId: string, path: string): Promise<ITemplateFileContent> {
     this.assertSafePath(path);
-    const { client, bucket } = await this.connect();
     const key = this.prefix(templateId) + path;
+    const { client, bucket } = await this.connect();
 
     let head;
     try {
@@ -118,8 +119,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
       }
     }
 
-    const { client, bucket } = await this.connect();
     const key = this.prefix(templateId) + path;
+    const { client, bucket } = await this.connect();
 
     await client.send(
       new PutObjectCommand({
@@ -135,8 +136,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     templateId: string,
     files: ITemplateFileUpload[],
   ): Promise<void> {
-    const { client, bucket } = await this.connect();
     const prefix = this.prefix(templateId);
+    const { client, bucket } = await this.connect();
 
     for (const file of files) {
       this.assertSafePath(file.path);
@@ -160,8 +161,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
   }
 
   async wipe(templateId: string): Promise<void> {
-    const { client, bucket } = await this.connect();
     const prefix = this.prefix(templateId);
+    const { client, bucket } = await this.connect();
 
     let continuationToken: string | undefined;
     do {
@@ -189,8 +190,11 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     } while (continuationToken);
   }
 
+  // Every key of this gateway starts here, and an id that is not one path
+  // segment builds none (RANCH-79): `support/skills` would otherwise list,
+  // write and wipe inside the files of `support`.
   private prefix(templateId: string): string {
-    return `templates/${templateId}/`;
+    return templateKeyPrefix(templateId);
   }
 
   private assertSafePath(path: string): void {

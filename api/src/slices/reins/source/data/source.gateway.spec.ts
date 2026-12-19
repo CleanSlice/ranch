@@ -137,7 +137,6 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
   const row = (id: string) => ({
     id,
     knowledgeId: baseOf[id] ?? 'knowledge-1',
-    knowledge: stateOf(baseOf[id] ?? 'knowledge-1'),
     cited: 0,
     likes: 0,
     dislikes: 0,
@@ -209,12 +208,15 @@ function makePrismaStub(docIds: Record<string, string | null> = {}) {
                     asked.has(r.sharedPoolHandle ?? ''))),
           );
         return Promise.resolve(
-          holders.filter(
-            (r) =>
-              counts(r) &&
-              (asked.has(r.lightragDocId ?? '') ||
-                asked.has(r.sharedPoolHandle ?? '')),
-          ),
+          holders
+            .filter(
+              (r) =>
+                counts(r) &&
+                (asked.has(r.lightragDocId ?? '') ||
+                  asked.has(r.sharedPoolHandle ?? '')),
+            )
+            // Read with the state of its base, as the gateway selects it.
+            .map((r) => ({ ...r, knowledge: stateOf(r.knowledgeId) })),
         );
       }),
       updateMany: jest.fn(({ data }: { data: IRowPatch }) => {

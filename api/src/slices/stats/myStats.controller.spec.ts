@@ -29,6 +29,7 @@ import { PersonalStatsService } from './domain';
 import { statsHarness } from './domain/__fixtures__/personalStats';
 import { MyStatsQueryDto } from './dtos';
 import { MyStatsController } from './myStats.controller';
+import { noSessionsEnded } from '#/user/session/domain/__fixtures__/sessions';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -116,6 +117,7 @@ describe('GET /me/stats: who may call it', () => {
     const guard = new JwtAuthGuard(
       { verify: () => ({}), decode: () => null } as unknown as JwtService,
       reflector,
+      noSessionsEnded(),
     );
     const anonymous = { headers: {}, method: 'GET', url: '/me/stats' };
     let thrown: unknown;

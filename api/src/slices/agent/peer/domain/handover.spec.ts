@@ -5,6 +5,7 @@ import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '#/user/auth/guards/jwtAuth.guard';
 import { clientIdFromJwtPayload } from '#/bridle/domain/chatIdentity';
 import { HandoverService, type IHandover } from './handover';
+import { noSessionsEnded } from '#/user/session/domain/__fixtures__/sessions';
 
 /**
  * The hand-over token (CLEAN-236), on a real `JwtService`: the claim under
@@ -164,7 +165,7 @@ describe('a hand-over token as a credential of its own', () => {
 
     let code: string | undefined;
     try {
-      new JwtAuthGuard(jwt, reflector).canActivate(context);
+      new JwtAuthGuard(jwt, reflector, noSessionsEnded()).canActivate(context);
     } catch (e) {
       expect(e).toBeInstanceOf(UnauthorizedException);
       code = ((e as UnauthorizedException).getResponse() as { code?: string })

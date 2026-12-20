@@ -38,6 +38,7 @@ import {
 import { installationHarness } from './domain/__fixtures__/installationStats';
 import { InstallationStatsQueryDto } from './dtos';
 import { InstallationStatsController } from './installationStats.controller';
+import { noSessionsEnded } from '#/user/session/domain/__fixtures__/sessions';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -137,6 +138,7 @@ describe('GET /stats/installation: who may call it', () => {
     const guard = new JwtAuthGuard(
       { verify: () => ({}), decode: () => null } as unknown as JwtService,
       reflector,
+      noSessionsEnded(),
     );
     const anonymous = {
       headers: {},

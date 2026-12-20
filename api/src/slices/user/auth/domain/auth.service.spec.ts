@@ -84,11 +84,19 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
   } as unknown as PrismaService;
 
   const signed: Array<Record<string, unknown>> = [];
+  /** The options each token was signed with, in the order of `signed`. */
+  const signedWith: Array<{ expiresIn?: string } | undefined> = [];
   const jwt = {
-    signAsync: jest.fn(async (payload: Record<string, unknown>) => {
-      signed.push(payload);
-      return `jwt-${signed.length}`;
-    }),
+    signAsync: jest.fn(
+      async (
+        payload: Record<string, unknown>,
+        options?: { expiresIn?: string },
+      ) => {
+        signed.push(payload);
+        signedWith.push(options);
+        return `jwt-${signed.length}`;
+      },
+    ),
     decode: jest.fn(() => ({ exp: 0 })),
   } as unknown as JwtService;
 
@@ -118,6 +126,7 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
       };
     }),
     revoke: jest.fn(async (secret: string) => liveSecrets.delete(secret)),
+    end: jest.fn(async () => undefined),
     pruneForUser: jest.fn(async () => 0),
   };
   const sessions = sessionsStub as unknown as SessionService;
@@ -142,6 +151,7 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
   return {
     service,
     signed,
+    signedWith,
     sessions,
     sessionsStub,
     prisma,
@@ -365,6 +375,99 @@ describe('AuthService — mintEmbedToken (CLEAN-175)', () => {
   });
 });
 
+/**
+ * RANCH-79 (A29, FR-038). An embed token is rendered into a page, so it is
+ * read by whoever reads the page: no kind of it outlives 7 days. A plain
+ * token that asks for more is given 7 days, and the answer's `expiresAt`
+ * says so. The administrator kind keeps the refusal it always had.
+ */
+describe('AuthService — mintEmbedToken gives no token a longer life than 7 days (RANCH-79)', () => {
+  it.each(['365d', '8d', '169h', '700000s'])(
+    'signs a plain token for 7d when %p is asked for',
+    async (expiresIn) => {
+      const { service, signedWith } = makeDeps({ users: [] });
+
+      await service.mintEmbedToken({
+        sub: 'wslid-A1234567',
+        roles: ['User'] as never,
+        expiresIn,
+      });
+
+      expect(signedWith).toEqual([{ expiresIn: '7d' }]);
+    },
+  );
+
+  it.each(['7d', '168h', '1h', '90s'])(
+    'signs a plain token for %p as asked, being no longer than the limit',
+    async (expiresIn) => {
+      const { service, signedWith } = makeDeps({ users: [] });
+
+      await service.mintEmbedToken({ sub: 'wslid-A1234567', expiresIn });
+
+      expect(signedWith).toEqual([{ expiresIn }]);
+    },
+  );
+
+  it('keeps 15 minutes for a request that names no life', async () => {
+    const { service, signedWith } = makeDeps({ users: [] });
+
+    await service.mintEmbedToken({ sub: 'wslid-A1234567' });
+
+    expect(signedWith).toEqual([{ expiresIn: '15m' }]);
+  });
+
+  it('gives the limit to a token whose Owner role was stripped: it is a plain one', async () => {
+    const { service, signed, signedWith } = makeDeps({ users: [] });
+
+    await service.mintEmbedToken({
+      sub: 'kiosk',
+      roles: ['Owner', 'User'] as never,
+      expiresIn: '30d',
+    });
+
+    expect(signed[0]).toMatchObject({ roles: ['User'] });
+    expect(signedWith).toEqual([{ expiresIn: '7d' }]);
+  });
+
+  it('refuses the administrator kind that asks for more, as before, and signs nothing', async () => {
+    const { service, signed } = makeDeps({ users: [] });
+
+    await expect(
+      service.mintEmbedToken({
+        sub: 'kiosk',
+        roles: ['Admin'] as never,
+        allowAdminRoles: true,
+        expiresIn: '30d',
+      }),
+    ).rejects.toMatchObject({
+      status: 400,
+      message: 'expiresIn exceeds the 7d maximum for admin embed tokens',
+    });
+    expect(signed).toHaveLength(0);
+  });
+
+  it('says the life the token got in expiresAt', async () => {
+    const { service } = makeDeps({ users: [] });
+    const real = new JwtService({ secret: 'test' });
+    (service as unknown as { jwt: JwtService }).jwt = real;
+    const before = Date.now();
+
+    const { token, expiresAt } = await service.mintEmbedToken({
+      sub: 'wslid-A1234567',
+      expiresIn: '365d',
+    });
+
+    const sevenDays = 7 * 86_400_000;
+    expect(expiresAt.getTime()).toBeGreaterThanOrEqual(
+      before + sevenDays - 1_000,
+    );
+    expect(expiresAt.getTime()).toBeLessThanOrEqual(Date.now() + sevenDays);
+    expect(real.verify<{ exp: number }>(token).exp * 1000).toBe(
+      expiresAt.getTime(),
+    );
+  });
+});
+
 describe('AuthService — mintEmbedToken refuses a sub that names a console user (CLEAN-175)', () => {
   // Console users chat on a channel named by their user id. A minted sub equal
   // to one would make the embed token the owner of that transcript.
@@ -533,9 +636,47 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
     expect(users.get('user-1')!.password).toMatch(CURRENT_FORM);
   });
 
+  it.each([
+    ['another role', { role: 'User' }],
+    ['a disabled account', { status: 'disabled' }],
+  ])(
+    'a sign-in that raced %s is refused, and its session ended',
+    async (_what, change) => {
+      const user = await makeUser();
+      const { service, users, prisma, sessionsStub, signed } = makeDeps({
+        users: [user],
+      });
+      // The change is saved right after this sign-in has read the account.
+      userTable(prisma).findUnique.mockImplementationOnce(async () => {
+        const read = users.get('user-1')!;
+        users.set('user-1', { ...read, ...change } as typeof read);
+        return read;
+      });
+
+      await expect(
+        service.login('ada@example.com', 'correct horse', 'admin'),
+      ).rejects.toThrow('Invalid credentials');
+
+      expect(sessionsStub.end).toHaveBeenCalledWith('session-1');
+      // No token was signed for the session that was ended.
+      expect(signed).toHaveLength(0);
+    },
+  );
+
+  it('a sign-in nothing raced ends no session', async () => {
+    const user = await makeUser();
+    const { service, sessionsStub } = makeDeps({ users: [user] });
+
+    await service.login('ada@example.com', 'correct horse', 'admin');
+
+    expect(sessionsStub.end).not.toHaveBeenCalled();
+  });
+
   it('rewrites only the hash it has just checked: a password changed meanwhile stays', async () => {
     const user = await makeUser();
-    const { service, users, prisma } = makeDeps({ users: [user] });
+    const { service, users, prisma, sessionsStub } = makeDeps({
+      users: [user],
+    });
     // Another request changes the password right after this one has read it.
     const changedMeanwhile = 'set-by-another-request';
     userTable(prisma).findUnique.mockImplementationOnce(async () => {
@@ -544,13 +685,13 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
       return read;
     });
 
-    const result = await service.login(
-      'ada@example.com',
-      'correct horse',
-      'admin',
-    );
+    // The password this sign-in knew is no longer the account's: the
+    // session it has just made is ended and no token is handed out.
+    await expect(
+      service.login('ada@example.com', 'correct horse', 'admin'),
+    ).rejects.toThrow('Invalid credentials');
 
-    expect(result.user.id).toBe('user-1');
+    expect(sessionsStub.end).toHaveBeenCalledWith('session-1');
     expect(userTable(prisma).updateMany).toHaveBeenCalledTimes(1);
     expect(userTable(prisma).updateMany.mock.calls[0][0].where).toEqual({
       id: 'user-1',

@@ -1,5 +1,9 @@
 import { UserRoleTypes } from '#/user/user/domain';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
+import {
+  noSessionsEnded,
+  sessionHarness,
+} from '#/user/session/domain/__fixtures__/sessions';
 import { ConsoleReachService } from './consoleReach.service';
 import type { IConsoleSession } from './chatIdentity';
 
@@ -26,6 +30,7 @@ describe('ConsoleReachService.manages', () => {
     live as never,
     agents as never,
     permissionOver(agents),
+    noSessionsEnded(),
   );
   const session = (role: UserRoleTypes): IConsoleSession => ({
     userId: 'user-1',
@@ -85,6 +90,7 @@ describe('ConsoleReachService: a disabled or deleted account', () => {
     access as never,
     agents as never,
     permissionOver(agents),
+    noSessionsEnded(),
   );
   const session = (userId: string, role: UserRoleTypes): IConsoleSession => ({
     userId,
@@ -125,5 +131,128 @@ describe('ConsoleReachService: a disabled or deleted account', () => {
     expect(access.onRemoved).toHaveBeenCalled();
     expect(access.onDisabled).toHaveBeenCalled();
     stop();
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A session that was ended (a sign-out, a new
+ * password, a disabling, a new role, a deletion) is over on the chat
+ * surface at that moment too. Its access token still verifies until it
+ * expires, so the surface asks the session service, which remembers.
+ */
+describe('ConsoleReachService: a console session that was ended (RANCH-79)', () => {
+  const agents = {
+    findById: (id: string) =>
+      Promise.resolve({ id, isAdmin: false, createdById: null }),
+  };
+  const access = {
+    liveAccount: (id: string) => Promise.resolve({ id, role: 'Owner' }),
+    reaches: () => Promise.resolve(true),
+  };
+  async function twoSessions() {
+    const sessions = sessionHarness();
+    const service = new ConsoleReachService(
+      access as never,
+      agents as never,
+      permissionOver(agents),
+      sessions.service,
+    );
+    const kept = await sessions.open('user-ada');
+    const other = await sessions.open('user-ada', 'app');
+    const of = (sid: string): IConsoleSession => ({
+      userId: 'user-ada',
+      sid,
+      role: UserRoleTypes.Owner,
+    });
+    return { service, sessions: sessions.service, kept, other, of };
+  }
+
+  it('is admitted to no chat and manages nothing from the moment it ends, the Owner included', async () => {
+    const { service, sessions, kept, other, of } = await twoSessions();
+    expect(await service.admits(of(other), 'agent-a')).toBe(true);
+
+    await sessions.revokeAllForUser('user-ada', kept);
+
+    expect(await service.live(of(other))).toBe(false);
+    expect(await service.admits(of(other), 'agent-a')).toBe(false);
+    expect(await service.manages(of(other), 'agent-a')).toBe(false);
+  });
+
+  it('leaves the session the change was made in as it was', async () => {
+    const { service, sessions, kept, of } = await twoSessions();
+
+    await sessions.revokeAllForUser('user-ada', kept);
+
+    expect(await service.admits(of(kept), 'agent-a')).toBe(true);
+    expect(await service.manages(of(kept), 'agent-a')).toBe(true);
+  });
+
+  it('says which session ended, for the surface to answer in the right words', async () => {
+    const { service, sessions, kept, other, of } = await twoSessions();
+
+    await sessions.revokeAllForUser('user-ada', kept);
+
+    expect(await service.ended(of(other))).toBe(true);
+    expect(await service.ended(of(kept))).toBe(false);
+  });
+
+  it('nobody without a console session has one to end: an agent, a visitor, an embed token', async () => {
+    const { service, sessions } = await twoSessions();
+    await sessions.revokeAllForUser('user-ada');
+
+    expect(await service.ended(null)).toBe(false);
+    expect(await service.ended(undefined)).toBe(false);
+  });
+
+  it('asks the session service the whole question, so a start that could not read the ended sessions lets none back in', async () => {
+    const wasEnded = jest.fn((sid: string) =>
+      Promise.resolve(sid === 'session-ended-before-start'),
+    );
+    const service = new ConsoleReachService(
+      access as never,
+      agents as never,
+      permissionOver(agents),
+      // Memory alone knows nothing here: the answer is the session's row.
+      { isEnded: () => false, endedKnown: false, wasEnded } as never,
+    );
+    const session: IConsoleSession = {
+      userId: 'user-ada',
+      sid: 'session-ended-before-start',
+      role: UserRoleTypes.Owner,
+    };
+
+    expect(await service.ended(session)).toBe(true);
+    expect(await service.live(session)).toBe(false);
+    expect(await service.admits(session, 'agent-a')).toBe(false);
+    expect(
+      await service.admits({ ...session, sid: 'session-live' }, 'agent-a'),
+    ).toBe(true);
+  });
+
+  it('knows it without a wait, and already when the listeners are told: what a handshake asks last', async () => {
+    const { service, sessions, kept, other, of } = await twoSessions();
+    const seenByListener: boolean[] = [];
+    service.onSessionsEnded(() =>
+      seenByListener.push(service.knownEnded(of(other))),
+    );
+    expect(service.knownEnded(of(other))).toBe(false);
+
+    await sessions.revokeAllForUser('user-ada', kept);
+
+    expect(seenByListener).toEqual([true]);
+    expect(service.knownEnded(of(other))).toBe(true);
+    expect(service.knownEnded(of(kept))).toBe(false);
+  });
+
+  it('tells whoever holds sockets open which sessions ended, until they stop listening', async () => {
+    const { service, sessions, kept, other } = await twoSessions();
+    const told: string[][] = [];
+    const stop = service.onSessionsEnded((ids) => told.push([...ids]));
+
+    await sessions.revokeAllForUser('user-ada', kept);
+    stop();
+    await sessions.revokeAllForUser('user-ada');
+
+    expect(told).toEqual([[other]]);
   });
 });

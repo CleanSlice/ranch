@@ -85,6 +85,7 @@ import {
   AuthErrorCodes,
   classifyJwtError,
   isCallToken,
+  sessionEnded,
   unauthorized,
 } from '#/user/auth/domain/auth.types';
 import {
@@ -290,11 +291,15 @@ export class BridleController {
    * live token; null for anything else, a dead token included. For the
    * routes that do not otherwise need to know who is asking.
    */
-  private consoleSessionOfRequest(
+  private async consoleSessionOfRequest(
     req: Record<string, unknown>,
-  ): IConsoleSession | null {
+  ): Promise<IConsoleSession | null> {
     const token = parseBearer(req.headers as ChatHeaders);
-    return token ? consoleSessionOf(this.verifyJwt(token).payload) : null;
+    const session = token
+      ? consoleSessionOf(this.verifyJwt(token).payload)
+      : null;
+    // A session that was ended is a dead token like any other (RANCH-79).
+    return session && !(await this.reach.ended(session)) ? session : null;
   }
 
   /**
@@ -391,7 +396,12 @@ export class BridleController {
     const token = parseBearer(headers);
     if (token) {
       const verified = this.verifyJwt(token);
-      const identity = clientIdFromJwtPayload(verified.payload);
+      const session = consoleSessionOf(verified.payload);
+      // A console session that was ended is an unusable token from that
+      // moment, though it still verifies (RANCH-79). Asked before the
+      // lists: the session is over whatever they say.
+      const over = await this.reach.ended(session);
+      const identity = over ? null : clientIdFromJwtPayload(verified.payload);
       if (identity) {
         // The person apart from the channel (CLEAN-80) — same as the socket
         // handshake does, so a message sent over HTTP carries the same
@@ -405,7 +415,6 @@ export class BridleController {
                 ...(typeof email === 'string' && email ? { email } : {}),
               }
             : undefined;
-        const session = consoleSessionOf(verified.payload);
         await this.refuseHiddenAgent(session, agentId);
         return {
           clientId: identity.clientId,
@@ -416,6 +425,8 @@ export class BridleController {
         };
       }
       if (!shareOffered) {
+        // In its own words, with the code the consoles renew on.
+        if (over) throw sessionEnded();
         throw unauthorized(
           verified.error
             ? classifyJwtError(verified.error)
@@ -518,7 +529,10 @@ export class BridleController {
     if (OPEN_CHANNEL_PREFIXES.some((prefix) => channel.startsWith(prefix))) {
       // Open to anybody who holds the name, as before. A console person
       // still does not read through an agent their lists hide (CLEAN-231).
-      await this.refuseHiddenAgent(this.consoleSessionOfRequest(req), agentId);
+      await this.refuseHiddenAgent(
+        await this.consoleSessionOfRequest(req),
+        agentId,
+      );
       return;
     }
 
@@ -1002,7 +1016,7 @@ export class BridleController {
     @Param('agentId') agentId: string,
     @Req() req: Record<string, unknown>,
   ): Promise<BridleAgentHealthDto> {
-    const session = this.consoleSessionOfRequest(req);
+    const session = await this.consoleSessionOfRequest(req);
     await this.refuseHiddenAgent(session, agentId);
     const { browserClients, ...status } = this.hub.agentHealth(agentId);
     return (await this.managedBy(session, agentId))
@@ -1022,7 +1036,7 @@ export class BridleController {
   async listAgents(
     @Req() req: Record<string, unknown>,
   ): Promise<BridleConnectedAgentDto[]> {
-    const session = this.consoleSessionOfRequest(req);
+    const session = await this.consoleSessionOfRequest(req);
     // Filtered for a console person whose lists hide some (CLEAN-231).
     const reached = await this.reach.reached(
       session,

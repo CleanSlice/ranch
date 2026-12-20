@@ -763,6 +763,8 @@ describe('get_installation_stats: who may ask, and for which agents', () => {
       kind: 'person',
       userId: 'admin-9',
       role: UserRoleTypes.Admin,
+      // The session of their own token (RANCH-79). It grants nothing.
+      sid: 'session-1',
     });
   });
 

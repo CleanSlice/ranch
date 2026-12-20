@@ -43,9 +43,18 @@ type Admits = (session: unknown, agentId: string) => Promise<boolean>;
 
 const admitEveryone: Admits = () => Promise.resolve(true);
 
-const reachOf = (admits: Admits) =>
+/** `ended`: the console sessions that were ended (RANCH-79); none by default. */
+const reachOf = (
+  admits: Admits,
+  ended: (session: { sid: string } | null) => Promise<boolean> = () =>
+    Promise.resolve(false),
+  knownEnded: (session: { sid: string }) => boolean = () => false,
+) =>
   ({
     admits,
+    ended,
+    knownEnded,
+    onSessionsEnded: jest.fn().mockReturnValue(() => undefined),
     reached: jest.fn((_s: unknown, items: unknown[]) => Promise.resolve(items)),
     subjectOf: jest.fn().mockReturnValue(null),
     onChanged: jest.fn().mockReturnValue(() => undefined),
@@ -291,6 +300,10 @@ interface IConnectOptions {
   limit?: Record<string, unknown>;
   /** Stands in for `ConsoleReachService.admits`; the default admits everybody. */
   admits?: Admits;
+  /** Stands in for `ConsoleReachService.ended`; the default: no session ended. */
+  ended?: (session: { sid: string } | null) => Promise<boolean>;
+  /** Stands in for `ConsoleReachService.knownEnded`; the default: none. */
+  knownEnded?: (session: { sid: string }) => boolean;
 }
 
 function makeConnection(options: IConnectOptions) {
@@ -348,7 +361,7 @@ function makeConnection(options: IConnectOptions) {
     agentGateway as never,
     shareLinks as never,
     {} as never,
-    reachOf(admits),
+    reachOf(admits, options.ended, options.knownEnded),
   );
 
   const emitted: Array<{ event: string; payload: unknown }> = [];
@@ -994,6 +1007,7 @@ describe('BridleClientWsHandler — a deleted account’s sockets', () => {
         removed = listener;
         return () => undefined;
       }),
+      onSessionsEnded: jest.fn().mockReturnValue(() => undefined),
     } as unknown as ConsoleReachService;
     const handler = new BridleClientWsHandler(
       {} as never,
@@ -1091,5 +1105,220 @@ describe('BridleClientWsHandler — purpose tokens (RANCH-8)', () => {
 
     expect(registered).toHaveLength(0);
     expect(emitted[0].payload).toMatchObject({ code: 'INVALID_TOKEN' });
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A console session that was ended (a sign-out, a
+ * new password, a disabling, a new role, a deletion) loses the chat socket
+ * with it: a handshake with its token is refused, and the sockets it holds
+ * open are closed at that moment. The code is the one both consoles renew
+ * on; the renewal is refused for an ended session, and the console then
+ * says the session is over instead of reconnecting for ever.
+ */
+describe('BridleClientWsHandler — a console session that was ended (RANCH-79)', () => {
+  const asUser = () => ({
+    sub: 'u1',
+    email: 'u1@example.test',
+    sid: 'session-1',
+    roles: ['User'],
+  });
+  const endedIs =
+    (...sids: string[]) =>
+    (session: { sid: string } | null) =>
+      Promise.resolve(!!session && sids.includes(session.sid));
+
+  it('is refused at the handshake with TOKEN_EXPIRED; nobody is registered and the lists are not asked', async () => {
+    const { handler, client, emitted, registered, admits, disconnected } =
+      makeConnection({
+        auth: { agentId: 'agent-1', token: 'signed' },
+        verify: asUser,
+        ended: endedIs('session-1'),
+      });
+
+    await handler.handleConnection(client);
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      event: 'bridle_error',
+      payload: { code: 'TOKEN_EXPIRED', agentId: 'agent-1' },
+    });
+    expect(disconnected()).toBe(1);
+    expect(registered).toHaveLength(0);
+    expect(admits).not.toHaveBeenCalled();
+    expect(client.data).toEqual({});
+  });
+
+  it('lets another session of the same person connect', async () => {
+    const { handler, client, registered, disconnected } = makeConnection({
+      auth: { agentId: 'agent-1', token: 'signed' },
+      verify: asUser,
+      ended: endedIs('session-0'),
+    });
+
+    await handler.handleConnection(client);
+
+    expect(disconnected()).toBe(0);
+    expect(registered).toHaveLength(1);
+  });
+
+  it('refuses the handshake as well when the question cannot be answered', async () => {
+    const { handler, client, emitted, registered, disconnected } =
+      makeConnection({
+        auth: { agentId: 'agent-1', token: 'signed' },
+        verify: asUser,
+        ended: () => Promise.reject(new Error('database is down')),
+      });
+
+    await handler.handleConnection(client);
+
+    expect(emitted[0]).toMatchObject({ payload: { code: 'TOKEN_EXPIRED' } });
+    expect(disconnected()).toBe(1);
+    expect(registered).toHaveLength(0);
+  });
+
+  it('is a visitor like any other on a public embed: no person, no console session', async () => {
+    const { handler, client, registered } = makeConnection({
+      auth: { agentId: 'agent-1', token: 'signed' },
+      verify: asUser,
+      ended: endedIs('session-1'),
+      agent: PUBLIC_AGENT,
+      origin: 'https://embed.test',
+    });
+
+    await handler.handleConnection(client);
+
+    expect(registered).toHaveLength(1);
+    expect(registered[0].clientId).toMatch(/^anon-/);
+    expect(registered[0].user).toBeUndefined();
+    expect((client.data as Record<string, unknown>).console).toBeUndefined();
+  });
+
+  // The handshake asks whether the session has ended, then waits for other
+  // answers before the socket carries its session. A session that ends in
+  // that wait has passed the first question, and the pass that closes the
+  // sockets of ended sessions cannot see this one yet.
+  it('is disconnected when the session ends while the handshake is still asking whether the person reaches the agent', async () => {
+    const over = new Set<string>();
+    const { handler, client, emitted, registered, disconnected } =
+      makeConnection({
+        auth: { agentId: 'agent-1', token: 'signed' },
+        verify: asUser,
+        // Not ended when the handshake asks first.
+        ended: (session) => Promise.resolve(!!session && over.has(session.sid)),
+        // The sign-out lands while the lists are being asked.
+        admits: () => {
+          over.add('session-1');
+          return Promise.resolve(true);
+        },
+        knownEnded: (session) => over.has(session.sid),
+      });
+
+    await handler.handleConnection(client);
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      event: 'bridle_error',
+      payload: { code: 'TOKEN_EXPIRED', agentId: 'agent-1' },
+    });
+    expect(disconnected()).toBe(1);
+    expect(registered).toHaveLength(0);
+    expect(client.data).toEqual({});
+  });
+
+  function openSockets() {
+    let sessionsEnded: ((sessionIds: readonly string[]) => void) | undefined;
+    const admits = jest.fn<Promise<boolean>, [unknown, string]>(() =>
+      Promise.resolve(true),
+    );
+    const reach = {
+      admits,
+      onChanged: jest.fn().mockReturnValue(() => undefined),
+      onRemoved: jest.fn().mockReturnValue(() => undefined),
+      onSessionsEnded: jest.fn(
+        (listener: (sessionIds: readonly string[]) => void) => {
+          sessionsEnded = listener;
+          return () => undefined;
+        },
+      ),
+    } as unknown as ConsoleReachService;
+    const handler = new BridleClientWsHandler(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      reach,
+    );
+    const socket = (userId: string | null, sid: string, agentId: string) => {
+      const state = { emitted: [] as unknown[], disconnected: 0 };
+      const client = {
+        data: {
+          clientId: userId ?? 'anon-1',
+          agentId,
+          ...(userId ? { console: { userId, sid, role: 'User' } } : {}),
+        },
+        emit: (event: string, payload: unknown) => {
+          state.emitted.push({ event, payload });
+          return true;
+        },
+        disconnect: () => {
+          state.disconnected++;
+        },
+      } as unknown as Socket;
+      return { client, state };
+    };
+    const open = [
+      socket('user-ada', 'session-old', 'agent-1'),
+      socket('user-ada', 'session-old', 'agent-2'),
+      socket('user-ada', 'session-kept', 'agent-1'),
+      socket('user-bob', 'session-bob', 'agent-1'),
+      socket(null, '', 'agent-1'),
+    ];
+    handler.server = {
+      sockets: new Map(open.map((s, i) => [`socket-${i}`, s.client])),
+    } as never;
+    handler.onModuleInit();
+    return {
+      open: open.map((s) => s.state),
+      admits,
+      end: (...sessionIds: string[]) => sessionsEnded?.(sessionIds),
+    };
+  }
+
+  it('loses the sockets it holds open, on every agent, each told why first', () => {
+    const { open, end } = openSockets();
+
+    end('session-old');
+
+    const [first, second] = open;
+    expect(first.emitted).toEqual([
+      {
+        event: 'bridle_error',
+        payload: { code: 'TOKEN_EXPIRED', agentId: 'agent-1' },
+      },
+    ]);
+    expect(first.disconnected).toBe(1);
+    expect(second.emitted).toEqual([
+      {
+        event: 'bridle_error',
+        payload: { code: 'TOKEN_EXPIRED', agentId: 'agent-2' },
+      },
+    ]);
+    expect(second.disconnected).toBe(1);
+  });
+
+  it('leaves the same person’s other session, other people and visitors connected, and asks no list', () => {
+    const { open, admits, end } = openSockets();
+
+    end('session-old');
+
+    const [, , kept, bob, anonymous] = open;
+    expect([kept, bob, anonymous].map((s) => s.disconnected)).toEqual([
+      0, 0, 0,
+    ]);
+    expect([kept, bob, anonymous].flatMap((s) => s.emitted)).toEqual([]);
+    expect(admits).not.toHaveBeenCalled();
   });
 });

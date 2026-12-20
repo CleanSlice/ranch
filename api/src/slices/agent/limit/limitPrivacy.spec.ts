@@ -156,6 +156,8 @@ describe('connection counts stay off every anonymous surface', () => {
     };
     const reach = {
       admits: () => Promise.resolve(true),
+      // The session in this file is an open one.
+      ended: () => Promise.resolve(false),
       // The real answer for no session, and for a person who does not
       // manage the agent.
       manages: () => Promise.resolve(false),

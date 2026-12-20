@@ -1,6 +1,7 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
 import { UserRoleTypes } from '#auth/domain';
 import type { AuthService, IAuthSession, IAuthUser } from '#auth/domain';
+import { announceSignOut } from '#auth/utils/signOutSignal';
 
 // Re-export the domain enum/types so consumers that import them from
 // `#auth/stores/auth` — and the auto-import (imports.dirs) that exposes
@@ -227,11 +228,42 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null;
     sessionEnded.value = false;
     sessionEndedCode.value = null;
+    // The other tabs of this browser share the cookie that is about to be
+    // revoked: they are told now and sign out too (RANCH-79).
+    announceSignOut();
     try {
       await getService().logout();
     } catch {
       // Ignored on purpose — see above.
     }
+  }
+
+  /**
+   * The person signed out in another tab of this browser (RANCH-79): this
+   * tab holds a page of somebody who has left. Everything it holds of them
+   * goes at once, the way `logout()` drops it, and clearing `user` empties
+   * the page through the account-scope plugin.
+   *
+   * Two things `logout()` does are left out on purpose. The server is not
+   * asked to end anything: the other tab did that, and the person may have
+   * signed in again there since, so a call from here would end the new
+   * session. And the session note in localStorage is not touched, for the
+   * same reason: it belongs to whoever is signed in now.
+   *
+   * Answers whether there was anybody to sign out; the caller navigates to
+   * the sign-in page only then.
+   */
+  function signedOutElsewhere(): boolean {
+    if (!user.value && !accessToken.value) return false;
+    refreshGeneration += 1;
+    refreshInFlight = null;
+    clearRefreshTimer();
+    accessToken.value = null;
+    expiresAt.value = null;
+    user.value = null;
+    sessionEnded.value = false;
+    sessionEndedCode.value = null;
+    return true;
   }
 
   /**
@@ -293,5 +325,6 @@ export const useAuthStore = defineStore('auth', () => {
     refresh,
     ensureFresh,
     endSession,
+    signedOutElsewhere,
   };
 });

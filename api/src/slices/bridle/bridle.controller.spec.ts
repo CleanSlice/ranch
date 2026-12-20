@@ -54,6 +54,8 @@ interface IStubs {
    * console session manages the agent, nobody else does.
    */
   manages?: (session: unknown, agentId: string) => Promise<boolean>;
+  /** The console sessions that were ended (RANCH-79); default: none. */
+  ended?: string[];
   /** What the attachment store answers for a download; default: nothing. */
   storedAttachment?: IBridleStoredAttachment;
 }
@@ -295,6 +297,8 @@ function makeController(stubs: IStubs = {}) {
     {
       admits,
       manages,
+      ended: (session: { sid: string } | null) =>
+        Promise.resolve(!!session && (stubs.ended ?? []).includes(session.sid)),
       reached: jest.fn((_session: unknown, items: unknown[]) =>
         Promise.resolve(items),
       ),
@@ -1717,5 +1721,85 @@ describe('BridleController — connection counts go to managers', () => {
     for (const row of await controller.listAgents(BEARER)) {
       expect(row).not.toHaveProperty('clients');
     }
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A console session that was ended is no chat
+ * credential from that moment, though its token still verifies: the message
+ * routes say so with the code the consoles renew on, and the routes that
+ * only look for a console session see none.
+ */
+describe('BridleController — a console session that was ended (RANCH-79)', () => {
+  const BEARER = request({ authorization: 'Bearer jwt-token' });
+  const asAdmin = () => ({
+    sub: 'user-9',
+    sid: 'session-1',
+    roles: ['Admin'],
+  });
+
+  it('answers 401 TOKEN_INVALID with what happened on both message routes, and nothing reaches the hub', async () => {
+    const { controller, registered, sent, admits } = makeController({
+      verify: asAdmin,
+      ended: ['session-1'],
+    });
+
+    for (const send of [controller.sendMessageSync, controller.sendMessage]) {
+      const err = await send(AGENT, BEARER, { text: 'hello' } as never).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(UnauthorizedException);
+      expect((err as UnauthorizedException).getResponse()).toEqual({
+        code: 'TOKEN_INVALID',
+        message: 'This session has ended. Sign in again.',
+      });
+    }
+
+    expect(admits).not.toHaveBeenCalled();
+    expect(registered).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('leaves another session of the same person as it was', async () => {
+    const { controller, registered } = makeController({
+      verify: asAdmin,
+      ended: ['session-0'],
+    });
+
+    await controller.sendMessageSync(AGENT, BEARER, { text: 'hello' } as never);
+
+    expect(registered[0].clientId).toBe('user-9');
+  });
+
+  it('lets valid share headers decide when they ride along, as for any dead token', async () => {
+    const { controller, registered } = makeController({
+      verify: asAdmin,
+      ended: ['session-1'],
+    });
+
+    await controller.sendMessageSync(
+      AGENT,
+      request({ authorization: 'Bearer jwt-token', ...SHARE_HEADERS }),
+      { text: 'hello' } as never,
+    );
+
+    expect(registered[0].clientId).toMatch(/^share-/);
+  });
+
+  it('is told what an anonymous caller is told about connections: no count', async () => {
+    const { controller } = makeController({
+      verify: asAdmin,
+      ended: ['session-1'],
+    });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).toEqual({
+      ok: true,
+      agentConnected: true,
+      agentId: AGENT,
+    });
+    expect(await controller.listAgents(BEARER)).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2' },
+    ]);
   });
 });

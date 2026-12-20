@@ -22,6 +22,8 @@ import type { Request } from 'express';
 import { UserRoleTypes } from '#/user/user/domain';
 import { LlmTool } from '#/llm/llm.tool';
 import { McpServerTool } from '#/mcpServer/mcpServer.tool';
+import { McpServerService } from '#/mcpServer/domain';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { SecretTool } from '#/agent/secret/secret.tool';
 import { UserTool } from '#/user/user/user.tool';
 import { IntegrationTool } from '#/integration/integration.tool';
@@ -181,7 +183,11 @@ function cases(): Case[] {
     }) as never,
     { get: () => leakyGateway() } as never,
   );
-  const mcp = new McpServerTool(leakyGateway() as never);
+  const mcpGateway = leakyGateway();
+  const mcp = new McpServerTool(
+    mcpGateway as never,
+    new McpServerService(mcpGateway as never, outsideAddressServiceFor({})),
+  );
   const secret = new SecretTool(
     leakyGateway() as never,
     leakyGateway({
@@ -558,7 +564,11 @@ function readCases(): ReadCase[] {
     leakyGateway() as never,
     { get: () => leakyGateway() } as never,
   );
-  const mcp = new McpServerTool(leakyGateway() as never);
+  const mcpGateway = leakyGateway();
+  const mcp = new McpServerTool(
+    mcpGateway as never,
+    new McpServerService(mcpGateway as never, outsideAddressServiceFor({})),
+  );
   const settings = settingsGateway();
   const rancher = new RancherTool(
     leakyGateway() as never,

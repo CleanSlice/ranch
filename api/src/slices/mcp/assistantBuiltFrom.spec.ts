@@ -72,6 +72,8 @@ import {
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { McpServerTool } from '#/mcpServer/mcpServer.tool';
+import { McpServerService } from '#/mcpServer/domain';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { RancherTool } from '#/rancher/rancher.tool';
 import { KnowledgeAdminTool } from '#/reins/knowledge/knowledgeAdmin.tool';
 import { SourceTool } from '#/reins/source/source.tool';
@@ -217,6 +219,7 @@ const installs = new TemplateInstallService(
   {
     seedFromDir: () => Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
   } as never,
+  new McpServerService(world.servers, outsideAddressServiceFor({})),
 );
 
 // ── The tools: the real classes, read the way the registry reads them ──
@@ -433,7 +436,13 @@ const instances = new Map<unknown, unknown>([
     SkillTool,
     new SkillTool(world.skills, github as never, unused('skillOrder')),
   ],
-  [McpServerTool, new McpServerTool(world.servers)],
+  [
+    McpServerTool,
+    new McpServerTool(
+      world.servers,
+      new McpServerService(world.servers, outsideAddressServiceFor({})),
+    ),
+  ],
   [LlmTool, new LlmTool(world.llms, unused('health'), llmModule)],
   [
     KnowledgeAdminTool,
@@ -1089,7 +1098,12 @@ describe('the Owner’s write reaches the assistant, which is the point of refus
       { id: OF_RANCH.template, path: 'SOUL.md', content: 'New soul.' },
     ],
     ['update_skill', { id: OF_RANCH.skill, body: 'New skill body.' }],
-    ['update_mcp_server', { id: OF_RANCH.mcpServer, url: 'https://new/mcp' }],
+    [
+      'update_mcp_server',
+      // A public https address: a new address is held to the outside-address
+      // rule (RANCH-79), and a one-label host name is an inside name.
+      { id: OF_RANCH.mcpServer, url: 'https://new.example.com/mcp' },
+    ],
     ['update_llm', { id: OF_RANCH.llmCredential, model: 'new-model' }],
     ['update_knowledge', { id: OF_RANCH.knowledge, name: 'New name' }],
     [

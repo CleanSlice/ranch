@@ -10,6 +10,7 @@ import { ITemplateGateway, ITemplateData } from '#/agent/template/domain';
 import type { TemplateAudienceTypes } from '#/agent/template/domain/template.types';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
+import { McpServerService } from '#/mcpServer/domain/mcpServer.service';
 import { ISkillGateway } from '#/skill/domain/skill.gateway';
 import { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
 import { IManifestGateway } from './manifest.gateway';
@@ -82,6 +83,7 @@ export class TemplateInstallService {
     private readonly mcpServerGateway: IMcpServerGateway,
     private readonly skillGateway: ISkillGateway,
     private readonly scenarioService: PaddockScenarioService,
+    private readonly mcpServers: McpServerService,
   ) {}
 
   // ===== public entry points =====
@@ -400,19 +402,27 @@ export class TemplateInstallService {
     m: IManifestMcpRef,
     suppliedSecrets: IInstallSecretValues,
   ): Promise<{ id: string }> {
-    const created = await this.mcpServerGateway.create({
-      id: m.id,
-      name: m.name ?? m.id,
-      description: m.description ?? null,
-      url: m.url as string,
-      transport: m.transport,
-      authType: m.authType ?? 'none',
-      authValue: this.resolveSecretReference(m.authValue, suppliedSecrets),
-      // Never from the archive. `builtIn` marks the servers this API
-      // seeds itself: it puts a row first in every list and makes it
-      // undeletable, and an archive is somebody else's file (CLEAN-271).
-      builtIn: false,
-    });
+    // Through the tool servers' one write path, so the address is held to
+    // the outside-address rule (RANCH-79). It comes out of a manifest
+    // somebody else wrote, so it is judged without the Owner's internal
+    // host list; a refusal becomes a warning of this install, and the
+    // operator registers the server by hand.
+    const created = await this.mcpServers.create(
+      {
+        id: m.id,
+        name: m.name ?? m.id,
+        description: m.description ?? null,
+        url: m.url as string,
+        transport: m.transport,
+        authType: m.authType ?? 'none',
+        authValue: this.resolveSecretReference(m.authValue, suppliedSecrets),
+        // Never from the archive. `builtIn` marks the servers this API
+        // seeds itself: it puts a row first in every list and makes it
+        // undeletable, and an archive is somebody else's file (CLEAN-271).
+        builtIn: false,
+      },
+      { announced: true },
+    );
     return { id: created.id };
   }
 

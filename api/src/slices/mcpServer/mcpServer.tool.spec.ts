@@ -1,8 +1,10 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { McpServerTool } from './mcpServer.tool';
+import { McpServerService } from './domain';
 import type { IMcpServerGateway } from './domain';
 import type { IMcpServerData } from './domain';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asTrustedAgent } from '#/mcp/testing';
 
@@ -58,9 +60,13 @@ interface Harness {
       'findAll' | 'findById' | 'create' | 'update' | 'delete'
     >
   >;
+  /** The resolver of the address rule: saving an address never asks it. */
+  lookup: jest.Mock;
 }
 
-function harness(): Harness {
+function harness(
+  policy: { internalHosts?: string[]; runFromSource?: boolean } = {},
+): Harness {
   const servers = {
     findAll: jest.fn().mockResolvedValue([row(), builtIn()]),
     findById: jest.fn().mockResolvedValue(row()),
@@ -68,12 +74,21 @@ function harness(): Harness {
     update: jest.fn().mockResolvedValue(row()),
     delete: jest.fn().mockResolvedValue(undefined),
   } as unknown as Harness['servers'];
-  const tool = new McpServerTool(servers as never);
-  return { tool, servers };
+  const lookup = jest.fn(() =>
+    Promise.reject(new Error('saving an address asked the network')),
+  );
+  const tool = new McpServerTool(
+    servers as never,
+    new McpServerService(
+      servers as never,
+      outsideAddressServiceFor(policy, { lookup }),
+    ),
+  );
+  return { tool, servers, lookup };
 }
 
-const textOf = (result: { content: { text: string }[] }) =>
-  result.content[0].text;
+const textOf = (result: { content: { type: string; text?: string }[] }) =>
+  result.content[0].text ?? '';
 
 describe('McpServerTool — who may use it', () => {
   it('hides the tools from a plain agent', async () => {
@@ -295,5 +310,127 @@ describe('McpServerTool — deleting', () => {
     expect(result.isError).toBeUndefined();
     expect(textOf(result)).toContain('not found');
     expect(servers.delete).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79, K7. The address of a tool server is stored and handed to every
+ * agent that is given the server, with the credential beside it. So a new
+ * address, and a changed one, is held to the outside-address rule when it is
+ * saved: https, no credentials in it, not a host inside the installation
+ * unless the Owner listed it. The rule sits in the service the route and the
+ * tools both call; an address that stays as it is is not judged again.
+ */
+describe('McpServerTool — the address of a tool server', () => {
+  const register = (h: Harness, url: string) =>
+    h.tool.registerMcpServer({ name: 'Tickets', url }, null, operator());
+
+  it.each([
+    ['plain http to a public host', 'http://tools.example.com/mcp'],
+    ['a private address', 'https://10.0.0.8/mcp'],
+    ['the metadata address of a cloud', 'http://169.254.169.254/latest'],
+    ['this machine', 'http://localhost:3000/mcp'],
+    ['a cluster name', 'http://tools.platform.svc.cluster.local/mcp'],
+    ['an address with a password', 'https://bot:hunter2@tools.example.com/mcp'],
+    ['another scheme', 'ftp://tools.example.com/mcp'],
+    ['something that is not an address', 'tools'],
+  ])('does not register %s, and says why', async (_what, url) => {
+    const h = harness();
+
+    const result = await register(h, url);
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(
+      /This address cannot be used for a tool server\. /,
+    );
+    expect(textOf(result)).not.toContain('hunter2');
+    expect(h.servers.create).not.toHaveBeenCalled();
+  });
+
+  it('registers a public https address without asking the network', async () => {
+    const h = harness();
+
+    const result = await register(h, 'https://tools.example.com/mcp');
+
+    expect(result.isError).toBeFalsy();
+    expect(h.servers.create).toHaveBeenCalledTimes(1);
+    expect(h.lookup).not.toHaveBeenCalled();
+  });
+
+  it('registers a host the Owner listed, over plain http too', async () => {
+    const h = harness({
+      internalHosts: ['tools.platform.svc.cluster.local'],
+    });
+
+    const result = await register(
+      h,
+      'http://tools.platform.svc.cluster.local/mcp',
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(h.servers.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('registers the developer machine in a run from source', async () => {
+    const h = harness({ runFromSource: true });
+
+    const result = await register(h, 'http://localhost:3000/mcp');
+
+    expect(result.isError).toBeFalsy();
+    expect(h.servers.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not change an address to one the rule refuses', async () => {
+    const h = harness();
+
+    const result = await h.tool.updateMcpServer(
+      { id: 'mcp-1', url: 'http://10.0.0.8/mcp', name: 'Renamed' },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(
+      /This address cannot be used for a tool server\. /,
+    );
+    expect(h.servers.update).not.toHaveBeenCalled();
+  });
+
+  it('changes an address to one that passes', async () => {
+    const h = harness();
+
+    const result = await h.tool.updateMcpServer(
+      { id: 'mcp-1', url: 'https://tools.example.com/v2/mcp' },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(h.servers.update).toHaveBeenCalledWith('mcp-1', {
+      url: 'https://tools.example.com/v2/mcp',
+    });
+  });
+
+  it('still changes the other fields of a row stored before the rule', async () => {
+    // The row stays as it is and is still handed to its agents; only a new
+    // address is judged. Otherwise nobody could even switch such a row off.
+    const h = harness();
+    const old = row({ url: 'http://tools.platform.svc.cluster.local/mcp' });
+    h.servers.findById.mockResolvedValue(old);
+
+    const off = await h.tool.updateMcpServer(
+      { id: 'mcp-1', enabled: false },
+      null,
+      operator(),
+    );
+    const same = await h.tool.updateMcpServer(
+      { id: 'mcp-1', url: old.url, description: 'Inside' },
+      null,
+      operator(),
+    );
+
+    expect(off.isError).toBeFalsy();
+    expect(same.isError).toBeFalsy();
+    expect(h.servers.update).toHaveBeenCalledTimes(2);
   });
 });

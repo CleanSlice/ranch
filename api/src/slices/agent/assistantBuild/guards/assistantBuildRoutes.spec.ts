@@ -60,6 +60,8 @@ import {
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { McpServerController } from '#/mcpServer/mcpServer.controller';
+import { McpServerService } from '#/mcpServer/domain';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { UpdateMcpServerDto } from '#/mcpServer/dtos/updateMcpServer.dto';
 import { agentEnvAsRead } from '#/workflow/domain/agentEnvAsRead';
 import { KnowledgeController } from '#/reins/knowledge/knowledge.controller';
@@ -513,6 +515,7 @@ const controllers = () => {
     {
       seedFromDir: () => Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
     } as never,
+    new McpServerService(world.servers, outsideAddressServiceFor({})),
   );
   const bundle = {
     title: 'Imported',
@@ -549,7 +552,12 @@ const controllers = () => {
       openAccess(),
       world.build,
     ),
-    servers: new McpServerController(world.servers, {} as never, world.build),
+    servers: new McpServerController(
+      world.servers,
+      {} as never,
+      world.build,
+      new McpServerService(world.servers, outsideAddressServiceFor({})),
+    ),
     llms: new LlmController(world.llms, {} as never, world.build),
     knowledges: new KnowledgeController(
       world.knowledgeService as never,

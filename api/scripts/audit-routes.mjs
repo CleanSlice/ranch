@@ -10,8 +10,9 @@
 //
 // How a route is read:
 //   - `machine`  the route is @Public() and carries a guard that authenticates
-//                a caller that is not a person (the shared bridle key, an API
-//                key, an A2A peer credential).
+//                a caller that is not a person (an agent's runtime with the
+//                hub key and its own token, the hub key alone, an API key,
+//                an A2A peer credential).
 //   - `PUBLIC`   @Public() with no such guard: anonymous, or the handler
 //                verifies its own token (chat, share links, extension tokens).
 //   - a role     the least role in @Roles(...) on the handler, else the class.
@@ -54,7 +55,8 @@ const globalRoles =
 
 const HTTP =
   /^\s*@(Get|Post|Put|Patch|Delete|Sse)\(\s*(?:'([^']*)'|"([^"]*)")?/;
-const MACHINE = /\b(BridleApiKeyGuard|ApiKeyGuard|A2aPeerGuard|A2aCardGuard)\b/;
+const MACHINE =
+  /\b(AgentServiceGuard|BridleApiKeyGuard|ApiKeyGuard|A2aPeerGuard|A2aCardGuard)\b/;
 // A comment between two decorators used to end the decorator block, so the
 // decorators under it (@Public, @UseGuards) were lost and the route was read
 // as ANY-JWT. Comment lines are blanked before scanning; the line numbers stay.

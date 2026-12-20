@@ -48,7 +48,7 @@ three concrete problems we hit on Instagram automation:
 browser.prisma                       BrowserSession model
 browser.module.ts
 browser.controller.ts                /browser/sessions (JWT-guarded)
-browser.internal.controller.ts       /browser/internal/sessions (bridle-key-guarded)
+browser.internal.controller.ts       /browser/internal/sessions (the runtime's door)
 browser.tool.ts                      MCP @Tool wrappers
 domain/
   browser.gateway.ts                 IBrowserGateway (DI token)
@@ -61,6 +61,7 @@ dtos/
   openSession.dto.ts
   sessionResponse.dto.ts
   setStatus.dto.ts
+  cleanupSessions.dto.ts
 ```
 
 ## Deploy checklist
@@ -129,9 +130,22 @@ let them decide whether to log in again or reset the session.
 - `/browser/sessions/*` is gated by `JwtAuthGuard` — only the user who
   owns a session can act on it. `findById` and `requireOwned` both
   filter by `userId` from the JWT.
-- `/browser/internal/sessions/*` is gated by `BridleApiKeyGuard` — the
-  runtime forwards `ctx.from` as `userId`. Anyone holding the bridle key
-  can claim any userId (same trust model as `secret_*` tools).
+- `/browser/internal/sessions/*` is the runtime's door, gated by
+  `AgentServiceGuard` (RANCH-79): the hub key, and beside it the agent's
+  own token (`Authorization: Bearer`). With the token, the session is
+  opened only for the person its acting token proves
+  (`x-ranch-acting-token`, the token the hub hands the runtime with that
+  person's message): `userId` in the body must be that person, as their
+  account id or as the chat sender id (`admin` for the Owner), because
+  existing profiles are stored under either. A call that names somebody
+  else, or carries no acting token, is refused with `PERSON_NOT_PROVEN`.
+- A runtime from before that change sends the hub key alone and forwards
+  `ctx.from` as `userId`. It still works, and anyone holding the hub key
+  can claim any userId on that path. Each such agent is named once in the
+  start report (`hub_key_alone`); a later release refuses the key alone.
+- `/browser/internal/sessions/cleanup` is called by the pool's cron job.
+  It names no agent and no person, and stays behind the hub key alone
+  (`BridleApiKeyGuard`).
 - Profile paths are built only inside `BrowserlessClient.profilePath()`
   — the only place that joins `userId` and `accountKey` into a
   filesystem path. `accountKey` is validated against

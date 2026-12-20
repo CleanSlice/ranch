@@ -88,7 +88,9 @@ Two copies of one value:
 
 - the API checks a runtime's key against its own env, `BRIDLE_API_KEY`, on
   the socket handshake (`bridle/handlers/bridleAgentWs.handler.ts`) and on the
-  runtime's internal HTTP routes (`BridleApiKeyGuard`);
+  runtime's internal HTTP routes, in one place
+  (`bridle/guards/agentService.check.ts`), and on the cleanup route of the
+  browser pool's cron job (`BridleApiKeyGuard`);
 - a pod is given the setting `integrations.bridle_api_key` as its
   `BRIDLE_API_KEY` at deploy (`workflow/data/argo-workflow.gateway.ts`).
 

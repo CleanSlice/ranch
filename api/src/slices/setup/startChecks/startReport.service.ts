@@ -14,7 +14,11 @@ export const START_REPORT_KINDS = {
     'An API key was issued by an account that would be refused one today: it is gone, disabled, below Admin, or does not reach every agent. The key keeps working and is not held to the agents of that account. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
   integration_owner_not_operator:
     'A connected integration account is not used by any agent: the account that connected it is gone, disabled or below Admin. An Owner or Admin connects the service again; the Owner removes this one, with its stored credential, through delete_integration_account and the id named here',
+  peer_address_refused:
+    'An outside agent connected as a colleague has a card or an interface address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that the internal host list does not cover. Questions to it are refused until the address passes. It is connected again by an address that does; or, if the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
+  tool_server_address_refused:
+    'A registered tool server has an address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that is not on the internal host list. It is still handed to its agents as before; the API itself does not probe it or run its sign-in, and its address can only be changed to one that passes. If the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
 } as const;
 
 export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;

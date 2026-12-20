@@ -30,6 +30,14 @@ export class PeerGateway extends IPeerGateway {
     return records.map((record) => this.mapper.toEntity(record));
   }
 
+  async listExternal(): Promise<IAgentPeerData[]> {
+    const records = await this.prisma.agentPeer.findMany({
+      where: { origin: PeerOrigins.External },
+      orderBy: { createdAt: 'asc' },
+    });
+    return records.map((record) => this.mapper.toEntity(record));
+  }
+
   async listInternalLinks(): Promise<IAgentLink[]> {
     // Only the two ids are selected: the pair credential never leaves the
     // table for this read.

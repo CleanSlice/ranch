@@ -19,6 +19,7 @@ import { DelegationMapper } from './data/delegation.mapper';
 import { A2aCardGuard, A2aPeerGuard } from './guards/a2a.guards';
 import { A2aClient } from './domain/a2a.client';
 import { PeerService } from './domain/peer.service';
+import { PeerStartCheckService } from './domain/peerStartCheck.service';
 import { PeerAccessService } from './domain/peerAccess';
 import { HandoverService } from './domain/handover';
 import { PEER_PARTY_RESOLVER } from '#/mcp/interfaces/peer-party.interface';
@@ -65,6 +66,9 @@ import { PeerLinkController } from './peerLink.controller';
     HandoverService,
     { provide: PEER_PARTY_RESOLVER, useExisting: HandoverService },
     PeerService,
+    // Names to the Owner, at start, the outside colleagues whose address
+    // the outside-address rule would refuse (RANCH-79).
+    PeerStartCheckService,
     DelegationService,
     // MCP tool: ask_agent. Discovered by the #mcp registry like every
     // @Tool provider, and listed only for agents that have peers.

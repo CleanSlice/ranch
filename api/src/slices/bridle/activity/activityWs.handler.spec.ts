@@ -18,9 +18,12 @@ describe('ActivityWsHandler', () => {
       managed?: Record<string, string[]>;
       /** Accounts that are gone or disabled (RANCH-8). */
       dead?: string[];
+      /** Sessions that end while their handshake is being checked (RANCH-79). */
+      endDuringHandshake?: string[];
     } = {},
   ) {
     let sessionsEnded: ((sessionIds: readonly string[]) => void) | undefined;
+    const over = new Set<string>();
     const changes = new Subject<Record<string, unknown>>();
     const exchanges = new Subject<Record<string, unknown>>();
     const activity = {
@@ -42,10 +45,15 @@ describe('ActivityWsHandler', () => {
         (options.managed?.[session.userId] ?? []).includes(agentId),
       ),
       // RANCH-8: whether the account behind the session is there and enabled.
-      live: jest.fn(
-        async (session: { userId: string }) =>
-          !(options.dead ?? []).includes(session.userId),
-      ),
+      live: jest.fn(async (session: { userId: string; sid: string }) => {
+        // Live when asked; the sign-out lands during this very wait.
+        if ((options.endDuringHandshake ?? []).includes(session.sid)) {
+          over.add(session.sid);
+        }
+        return !(options.dead ?? []).includes(session.userId);
+      }),
+      // RANCH-79: what memory knows at this instant, nothing awaited.
+      knownEnded: (session: { sid: string }) => over.has(session.sid),
       onRemoved: jest.fn(() => () => undefined),
       // RANCH-79: told which console sessions have just ended.
       onSessionsEnded: jest.fn(
@@ -169,6 +177,27 @@ describe('ActivityWsHandler', () => {
       expect(old.socket.disconnect).toHaveBeenCalledWith(true);
       expect(kept.socket.disconnect).not.toHaveBeenCalled();
       expect(other.socket.disconnect).not.toHaveBeenCalled();
+    });
+
+    // The handshake asks, then waits for the account to be read. A session
+    // that ends in that wait passed the question, and is not yet among the
+    // open feeds for the pass above to close.
+    it('opens no feed when the session ends while its handshake is being checked', async () => {
+      const { connect, changes, settle } = build({
+        endDuringHandshake: ['sid-u1'],
+      });
+
+      const mine = await connect(person('u1'));
+      changes.next({
+        clientId: 'user-u1',
+        agentId: 'front',
+        activity: { kind: 'writing', since: 1 },
+      });
+      await settle();
+
+      expect(mine.socket.disconnect).toHaveBeenCalledWith(true);
+      expect(mine.socket.data).toBeUndefined();
+      expect(mine.frames).toEqual([]);
     });
   });
 

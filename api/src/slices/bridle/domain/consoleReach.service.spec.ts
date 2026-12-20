@@ -229,6 +229,21 @@ describe('ConsoleReachService: a console session that was ended (RANCH-79)', () 
     ).toBe(true);
   });
 
+  it('knows it without a wait, and already when the listeners are told: what a handshake asks last', async () => {
+    const { service, sessions, kept, other, of } = await twoSessions();
+    const seenByListener: boolean[] = [];
+    service.onSessionsEnded(() =>
+      seenByListener.push(service.knownEnded(of(other))),
+    );
+    expect(service.knownEnded(of(other))).toBe(false);
+
+    await sessions.revokeAllForUser('user-ada', kept);
+
+    expect(seenByListener).toEqual([true]);
+    expect(service.knownEnded(of(other))).toBe(true);
+    expect(service.knownEnded(of(kept))).toBe(false);
+  });
+
   it('tells whoever holds sockets open which sessions ended, until they stop listening', async () => {
     const { service, sessions, kept, other } = await twoSessions();
     const told: string[][] = [];

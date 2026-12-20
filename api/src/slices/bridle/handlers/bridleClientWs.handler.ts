@@ -456,6 +456,21 @@ export class BridleClientWsHandler
       }
     }
 
+    // The session was asked about at the top, and the handshake has waited
+    // for other answers since. A session that ended in that wait passed the
+    // first question, and `dropEnded` could not see this socket: it carried
+    // no session yet. So it is asked once more here, of memory, and NOTHING
+    // may be awaited between this question and the end of the handshake:
+    // an ending either landed before this line, and is seen by it, or lands
+    // after the socket has its session below, and `dropEnded` finds it
+    // (RANCH-79).
+    if (consoleAuth && this.reach.knownEnded(consoleAuth)) {
+      this.logger.warn(
+        `Browser connection rejected: session ended during the handshake (agentId=${agentId})`,
+      );
+      return reject(SESSION_ENDED_SOCKET_CODE);
+    }
+
     client.data = {
       clientId,
       agentId,

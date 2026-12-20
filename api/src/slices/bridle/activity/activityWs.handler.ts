@@ -109,6 +109,15 @@ export class ActivityWsHandler
       client.disconnect(true);
       return;
     }
+    // The account was read just above, and that took a wait. A session that
+    // ended in it passed `live`, and the pass that closes the feeds of ended
+    // sessions could not see this one: it was not among the open feeds yet.
+    // Asked once more, of memory, with nothing awaited between this question
+    // and the line that opens the feed (RANCH-79).
+    if (this.reach.knownEnded(session)) {
+      client.disconnect(true);
+      return;
+    }
     client.data = { clientId: identity.clientId, session };
     this.open.set(client.id, client);
     client.on('disconnect', () => this.open.delete(client.id));

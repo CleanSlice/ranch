@@ -48,10 +48,12 @@ const reachOf = (
   admits: Admits,
   ended: (session: { sid: string } | null) => Promise<boolean> = () =>
     Promise.resolve(false),
+  knownEnded: (session: { sid: string }) => boolean = () => false,
 ) =>
   ({
     admits,
     ended,
+    knownEnded,
     onSessionsEnded: jest.fn().mockReturnValue(() => undefined),
     reached: jest.fn((_s: unknown, items: unknown[]) => Promise.resolve(items)),
     subjectOf: jest.fn().mockReturnValue(null),
@@ -300,6 +302,8 @@ interface IConnectOptions {
   admits?: Admits;
   /** Stands in for `ConsoleReachService.ended`; the default: no session ended. */
   ended?: (session: { sid: string } | null) => Promise<boolean>;
+  /** Stands in for `ConsoleReachService.knownEnded`; the default: none. */
+  knownEnded?: (session: { sid: string }) => boolean;
 }
 
 function makeConnection(options: IConnectOptions) {
@@ -357,7 +361,7 @@ function makeConnection(options: IConnectOptions) {
     agentGateway as never,
     shareLinks as never,
     {} as never,
-    reachOf(admits, options.ended),
+    reachOf(admits, options.ended, options.knownEnded),
   );
 
   const emitted: Array<{ event: string; payload: unknown }> = [];
@@ -1188,6 +1192,38 @@ describe('BridleClientWsHandler — a console session that was ended (RANCH-79)'
     expect(registered[0].clientId).toMatch(/^anon-/);
     expect(registered[0].user).toBeUndefined();
     expect((client.data as Record<string, unknown>).console).toBeUndefined();
+  });
+
+  // The handshake asks whether the session has ended, then waits for other
+  // answers before the socket carries its session. A session that ends in
+  // that wait has passed the first question, and the pass that closes the
+  // sockets of ended sessions cannot see this one yet.
+  it('is disconnected when the session ends while the handshake is still asking whether the person reaches the agent', async () => {
+    const over = new Set<string>();
+    const { handler, client, emitted, registered, disconnected } =
+      makeConnection({
+        auth: { agentId: 'agent-1', token: 'signed' },
+        verify: asUser,
+        // Not ended when the handshake asks first.
+        ended: (session) => Promise.resolve(!!session && over.has(session.sid)),
+        // The sign-out lands while the lists are being asked.
+        admits: () => {
+          over.add('session-1');
+          return Promise.resolve(true);
+        },
+        knownEnded: (session) => over.has(session.sid),
+      });
+
+    await handler.handleConnection(client);
+
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0]).toMatchObject({
+      event: 'bridle_error',
+      payload: { code: 'TOKEN_EXPIRED', agentId: 'agent-1' },
+    });
+    expect(disconnected()).toBe(1);
+    expect(registered).toHaveLength(0);
+    expect(client.data).toEqual({});
   });
 
   function openSockets() {

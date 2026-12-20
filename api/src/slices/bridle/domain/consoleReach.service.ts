@@ -55,6 +55,19 @@ export class ConsoleReachService {
   }
 
   /**
+   * Whether this session is known as ended at this instant, from memory and
+   * with nothing awaited. The last question of a socket's handshake, asked
+   * in the same turn in which the socket takes its session: `ended` was
+   * asked at the start, the handshake then waited for other answers, and a
+   * session that ended in that wait is in memory by now (it is put there
+   * before the listeners of `onSessionsEnded` are told). So an ending is
+   * either seen by this question, or it comes after it and finds the socket.
+   */
+  knownEnded(session: IConsoleSession): boolean {
+    return this.sessions.isEnded(session.sid);
+  }
+
+  /**
    * Called with the ids of console sessions that have just ended, so that
    * whoever holds their sockets open closes them: an open socket is a
    * request that never ends. Returns the function that stops listening.

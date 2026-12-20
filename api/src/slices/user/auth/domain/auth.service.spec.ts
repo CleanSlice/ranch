@@ -126,6 +126,7 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
       };
     }),
     revoke: jest.fn(async (secret: string) => liveSecrets.delete(secret)),
+    end: jest.fn(async () => undefined),
     pruneForUser: jest.fn(async () => 0),
   };
   const sessions = sessionsStub as unknown as SessionService;
@@ -635,9 +636,47 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
     expect(users.get('user-1')!.password).toMatch(CURRENT_FORM);
   });
 
+  it.each([
+    ['another role', { role: 'User' }],
+    ['a disabled account', { status: 'disabled' }],
+  ])(
+    'a sign-in that raced %s is refused, and its session ended',
+    async (_what, change) => {
+      const user = await makeUser();
+      const { service, users, prisma, sessionsStub, signed } = makeDeps({
+        users: [user],
+      });
+      // The change is saved right after this sign-in has read the account.
+      userTable(prisma).findUnique.mockImplementationOnce(async () => {
+        const read = users.get('user-1')!;
+        users.set('user-1', { ...read, ...change } as typeof read);
+        return read;
+      });
+
+      await expect(
+        service.login('ada@example.com', 'correct horse', 'admin'),
+      ).rejects.toThrow('Invalid credentials');
+
+      expect(sessionsStub.end).toHaveBeenCalledWith('session-1');
+      // No token was signed for the session that was ended.
+      expect(signed).toHaveLength(0);
+    },
+  );
+
+  it('a sign-in nothing raced ends no session', async () => {
+    const user = await makeUser();
+    const { service, sessionsStub } = makeDeps({ users: [user] });
+
+    await service.login('ada@example.com', 'correct horse', 'admin');
+
+    expect(sessionsStub.end).not.toHaveBeenCalled();
+  });
+
   it('rewrites only the hash it has just checked: a password changed meanwhile stays', async () => {
     const user = await makeUser();
-    const { service, users, prisma } = makeDeps({ users: [user] });
+    const { service, users, prisma, sessionsStub } = makeDeps({
+      users: [user],
+    });
     // Another request changes the password right after this one has read it.
     const changedMeanwhile = 'set-by-another-request';
     userTable(prisma).findUnique.mockImplementationOnce(async () => {
@@ -646,13 +685,13 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
       return read;
     });
 
-    const result = await service.login(
-      'ada@example.com',
-      'correct horse',
-      'admin',
-    );
+    // The password this sign-in knew is no longer the account's: the
+    // session it has just made is ended and no token is handed out.
+    await expect(
+      service.login('ada@example.com', 'correct horse', 'admin'),
+    ).rejects.toThrow('Invalid credentials');
 
-    expect(result.user.id).toBe('user-1');
+    expect(sessionsStub.end).toHaveBeenCalledWith('session-1');
     expect(userTable(prisma).updateMany).toHaveBeenCalledTimes(1);
     expect(userTable(prisma).updateMany.mock.calls[0][0].where).toEqual({
       id: 'user-1',

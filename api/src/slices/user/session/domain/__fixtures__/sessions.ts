@@ -77,7 +77,7 @@ export function memorySessionGateway() {
       for (const [id, row] of rows) {
         if (row.userId !== userId) continue;
         if (
-          row.absoluteExpiresAt < before.absoluteBefore ||
+          (row.absoluteExpiresAt < before.absoluteBefore && !row.revokedAt) ||
           (row.revokedAt && row.revokedAt < before.revokedBefore)
         ) {
           rows.delete(id);

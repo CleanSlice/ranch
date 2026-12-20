@@ -72,7 +72,9 @@ function makePrismaStub() {
       for (const [id, r] of Object.entries(rows)) {
         if (r.userId !== where.userId) continue;
         const [abs, rev] = where.OR as Array<Record<string, any>>;
-        const pastAbsolute = r.absoluteExpiresAt < abs.absoluteExpiresAt.lt;
+        const pastAbsolute =
+          r.absoluteExpiresAt < abs.absoluteExpiresAt.lt &&
+          (abs.revokedAt !== null || !r.revokedAt);
         const longRevoked = r.revokedAt && r.revokedAt < rev.revokedAt.lt;
         if (pastAbsolute || longRevoked) {
           delete rows[id];
@@ -145,6 +147,10 @@ describe('SessionGateway', () => {
     const stale = await gateway.create(baseInput('user-1', 'h-stale'));
     const revoked = await gateway.create(baseInput('user-1', 'h-rev'));
     const foreign = await gateway.create(baseInput('user-2', 'h-foreign'));
+    // Ended a moment ago and past its own end: the row is what remembers.
+    const justEnded = await gateway.create(baseInput('user-1', 'h-ended'));
+    rows[justEnded.id].absoluteExpiresAt = new Date(Date.now() - 1);
+    rows[justEnded.id].revokedAt = new Date(Date.now() - 1000);
     rows[stale.id].absoluteExpiresAt = new Date(Date.now() - 1);
     rows[revoked.id].revokedAt = new Date(Date.now() - 40 * DAY_MS);
     rows[foreign.id].absoluteExpiresAt = new Date(Date.now() - 1);
@@ -157,6 +163,7 @@ describe('SessionGateway', () => {
     expect(count).toBe(2);
     expect(rows[live.id]).toBeDefined();
     expect(rows[foreign.id]).toBeDefined();
+    expect(rows[justEnded.id]).toBeDefined();
     expect(rows[stale.id]).toBeUndefined();
     expect(rows[revoked.id]).toBeUndefined();
   });

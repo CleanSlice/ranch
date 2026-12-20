@@ -198,6 +198,23 @@ describe('SessionService — refresh', () => {
 });
 
 describe('SessionService — revoke and prune', () => {
+  it('ends one session by its id: refused from then on, its listeners told, the others untouched', async () => {
+    const { service } = makeService();
+    const raced = await service.create('user-1', 'admin');
+    const other = await service.create('user-1', 'admin');
+    const heard: string[][] = [];
+    service.onEnded((ids) => heard.push([...ids]));
+
+    await service.end(raced.sessionId);
+
+    expect(service.isEnded(raced.sessionId)).toBe(true);
+    expect(service.isEnded(other.sessionId)).toBe(false);
+    expect(heard).toEqual([[raced.sessionId]]);
+    expect(await codeOf(service.refresh(raced.secret, 'admin'))).toBe(
+      'SESSION_EXPIRED',
+    );
+  });
+
   it('revokes once and reports false afterwards or for unknown secrets', async () => {
     const { service } = makeService();
     const issue = await service.create('user-1', 'admin');

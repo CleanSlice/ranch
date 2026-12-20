@@ -216,9 +216,14 @@ export class UserController {
     if (target.role === UserRoleTypes.Owner) {
       throw new ForbiddenException('The Owner account cannot be removed');
     }
+    // Its sessions end before the account goes (RANCH-79): the rows name
+    // the account by a bare id, so they outlive it, and so would every
+    // access token it holds. Before, so that a failure here leaves an
+    // account that can be removed again, not a removed account whose
+    // sessions nobody can reach any more.
+    await this.sessions.endAfterAccountChange({ userId: id, removed: true });
     await this.userGateway.delete(id);
-    // Its sessions first (RANCH-79): the rows name the account by a bare
-    // id, so they outlive it, and so would every access token it holds.
+    // And once more for a sign-in that slipped in between the two.
     await this.sessions.endAfterAccountChange({ userId: id, removed: true });
     // The account's access lists and pins go with it (CLEAN-231). `userId`
     // is a bare id on those rows, so nothing cascades for us.

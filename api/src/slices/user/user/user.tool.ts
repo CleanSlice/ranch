@@ -432,9 +432,12 @@ export class UserTool implements IConditionallyListedTool {
       `remove the user «${target.email}» (${target.name}, ${target.role}) — this cannot be undone`,
     );
     if (refusal) return refusal;
-    await this.users.delete(userId);
     // As UserController.remove (RANCH-79): its sessions end, which is what
-    // this tool's description always said.
+    // this tool's description always said. Before the account goes, so a
+    // failure leaves something to remove again, and once more after it for
+    // a sign-in that slipped in between.
+    await this.sessions.endAfterAccountChange({ userId, removed: true });
+    await this.users.delete(userId);
     await this.sessions.endAfterAccountChange({ userId, removed: true });
     // As UserController.remove: the access lists and pins go with the
     // account (CLEAN-231).

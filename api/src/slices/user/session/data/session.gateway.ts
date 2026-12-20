@@ -87,8 +87,15 @@ export class SessionGateway extends ISessionGateway {
     const result = await this.prisma.session.deleteMany({
       where: {
         userId,
+        // A row that says a session was ended is kept for its retention
+        // even past the session's own end (RANCH-79): an access token of
+        // that session can outlive the end, and after a restart this row
+        // is all that says the token is refused.
         OR: [
-          { absoluteExpiresAt: { lt: before.absoluteBefore } },
+          {
+            absoluteExpiresAt: { lt: before.absoluteBefore },
+            revokedAt: null,
+          },
           { revokedAt: { lt: before.revokedBefore } },
         ],
       },

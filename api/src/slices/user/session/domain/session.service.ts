@@ -259,6 +259,17 @@ export class SessionService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
+   * End one session by its id: a sign-in that turned out to have raced a
+   * change of its account (RANCH-79). Known as ended from this moment, and
+   * whoever listens is told, as for every other way a session ends.
+   */
+  async end(sessionId: string): Promise<void> {
+    if (!sessionId) return;
+    await this.gateway.revoke(sessionId);
+    this.noteEnded([sessionId]);
+  }
+
+  /**
    * End every session of one account, but `exceptSessionId` when it is
    * given (RANCH-79, FR-036). Answers with how many were ended. Each is
    * known as ended from this moment (`isEnded`), and whoever listens

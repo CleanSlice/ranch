@@ -6,6 +6,7 @@ import * as crypto from 'crypto';
 import * as net from 'net';
 import { spawn } from 'child_process';
 import {
+  OutsideAddressReasons,
   OutsideAddressRefused,
   OutsideAddressService,
   outsideAddressRefusal,
@@ -30,6 +31,27 @@ const SSH_PATTERN = /^(git@|ssh:\/\/)/;
 // The first git whose `http.curloptResolve` exists. An older one ignores
 // the setting silently and would resolve the name again by itself.
 const PIN_MIN_GIT: readonly [number, number] = [2, 37];
+// The address is checked by one parser (the rule's, WHATWG) and would be
+// read again by two more (git's and curl's), which do not agree with it on
+// a backslash, a space, a control character, a second «@» or a percent sign
+// in the host. So git is never given the string the person typed: it gets
+// the address rebuilt from the parts that were checked, and an address whose
+// host part is not written the way the rebuilt one is, is refused.
+//
+// ssh has no checked parts to rebuild from (a run from source only), so it
+// is accepted in two plain shapes and nothing else.
+const SCP_FORM = /^git@[A-Za-z0-9][A-Za-z0-9.-]*:[A-Za-z0-9._~/-]+$/;
+const SSH_FORM =
+  /^ssh:\/\/(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9][A-Za-z0-9.-]*(?::[0-9]{1,5})?\/[A-Za-z0-9._~/-]+$/;
+const AUTHORITY = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/;
+const NOT_PLAIN =
+  'The host part of this address is not written in its plain form, so the ' +
+  'parts of this system could read it as different hosts. Give it as ' +
+  '«https://host/path»: a plain host name or address, a port only if it ' +
+  'is not the usual one, and no «@», percent sign, backslash or space.';
+const SSH_NOT_PLAIN =
+  'An ssh address is accepted only in its plain form: «git@host:path» or ' +
+  '«ssh://user@host:port/path», with letters, digits, dots and hyphens.';
 /** How a repository the rule refuses is reported to who named it. */
 export const REPOSITORY_REFUSED_PREFIX = 'This repository cannot be cloned. ';
 // Reject URLs that contain shell-meta or look like local file refs.
@@ -48,7 +70,8 @@ export class GitGateway extends IGitGateway {
 
   async clone(url: string, ref?: string): Promise<IExtractedArchive> {
     this.validate(url, ref);
-    const settings = await this.transportFor(url);
+    // What git is given: never the string that was typed.
+    const { settings, address } = await this.transportFor(url);
 
     const id = crypto.randomBytes(8).toString('hex');
     const rootDir = path.join(os.tmpdir(), `ranch-template-git-${id}`);
@@ -66,7 +89,9 @@ export class GitGateway extends IGitGateway {
         '1',
         '--single-branch',
         ...(ref ? ['--branch', ref] : []),
-        url,
+        // Nothing after this is read as an option.
+        '--',
+        address,
         rootDir,
       ];
       await this.runGit(args, 'git clone');
@@ -94,6 +119,7 @@ export class GitGateway extends IGitGateway {
     if (URL_BLOCKLIST.test(url)) {
       throw new BadRequestException('gitUrl contains forbidden characters');
     }
+    if (hasUnreadableCharacter(url)) throw notPlain(NOT_PLAIN);
     if (ref !== undefined && !REF_PATTERN.test(ref)) {
       throw new BadRequestException(
         'gitRef must be alphanumeric with ./- (branch, tag, or short SHA)',
@@ -105,9 +131,17 @@ export class GitGateway extends IGitGateway {
    * The address under the rule, and the git settings that hold the clone to
    * what was checked. Throws the 400 of a refused address.
    */
-  private async transportFor(url: string): Promise<string[]> {
+  private async transportFor(
+    url: string,
+  ): Promise<{ settings: string[]; address: string }> {
     if (SSH_PATTERN.test(url) && this.outside.runFromSource()) {
-      return ['protocol.allow=never', 'protocol.ssh.allow=always'];
+      if (!SCP_FORM.test(url) && !SSH_FORM.test(url)) {
+        throw notPlain(SSH_NOT_PLAIN);
+      }
+      return {
+        settings: ['protocol.allow=never', 'protocol.ssh.allow=always'],
+        address: url,
+      };
     }
     let resolved: Awaited<ReturnType<OutsideAddressService['resolveCallable']>>;
     try {
@@ -119,6 +153,20 @@ export class GitGateway extends IGitGateway {
       throw e;
     }
     const scheme = resolved.url.protocol === 'https:' ? 'https' : 'http';
+    const usualPort = scheme === 'https' ? '443' : '80';
+    // The host as it was checked: lower-case, no trailing dot, an address
+    // in its one canonical spelling.
+    const host =
+      net.isIP(resolved.host) === 6 ? `[${resolved.host}]` : resolved.host;
+    const authority = resolved.url.port ? `${host}:${resolved.url.port}` : host;
+    const typed = AUTHORITY.exec(url)?.[1].toLowerCase();
+    if (
+      typed !== authority &&
+      !(resolved.url.port === '' && typed === `${host}:${usualPort}`)
+    ) {
+      throw notPlain(NOT_PLAIN);
+    }
+    const address = `${scheme}://${authority}${resolved.url.pathname}${resolved.url.search}`;
     const settings = [
       'protocol.allow=never',
       `protocol.${scheme}.allow=always`,
@@ -126,7 +174,7 @@ export class GitGateway extends IGitGateway {
     ];
     if (net.isIP(resolved.host) === 0) {
       await this.assertPinnable();
-      const port = resolved.url.port || (scheme === 'https' ? '443' : '80');
+      const port = resolved.url.port || usualPort;
       const addresses = resolved.addresses
         .map((a) => (a.family === 6 ? `[${a.address}]` : a.address))
         .join(',');
@@ -134,7 +182,7 @@ export class GitGateway extends IGitGateway {
         `http.curloptResolve=${resolved.host}:${port}:${addresses}`,
       );
     }
-    return settings;
+    return { settings, address };
   }
 
   /** A name can be tied to its checked address only by git 2.37 or newer. */
@@ -222,4 +270,21 @@ export class GitGateway extends IGitGateway {
       });
     });
   }
+}
+
+/** A backslash, a space, a control character: no two parsers agree on one. */
+function hasUnreadableCharacter(url: string): boolean {
+  for (let i = 0; i < url.length; i++) {
+    const code = url.charCodeAt(i);
+    if (code <= 0x20 || code === 0x7f || code === 0x5c) return true;
+  }
+  return false;
+}
+
+/** The 400 of an address that is not written in its plain form. */
+function notPlain(sentence: string): BadRequestException {
+  return outsideAddressRefusal(
+    new OutsideAddressRefused(OutsideAddressReasons.Scheme, sentence),
+    REPOSITORY_REFUSED_PREFIX,
+  );
 }

@@ -280,3 +280,133 @@ describe('GitGateway: the repository address (RANCH-79, K7)', () => {
     });
   });
 });
+
+/**
+ * RANCH-79, K7. The address is checked by one parser (the rule's) and read
+ * again by two more (git's and curl's), and they do not agree on a
+ * backslash, a space, a control character, a second «@» or a percent sign in
+ * the host. So git is never given the string the person typed: it is given
+ * the address rebuilt from the parts that were checked, and an address whose
+ * host part is not written in its plain form is refused before git starts.
+ */
+describe('GitGateway: git sees only the host that was checked', () => {
+  const BACKSLASH = String.fromCharCode(92);
+
+  it.each([
+    [
+      'a backslash before the host',
+      `https://git.example.com${BACKSLASH}@inside.example.com/acme/t.git`,
+    ],
+    [
+      'a backslash in the path',
+      `https://git.example.com/acme${BACKSLASH}t.git`,
+    ],
+    [
+      'a space in the host',
+      'https://git.example.com @inside.example.com/t.git',
+    ],
+    ['a tab in the address', 'https://git.exa\tmple.com/acme/t.git'],
+    ['a line break in the address', 'https://git.example.com/acme/t.git\n'],
+    ['a control character', 'https://git.example.com/acme/\u0000t.git'],
+    [
+      'a second «@» before the path',
+      'https://git.example.com@bot@inside.example.com/acme/t.git',
+    ],
+    [
+      'a percent sign in the host',
+      'https://git.example.com%2Eevil.example.org/acme/t.git',
+    ],
+    [
+      'an encoded slash before an «@»',
+      'https://git.example.com%2f@inside.example.com/acme/t.git',
+    ],
+    ['an address written as one number', 'https://0x5db8d822/acme/t.git'],
+    ['an address written in octal', 'https://0135.0270.0330.042/acme/t.git'],
+    ['a host with a trailing dot', 'https://git.example.com./acme/t.git'],
+    ['an empty port', 'https://git.example.com:/acme/t.git'],
+  ])('refuses %s before git starts', async (_what, url) => {
+    const refusal = await refusalOf(gateway().clone(url));
+
+    expect(refusal.getStatus()).toBe(400);
+    expect(refusal.message).toMatch(/^This repository cannot be cloned\. /);
+    expect(clones()).toEqual([]);
+  });
+
+  it('says why, without repeating what was typed', async () => {
+    const refusal = await refusalOf(
+      gateway().clone('https://0x5db8d822/acme/t.git'),
+    );
+
+    expect(refusal.message).toMatch(/plain form/);
+    expect(refusal.message).not.toContain('0x5db8d822');
+  });
+
+  it.each([
+    [
+      'capital letters in the scheme and the host',
+      'HTTPS://Git.Example.com/Acme/Templates.git',
+      'https://git.example.com/Acme/Templates.git',
+    ],
+    [
+      'the default port spelled out',
+      'https://git.example.com:443/acme/templates.git',
+      'https://git.example.com/acme/templates.git',
+    ],
+    [
+      'a fragment and a path that climbs',
+      'https://git.example.com/acme/../acme/templates.git#main',
+      'https://git.example.com/acme/templates.git',
+    ],
+    [
+      'a port of its own',
+      'https://git.example.com:8443/acme/templates.git',
+      'https://git.example.com:8443/acme/templates.git',
+    ],
+  ])('gives git the rebuilt address for %s', async (_what, typed, rebuilt) => {
+    const cloned = await gateway().clone(typed);
+    await cloned.cleanup();
+
+    const [args] = clones();
+    expect(args.slice(-2)[0]).toBe(rebuilt);
+    // Nothing after the settings is read as an option.
+    expect(args.slice(-3)[0]).toBe('--');
+    if (typed !== rebuilt) expect(args).not.toContain(typed);
+  });
+
+  it('clones an ordinary https repository as before', async () => {
+    const cloned = await gateway().clone(REPO);
+    await cloned.cleanup();
+
+    expect(clones()).toHaveLength(1);
+    expect(clones()[0].slice(-2)[0]).toBe(REPO);
+  });
+
+  describe('ssh, in a run from source', () => {
+    it.each([
+      ['the scp form', 'git@git.example.com:acme/templates.git'],
+      ['the ssh form', 'ssh://git@git.example.com/acme/templates.git'],
+      ['the ssh form with a port', 'ssh://git@git.example.com:2222/acme/t.git'],
+    ])('clones %s', async (_what, url) => {
+      const cloned = await gateway({ runFromSource: true }).clone(url);
+      await cloned.cleanup();
+
+      expect(clones()).toHaveLength(1);
+      expect(clones()[0].slice(-2)[0]).toBe(url);
+    });
+
+    it.each([
+      ['a host that reads as an option', 'ssh://-oProxyCommand=id/acme/t.git'],
+      ['a space', 'git@git.example.com:acme/t.git --upload-pack=id'],
+      ['a backslash', `git@git.example.com:acme${BACKSLASH}t.git`],
+      ['a second «@»', 'ssh://git@bot@git.example.com/acme/t.git'],
+      ['a percent sign in the host', 'ssh://git@git.example%2ecom/acme/t.git'],
+    ])('refuses %s before git starts', async (_what, url) => {
+      const refusal = await refusalOf(
+        gateway({ runFromSource: true }).clone(url),
+      );
+
+      expect(refusal.message).toMatch(/^This repository cannot be cloned\. /);
+      expect(clones()).toEqual([]);
+    });
+  });
+});

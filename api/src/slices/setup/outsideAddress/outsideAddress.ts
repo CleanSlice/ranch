@@ -681,15 +681,21 @@ function drain(answer: IOutsideAnswer): void {
   answer.body?.resume();
 }
 
+/** Reading an answer past the `maxBytes` its caller allowed. */
+export class OutsideAnswerTooLarge extends Error {
+  constructor(readonly maxBytes: number) {
+    super(`The answer is larger than the ${maxBytes} bytes allowed`);
+    this.name = 'OutsideAnswerTooLarge';
+  }
+}
+
 function capped(maxBytes: number): Transform {
   let total = 0;
   return new Transform({
     transform(chunk: Buffer, _encoding, callback) {
       total += chunk.length;
       if (total > maxBytes) {
-        callback(
-          new Error(`The answer is larger than the ${maxBytes} bytes allowed`),
-        );
+        callback(new OutsideAnswerTooLarge(maxBytes));
         return;
       }
       callback(null, chunk);

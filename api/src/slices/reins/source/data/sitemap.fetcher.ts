@@ -11,6 +11,21 @@
 // avoiding a new dependency keeps the bundle slim. CDATA-wrapped URLs are
 // uncommon for sitemaps and a no-op for this regex would be tolerable
 // because filter / ingest will skip empty strings.
+//
+// A sitemap is a document somebody else wrote (RANCH-79). It is fetched
+// through the outside-address rule, and every address it names is that
+// somebody's word: a nested sitemap is requested by this API, a page becomes
+// a source this API fetches later and quotes from. Both are judged without
+// the Owner's internal host list, unless the sitemap the person named is
+// itself on a listed host and the entry is on that same host
+// (OutsideAddressService.announced). A nested sitemap that fails the rule
+// fails the walk; a page that fails it is left out and counted.
+
+import {
+  OutsideAddressRefused,
+  OutsideAnswerTooLarge,
+  type OutsideAddressService,
+} from '#/setup/outsideAddress';
 
 const SITEMAP_FETCH_TIMEOUT_MS = 10_000;
 // Maximum nesting depth for sitemap-index recursion. 3 covers
@@ -20,9 +35,26 @@ const MAX_DEPTH = 3;
 // Hard cap to prevent an accidental crawl of a 100k-page site from queuing
 // up tens of thousands of LightRAG ingests. Larger jobs should be split.
 const MAX_URLS = 1_000;
+// A sitemap moves like any page does; each hop is held to the rule again.
+const SITEMAP_MAX_REDIRECTS = 3;
+// The sitemap protocol's own limit for one uncompressed file.
+const SITEMAP_MAX_BYTES = 50 * 1024 * 1024;
+
+/** How a sitemap the rule refuses is reported to the person who named it. */
+export const SITEMAP_REFUSED_PREFIX = 'This sitemap cannot be fetched: ';
+
+/** The part of the outside-address rule a sitemap walk uses. */
+export type SitemapAddresses = Pick<
+  OutsideAddressService,
+  'fetch' | 'assertSaveable' | 'announced'
+>;
 
 export class SitemapError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** The rule's refusal, when that is why the walk stopped. */
+    readonly refused: OutsideAddressRefused | null = null,
+  ) {
     super(message);
     this.name = 'SitemapError';
   }
@@ -30,15 +62,27 @@ export class SitemapError extends Error {
 
 export interface FetchSitemapOptions {
   urlPrefix?: string;
-  fetchImpl?: typeof fetch;
+  /** The installation's outside-address rule. */
+  outside: SitemapAddresses;
+}
+
+export interface ISitemapPages {
+  urls: string[];
+  /**
+   * Pages the sitemap lists (and the prefix asked for) that the rule does
+   * not accept as a source: not https, credentials in the address, a host
+   * inside the installation. They are not stored.
+   */
+  skipped: number;
 }
 
 export async function fetchSitemapUrls(
   sitemapUrl: string,
-  options: FetchSitemapOptions = {},
-): Promise<string[]> {
-  const fetcher = options.fetchImpl ?? fetch;
+  options: FetchSitemapOptions,
+): Promise<ISitemapPages> {
+  const { outside } = options;
   const collected: string[] = [];
+  let skipped = 0;
   const seenSitemaps = new Set<string>();
 
   async function walk(url: string, depth: number): Promise<void> {
@@ -50,7 +94,13 @@ export async function fetchSitemapUrls(
     if (seenSitemaps.has(url)) return;
     seenSitemaps.add(url);
 
-    const xml = await fetchXml(fetcher, url);
+    // The address the person named is judged as they named it; one that a
+    // sitemap named, as that sitemap's word.
+    const xml = await fetchXml(
+      outside,
+      url,
+      depth === 0 ? {} : await outside.announced(sitemapUrl, url),
+    );
     const locs = extractLocs(xml);
 
     if (isSitemapIndex(xml)) {
@@ -76,29 +126,57 @@ export async function fetchSitemapUrls(
       if (options.urlPrefix && !pageUrl.startsWith(options.urlPrefix)) {
         continue;
       }
+      // What can be told of a page without the network: it is fetched, and
+      // held to the whole rule, only when the source is indexed.
+      try {
+        await outside.assertSaveable(
+          pageUrl,
+          await outside.announced(sitemapUrl, pageUrl),
+        );
+      } catch (e) {
+        if (!(e instanceof OutsideAddressRefused)) throw e;
+        skipped += 1;
+        continue;
+      }
       collected.push(pageUrl);
     }
   }
 
   await walk(sitemapUrl, 0);
-  return collected;
+  return { urls: collected, skipped };
 }
 
-async function fetchXml(fetcher: typeof fetch, url: string): Promise<string> {
-  let res: Response;
+async function fetchXml(
+  outside: SitemapAddresses,
+  url: string,
+  judged: { withoutList?: boolean },
+): Promise<string> {
   try {
-    res = await fetcher(url, {
-      signal: AbortSignal.timeout(SITEMAP_FETCH_TIMEOUT_MS),
+    const res = await outside.fetch(url, {
+      ...judged,
+      timeoutMs: SITEMAP_FETCH_TIMEOUT_MS,
+      maxRedirects: SITEMAP_MAX_REDIRECTS,
+      maxBytes: SITEMAP_MAX_BYTES,
       headers: { accept: 'application/xml, text/xml, */*' },
     });
+    if (!res.ok) {
+      await res.body?.cancel().catch(() => undefined);
+      throw new SitemapError(`fetch failed for ${url}: HTTP ${res.status}`);
+    }
+    return await res.text();
   } catch (e) {
+    if (e instanceof SitemapError) throw e;
+    if (e instanceof OutsideAddressRefused) {
+      throw new SitemapError(`${SITEMAP_REFUSED_PREFIX}${e.message}`, e);
+    }
+    if (e instanceof OutsideAnswerTooLarge) {
+      throw new SitemapError(
+        `${SITEMAP_REFUSED_PREFIX}${url} is larger than a sitemap may be.`,
+      );
+    }
     const message = e instanceof Error ? e.message : String(e);
     throw new SitemapError(`fetch failed for ${url}: ${message}`);
   }
-  if (!res.ok) {
-    throw new SitemapError(`fetch failed for ${url}: HTTP ${res.status}`);
-  }
-  return await res.text();
 }
 
 // A document is treated as a sitemap-index iff it contains a <sitemapindex>

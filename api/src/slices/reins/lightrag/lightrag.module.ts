@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '#/setup/prisma/prisma.module';
 import { PrismaService } from '#/setup/prisma/prisma.service';
+import { OutsideAddressService } from '#/setup/outsideAddress';
 import { ConfigModule } from '../config/config.module';
 import { IKnowledgeConfigGateway } from '../config/domain/knowledgeConfig.gateway';
 import { ILightragClient } from './domain/lightrag.client';
@@ -19,8 +20,12 @@ import {
   providers: [
     {
       provide: ILightragClient,
-      inject: [IKnowledgeConfigGateway, PrismaService],
-      useFactory: (cfg: IKnowledgeConfigGateway, prisma: PrismaService) => {
+      inject: [IKnowledgeConfigGateway, PrismaService, OutsideAddressService],
+      useFactory: (
+        cfg: IKnowledgeConfigGateway,
+        prisma: PrismaService,
+        outside: OutsideAddressService,
+      ) => {
         const sharedPool = async (): Promise<LightragRequestConfig> => {
           const c = await cfg.resolve();
           return { url: c.url, apiKey: c.apiKey, enabled: c.enabled };
@@ -35,6 +40,10 @@ import {
             },
           });
         return new LightragHttpClient({
+          // The page of a url source goes through the outside-address
+          // rule; the calls to the knowledge index keep the plain fetch
+          // (its address is an Owner-only setting).
+          outsideFetch: outside.fetch,
           resolveConfig: async (
             ctx?: ILightragCallContext,
           ): Promise<LightragRequestConfig> => {

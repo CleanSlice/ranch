@@ -3,6 +3,12 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import {
+  OutsideAddressRefused,
+  OutsideAnswerTooLarge,
+  outsideFetch,
+  type OutsideAddressService,
+} from '#/setup/outsideAddress';
 import { ILightragClient } from '../domain/lightrag.client';
 import {
   IIngestTextInput,
@@ -164,8 +170,45 @@ export interface LightragHttpClientOptions {
    * takes the base's writes.
    */
   resolvePools?: LightragPoolsResolver;
+  /** For the knowledge index itself, whose address the Owner set. */
   fetchImpl?: FetchImpl;
+  /**
+   * For the page of a url source, whose address somebody stored: the
+   * outside-address rule's fetch (RANCH-79). The module wires the
+   * installation's own (`OutsideAddressService.fetch`, with the Owner's
+   * internal host list); left out, the page is held to the rule with no
+   * list at all.
+   */
+  outsideFetch?: OutsidePageFetch;
 }
+
+/** The part of the rule's fetch a page read uses. */
+export type OutsidePageFetch = OutsideAddressService['fetch'];
+
+/** One page, redirects and body included. */
+const PAGE_TIMEOUT_MS = 15_000;
+/**
+ * A page moves (http to https is not one of these: plain http is refused
+ * before any request; www, a trailing slash, a new path are). Each hop is
+ * held to the rule again, and a hop to another host loses the Owner's list.
+ */
+const PAGE_MAX_REDIRECTS = 3;
+/** Past this a page is not a page; the text of one is a fraction of it. */
+const PAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * How a page that may not be fetched is reported. It lands in the source's
+ * `indexError`, where the wording decides whether the row is retried by
+ * itself (`classifyIndexFailure`): a refusal is not an outage, so nothing
+ * here may read like one. No "fetch failed", no "timed out".
+ */
+export const PAGE_REFUSED_PREFIX = 'This address cannot be fetched: ';
+
+/** The rule with no list and no allowance: when nothing was wired. */
+const strictPageFetch: OutsidePageFetch = (input, init = {}) => {
+  const { installationHosts: _hosts, withoutList: _without, ...rest } = init;
+  return outsideFetch(input, rest, { internalHosts: [], runFromSource: false });
+};
 
 interface ResolvedRequestConfig {
   baseUrl: string;
@@ -178,6 +221,7 @@ export class LightragHttpClient extends ILightragClient {
   private readonly resolveConfig: LightragConfigResolver;
   private readonly resolvePools: LightragPoolsResolver | null;
   private readonly fetchImpl: FetchImpl;
+  private readonly outsideFetch: OutsidePageFetch;
   /** `${baseUrl} ${via}` pairs already announced in the log, once each. */
   private readonly contextPathsSeen = new Set<string>();
 
@@ -186,6 +230,7 @@ export class LightragHttpClient extends ILightragClient {
     this.resolveConfig = options.resolveConfig;
     this.resolvePools = options.resolvePools ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.outsideFetch = options.outsideFetch ?? strictPageFetch;
   }
 
   /**
@@ -281,24 +326,54 @@ export class LightragHttpClient extends ILightragClient {
     });
   }
 
+  /**
+   * The page of a url source, as text. The address is a string somebody
+   * stored (a person, a tool call, a sitemap), and what comes back is
+   * indexed and quoted to whoever asks: fetched through the
+   * outside-address rule, never the plain fetch (RANCH-79). Checked at
+   * every index run, so a row stored before the rule, or whose name moved
+   * since, is held to it too.
+   */
   private async fetchAsCleanText(url: string): Promise<string> {
-    const res = await this.fetchImpl(url, {
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        // Some docs sites return a generic shell to unknown user agents.
-        // A real browser UA gets the rendered HTML reliably.
-        'user-agent':
-          'Mozilla/5.0 (compatible; RanchKnowledgeBot/1.0; +https://ranch.cleanslice.org)',
-      },
-    });
-    if (!res.ok) {
-      throw new LightragClientError(
-        `URL fetch failed: ${url} -> HTTP ${res.status}`,
-        res.status,
-        url,
-      );
+    let html: string;
+    try {
+      const res = await this.outsideFetch(url, {
+        timeoutMs: PAGE_TIMEOUT_MS,
+        maxRedirects: PAGE_MAX_REDIRECTS,
+        maxBytes: PAGE_MAX_BYTES,
+        headers: {
+          // Some docs sites return a generic shell to unknown user agents.
+          // A real browser UA gets the rendered HTML reliably.
+          'user-agent':
+            'Mozilla/5.0 (compatible; RanchKnowledgeBot/1.0; +https://ranch.cleanslice.org)',
+        },
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new LightragClientError(
+          `URL fetch failed: ${url} -> HTTP ${res.status}`,
+          res.status,
+          url,
+        );
+      }
+      html = await res.text();
+    } catch (err) {
+      if (err instanceof OutsideAddressRefused) {
+        throw new LightragClientError(
+          `${PAGE_REFUSED_PREFIX}${err.message}`,
+          400,
+          url,
+        );
+      }
+      if (err instanceof OutsideAnswerTooLarge) {
+        throw new LightragClientError(
+          `${PAGE_REFUSED_PREFIX}the page is larger than ${Math.floor(PAGE_MAX_BYTES / (1024 * 1024))} MB.`,
+          413,
+          url,
+        );
+      }
+      throw err;
     }
-    const html = await res.text();
     return stripHtmlToText(html);
   }
 

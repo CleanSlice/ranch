@@ -4,6 +4,11 @@ import {
   NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { Readable } from 'node:stream';
+import {
+  OUTSIDE_ADDRESS_REFUSED,
+  outsideAddressServiceFor,
+} from '#/setup/outsideAddress';
 import { SourceService } from './source.service';
 import type { ISourceGateway } from './source.gateway';
 import type { ISourceData } from './source.types';
@@ -104,6 +109,7 @@ function harness(index: IIndexDeleteResult | Error = CONFIRMED) {
     gateway,
     {} as ImportJobRegistry,
     {} as TextExtractionService,
+    outsideAddressServiceFor({}),
   );
   return {
     service,
@@ -260,5 +266,160 @@ describe('SourceService.delete: nothing is sent to the index meanwhile', () => {
     );
 
     expect(h.release).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * RANCH-79, A15. A url source is an address this API will fetch and quote
+ * from. It is held to the outside-address rule when it is stored, by the
+ * service, which the route and the tool both call. (It is held to the whole
+ * rule again at every fetch: `lightragHttp.client.spec.ts`.)
+ */
+describe('SourceService — the address of a url source (RANCH-79)', () => {
+  function urlHarness(
+    policy: { internalHosts?: string[] } = {},
+    sitemap: string | null = null,
+  ) {
+    const create = jest.fn((data: Record<string, unknown>) =>
+      Promise.resolve(
+        source({ ...data, id: 'src-new' } as Partial<ISourceData>),
+      ),
+    );
+    const createMany = jest.fn((_rows: unknown[]) => Promise.resolve());
+    const gateway = {
+      create,
+      createMany,
+      findByKnowledgeId: jest.fn(() => Promise.resolve([])),
+    } as unknown as ISourceGateway;
+    const outside = outsideAddressServiceFor(policy, {
+      lookup: (host) =>
+        Promise.resolve([
+          {
+            address: host.endsWith('.internal') ? '10.0.0.8' : '93.184.216.34',
+            family: 4,
+          },
+        ]),
+      transport: () =>
+        Promise.resolve({
+          status: sitemap === null ? 404 : 200,
+          statusText: '',
+          headers: [['content-type', 'application/xml']] as [string, string][],
+          body: Readable.from([Buffer.from(sitemap ?? '')]),
+        }),
+    });
+    const service = new SourceService(
+      gateway,
+      {} as ImportJobRegistry,
+      {} as TextExtractionService,
+      outside,
+    );
+    return { service, create, createMany };
+  }
+
+  it.each([
+    ['a file', 'file:///etc/passwd'],
+    ['plain http', 'http://docs.example.com/page'],
+    ['a loopback address', 'http://127.0.0.1:8080/admin'],
+    [
+      'the metadata address of a cloud',
+      'http://169.254.169.254/latest/meta-data/',
+    ],
+    ['a private address', 'https://10.0.0.8/wiki'],
+    ['a host inside that nobody listed', 'http://wiki.internal/page'],
+    [
+      'an address with credentials',
+      'https://someone:word@docs.example.com/page',
+    ],
+    ['something that is not an address', 'docs'],
+  ])('refuses %s and stores nothing', async (_what, url) => {
+    const { service, create } = urlHarness();
+
+    const refusal = await refusalOf(
+      service.addUrl('kb-1', { name: 'Page', url }),
+    );
+
+    expect(refusal.getStatus()).toBe(400);
+    expect(refusal.getResponse()).toMatchObject({
+      code: OUTSIDE_ADDRESS_REFUSED,
+    });
+    expect(refusal.message).toMatch(
+      /^This address cannot be added as a source\. /,
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('stores a public https page', async () => {
+    const { service, create } = urlHarness();
+
+    await service.addUrl('kb-1', {
+      name: 'Returns',
+      url: 'https://docs.example.com/returns',
+    });
+
+    expect(create).toHaveBeenCalledWith({
+      knowledgeId: 'kb-1',
+      type: 'url',
+      name: 'Returns',
+      url: 'https://docs.example.com/returns',
+    });
+  });
+
+  it('stores a page on a host the Owner listed, over plain http', async () => {
+    const { service, create } = urlHarness({
+      internalHosts: ['wiki.internal'],
+    });
+
+    await service.addUrl('kb-1', {
+      name: 'Notes',
+      url: 'http://wiki.internal/notes',
+    });
+
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('adds the pages of a sitemap that pass, and says how many did not', async () => {
+    const { service, createMany } = urlHarness(
+      { internalHosts: ['wiki.internal'] },
+      '<urlset>' +
+        '<url><loc>https://docs.example.com/a</loc></url>' +
+        '<url><loc>http://docs.example.com/plain</loc></url>' +
+        '<url><loc>http://wiki.internal/secret</loc></url>' +
+        '<url><loc>https://docs.example.com/a</loc></url>' +
+        '</urlset>',
+    );
+
+    const result = await service.addFromSitemap(
+      'kb-1',
+      'https://docs.example.com/sitemap.xml',
+    );
+
+    // Two entries name the same page; two are not accepted as a source.
+    expect(result).toEqual({ added: 1, discovered: 2, skipped: 2 });
+    expect(createMany).toHaveBeenCalledWith([
+      {
+        knowledgeId: 'kb-1',
+        type: 'url',
+        name: 'https://docs.example.com/a',
+        url: 'https://docs.example.com/a',
+      },
+    ]);
+  });
+
+  it('refuses a sitemap address the rule does not accept, in words', async () => {
+    const { service, createMany } = urlHarness();
+
+    const refusal = await refusalOf(
+      service.addFromSitemap(
+        'kb-1',
+        'http://169.254.169.254/latest/meta-data/',
+      ),
+    );
+
+    expect(refusal.getStatus()).toBe(400);
+    expect(refusal.getResponse()).toMatchObject({
+      code: OUTSIDE_ADDRESS_REFUSED,
+    });
+    expect(refusal.message).toMatch(/^This sitemap cannot be fetched: /);
+    expect(createMany).not.toHaveBeenCalled();
   });
 });

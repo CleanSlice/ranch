@@ -88,3 +88,34 @@ describe('nextRetryAt', () => {
     expect(nextRetryAt('only whitespace', 1, now)).toBeNull();
   });
 });
+
+/**
+ * RANCH-79, A15. A url source whose address the outside-address rule refuses
+ * fails for good: the address will be refused again in five minutes. The
+ * client words the refusal so that nothing in it reads like an outage.
+ */
+describe('classifyIndexFailure: an address that may not be fetched', () => {
+  it.each([
+    [
+      'This address cannot be fetched: Only https addresses are accepted, and «docs.example.com» was given over plain http. If it is a host of this installation, the Owner can allow it under Settings → Internal hosts.',
+    ],
+    [
+      'This address cannot be fetched: «wiki.example.com» did not resolve to a public address, so it is not called. Check the name. If it is a host of this installation, the Owner can allow it under Settings → Internal hosts.',
+    ],
+    [
+      'This address cannot be fetched: «docs.example.com» redirects to an address that is not accepted, so the redirect is not followed.',
+    ],
+    ['This address cannot be fetched: the page is larger than 10 MB.'],
+  ])('is permanent: %s', (message) => {
+    expect(classifyIndexFailure(message)).toBe('permanent');
+    expect(nextRetryAt(message, 1, new Date())).toBeNull();
+  });
+
+  it('still retries a page whose server was down', () => {
+    expect(
+      classifyIndexFailure(
+        'URL fetch failed: https://docs.example.com/a -> HTTP 503',
+      ),
+    ).toBe('transient');
+  });
+});

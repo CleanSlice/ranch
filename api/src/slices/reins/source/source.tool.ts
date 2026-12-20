@@ -224,8 +224,11 @@ export class SourceTool implements IConditionallyListedTool {
       'Takes the knowledge id — resolve a name with list_knowledges first. ' +
       'Returns the new source row; it is queued, not indexed yet — run ' +
       'index_knowledge on the base (or reindex_knowledge_source on the row) ' +
-      'to make it searchable. File and archive uploads stay console-only: ' +
-      'ask the person to upload those from the Sources tab.',
+      'to make it searchable. A page address must be https and public; a ' +
+      'host inside this installation is accepted only when the Owner ' +
+      'listed it under Settings → Internal hosts, and a refused address ' +
+      'comes back as a sentence saying why. File and archive uploads stay ' +
+      'console-only: ask the person to upload those from the Sources tab.',
     parameters: z.object({
       knowledgeId: z
         .string()
@@ -266,10 +269,18 @@ export class SourceTool implements IConditionallyListedTool {
     // Same checks as SourceController.add, as tool refusals rather than 400s.
     if (kind === 'url') {
       if (!args.url) return err('url is required when kind is "url"');
-      const created = await this.service.addUrl(knowledgeId, {
-        name,
-        url: args.url,
-      });
+      let created: ISourceData;
+      try {
+        created = await this.service.addUrl(knowledgeId, {
+          name,
+          url: args.url,
+        });
+      } catch (e) {
+        // The outside-address rule's refusal (RANCH-79): the model needs
+        // the sentence, to tell the person what to change.
+        if (e instanceof BadRequestException) return err(e.message);
+        throw e;
+      }
       this.logger.log(
         `Url source added through MCP: ${created.name} (${created.id})`,
       );
@@ -297,8 +308,13 @@ export class SourceTool implements IConditionallyListedTool {
       'page it lists, optionally only the pages under a URL prefix. Pages ' +
       'already present as url sources are skipped, so running it twice does ' +
       'not duplicate them. Takes the knowledge id — resolve a name with ' +
-      'list_knowledges first. Returns `discovered` (pages in the sitemap) ' +
-      'and `added` (new rows). Nothing is indexed yet — run index_knowledge ' +
+      'list_knowledges first. Returns `discovered` (pages taken from the ' +
+      'sitemap), `added` (new rows) and `skipped` (pages it lists that are ' +
+      'not accepted as a source: not https, or a host inside this ' +
+      'installation; say so to the person when it is not zero). The ' +
+      'sitemap address itself must be https and public, unless the Owner ' +
+      'listed its host under Settings → Internal hosts. Nothing is indexed ' +
+      'yet — run index_knowledge ' +
       'on the base afterwards. A sitemap that cannot be fetched or parsed ' +
       'is reported as an error with the reason.',
     parameters: z.object({
@@ -339,7 +355,8 @@ export class SourceTool implements IConditionallyListedTool {
       );
       this.logger.log(
         `Sitemap ${args.sitemapUrl} added ${result.added}/${result.discovered} ` +
-          `sources to knowledge ${args.knowledgeId} through MCP`,
+          `sources to knowledge ${args.knowledgeId} through MCP` +
+          (result.skipped ? ` (${result.skipped} not accepted)` : ''),
       );
       return ok(result);
     } catch (e) {

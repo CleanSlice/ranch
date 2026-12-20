@@ -10,7 +10,11 @@ import {
 export class InstallFromGitDto {
   @ApiProperty({
     description:
-      'Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git',
+      'Address of the repository: https, without a user name or a ' +
+      'password, on a public host or on one the Owner listed under ' +
+      'Settings → Internal hosts. A refused address is a 400 with code ' +
+      'OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses ' +
+      '(git@host:…, ssh://…) are accepted only by a run from source.',
     example: 'https://github.com/CleanSlice/agent-templates.git',
   })
   @IsString()

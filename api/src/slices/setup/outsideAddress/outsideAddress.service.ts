@@ -23,6 +23,7 @@ import {
   resolveOutsideAddress,
   type IOutsideAddressPolicy,
   type IOutsideFetchDeps,
+  type IResolvedOutsideAddress,
   type OutsideFetchInit,
 } from './outsideAddress';
 
@@ -239,13 +240,24 @@ export class OutsideAddressService {
     raw: string,
     options: IOutsideCheckOptions = {},
   ): Promise<URL> {
+    return (await this.resolveCallable(raw, options)).url;
+  }
+
+  /**
+   * `assertCallable`, with the addresses that passed: for a caller that
+   * can tell what makes the call to connect to them and to nothing else
+   * (`git`, through its own setting).
+   */
+  async resolveCallable(
+    raw: string,
+    options: IOutsideCheckOptions = {},
+  ): Promise<IResolvedOutsideAddress> {
     try {
-      const resolved = await resolveOutsideAddress(
+      return await resolveOutsideAddress(
         raw,
         await this.policyFor(options),
         this.options.lookup,
       );
-      return resolved.url;
     } catch (e) {
       throw this.noted(e);
     }

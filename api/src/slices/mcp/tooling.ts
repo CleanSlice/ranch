@@ -147,7 +147,9 @@ export function callerParty(httpRequest: Request): ICallerParty {
   const sub = typeof user?.sub === 'string' ? user.sub : '';
   if (!sub || sub.startsWith('agent:')) return GUEST;
   const role = highestPersonRole(user?.roles);
-  return role ? { kind: 'person', userId: sub, role } : GUEST;
+  if (!role) return GUEST;
+  const sid = typeof user?.sid === 'string' ? user.sid : '';
+  return { kind: 'person', userId: sub, role, ...(sid ? { sid } : {}) };
 }
 
 /** What the bearer may do at most: Owner 3, Admin 2, User 1, anything else 0. */
@@ -206,6 +208,17 @@ export function callerPerson(
   return party.kind === 'person'
     ? { userId: party.userId, role: party.role }
     : null;
+}
+
+/**
+ * The console session the person this call is made for is in, when the
+ * party was built from a token: their own, or the acting token an agent
+ * presented for them (RANCH-79). Null for everybody else. It grants
+ * nothing; a tool that ends a person's sessions keeps this one for them.
+ */
+export function callerSessionId(httpRequest: Request): string | null {
+  const party = callerParty(httpRequest);
+  return party.kind === 'person' && party.sid ? party.sid : null;
 }
 
 // ── Which conversation the call belongs to (CLEAN-236) ──────

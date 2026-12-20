@@ -13,6 +13,7 @@ import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.servic
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { AssistantAccessController } from '#/user/assistantAccess/assistantAccess.controller';
 import { AssistantAccessTool } from '#/user/assistantAccess/assistantAccess.tool';
+import { sessionHarness } from '#/user/session/domain/__fixtures__/sessions';
 import { AssistantAccessWiring } from '#/user/assistantAccess/assistantAccess.wiring';
 import { AssistantAccessService } from '#/user/assistantAccess/domain/assistantAccess.service';
 import {
@@ -96,12 +97,13 @@ function stack() {
     removeUser: jest.fn().mockResolvedValue(undefined),
   } as unknown as IAgentPinGateway;
   const gateway = users as unknown as IUserGateway;
+  const sessions = sessionHarness().service;
   return {
     access,
     lists,
     users,
-    controller: new UserController(gateway, access, pins),
-    tool: new UserTool(gateway, access, pins),
+    controller: new UserController(gateway, access, pins, sessions),
+    tool: new UserTool(gateway, access, pins, sessions),
   };
 }
 

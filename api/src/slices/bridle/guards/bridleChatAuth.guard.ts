@@ -11,6 +11,7 @@ import {
   AuthErrorCodes,
   classifyJwtError,
   isCallToken,
+  sessionEnded,
   unauthorized,
 } from '#/user/auth/domain/auth.types';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
@@ -58,6 +59,10 @@ export interface IChatAuthRequest extends Request {
  * its own `{ code }` — a 401 there would drop an anonymous visitor into the
  * login form (research.md R4).
  *
+ * A console session that was ended (RANCH-79) is an unusable token from
+ * that moment, though it still verifies: 401 `TOKEN_INVALID` with "This
+ * session has ended. Sign in again.", the answer the global guard gives.
+ *
  * A bearer token that fails verification does NOT end the request when share
  * headers are also present: a console user whose session expired must still be
  * able to use a share page they opened in the same browser, and this keeps the
@@ -80,14 +85,16 @@ export class BridleChatAuthGuard implements CanActivate {
     const token = parseBearer(headers);
     if (token) {
       const verified = this.verify(token);
-      const identity = clientIdFromJwtPayload(verified.payload);
+      const session = consoleSessionOf(verified.payload);
+      // Asked before the lists: the session is over whatever they say.
+      const over = await this.reach.ended(session);
+      const identity = over ? null : clientIdFromJwtPayload(verified.payload);
       if (identity) {
         // A console person reads and writes files only on an agent their
         // access lists reach; the answer for a hidden one is the answer for
         // one that does not exist (CLEAN-231). Embed tokens have no session
         // and are not asked.
         const params = req.params as Record<string, string> | undefined;
-        const session = consoleSessionOf(verified.payload);
         const admitted = await this.reach.admits(
           session,
           params?.agentId ?? '',
@@ -104,10 +111,12 @@ export class BridleChatAuthGuard implements CanActivate {
         };
         return true;
       }
-      // Bad signature, expired, or no usable subject — only fatal when there
-      // is nothing else to try (see the class note). Expired is reported as
-      // such so the console can renew; everything else is TOKEN_INVALID.
+      // Bad signature, expired, an ended session, or no usable subject —
+      // only fatal when there is nothing else to try (see the class note).
+      // Expired is reported as such so the console can renew; an ended
+      // session in its own words; everything else is TOKEN_INVALID.
       if (!shareOffered) {
+        if (over) throw sessionEnded();
         throw unauthorized(
           verified.error
             ? classifyJwtError(verified.error)

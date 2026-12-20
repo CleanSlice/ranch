@@ -71,6 +71,28 @@ export interface ICreateSessionData {
   surface: SessionSurface | null;
 }
 
+/**
+ * A change to an account, as far as its sessions care (RANCH-79, FR-036).
+ * `SessionService.endAfterAccountChange` holds the rule.
+ */
+export interface IAccountSessionChange {
+  /** The account that was changed. */
+  userId: string;
+  /** A new password was stored. */
+  password?: boolean;
+  /** The account was disabled. */
+  disabled?: boolean;
+  /** The account was given another role. */
+  role?: boolean;
+  /** The account was deleted. */
+  removed?: boolean;
+  /**
+   * The signed-in person who made the change, and the console session they
+   * made it in when it is known. Absent for an agent acting for itself.
+   */
+  by?: { userId: string; sessionId?: string } | null;
+}
+
 export interface ISessionConfig {
   idleDays: number;
   absoluteDays: number;

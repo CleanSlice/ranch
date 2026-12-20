@@ -86,9 +86,9 @@ curl -X POST "$RANCH_API/api/agent/$AGENT_ID/message/sync" \
 { "text": "<the agent's answer>", "messageId": "a1b2c3…", "ts": 1763318700123 }
 ```
 
-`ts` is the hub clock in milliseconds. Each `sub` gets its own conversation and history. Without `expiresIn` a token lives 15 minutes.
+`ts` is the hub clock in milliseconds. Each `sub` gets its own conversation and history. Without `expiresIn` a token lives 15 minutes, and no token lives longer than 7 days: a longer `expiresIn` is given 7 days, and `expiresAt` says what the token got.
 
-The route waits up to 120 seconds for the agent. A timeout is still `200`, with the sentence `Timeout: no response from agent` in `text` — check the text, not the status. Owner and Admin roles are stripped from a minted token unless the key also carries `embed:mint-admin`, and such a token is capped at 7 days.
+The route waits up to 120 seconds for the agent. A timeout is still `200`, with the sentence `Timeout: no response from agent` in `text` — check the text, not the status. Owner and Admin roles are stripped from a minted token unless the key also carries `embed:mint-admin`; such a token that asks for more than 7 days is refused with `400`.
 
 ### Put the chat on your site
 

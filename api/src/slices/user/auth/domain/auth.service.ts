@@ -18,6 +18,7 @@ import { UserMapper } from '../../user/data/user.mapper';
 import { IUserData, UserRoleTypes } from '../../user/domain';
 import {
   AuthErrorCodes,
+  EMBED_MAX_TTL,
   IAuthResult,
   IAuthTokenPayload,
   unauthorized,
@@ -30,7 +31,6 @@ import {
 
 type DurationString = `${number}${'s' | 'm' | 'h' | 'd'}`;
 
-const ADMIN_EMBED_MAX_TTL: DurationString = '7d';
 /** Must match the `JwtModule` default in auth.module.ts / init.module.ts. */
 const DEFAULT_JWT_EXPIRES_IN: DurationString = '15m';
 
@@ -100,12 +100,53 @@ export class AuthService {
       });
     }
 
-    await this.upgradeStoredPassword(record.id, record.password, password);
+    const stored = await this.upgradeStoredPassword(
+      record.id,
+      record.password,
+      password,
+    );
 
     // Bounded housekeeping instead of a scheduler (research R7).
     await this.sessions.pruneForUser(current.id).catch(() => 0);
 
-    return this.issueSession(this.mapper.toEntity(current), surface, userAgent);
+    const issue = await this.sessions.create(current.id, surface, userAgent);
+    await this.refuseIfChangedMeanwhile(current, stored, issue.sessionId);
+    return this.sessionResult(this.mapper.toEntity(current), issue);
+  }
+
+  /**
+   * A sign-in that raced a change of its own account (RANCH-79). A new
+   * password, another role or a disabled account ends the sessions that
+   * exist when the change is saved. This one was made from what was read
+   * before the change and did not exist yet: nothing would end it, and its
+   * token would carry the old role, or stand for the old password, for a
+   * whole token life.
+   *
+   * So the account is read once more after the session exists. A change
+   * saved before this read is seen here and the session is ended before
+   * its token is handed out; a change saved after it finds the session
+   * and ends it like any other. `stored` is the hash this sign-in left in
+   * the row, its own rewrite included.
+   */
+  private async refuseIfChangedMeanwhile(
+    read: { id: string; role: string },
+    stored: string,
+    sessionId: string,
+  ): Promise<void> {
+    const now = await this.prisma.user.findUnique({
+      where: { id: read.id },
+      select: { password: true, role: true, status: true },
+    });
+    if (
+      now &&
+      now.status !== 'disabled' &&
+      now.role === read.role &&
+      now.password === stored
+    ) {
+      return;
+    }
+    await this.sessions.end(sessionId);
+    throw new UnauthorizedException('Invalid credentials');
   }
 
   /**
@@ -118,18 +159,23 @@ export class AuthService {
    * password was changed while this sign-in was in flight, the new one stays.
    * And it is housekeeping: when it fails the person is signed in all the
    * same and the next sign-in tries again.
+   *
+   * Answers with the hash the row holds as far as this sign-in knows: the
+   * new one when it wrote it, the one it checked otherwise.
    */
   private async upgradeStoredPassword(
     userId: string,
     stored: string,
     plain: string,
-  ): Promise<void> {
-    if (!passwordNeedsRehash(stored)) return;
+  ): Promise<string> {
+    if (!passwordNeedsRehash(stored)) return stored;
     try {
-      await this.prisma.user.updateMany({
+      const next = await hashPassword(plain);
+      const written = await this.prisma.user.updateMany({
         where: { id: userId, password: stored },
-        data: { password: await hashPassword(plain) },
+        data: { password: next },
       });
+      return written.count === 1 ? next : stored;
     } catch (err) {
       // The kind of error only: a database error can quote the query it
       // refused, and this query carries two hashes.
@@ -137,6 +183,7 @@ export class AuthService {
       this.logger.warn(
         `The stored password of ${userId} was not rewritten in the current form (${kind}); the next sign-in tries again`,
       );
+      return stored;
     }
   }
 
@@ -234,7 +281,16 @@ export class AuthService {
     surface: SessionSurface | null,
     userAgent?: string | null,
   ): Promise<IAuthSessionResult> {
-    const issue = await this.sessions.create(user.id, surface, userAgent);
+    return this.sessionResult(
+      user,
+      await this.sessions.create(user.id, surface, userAgent),
+    );
+  }
+
+  private async sessionResult(
+    user: IUserData,
+    issue: Awaited<ReturnType<SessionService['create']>>,
+  ): Promise<IAuthSessionResult> {
     return {
       accessToken: await this.sign(user, issue.sessionId),
       expiresIn: this.jwtExpiresInSeconds(),
@@ -286,9 +342,15 @@ export class AuthService {
    * key cannot escalate a visitor to platform admin even if the caller
    * passes those roles in the body. Keys carrying the `embed:mint-admin`
    * scope set `allowAdminRoles` at the controller: the roles are then kept
-   * verbatim, but the TTL falls under the same cap as admin embed tokens —
-   * the long-lived credential must stay the server-side key, never the
-   * browser JWT.
+   * verbatim.
+   *
+   * No token minted here lives longer than `EMBED_MAX_TTL`, where the reason
+   * is written (RANCH-79). A plain token that asks for more is signed for
+   * the limit, and `expiresAt` in the answer says what it got: an
+   * integration that asked for a year keeps working and mints again sooner.
+   * A token that carries Owner or Admin and asks for more is refused, as
+   * before: nobody should find out from an expiry that an administrator's
+   * token is shorter than they thought.
    *
    * Every token minted here carries `typ: 'embed'`. It is a chat-only
    * credential: `JwtAuthGuard` and `A2aCardGuard` refuse it, the bridle
@@ -311,15 +373,14 @@ export class AuthService {
     const isAdminToken = roles.some(
       (r) => r === UserRoleTypes.Owner || r === UserRoleTypes.Admin,
     );
-    const expiresIn = (claims.expiresIn ?? '15m') as DurationString;
-    if (
-      isAdminToken &&
-      durationToMs(expiresIn) > durationToMs(ADMIN_EMBED_MAX_TTL)
-    ) {
+    const asked = (claims.expiresIn ?? '15m') as DurationString;
+    const overLimit = durationToMs(asked) > durationToMs(EMBED_MAX_TTL);
+    if (isAdminToken && overLimit) {
       throw new BadRequestException(
-        `expiresIn exceeds the ${ADMIN_EMBED_MAX_TTL} maximum for admin embed tokens`,
+        `expiresIn exceeds the ${EMBED_MAX_TTL} maximum for admin embed tokens`,
       );
     }
+    const expiresIn: DurationString = overLimit ? EMBED_MAX_TTL : asked;
     // A client id the hub keeps for itself, or one an agent runtime reads as
     // its own turn (CLEAN-232). The DTO refuses these first; a caller that
     // skips the DTO gets the same answer.

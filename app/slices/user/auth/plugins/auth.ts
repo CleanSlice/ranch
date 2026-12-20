@@ -1,4 +1,5 @@
 import { restoresSession } from '#auth/domain/sessionRoutes';
+import { isSignOutSignal } from '#auth/utils/signOutSignal';
 
 /**
  * Restore the auth session before the first navigation. Runs on the client
@@ -42,6 +43,19 @@ export default defineNuxtPlugin({
     // what keeps a long-open chat from expiring under the person (CLEAN-72).
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') void authStore.ensureFresh();
+    });
+
+    // The person signed out in another tab of this browser (RANCH-79). The
+    // tabs share one session cookie, so this one is signed out as well, at
+    // once, and goes where the sign-out button would have taken it. A tab
+    // where nobody is signed in has nothing to do, and a share page is left
+    // where it is: a visitor page belongs to the link, not to the account
+    // (CLEAN-239).
+    window.addEventListener('storage', (event) => {
+      if (!isSignOutSignal(event)) return;
+      if (!authStore.signedOutElsewhere()) return;
+      if (!restoresSession(window.location.pathname)) return;
+      void nuxtApp.runWithContext(() => navigateTo(useLocalePath()('/')));
     });
   },
 });

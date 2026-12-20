@@ -1,3 +1,5 @@
+import { isSignOutSignal } from '#auth/utils/signOutSignal';
+
 export default defineNuxtPlugin({
   name: 'auth-init',
   parallel: false,
@@ -31,6 +33,16 @@ export default defineNuxtPlugin({
 
       document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') void authStore.ensureFresh();
+      });
+
+      // The person signed out in another tab of this browser (RANCH-79). The
+      // tabs share one session cookie, so this one is signed out as well, at
+      // once, and goes where the sign-out button would have taken it. A tab
+      // where nobody is signed in (the login page) has nothing to do.
+      window.addEventListener('storage', (event) => {
+        if (!isSignOutSignal(event)) return;
+        if (!authStore.signedOutElsewhere()) return;
+        void nuxtApp.runWithContext(() => navigateTo('/login'));
       });
     }
   },

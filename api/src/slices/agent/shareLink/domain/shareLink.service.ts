@@ -1,19 +1,32 @@
-import { randomBytes } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import {
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { IShareLinkGateway } from './shareLink.gateway';
 import {
+  IShareConversations,
+  IShareVisitorGateway,
+} from './shareVisitor.gateway';
+import {
+  IShareLegacyExchange,
   IShareLinkData,
   IShareLinkState,
   IShareResolved,
+  IShareVisitorData,
+  IShareVisitorEntry,
+  SHARE_CHANNEL_BYTES,
   SHARE_CLIENT_PREFIX,
+  SHARE_LEGACY_DOOR_DAYS,
+  SHARE_PROOF_MIN_LENGTH,
+  SHARE_PROOF_RE,
   SHARE_TOKEN_BYTES,
   SHARE_TOKEN_PREFIX,
   SHARE_VISITOR_RE,
   ShareLinkErrorCodes,
+  ShareVisitorRefusals,
 } from './shareLink.types';
 import { IAgentData, IAgentGateway } from '#/agent/agent/domain';
 import { ITemplateGateway } from '#/agent/template/domain';
@@ -38,15 +51,41 @@ import {
  *
  * Tokens are secrets: they are returned to the owner and to nobody else, and
  * are never written to a log line.
+ *
+ * A visitor is somebody who holds the link AND a proof of their own
+ * (RANCH-79): a value their browser made and keeps, of which this side
+ * stores a hash. The link says which agent; the proof says which
+ * conversation. The proof is a secret like the token: it is never logged,
+ * never put in an error, and never becomes part of a name. See `admit` for
+ * the whole rule, the ids from before the change included.
  */
 @Injectable()
 export class ShareLinkService {
+  private readonly logger = new Logger(ShareLinkService.name);
+
+  /** `proofsSince`, asked once: the answer never changes. */
+  private proofsSince: Promise<Date> | undefined;
+
+  /**
+   * The old ids exchanged while this process has been up, as
+   * `agentId` + NUL + id. For the one question a socket handshake asks with
+   * nothing awaited (`knownExchanged`). One entry per exchange, and there
+   * are at most as many exchanges as there were conversations before the
+   * change.
+   */
+  private readonly exchanged = new Set<string>();
+  private readonly exchangeListeners = new Set<
+    (exchange: IShareLegacyExchange) => void
+  >();
+
   constructor(
     private gateway: IShareLinkGateway,
     private agents: IAgentGateway,
     private templates: ITemplateGateway,
     private skills: ISkillGateway,
     private limits: AgentLimitService,
+    private visitors: IShareVisitorGateway,
+    private conversations: IShareConversations,
   ) {}
 
   async getState(agentId: string): Promise<IShareLinkState> {
@@ -133,26 +172,315 @@ export class ShareLinkService {
   }
 
   /**
-   * Per-request authorization for a share visitor's chat traffic. Returns the
-   * chat client id (`share-<visitorId>`) so the caller can register the
-   * visitor on the bridle hub. Revocation therefore takes effect on the very
-   * next message — there is no cached decision anywhere.
+   * Per-request authorization for a share visitor's chat traffic. The HTTP
+   * routes, the attachment guard and the socket (its handshake and every
+   * message) all ask here, so the rule is the same on each. Returns the chat
+   * client id, which is the name of the visitor's conversation, so the caller
+   * can register the visitor on the bridle hub. Revocation takes effect on
+   * the very next message: there is no cached decision anywhere.
+   *
+   * `presented` is the visitor's proof. It used to become the name
+   * (`share-<presented>`), so the name was a key; it is looked up by its
+   * hash now (`admit`), and the name is whatever the row says.
    */
   async authorizeChat(
     token: string,
     agentId: string,
-    visitorId: string,
+    presented: string,
   ): Promise<string> {
     const link = token ? await this.gateway.findByToken(token) : null;
     if (!link || link.revokedAt || link.agentId !== agentId) {
       throw new ForbiddenException({ code: ShareLinkErrorCodes.LinkInvalid });
     }
-    if (!visitorId || !SHARE_VISITOR_RE.test(visitorId)) {
+    if (!presented || !SHARE_VISITOR_RE.test(presented)) {
       throw new ForbiddenException({
         code: ShareLinkErrorCodes.VisitorInvalid,
       });
     }
-    return `${SHARE_CLIENT_PREFIX}${visitorId}`;
+    return this.admit(link, presented);
+  }
+
+  /**
+   * What the share page asks before it opens the chat (RANCH-79): which
+   * conversation this browser's proof opens. It is also the one place an id
+   * from before the change is exchanged: the page sends the proof it has
+   * just made and, beside it, the old id its browser kept. The proof is the
+   * browser's own, made there and stored there before it is first sent, so
+   * no answer has to carry a secret back, and an answer that is lost on the
+   * way loses nothing.
+   *
+   * A link that is not live is the same 404 `resolveForVisitor` gives. An
+   * old id that can no longer be exchanged is a 403 that says so
+   * (`SHARE_VISITOR_REPLACED`, `SHARE_VISITOR_EXPIRED`); the page then
+   * enters again without it and starts a new conversation.
+   */
+  async enterAsVisitor(
+    token: string,
+    proof: string,
+    legacyId?: string,
+  ): Promise<IShareVisitorEntry> {
+    const link = token ? await this.gateway.findByToken(token) : null;
+    if (!link || link.revokedAt) throw this.notFound();
+    if (!proof || !SHARE_VISITOR_RE.test(proof)) {
+      throw new ForbiddenException({
+        code: ShareLinkErrorCodes.VisitorInvalid,
+      });
+    }
+    if (!SHARE_PROOF_RE.test(proof)) {
+      throw this.refuseVisitor(ShareLinkErrorCodes.VisitorInvalid);
+    }
+    // An old id equal to the proof is no exchange: the value that was on
+    // display would become its own proof. It is taken as an old page's
+    // request is, with nothing stored. One of the wrong shape names nothing.
+    const old =
+      legacyId && legacyId !== proof && SHARE_VISITOR_RE.test(legacyId)
+        ? legacyId
+        : undefined;
+    return {
+      agentId: link.agentId,
+      channel: await this.admit(link, proof, old),
+    };
+  }
+
+  /**
+   * Whether this value is an old id that was exchanged for a proof since
+   * this process started. From memory, with nothing awaited: the last
+   * question of a socket's handshake, asked in the same turn in which the
+   * socket takes its place, so that an exchange is either seen by it or
+   * comes after and finds the socket (`onLegacyExchanged`).
+   */
+  knownExchanged(agentId: string, presented: string): boolean {
+    return this.exchanged.has(exchangeKey(agentId, presented));
+  }
+
+  /**
+   * Called when an id from before the change has been exchanged for a
+   * proof, so that whoever holds sockets admitted on that id alone closes
+   * them: an open socket keeps receiving the conversation. Returns the
+   * function that stops listening.
+   */
+  onLegacyExchanged(
+    listener: (exchange: IShareLegacyExchange) => void,
+  ): () => void {
+    this.exchangeListeners.add(listener);
+    return () => {
+      this.exchangeListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Which conversation a presented value opens for this link's agent, or a
+   * refusal. The whole rule (RANCH-79, finding A39):
+   *
+   *  1. **A proof that is known** (its hash is a row) opens the row's
+   *     conversation. This is every request of every visitor after their
+   *     first.
+   *  2. **A value an old page was given a row for**, presented as the old
+   *     id beside a new proof: the row moves to the new proof. A page loaded
+   *     before the release presents its one value as it always did; when
+   *     that value named nothing it was taken as a proof (4), and the page
+   *     loaded after the release must not lose that conversation.
+   *  3. **An id from before the change**: the value, or the old id beside
+   *     it, is the suffix of the name of a conversation that exists. That
+   *     name was on display, so the id is taken only to be replaced:
+   *       - the conversation has a holder already: refused
+   *         (`SHARE_VISITOR_REPLACED`). The id was exchanged, and opens
+   *         nothing again;
+   *       - more than `SHARE_LEGACY_DOOR_DAYS` since the release: refused
+   *         (`SHARE_VISITOR_EXPIRED`);
+   *       - presented beside a proof: the proof becomes the conversation's
+   *         holder, in one insert that two exchanges cannot both win;
+   *       - presented alone, by a page loaded before the release, which
+   *         cannot keep a proof: the conversation opens as it did, and
+   *         nothing is stored. This is the exposure the days above put an
+   *         end to, no wider than before the change: the visitor's next
+   *         load of the page exchanges the id, and from then on it is the
+   *         first case of this list.
+   *  4. **Anything else is a new visitor**: a row for the hash, and a name
+   *     the server makes up, unrelated to the proof. So the suffix of a
+   *     name read off the console, presented by somebody else, opens an
+   *     empty conversation of their own and not the one that was read.
+   */
+  private async admit(
+    link: IShareLinkData,
+    presented: string,
+    legacyId?: string,
+  ): Promise<string> {
+    const agentId = link.agentId;
+    const proofHash = hashProof(agentId, presented);
+
+    const known = await this.visitors.findByProofHash(proofHash);
+    if (known) return this.seen(known);
+
+    if (legacyId !== undefined) {
+      const moved = await this.moveToProof(agentId, legacyId, proofHash);
+      if (moved) return moved;
+    }
+
+    const old = legacyId ?? presented;
+    const oldChannel = `${SHARE_CLIENT_PREFIX}${old}`;
+    if (await this.conversations.hasBridleConversation(agentId, oldChannel)) {
+      const holder = await this.visitors.findByChannel(link.id, oldChannel);
+      if (holder?.legacy) {
+        throw this.refuseVisitor(ShareLinkErrorCodes.VisitorReplaced);
+      }
+      if (!holder) {
+        if (!(await this.legacyDoorOpen())) {
+          throw this.refuseVisitor(ShareLinkErrorCodes.VisitorExpired);
+        }
+        if (legacyId === undefined) return oldChannel;
+        return this.exchange(link, legacyId, proofHash, oldChannel);
+      }
+      // A holder that is not legacy: the name was made up by the server
+      // and was never anybody's proof. Whoever presents its suffix is a
+      // stranger, and gets a conversation of their own below.
+    }
+
+    if (presented.length < SHARE_PROOF_MIN_LENGTH) {
+      throw this.refuseVisitor(ShareLinkErrorCodes.VisitorInvalid);
+    }
+    return this.begin(link, proofHash);
+  }
+
+  /** A new visitor: a row for the hash and a name the server makes up. */
+  private async begin(
+    link: IShareLinkData,
+    proofHash: string,
+  ): Promise<string> {
+    const channel = `${SHARE_CLIENT_PREFIX}${randomBytes(
+      SHARE_CHANNEL_BYTES,
+    ).toString('base64url')}`;
+    try {
+      const made = await this.visitors.create({
+        linkId: link.id,
+        proofHash,
+        channel,
+        legacy: false,
+      });
+      return made.channel;
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      // The page's first requests go out together (the socket and the
+      // transcript read); the one that lost the insert takes the winner's
+      // conversation.
+      const first = await this.visitors.findByProofHash(proofHash);
+      if (!first) throw err;
+      return first.channel;
+    }
+  }
+
+  /**
+   * The old id of a conversation from before the change is exchanged: the
+   * proof presented beside it becomes the conversation's holder. One insert,
+   * and the table allows one holder per conversation, so of two exchanges
+   * of the same id one wins and the other is told.
+   */
+  private async exchange(
+    link: IShareLinkData,
+    legacyId: string,
+    proofHash: string,
+    channel: string,
+  ): Promise<string> {
+    try {
+      await this.visitors.create({
+        linkId: link.id,
+        proofHash,
+        channel,
+        legacy: true,
+      });
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      // Either this browser asked twice at once, and its row is there; or
+      // another exchange of the same id won.
+      const mine = await this.visitors.findByProofHash(proofHash);
+      if (mine) return mine.channel;
+      throw this.refuseVisitor(ShareLinkErrorCodes.VisitorReplaced);
+    }
+
+    // Into memory before anyone is told: a handshake that asks from now on
+    // knows, whatever the listeners do.
+    const exchange: IShareLegacyExchange = {
+      agentId: link.agentId,
+      channel,
+      legacyId,
+    };
+    this.exchanged.add(exchangeKey(link.agentId, legacyId));
+    for (const listener of [...this.exchangeListeners]) {
+      try {
+        listener(exchange);
+      } catch (err) {
+        this.logger.warn(
+          `A listener of a share exchange failed: agentId=${link.agentId}: ${
+            err instanceof Error ? err.message : String(err)
+          }`,
+        );
+      }
+    }
+    // Neither the id nor the proof: the first was a key until this line.
+    this.logger.log(
+      `A share conversation from before the change has a proof now: agentId=${link.agentId}`,
+    );
+    return channel;
+  }
+
+  /**
+   * Case 2 of `admit`: the old page's value has a row of its own, and the
+   * row moves to the proof the new page presents. Null when it has none.
+   */
+  private async moveToProof(
+    agentId: string,
+    legacyId: string,
+    proofHash: string,
+  ): Promise<string | null> {
+    const carried = await this.visitors.findByProofHash(
+      hashProof(agentId, legacyId),
+    );
+    if (!carried) return null;
+    try {
+      await this.visitors.rekey(carried.id, proofHash);
+    } catch (err) {
+      if (!isUniqueViolation(err)) throw err;
+      // The proof has a row already: another request of this browser began
+      // one in the meantime. That conversation is the proof's.
+      const mine = await this.visitors.findByProofHash(proofHash);
+      if (!mine) throw err;
+      return mine.channel;
+    }
+    return carried.channel;
+  }
+
+  /** The conversation of a known visitor, noting now and then that they
+   *  came (`SEEN_EVERY_MS`). */
+  private seen(visitor: IShareVisitorData): string {
+    const last = Date.parse(visitor.lastSeenAt);
+    if (!(Date.now() - last < SEEN_EVERY_MS)) {
+      // Not awaited and never fatal: it is a note for a later clean-up.
+      void this.visitors.touch(visitor.id, new Date()).catch(() => undefined);
+    }
+    return visitor.channel;
+  }
+
+  /** Whether an id from before the change is still exchanged today. */
+  private async legacyDoorOpen(): Promise<boolean> {
+    this.proofsSince ??= this.visitors.proofsSince();
+    let since: Date;
+    try {
+      since = await this.proofsSince;
+    } catch (err) {
+      // Not remembered: the next request asks again.
+      this.proofsSince = undefined;
+      throw err;
+    }
+    return Date.now() < since.getTime() + SHARE_LEGACY_DOOR_DAYS * DAY_MS;
+  }
+
+  private refuseVisitor(
+    code: keyof typeof ShareVisitorRefusals,
+  ): ForbiddenException {
+    return new ForbiddenException({
+      code,
+      message: ShareVisitorRefusals[code],
+    });
   }
 
   /**
@@ -238,6 +566,36 @@ export class ShareLinkService {
       rotationCount: link.rotationCount,
     };
   }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How often, at most, a visitor's row is told that they came. The check
+ * runs on every request and every socket message, and a write on each would
+ * turn every read of a conversation into a write. An hour is far finer than
+ * its one reader needs: a clean-up of rows nobody returned to counts in
+ * weeks.
+ */
+const SEEN_EVERY_MS = 60 * 60 * 1000;
+
+/**
+ * What is stored of a proof. Plain SHA-256, with no salt and no slow
+ * function, on purpose: a proof is 132 random bits and not something a
+ * person chose, so there is no dictionary to try against the table. The
+ * agent's id is hashed in so that one browser value gives unrelated rows on
+ * two agents, and a row copied from one agent's link matches nothing on
+ * another's.
+ */
+function hashProof(agentId: string, presented: string): string {
+  return createHash('sha256')
+    .update(`${agentId}:${presented}`)
+    .digest('base64url');
+}
+
+/** Key of the in-memory set of exchanged ids. NUL cannot be in either part. */
+function exchangeKey(agentId: string, legacyId: string): string {
+  return `${agentId}\u0000${legacyId}`;
 }
 
 /** Prisma's unique-constraint code, matched structurally so the domain layer

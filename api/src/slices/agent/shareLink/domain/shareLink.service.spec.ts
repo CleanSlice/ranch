@@ -1,7 +1,17 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ShareLinkService } from './shareLink.service';
 import { ICreateShareLinkInput, IShareLinkGateway } from './shareLink.gateway';
-import { IShareLinkData, ShareLinkErrorCodes } from './shareLink.types';
+import {
+  ICreateShareVisitorInput,
+  IShareConversations,
+  IShareVisitorGateway,
+} from './shareVisitor.gateway';
+import {
+  IShareLinkData,
+  IShareVisitorData,
+  SHARE_LEGACY_DOOR_DAYS,
+  ShareLinkErrorCodes,
+} from './shareLink.types';
 import { IAgentData, IAgentGateway } from '#/agent/agent/domain';
 import { ITemplateData, ITemplateGateway } from '#/agent/template/domain';
 import { ISkillData, ISkillGateway } from '#/skill/domain';
@@ -131,19 +141,117 @@ function makeInfoStub({
   };
 }
 
-function newService(agentStub = makeAgentStub(), info: IInfoStub = {}) {
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// What a browser holds. A proof is what the share page mints now; the old
+// id is what it minted before the change, when that value was also the
+// suffix of the conversation's name.
+const PROOF = 'pRoofOfThisBrowser0001';
+const OTHER_PROOF = 'pRoofOfAnotherBrowser2';
+const LEGACY_ID = 'oLdVisitorIdFromBefore';
+
+/** A row as the table holds it: the hash, never what was presented. */
+type StoredVisitor = IShareVisitorData & { proofHash: string };
+
+// In-memory visitor table with its two unique rules (the proof hash, and
+// one row per conversation name of an agent), and the one moment the
+// installation began asking for a proof.
+function makeVisitorStub(proofsSince: Date = new Date()) {
+  const rows: StoredVisitor[] = [];
+  const state = { proofsSince };
+  const unique = () =>
+    Object.assign(new Error('Unique constraint failed'), { code: 'P2002' });
+
+  const spies = {
+    findByProofHash: jest.fn(
+      async (proofHash: string) =>
+        rows.find((r) => r.proofHash === proofHash) ?? null,
+    ),
+    findByChannel: jest.fn(
+      async (linkId: string, channel: string) =>
+        rows.find((r) => r.linkId === linkId && r.channel === channel) ?? null,
+    ),
+    create: jest.fn(async (input: ICreateShareVisitorInput) => {
+      const clash = rows.some(
+        (r) =>
+          r.proofHash === input.proofHash ||
+          (r.linkId === input.linkId && r.channel === input.channel),
+      );
+      if (clash) throw unique();
+      const at = new Date().toISOString();
+      const row: StoredVisitor = {
+        id: `visitor-${rows.length + 1}`,
+        linkId: input.linkId,
+        channel: input.channel,
+        legacy: input.legacy,
+        createdAt: at,
+        lastSeenAt: at,
+        proofHash: input.proofHash,
+      };
+      rows.push(row);
+      return row;
+    }),
+    rekey: jest.fn(async (id: string, proofHash: string) => {
+      if (rows.some((r) => r.proofHash === proofHash)) throw unique();
+      const row = rows.find((r) => r.id === id)!;
+      row.proofHash = proofHash;
+      return row;
+    }),
+    touch: jest.fn(async (id: string, at: Date) => {
+      const row = rows.find((r) => r.id === id);
+      if (row) row.lastSeenAt = at.toISOString();
+    }),
+    proofsSince: jest.fn(async () => state.proofsSince),
+  };
+  return {
+    visitors: spies as unknown as IShareVisitorGateway,
+    visitorRows: rows,
+    visitorSpies: spies,
+    visitorState: state,
+  };
+}
+
+// The chat index, as far as a share link asks it: whether an agent has a
+// conversation under a name.
+function makeConversationStub() {
+  const named = new Set<string>();
+  const spies = {
+    hasBridleConversation: jest.fn(async (agentId: string, name: string) =>
+      named.has(`${agentId}/${name}`),
+    ),
+  };
+  return {
+    conversations: spies as unknown as IShareConversations,
+    /** A conversation of that name exists for the agent. */
+    converse: (agentId: string, name: string) =>
+      void named.add(`${agentId}/${name}`),
+    conversationSpies: spies,
+  };
+}
+
+function newService(
+  agentStub = makeAgentStub(),
+  info: IInfoStub = {},
+  proofsSince: Date = new Date(),
+) {
   const link = makeGatewayStub();
   const infoStub = makeInfoStub(info);
+  const visitorStub = makeVisitorStub(proofsSince);
+  const conversationStub = makeConversationStub();
   const service = new ShareLinkService(
     link.gateway,
     agentStub.agents,
     infoStub.templates,
     infoStub.skills,
     infoStub.limits,
+    visitorStub.visitors,
+    conversationStub.conversations,
   );
   return {
     service,
     ...link,
+    ...visitorStub,
+    ...conversationStub,
     agentSpies: agentStub.spies,
     infoSpies: infoStub.spies,
   };
@@ -494,12 +602,12 @@ describe('ShareLinkService.resolveForVisitor', () => {
 });
 
 describe('ShareLinkService.authorizeChat', () => {
-  it('maps a valid token + visitor to the share client id', async () => {
+  it('maps a valid token + proof to a share client id', async () => {
     const { service } = newService();
     const { token } = await service.share('agent-1', 'user-1');
-    await expect(service.authorizeChat(token!, 'agent-1', 'abc')).resolves.toBe(
-      'share-abc',
-    );
+    await expect(
+      service.authorizeChat(token!, 'agent-1', PROOF),
+    ).resolves.toMatch(/^share-[A-Za-z0-9_-]{22}$/);
   });
 
   it('403s SHARE_LINK_INVALID for an unknown token', async () => {
@@ -563,5 +671,330 @@ describe('ShareLinkService.authorizeChat', () => {
       .authorizeChat('sl_nope', 'agent-1', 'abc')
       .catch((e: ForbiddenException) => e);
     expect((err as ForbiddenException).getStatus()).toBe(403);
+  });
+});
+
+// ── A visitor is proven by a proof, not by the name of the conversation ──
+//
+// RANCH-79, finding A39. The value the browser presented used to become the
+// conversation's name (`share-<value>`), and that name is shown in the chat
+// list, in logs and in exports: whoever read it could present it.
+
+describe('ShareLinkService: the name of a conversation proves nobody', () => {
+  const forbidden = async (attempt: Promise<unknown>) => {
+    const err = await attempt.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(ForbiddenException);
+    return (err as ForbiddenException).getResponse() as {
+      code: string;
+      message?: string;
+    };
+  };
+
+  async function shared(proofsSince: Date = new Date()) {
+    const made = newService(
+      makeAgentStub([{ id: 'agent-1' }, { id: 'agent-2' }]),
+      {},
+      proofsSince,
+    );
+    const { token } = await made.service.share('agent-1', 'user-1');
+    const other = await made.service.share('agent-2', 'user-1');
+    return { ...made, token: token!, otherToken: other.token! };
+  }
+
+  it('a new visitor gets a name that does not carry what they presented', async () => {
+    const { service, token } = await shared();
+
+    const channel = await service.authorizeChat(token, 'agent-1', PROOF);
+
+    expect(channel).not.toBe(`share-${PROOF}`);
+    expect(channel).not.toContain(PROOF);
+    expect(channel).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
+    // And it is theirs from then on.
+    expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(channel);
+  });
+
+  it('stores a hash of the proof and nothing the proof could be read from', async () => {
+    const { service, token, visitorRows } = await shared();
+
+    await service.authorizeChat(token, 'agent-1', PROOF);
+
+    expect(visitorRows).toHaveLength(1);
+    expect(JSON.stringify(visitorRows)).not.toContain(PROOF);
+    expect(visitorRows[0].proofHash).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(visitorRows[0].legacy).toBe(false);
+  });
+
+  it('gives one browser value two unrelated conversations on two agents', async () => {
+    const { service, token, otherToken, visitorRows } = await shared();
+
+    const first = await service.authorizeChat(token, 'agent-1', PROOF);
+    const second = await service.authorizeChat(otherToken, 'agent-2', PROOF);
+
+    expect(second).not.toBe(first);
+    expect(visitorRows[0].proofHash).not.toBe(visitorRows[1].proofHash);
+  });
+
+  it('opens a new empty conversation, not the listed one, for the name read off the chat list', async () => {
+    const { service, token, converse } = await shared();
+    const listed = await service.authorizeChat(token, 'agent-1', PROOF);
+    converse('agent-1', listed);
+
+    // Somebody else presents what the console shows after `share-`.
+    const shown = listed.slice('share-'.length);
+    const theirs = await service.authorizeChat(token, 'agent-1', shown);
+
+    expect(theirs).not.toBe(listed);
+    expect(theirs).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
+    // The visitor still has their own.
+    expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(listed);
+  });
+
+  it('refuses a proof too short to be one', async () => {
+    const { service, token, visitorRows } = await shared();
+
+    const body = await forbidden(
+      service.authorizeChat(token, 'agent-1', 'abc'),
+    );
+
+    expect(body.code).toBe(ShareLinkErrorCodes.VisitorInvalid);
+    expect(visitorRows).toHaveLength(0);
+  });
+
+  it('answers two first requests of one browser with one conversation', async () => {
+    const { service, token, visitorSpies, visitorRows } = await shared();
+    // Both looked before either wrote: the second write meets the first row.
+    visitorSpies.findByProofHash
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null);
+
+    const [a, b] = await Promise.all([
+      service.authorizeChat(token, 'agent-1', PROOF),
+      service.authorizeChat(token, 'agent-1', PROOF),
+    ]);
+
+    expect(a).toBe(b);
+    expect(visitorRows).toHaveLength(1);
+  });
+
+  it('notes that a visitor was seen at most once an hour', async () => {
+    const { service, token, visitorRows, visitorSpies } = await shared();
+    await service.authorizeChat(token, 'agent-1', PROOF);
+    await service.authorizeChat(token, 'agent-1', PROOF);
+    expect(visitorSpies.touch).not.toHaveBeenCalled();
+
+    visitorRows[0].lastSeenAt = new Date(
+      Date.now() - 61 * 60 * 1000,
+    ).toISOString();
+    await service.authorizeChat(token, 'agent-1', PROOF);
+
+    expect(visitorSpies.touch).toHaveBeenCalledTimes(1);
+  });
+
+  // ── Visitors from before the change ─────────────────────────────────
+
+  describe('a visitor from before the change', () => {
+    it('keeps their conversation: the old id is exchanged for the proof presented with it', async () => {
+      const { service, token, converse, visitorRows } = await shared();
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      const entry = await service.enterAsVisitor(token, PROOF, LEGACY_ID);
+
+      expect(entry).toEqual({
+        agentId: 'agent-1',
+        channel: `share-${LEGACY_ID}`,
+      });
+      expect(visitorRows).toHaveLength(1);
+      expect(visitorRows[0].legacy).toBe(true);
+      expect(JSON.stringify(visitorRows)).not.toContain(PROOF);
+      // The proof opens the conversation on every door from now on.
+      expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(
+        `share-${LEGACY_ID}`,
+      );
+    });
+
+    it('accepts the old id once: after the exchange it opens nothing', async () => {
+      const { service, token, converse } = await shared();
+      converse('agent-1', `share-${LEGACY_ID}`);
+      await service.enterAsVisitor(token, PROOF, LEGACY_ID);
+
+      // Presented as it used to be, by an old page or by whoever read it.
+      const alone = await forbidden(
+        service.authorizeChat(token, 'agent-1', LEGACY_ID),
+      );
+      // Presented for a second exchange, with a proof of somebody's own.
+      const again = await forbidden(
+        service.enterAsVisitor(token, OTHER_PROOF, LEGACY_ID),
+      );
+
+      for (const body of [alone, again]) {
+        expect(body.code).toBe(ShareLinkErrorCodes.VisitorReplaced);
+        expect(body.message).toMatch(/Reload the page/);
+        expect(body.message).not.toContain(LEGACY_ID);
+        expect(body.message).not.toContain(PROOF);
+      }
+      // The same browser asking again is simply itself.
+      await expect(
+        service.enterAsVisitor(token, PROOF, LEGACY_ID),
+      ).resolves.toEqual({ agentId: 'agent-1', channel: `share-${LEGACY_ID}` });
+    });
+
+    it('is still served by a page loaded before the release, until the exchange', async () => {
+      const { service, token, converse, visitorRows } = await shared();
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      // The old page presents the id alone and cannot keep a proof.
+      expect(await service.authorizeChat(token, 'agent-1', LEGACY_ID)).toBe(
+        `share-${LEGACY_ID}`,
+      );
+      // Nothing is stored for it: the name is never written down as a proof.
+      expect(visitorRows).toHaveLength(0);
+    });
+
+    it(`is refused once ${SHARE_LEGACY_DOOR_DAYS} days have passed since the release`, async () => {
+      const closed = new Date(
+        Date.now() - (SHARE_LEGACY_DOOR_DAYS * DAY_MS + 60_000),
+      );
+      const { service, token, converse, visitorRows } = await shared(closed);
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      const alone = await forbidden(
+        service.authorizeChat(token, 'agent-1', LEGACY_ID),
+      );
+      const exchange = await forbidden(
+        service.enterAsVisitor(token, PROOF, LEGACY_ID),
+      );
+
+      for (const body of [alone, exchange]) {
+        expect(body.code).toBe(ShareLinkErrorCodes.VisitorExpired);
+        expect(body.message).toContain(`${SHARE_LEGACY_DOOR_DAYS} days`);
+        expect(body.message).not.toContain(LEGACY_ID);
+      }
+      expect(visitorRows).toHaveLength(0);
+      // Without the old id the same browser starts a new conversation.
+      const fresh = await service.enterAsVisitor(token, PROOF);
+      expect(fresh.channel).not.toBe(`share-${LEGACY_ID}`);
+      expect(fresh.channel).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
+    });
+
+    it('is still accepted on the last day', async () => {
+      const lastDay = new Date(
+        Date.now() - (SHARE_LEGACY_DOOR_DAYS * DAY_MS - 60_000),
+      );
+      const { service, token, converse } = await shared(lastDay);
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      await expect(
+        service.enterAsVisitor(token, PROOF, LEGACY_ID),
+      ).resolves.toEqual({ agentId: 'agent-1', channel: `share-${LEGACY_ID}` });
+    });
+
+    it('starts a new conversation when the old id names none', async () => {
+      const { service, token, visitorRows } = await shared();
+
+      const entry = await service.enterAsVisitor(token, PROOF, LEGACY_ID);
+
+      expect(entry.channel).not.toBe(`share-${LEGACY_ID}`);
+      expect(entry.channel).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
+      expect(visitorRows[0].legacy).toBe(false);
+    });
+
+    it('never makes the old id its own proof', async () => {
+      const { service, token, converse, visitorRows } = await shared();
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      // A client that sends the same value twice has exchanged nothing.
+      await service.enterAsVisitor(token, LEGACY_ID, LEGACY_ID);
+
+      expect(visitorRows).toHaveLength(0);
+    });
+
+    it('moves a conversation an old page began after the release to the new proof', async () => {
+      const { service, token, visitorRows } = await shared();
+      // The old page's value named nothing, so it was taken as a proof.
+      const begun = await service.authorizeChat(token, 'agent-1', LEGACY_ID);
+
+      const entry = await service.enterAsVisitor(token, PROOF, LEGACY_ID);
+
+      expect(entry.channel).toBe(begun);
+      expect(visitorRows).toHaveLength(1);
+      expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(begun);
+    });
+
+    it('tells whoever holds sockets that an old id was exchanged, and remembers it', async () => {
+      const { service, token, converse } = await shared();
+      converse('agent-1', `share-${LEGACY_ID}`);
+      const heard: unknown[] = [];
+      const stop = service.onLegacyExchanged((exchange) => {
+        // In memory before anyone is told: a handshake that asks now knows.
+        expect(service.knownExchanged('agent-1', LEGACY_ID)).toBe(true);
+        heard.push(exchange);
+      });
+      expect(service.knownExchanged('agent-1', LEGACY_ID)).toBe(false);
+
+      await service.enterAsVisitor(token, PROOF, LEGACY_ID);
+      stop();
+
+      expect(heard).toEqual([
+        {
+          agentId: 'agent-1',
+          channel: `share-${LEGACY_ID}`,
+          legacyId: LEGACY_ID,
+        },
+      ]);
+      expect(service.knownExchanged('agent-1', PROOF)).toBe(false);
+      expect(service.knownExchanged('agent-2', LEGACY_ID)).toBe(false);
+    });
+
+    it('lets one of two exchanges of the same old id win, and tells the other', async () => {
+      const { service, token, converse, visitorRows } = await shared();
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      const results = await Promise.allSettled([
+        service.enterAsVisitor(token, PROOF, LEGACY_ID),
+        service.enterAsVisitor(token, OTHER_PROOF, LEGACY_ID),
+      ]);
+
+      expect(results.map((r) => r.status).sort()).toEqual([
+        'fulfilled',
+        'rejected',
+      ]);
+      const lost = results.find((r) => r.status === 'rejected');
+      expect(
+        (
+          (lost as PromiseRejectedResult).reason as ForbiddenException
+        ).getResponse(),
+      ).toMatchObject({ code: ShareLinkErrorCodes.VisitorReplaced });
+      expect(visitorRows).toHaveLength(1);
+    });
+  });
+
+  describe('enterAsVisitor', () => {
+    it('answers a dead link like resolve does: one 404', async () => {
+      const { service, token } = await shared();
+      await service.revoke('agent-1', 'user-1');
+
+      for (const dead of [token, 'sl_nope', '']) {
+        const err = await service
+          .enterAsVisitor(dead, PROOF)
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(NotFoundException);
+        expect((err as NotFoundException).getResponse()).toEqual({
+          code: ShareLinkErrorCodes.NotFound,
+        });
+      }
+    });
+
+    it('refuses a proof of the wrong shape before looking anything up', async () => {
+      const { service, token, visitorSpies } = await shared();
+
+      for (const proof of ['', 'short', 'a b'.repeat(10), 'x'.repeat(65)]) {
+        const body = await forbidden(service.enterAsVisitor(token, proof));
+        expect(body.code).toBe(ShareLinkErrorCodes.VisitorInvalid);
+      }
+      expect(visitorSpies.findByProofHash).not.toHaveBeenCalled();
+    });
   });
 });

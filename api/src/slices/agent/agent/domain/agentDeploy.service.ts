@@ -306,12 +306,12 @@ export class AgentDeployService {
       );
     }
     try {
-      // Every agent gets a JWT scoped to its own id. Admin agents get Owner
-      // (full Ranch control), non-admins get the Agent role (self-only
-      // endpoints — needed so the runtime can fetch its MCP list at boot).
+      // Every agent gets a JWT scoped to its own id, with the role Agent
+      // (self-only endpoints — needed so the runtime can fetch its MCP list
+      // at boot). The assistant's is no different (RANCH-79): what it may do
+      // at the tools is read from its row on every call, not from the token.
       const ranchApiToken = await this.authService.issueAgentServiceToken(
         agent.id,
-        agent.isAdmin,
       );
       const workflowId = await this.workflowService.submitAgentWorkflow(
         agent,

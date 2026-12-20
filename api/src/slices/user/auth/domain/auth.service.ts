@@ -320,18 +320,24 @@ export class AuthService {
     return this.jwt.signAsync(payload);
   }
 
-  async issueAgentServiceToken(
-    agentId: string,
-    isAdmin: boolean,
-  ): Promise<string> {
-    // Admin agents act as Ranch operators — they hold Owner-equivalent power
-    // (they manage the platform itself). Non-admin agents get the Agent role
-    // which only opens self-scoped endpoints (`/agents/:id/mcps`, etc.) — they
-    // cannot read other agents' data even if they manipulate the URL.
+  /**
+   * The token an agent's pod is deployed with. It says which agent it is
+   * and carries the role Agent, which opens the self-scoped route
+   * (`/agents/:id/mcps`) and the MCP endpoints, for the Ranch assistant as
+   * for any other agent.
+   *
+   * The assistant's token used to carry Owner, for a year: demoted,
+   * replaced or deleted, the agent kept that standing as long as the token
+   * verified (RANCH-79). What an agent may do at the tools is read from its
+   * row on every call (`#/mcp/tooling`), so the token has nothing to say
+   * about it, and this takes no flag that could. A token issued before this
+   * still says Owner; nothing reads it.
+   */
+  async issueAgentServiceToken(agentId: string): Promise<string> {
     const payload: IAuthTokenPayload = {
       sub: `agent:${agentId}`,
       email: `agent-${agentId}@ranch.local`,
-      roles: isAdmin ? [UserRoleTypes.Owner] : [UserRoleTypes.Agent],
+      roles: [UserRoleTypes.Agent],
     };
     return this.jwt.signAsync(payload, { expiresIn: '365d' });
   }

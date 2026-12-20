@@ -109,6 +109,29 @@ describe('clientIdFromJwtPayload', () => {
     ).toEqual({ clientId: 'admin', isAdmin: true });
   });
 
+  it('a deleted or demoted agent’s token is the same client with no standing: this reads no row (RANCH-79)', () => {
+    // The token of an agent that was the assistant says Owner for a year,
+    // whatever became of the agent. Nothing here can tell a deleted agent
+    // from a living one, so nothing here may depend on it: the token is the
+    // agent's own client, `agent:<id>`, never an administrator, never the
+    // Owner's conversation, and that is all it ever is in chat. Its standing
+    // at the tools is read from its row on every call (`#/mcp/tooling`),
+    // where a row that is gone is refused.
+    const tokenOfDeletedAssistant = {
+      sub: 'agent:agent-gone',
+      email: 'agent-agent-gone@ranch.local',
+      roles: ['Owner'],
+    };
+    expect(clientIdFromJwtPayload(tokenOfDeletedAssistant)).toEqual({
+      clientId: 'agent:agent-gone',
+      isAdmin: false,
+    });
+    // And the token every agent is issued since says Agent: the same answer.
+    expect(
+      clientIdFromJwtPayload({ ...tokenOfDeletedAssistant, roles: ['Agent'] }),
+    ).toEqual({ clientId: 'agent:agent-gone', isAdmin: false });
+  });
+
   it('is null when the payload proves nothing usable', () => {
     // The bug this replaced handed back `undefined` as a client id, which then
     // travelled onto the request and skipped an ownership check.

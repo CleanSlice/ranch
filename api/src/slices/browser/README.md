@@ -34,13 +34,59 @@ three concrete problems we hit on Instagram automation:
 └──────────────────────────────────────────┘      │
        ▲                                          │
        │  https://browser.ranch.cleanslice.org    │
-       │  (signed JWT scoped per session)         │
+       │  (signed link, one session at a time)    │
        │                                          │
 ┌──────┴────────┐                                 │
 │  end user     │ ◄───────────────────────────────┘
 │  (does 2FA)   │   Telegram: "open <vncUrl>"
 └───────────────┘
 ```
+
+## One session at a time: the pool is a queue
+
+The pool image draws every browser it starts on **one** display, and a view
+link opens that display with its keyboard and mouse. A link is signed for
+one session; what it shows is whatever is on the display. Until the pool has
+a display per session, the rule is (RANCH-79, A10):
+
+- **One person's session holds the display.** A session takes it when it is
+  opened, reset, or given a link (`openSession`, `resetSession`,
+  `mintVncUrl`), and holds it until the last link handed out for it expires
+  (15 minutes, `VIEW_LINK_TTL_MS`).
+- **A second person waits.** While the display is held, another person's
+  open, reset and link request answer `409` with code
+  `BROWSER_DISPLAY_BUSY` and a sentence that says until when. Nothing is
+  started or changed for them. The same sentence comes back on the console
+  routes, on the runtime's routes and from the tools, because the rule sits
+  in the gateway all of them call (`domain/browserDisplay.ts`).
+- **The same person may move on.** Their next session takes the display from
+  their earlier one, whose browser the API lets go.
+- **Closing a session does not free the display early.** Its link is still
+  out and can be opened until it expires.
+- **A view ends with its link.** The proxy closes the picture when the link
+  expires; the person asks for a new link, which is given while the session
+  still holds the display or the display is free.
+
+The proxy in the pool image keeps the other half: it opens the display only
+for the session that took it last, and turns away a link of an earlier one
+(`k8s/browser-pool-image/view-rule.mjs`).
+
+What this does not do, stated plainly:
+
+- It is one interactive login at a time per installation. For occasional
+  logins that is the common case; for a busy installation it is a queue.
+- The hold is kept in the API's memory. It relies on one API process and one
+  pool pod, which is how the recipes deploy. After an API restart a link
+  handed out before it can still be opened until it expires; the current
+  pool image turns it away as soon as a later session's link is used.
+- A person is the id their sessions are stored under. The Owner's sessions
+  opened from the chat are under `admin` and the ones opened from the
+  console under the account id, so the Owner can be told to wait for
+  themselves when mixing the two.
+- A runtime that holds the pool's control address can keep a browser on the
+  display past its link. The control address goes to runtimes only.
+- A display per session (the real fix) is a redesign of the pool image, with
+  a task of its own.
 
 ## Files
 
@@ -53,6 +99,7 @@ browser.tool.ts                      MCP @Tool wrappers
 domain/
   browser.gateway.ts                 IBrowserGateway (DI token)
   browser.types.ts                   IBrowserSessionData, status enum
+  browserDisplay.ts                  who holds the pool's display, and the waiting refusal
 data/
   browser.gateway.ts                 Prisma + URL minting
   browser.mapper.ts
@@ -154,5 +201,7 @@ let them decide whether to log in again or reset the session.
   the agent or the UI. Only the runtime's door
   (`browser/internal/sessions`) returns it; the console routes and the
   tools answer an open and a reset with `viewOfConnection`: the session
-  and the VNC URL (RANCH-79). The VNC URL embeds a session-scoped 15-min
-  JWT and is safe to show in the admin and forward to the user.
+  and the VNC URL (RANCH-79). The VNC URL embeds a 15-minute token signed
+  for one session. It opens the pool's one display, so it is handed out
+  only to the session that holds the display (see "One session at a time"
+  above): forward it to the person whose session it is, and to nobody else.

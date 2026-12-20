@@ -24,6 +24,14 @@ const accountKeyParam = z
 const statusEnum = z.nativeEnum(BrowserSessionStatusTypes);
 
 /**
+ * The pool has one display (RANCH-79, A10): a tool that puts a browser on
+ * it, or hands out a link to it, may be told to wait. Said to the model in
+ * advance, so that the refusal is passed on and not retried in a loop.
+ */
+const ONE_SESSION_AT_A_TIME =
+  ' The pool shows one browser session at a time: while another person is using it, this call is refused and says until when. Tell the person that time, and do not call again before it.';
+
+/**
  * MCP tools the runtime calls before/after `browser_play` to mediate access
  * to the shared browser pool. The agent never sees the pool's control
  * address: a tool result is a model's context and a transcript, and that
@@ -54,7 +62,8 @@ export class BrowserTool {
     title: 'Open a browser session',
     template: 'Open a browser session for «account» at «login url»',
     description:
-      'Open or reuse a browser session for the given accountKey. Returns the session metadata and a VNC URL the user can open to finish a login manually. Pass loginUrl so the VNC view renders the right page immediately instead of about:blank.',
+      'Open or reuse a browser session for the given accountKey. Returns the session metadata and a VNC URL the user can open to finish a login manually. Pass loginUrl so the VNC view renders the right page immediately instead of about:blank.' +
+      ONE_SESSION_AT_A_TIME,
     parameters: z.object({
       accountKey: accountKeyParam,
       loginUrl: z
@@ -118,7 +127,8 @@ export class BrowserTool {
     destructive: true,
     description:
       'Hard-reset a stuck session (e.g. after browser_play timed out): the browser is started again on the same profile. Returns the session metadata and a VNC URL. ' +
-      CONFIRM_SENTENCE,
+      CONFIRM_SENTENCE +
+      ONE_SESSION_AT_A_TIME,
     parameters: z.object({
       sessionId: z.string(),
       confirm: z
@@ -147,7 +157,8 @@ export class BrowserTool {
     title: 'Get a login link for a session',
     template: 'Give me a link to log in to the browser session «session»',
     description:
-      'Mint a short-lived VNC URL the user can open in a browser to log in manually (e.g. for 2FA / CAPTCHA). Call this when openSession or browser_play indicates the profile is not authenticated, then forward the URL to the user via Telegram or chat.',
+      'Mint a short-lived VNC URL the user can open in a browser to log in manually (e.g. for 2FA / CAPTCHA). Call this when openSession or browser_play indicates the profile is not authenticated, then forward the URL to the user via Telegram or chat. The link opens for 15 minutes, and the view closes when it runs out.' +
+      ONE_SESSION_AT_A_TIME,
     parameters: z.object({
       sessionId: z.string(),
     }),

@@ -1,9 +1,13 @@
-import { NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { BrowserGateway } from './browser.gateway';
 import { BrowserMapper } from './browser.mapper';
 import { BrowserlessClient } from './browserless.client';
 import { BrowserWarmerService } from './browser-warmer.service';
 import { BrowserSessionStatusTypes } from '../domain';
+import {
+  BROWSER_DISPLAY_BUSY,
+  VIEW_LINK_TTL_MS,
+} from '../domain/browserDisplay';
 
 // Minimal in-memory stub for the parts of PrismaService the gateway uses.
 // Keeps tests free of a real DB while still exercising the gateway's own
@@ -103,7 +107,8 @@ function makePool(): BrowserlessClient {
       (u: string, a: string) => `ws://pool-warm/chromium?u=${u}&a=${a}`,
     ),
     buildVncUrl: jest.fn(
-      (u: string, s: string) => `https://browser.example/live?id=${s}&u=${u}`,
+      (u: string, s: string, ord: number) =>
+        `https://browser.example/live?id=${s}&u=${u}&ord=${ord}`,
     ),
     profilePath: jest.fn((u: string, a: string) => `/profiles/${u}/${a}`),
   } as unknown as BrowserlessClient;
@@ -141,7 +146,16 @@ describe('BrowserGateway', () => {
   let files: IFileGatewayMock;
   let gateway: BrowserGateway;
 
+  /** Let this much time pass: a view link, and the display with it, lasts VIEW_LINK_TTL_MS. */
+  const later = (ms: number) => jest.setSystemTime(Date.now() + ms);
+  const linkExpires = () => later(VIEW_LINK_TTL_MS + 1);
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-12-20T10:00:00.000Z') });
     prisma = makePrismaStub();
     pool = makePool();
     warmer = makeWarmer();
@@ -180,8 +194,12 @@ describe('BrowserGateway', () => {
     });
 
     it('keeps separate rows per (userId, accountKey)', async () => {
+      // One person at a time holds the display (see the display cases
+      // below): bob opens once alice's link has run out, and so on.
       const a = await gateway.openSession('alice', 'instagram');
+      linkExpires();
       const b = await gateway.openSession('bob', 'instagram');
+      linkExpires();
       const c = await gateway.openSession('alice', 'paypal');
       expect(new Set([a.session.id, b.session.id, c.session.id]).size).toBe(3);
     });
@@ -366,6 +384,7 @@ describe('BrowserGateway', () => {
     it('only returns sessions owned by the caller', async () => {
       await gateway.openSession('alice', 'instagram');
       await gateway.openSession('alice', 'paypal');
+      linkExpires();
       await gateway.openSession('bob', 'instagram');
 
       const aliceRows = await gateway.findAll({ userId: 'alice' });
@@ -390,6 +409,167 @@ describe('BrowserGateway', () => {
       });
       expect(onlyNeedsLogin).toHaveLength(1);
       expect(onlyNeedsLogin[0].accountKey).toBe('paypal');
+    });
+  });
+
+  /**
+   * RANCH-79, A10 (interim). The pool draws every browser on one display,
+   * and a view link opens that display, keyboard included. So one person's
+   * session holds it at a time: while a link of theirs can still be opened,
+   * nobody else's browser is started on it and nobody else gets a link.
+   */
+  describe('the display: one session at a time', () => {
+    const busy = async (call: Promise<unknown>) => {
+      const error = await call.then(
+        () => null,
+        (e: unknown) => e,
+      );
+      expect(error).toBeInstanceOf(ConflictException);
+      return (error as ConflictException).getResponse() as {
+        code: string;
+        message: string;
+        retryAt: string;
+      };
+    };
+    const ordOf = (vncUrl: string | null) =>
+      Number(new URL(String(vncUrl)).searchParams.get('ord'));
+
+    it('makes a second person wait, and starts nothing for them', async () => {
+      await gateway.openSession('alice', 'instagram');
+      warmer.warm.mockClear();
+
+      const refusal = await busy(gateway.openSession('bob', 'instagram'));
+
+      expect(refusal.code).toBe(BROWSER_DISPLAY_BUSY);
+      // When to come back, in words and as a time a caller can read.
+      expect(refusal.message).toContain('10:15 UTC');
+      expect(refusal.retryAt).toBe('2026-12-20T10:15:00.000Z');
+      // It says somebody holds it, never who or which account.
+      expect(refusal.message).not.toContain('alice');
+      expect(refusal.message).not.toContain('instagram');
+      expect(warmer.warm).not.toHaveBeenCalled();
+      expect(Object.values(prisma.rows).map((r) => r.userId)).toEqual([
+        'alice',
+      ]);
+    });
+
+    it('gives the second person no link to look at the first one’s browser', async () => {
+      const bobs = await gateway.openSession('bob', 'paypal');
+      linkExpires();
+      await gateway.openSession('alice', 'instagram');
+      const minted = (pool.buildVncUrl as jest.Mock).mock.calls.length;
+
+      const refusal = await busy(gateway.mintVncUrl('bob', bobs.session.id));
+
+      expect(refusal.code).toBe(BROWSER_DISPLAY_BUSY);
+      expect((pool.buildVncUrl as jest.Mock).mock.calls).toHaveLength(minted);
+    });
+
+    it('refuses a reset before it touches the session', async () => {
+      const bobs = await gateway.openSession('bob', 'paypal');
+      linkExpires();
+      await gateway.openSession('alice', 'instagram');
+      warmer.release.mockClear();
+      const before = { ...prisma.rows[bobs.session.id] };
+
+      await busy(gateway.resetSession('bob', bobs.session.id));
+
+      expect(warmer.release).not.toHaveBeenCalled();
+      expect(prisma.rows[bobs.session.id]).toEqual(before);
+    });
+
+    it('still answers null, not “busy”, for a session that is not the caller’s', async () => {
+      const alices = await gateway.openSession('alice', 'instagram');
+
+      expect(await gateway.mintVncUrl('eve', alices.session.id)).toBeNull();
+    });
+
+    it('frees the display when the holder’s last link has run out', async () => {
+      await gateway.openSession('alice', 'instagram');
+
+      later(VIEW_LINK_TTL_MS - 1);
+      await busy(gateway.openSession('bob', 'instagram'));
+      later(2);
+      const bobs = await gateway.openSession('bob', 'instagram');
+
+      expect(bobs.session.userId).toBe('bob');
+    });
+
+    it('holds for as long as a link of the holder can still be opened', async () => {
+      const alices = await gateway.openSession('alice', 'instagram');
+      later(10 * 60_000);
+      await gateway.mintVncUrl('alice', alices.session.id);
+
+      // The first link has run out; the one minted at 10:10 has not.
+      later(6 * 60_000);
+      const refusal = await busy(gateway.openSession('bob', 'instagram'));
+      expect(refusal.retryAt).toBe('2026-12-20T10:25:00.000Z');
+
+      later(9 * 60_000 + 1);
+      await gateway.openSession('bob', 'instagram');
+    });
+
+    it('does not pass the display on when the holder closes or deletes the session: the link is still out', async () => {
+      const alices = await gateway.openSession('alice', 'instagram');
+      await gateway.closeSession('alice', alices.session.id);
+      await busy(gateway.openSession('bob', 'instagram'));
+
+      await gateway.deleteSession('alice', alices.session.id);
+      await busy(gateway.openSession('bob', 'instagram'));
+
+      linkExpires();
+      await gateway.openSession('bob', 'instagram');
+    });
+
+    it('lets the same person move to another of their sessions, and lets the earlier browser go', async () => {
+      const first = await gateway.openSession('alice', 'instagram');
+      warmer.release.mockClear();
+      later(60_000);
+
+      const second = await gateway.openSession('alice', 'paypal');
+
+      expect(warmer.release).toHaveBeenCalledWith(first.session.id);
+      // The proxy tells the sessions apart by when each took the display.
+      expect(ordOf(second.vncUrl)).toBeGreaterThan(ordOf(first.vncUrl));
+      // And back, by asking for a link: the display is the first one's again.
+      later(60_000);
+      const again = await gateway.mintVncUrl('alice', first.session.id);
+      expect(ordOf(again)).toBeGreaterThan(ordOf(second.vncUrl));
+    });
+
+    it('marks every link of one hold with the moment the session took the display', async () => {
+      const opened = await gateway.openSession('alice', 'instagram');
+      later(60_000);
+      const minted = await gateway.mintVncUrl('alice', opened.session.id);
+      later(60_000);
+      const reopened = await gateway.openSession('alice', 'instagram');
+      later(60_000);
+      const reset = await gateway.resetSession('alice', opened.session.id);
+
+      const taken = new Date('2026-12-20T10:00:00.000Z').getTime();
+      expect(
+        [opened.vncUrl, minted, reopened.vncUrl, reset.vncUrl].map(ordOf),
+      ).toEqual([taken, taken, taken, taken]);
+    });
+
+    it('gives the next holder a later mark, even within the same millisecond', async () => {
+      const first = await gateway.openSession('alice', 'instagram');
+      const second = await gateway.openSession('alice', 'paypal');
+
+      expect(ordOf(second.vncUrl)).toBeGreaterThan(ordOf(first.vncUrl));
+    });
+
+    it('gives the display back when the open that took it fails', async () => {
+      prisma.browserSession.upsert.mockRejectedValueOnce(
+        new Error('database is away'),
+      );
+      await expect(gateway.openSession('alice', 'instagram')).rejects.toThrow(
+        'database is away',
+      );
+
+      const bobs = await gateway.openSession('bob', 'instagram');
+
+      expect(bobs.session.userId).toBe('bob');
     });
   });
 

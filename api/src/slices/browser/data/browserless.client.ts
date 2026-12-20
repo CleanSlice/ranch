@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { VIEW_LINK_TTL_MS } from '../domain/browserDisplay';
 
 /**
  * Thin URL/token builder around the browserless v2 pool. We don't talk to
@@ -140,12 +141,18 @@ export class BrowserlessClient {
    * The path comes from BROWSER_POOL_VNC_URL_TEMPLATE so a deploy can
    * swap the image (browserless, steel-browser, etc.) without code changes.
    */
-  buildVncUrl(userId: string, sessionId: string): string {
+  buildVncUrl(userId: string, sessionId: string, ord: number): string {
     // `typ` names the job (RANCH-8): a browser view, no sign-in. The proxy
-    // checks `scope` and ignores the rest; every chat path refuses it.
+    // checks `scope`, `sid` and `ord`; every chat path refuses it.
+    //
+    // `ord` is when this session took the pool's display, in ms (RANCH-79,
+    // A10): the proxy honours the session with the latest one and turns
+    // away a link of a session that held the display before it. The link's
+    // life is the hold's: the gateway keeps the display for the session
+    // until this token expires.
     const token = this.jwt.sign(
-      { sub: userId, sid: sessionId, scope: 'browser:vnc', typ: 'vnc' },
-      { expiresIn: '15m' },
+      { sub: userId, sid: sessionId, scope: 'browser:vnc', typ: 'vnc', ord },
+      { expiresIn: VIEW_LINK_TTL_MS / 1000 },
     );
     const path = this.vncUrlTemplate
       .replace('{sessionId}', encodeURIComponent(sessionId))

@@ -50,7 +50,10 @@ export interface IChatAuthRequest extends Request {
  *     against the `agentId` in the path on every request (no cached decision,
  *     so a revoked link stops file traffic immediately — research.md R4). An
  *     empty token header counts as offered and comes back 403, never as an
- *     unauthenticated caller.
+ *     unauthenticated caller. The second header is the visitor's proof, and
+ *     the chat identity left on the request is the conversation that proof
+ *     opens, as `ShareLinkService` answers it: the name of a conversation,
+ *     sent in that header, owns no file of it (RANCH-79).
  *
  * Rejections keep their status codes apart on purpose: missing or unusable
  * console credentials are 401 with a `{ code }` body (`TOKEN_MISSING`,
@@ -126,8 +129,9 @@ export class BridleChatAuthGuard implements CanActivate {
     }
 
     if (shareOffered) {
-      // Throws 403 `{ code }` for a dead/foreign/empty token or a bad visitor
-      // id. Never logged: the token is a bearer secret.
+      // Throws 403 `{ code }` for a dead/foreign/empty token or a proof
+      // that is not taken. Never logged: the token and the proof are bearer
+      // secrets.
       // The agent id ALWAYS comes from the matched route, never a header or
       // body — otherwise a visitor could authorize against their own agent
       // and then read someone else's.

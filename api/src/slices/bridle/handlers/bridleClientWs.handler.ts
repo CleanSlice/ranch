@@ -49,15 +49,22 @@ import {
   ShareLinkErrorCodes,
   ShareLinkService,
 } from '#/agent/shareLink/domain';
+import type { IShareLegacyExchange } from '#/agent/shareLink/domain';
 
 /**
  * The share-link pair a visitor's socket was admitted with. Kept on
  * `client.data` so every message re-checks the link the way the HTTP routes
  * do — a revoked link must stop a live socket too, not only the next page load.
+ *
+ * `proof` is what the browser presented as `shareVisitor` (RANCH-79): the
+ * visitor's proof, or, from a page loaded before the release, the id it
+ * kept before visitors had one. Either is a secret of that browser: it
+ * stays in memory here and is never logged. The conversation's name is
+ * `client.data.clientId`, which the service answered.
  */
 interface IShareSocketAuth {
   token: string;
-  visitorId: string;
+  proof: string;
 }
 
 /**
@@ -88,7 +95,9 @@ interface IConsoleSocketAuth extends IConsoleSession {
  *      public path so a token-carrying embed keeps its stable per-user channel
  *      even on a public agent + whitelisted origin.
  *   2. Share link — `shareToken` + `shareVisitor` in the handshake (the socket
- *      twin of the `X-Share-Token` / `X-Share-Visitor` headers). Checked
+ *      twin of the `X-Share-Token` / `X-Share-Visitor` headers).
+ *      `shareVisitor` is the visitor's proof; which conversation it opens is
+ *      the service's answer, never a name built from it (RANCH-79). Checked
  *      against the agent on connect AND on every message, so a revoked link
  *      drops the socket with `SHARE_LINK_INVALID`. An unusable JWT next to a
  *      share pair is ignored, not fatal: a console user whose session expired
@@ -143,6 +152,7 @@ export class BridleClientWsHandler
   private stopListening: (() => void) | undefined;
   private stopListeningRemoved: (() => void) | undefined;
   private stopListeningEnded: (() => void) | undefined;
+  private stopListeningExchanged: (() => void) | undefined;
 
   onModuleInit(): void {
     // A change of somebody's access applies to their very next action
@@ -162,12 +172,44 @@ export class BridleClientWsHandler
     this.stopListeningEnded = this.reach.onSessionsEnded((sessionIds) => {
       this.dropEnded(sessionIds);
     });
+    // A visitor from before the change came back, and their old id was
+    // exchanged for a proof (RANCH-79). The id was the name on display, and
+    // a socket admitted on it alone may be anybody's: it would go on
+    // receiving the conversation the proof has just closed.
+    this.stopListeningExchanged = this.shareLinks.onLegacyExchanged(
+      (exchange) => {
+        this.dropExchanged(exchange);
+      },
+    );
   }
 
   onModuleDestroy(): void {
     this.stopListening?.();
     this.stopListeningRemoved?.();
     this.stopListeningEnded?.();
+    this.stopListeningExchanged?.();
+  }
+
+  /**
+   * Close every socket of this conversation that was admitted on the old id
+   * alone. Each is told `SHARE_VISITOR_REPLACED` first, the code a request
+   * with that id gets from now on. The socket of the browser that made the
+   * exchange is not among them: it presents the proof, and connects after.
+   */
+  private dropExchanged(exchange: IShareLegacyExchange): void {
+    for (const client of this.openSockets()) {
+      const share = client.data?.share as IShareSocketAuth | undefined;
+      if (!share || share.proof !== exchange.legacyId) continue;
+      if (client.data?.agentId !== exchange.agentId) continue;
+      this.logger.log(
+        `Browser dropped, share conversation has a proof now: agentId=${exchange.agentId}`,
+      );
+      client.emit('bridle_error', {
+        code: ShareLinkErrorCodes.VisitorReplaced,
+        agentId: exchange.agentId,
+      });
+      client.disconnect();
+    }
   }
 
   /**
@@ -410,17 +452,18 @@ export class BridleClientWsHandler
       // own `agentId`, which is what this socket is bound to — a visitor can
       // never authorize against one agent and then talk to another. The
       // service's 403 code travels as-is so the page can tell a dead link
-      // from a malformed visitor id. The token is a secret: never logged.
+      // from a refused visitor. The token and the proof are secrets: never
+      // logged. The client id is the service's answer (RANCH-79): the name
+      // of the conversation the proof opens, never one built from it.
       const candidate: IShareSocketAuth = {
         token: typeof auth.shareToken === 'string' ? auth.shareToken : '',
-        visitorId:
-          typeof auth.shareVisitor === 'string' ? auth.shareVisitor : '',
+        proof: typeof auth.shareVisitor === 'string' ? auth.shareVisitor : '',
       };
       try {
         clientId = await this.shareLinks.authorizeChat(
           candidate.token,
           agentId,
-          candidate.visitorId,
+          candidate.proof,
         );
       } catch (err) {
         const code = shareRejectCode(err);
@@ -469,6 +512,17 @@ export class BridleClientWsHandler
         `Browser connection rejected: session ended during the handshake (agentId=${agentId})`,
       );
       return reject(SESSION_ENDED_SOCKET_CODE);
+    }
+    // The same question for a share socket admitted on an id from before
+    // the change, and under the same rule: nothing awaited from here to the
+    // end. The id was exchanged for a proof while this handshake waited, so
+    // `dropExchanged` could not see the socket; from the line below it can
+    // (RANCH-79).
+    if (share && this.shareLinks.knownExchanged(agentId, share.proof)) {
+      this.logger.warn(
+        `Browser connection rejected: ${ShareLinkErrorCodes.VisitorReplaced} during the handshake (agentId=${agentId})`,
+      );
+      return reject(ShareLinkErrorCodes.VisitorReplaced);
     }
 
     client.data = {
@@ -603,11 +657,7 @@ export class BridleClientWsHandler
     const share = client.data?.share as IShareSocketAuth | undefined;
     if (share) {
       try {
-        await this.shareLinks.authorizeChat(
-          share.token,
-          agentId,
-          share.visitorId,
-        );
+        await this.shareLinks.authorizeChat(share.token, agentId, share.proof);
       } catch (err) {
         const code = shareRejectCode(err);
         this.logger.warn(

@@ -30,8 +30,24 @@ interface ISentToAgent {
 type AuthorizeChat = (
   token: string,
   agentId: string,
-  visitorId: string,
+  presented: string,
 ) => Promise<string>;
+
+/** What an exchange of an old share id tells its listeners (RANCH-79). */
+interface IExchange {
+  agentId: string;
+  channel: string;
+  legacyId: string;
+}
+
+/**
+ * The rest of `ShareLinkService` the handler asks: no old id was exchanged,
+ * and nobody is told of one. For the handlers built to test something else.
+ */
+const noShareExchanges = {
+  knownExchanged: () => false,
+  onLegacyExchanged: () => () => undefined,
+};
 
 const rejectEveryShare: AuthorizeChat = () =>
   Promise.reject(
@@ -90,7 +106,7 @@ function makeHandler(
     attachments,
     {} as never,
     {} as never,
-    { authorizeChat } as never,
+    { ...noShareExchanges, authorizeChat } as never,
     {} as never,
     reachOf(admits),
   );
@@ -304,6 +320,8 @@ interface IConnectOptions {
   ended?: (session: { sid: string } | null) => Promise<boolean>;
   /** Stands in for `ConsoleReachService.knownEnded`; the default: none. */
   knownEnded?: (session: { sid: string }) => boolean;
+  /** Stands in for `ShareLinkService.knownExchanged`; the default: none. */
+  knownExchanged?: (agentId: string, presented: string) => boolean;
 }
 
 function makeConnection(options: IConnectOptions) {
@@ -339,7 +357,11 @@ function makeConnection(options: IConnectOptions) {
     agentLimitEvent: () => options.limit ?? null,
   };
   const shareLinks = {
+    ...noShareExchanges,
     authorizeChat: options.authorizeChat ?? rejectEveryShare,
+    ...(options.knownExchanged
+      ? { knownExchanged: options.knownExchanged }
+      : {}),
   };
   const jwt = {
     verify:
@@ -712,7 +734,7 @@ describe('BridleClientWsHandler — share-link handshake', () => {
       email: undefined,
       isAdmin: false,
       kind: 'share',
-      share: { token: 'sl_good', visitorId: 'v7' },
+      share: { token: 'sl_good', proof: 'v7' },
     });
     expect(registered).toEqual([{ clientId: 'share-v7', agentId: 'agent-1' }]);
     expect(emitted[0]).toEqual({
@@ -806,7 +828,7 @@ describe('BridleClientWsHandler — share-link handshake', () => {
       clientId: 'share-v7',
       agentId: 'agent-1',
       kind: 'share',
-      share: { token: 'sl_good', visitorId: 'v7' },
+      share: { token: 'sl_good', proof: 'v7' },
     };
 
     await handler.handleMessage(client, { text: 'hi' });
@@ -823,6 +845,198 @@ describe('BridleClientWsHandler — share-link handshake', () => {
       },
     ]);
     expect(disconnected()).toBe(1);
+  });
+});
+
+/**
+ * A visitor is proven by a proof, not by the name of their conversation
+ * (RANCH-79). The socket presents the proof as `shareVisitor`; which
+ * conversation it is comes from the service, and an id from before the
+ * change stops opening one the moment it is exchanged for a proof, on a
+ * socket that is already open too.
+ */
+describe('BridleClientWsHandler — the share visitor and their proof', () => {
+  const PRIVATE_AGENT = { isPublic: false, allowedOrigins: [] };
+  const PROOF = 'pRoofOfThisBrowser0001';
+  const LEGACY_ID = 'oLdVisitorIdFromBefore';
+  const NAME = 'share-made-up-by-the-server';
+
+  it('takes the name of the conversation from the service, and sends the proof nowhere', async () => {
+    const authorizeChat: AuthorizeChat = (_token, _agentId, presented) =>
+      presented === PROOF
+        ? Promise.resolve(NAME)
+        : Promise.reject(
+            new ForbiddenException({ code: ShareLinkErrorCodes.LinkInvalid }),
+          );
+    const { handler, client, registered, emitted } = makeConnection({
+      auth: { agentId: 'agent-1', shareToken: 'sl_good', shareVisitor: PROOF },
+      agent: PRIVATE_AGENT,
+      authorizeChat,
+    });
+
+    await handler.handleConnection(client);
+
+    expect(client.data).toMatchObject({
+      clientId: NAME,
+      kind: 'share',
+      share: { token: 'sl_good', proof: PROOF },
+    });
+    expect(registered).toEqual([{ clientId: NAME, agentId: 'agent-1' }]);
+    // Nothing the socket was sent, and nothing the hub was told, carries it.
+    expect(JSON.stringify(emitted)).not.toContain(PROOF);
+    expect(JSON.stringify(registered)).not.toContain(PROOF);
+  });
+
+  it.each([
+    ShareLinkErrorCodes.VisitorReplaced,
+    ShareLinkErrorCodes.VisitorExpired,
+  ])('turns away an old id the service no longer takes: %s', async (code) => {
+    const { handler, client, registered, emitted, disconnected } =
+      makeConnection({
+        auth: {
+          agentId: 'agent-1',
+          shareToken: 'sl_good',
+          shareVisitor: LEGACY_ID,
+        },
+        agent: PRIVATE_AGENT,
+        authorizeChat: () =>
+          Promise.reject(
+            new ForbiddenException({ code, message: 'What to do about it.' }),
+          ),
+      });
+
+    await handler.handleConnection(client);
+
+    expect(client.data).toEqual({});
+    expect(registered).toEqual([]);
+    expect(emitted[0].event).toBe('bridle_error');
+    expect(emitted[0].payload).toMatchObject({ code });
+    expect(JSON.stringify(emitted)).not.toContain(LEGACY_ID);
+    expect(disconnected()).toBe(1);
+  });
+
+  it('sees an exchange that landed while the handshake waited, before the socket takes its place', async () => {
+    // The id was still taken when the service was asked, and exchanged
+    // before the handshake ended: no listener could have seen this socket.
+    const knownExchanged = jest.fn(
+      (agentId: string, presented: string) =>
+        agentId === 'agent-1' && presented === LEGACY_ID,
+    );
+    const { handler, client, registered, emitted, disconnected } =
+      makeConnection({
+        auth: {
+          agentId: 'agent-1',
+          shareToken: 'sl_good',
+          shareVisitor: LEGACY_ID,
+        },
+        agent: PRIVATE_AGENT,
+        authorizeChat: () => Promise.resolve(`share-${LEGACY_ID}`),
+        knownExchanged,
+      });
+
+    await handler.handleConnection(client);
+
+    expect(knownExchanged).toHaveBeenCalledWith('agent-1', LEGACY_ID);
+    expect(client.data).toEqual({});
+    expect(registered).toEqual([]);
+    expect(emitted).toHaveLength(1);
+    expect(emitted[0].payload).toMatchObject({
+      code: 'SHARE_VISITOR_REPLACED',
+    });
+    expect(disconnected()).toBe(1);
+  });
+
+  function openShareSockets() {
+    let exchanged: ((exchange: IExchange) => void) | undefined;
+    const shareLinks = {
+      knownExchanged: () => false,
+      onLegacyExchanged: (listener: (exchange: IExchange) => void) => {
+        exchanged = listener;
+        return () => undefined;
+      },
+    };
+    const handler = new BridleClientWsHandler(
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      shareLinks as never,
+      {} as never,
+      reachOf(admitEveryone),
+    );
+    const socket = (data: Record<string, unknown>) => {
+      const state = { emitted: [] as unknown[], disconnected: 0 };
+      const client = {
+        data,
+        emit: (event: string, payload: unknown) => {
+          state.emitted.push({ event, payload });
+          return true;
+        },
+        disconnect: () => {
+          state.disconnected++;
+        },
+      } as unknown as Socket;
+      return { client, state };
+    };
+    const name = `share-${LEGACY_ID}`;
+    const share = (agentId: string, proof: string) =>
+      socket({
+        clientId: name,
+        agentId,
+        kind: 'share',
+        share: { token: 'sl_good', proof },
+      });
+    const open = [
+      // Admitted on the old id alone: an old page, or whoever read the name.
+      share('agent-1', LEGACY_ID),
+      // The browser that made the exchange, on the same conversation.
+      share('agent-1', PROOF),
+      // The same value on another agent is another agent's matter.
+      share('agent-2', LEGACY_ID),
+      // A console person reading the conversation they manage.
+      socket({
+        clientId: 'user-ada',
+        agentId: 'agent-1',
+        kind: 'jwt',
+        console: { userId: 'user-ada', sid: 'session-1', role: 'User' },
+      }),
+    ];
+    handler.server = {
+      sockets: new Map(open.map((s, i) => [`socket-${i}`, s.client])),
+    } as never;
+    handler.onModuleInit();
+    return {
+      open: open.map((s) => s.state),
+      exchange: () =>
+        exchanged?.({ agentId: 'agent-1', channel: name, legacyId: LEGACY_ID }),
+    };
+  }
+
+  it('closes the sockets admitted on an old id when it is exchanged, each told why first', () => {
+    const { open, exchange } = openShareSockets();
+
+    exchange();
+
+    const [onTheOldId] = open;
+    expect(onTheOldId.emitted).toEqual([
+      {
+        event: 'bridle_error',
+        payload: { code: 'SHARE_VISITOR_REPLACED', agentId: 'agent-1' },
+      },
+    ]);
+    expect(onTheOldId.disconnected).toBe(1);
+  });
+
+  it('leaves the proof’s own socket, another agent’s and a console person’s connected', () => {
+    const { open, exchange } = openShareSockets();
+
+    exchange();
+
+    const [, proven, otherAgent, person] = open;
+    expect([proven, otherAgent, person].map((s) => s.disconnected)).toEqual([
+      0, 0, 0,
+    ]);
+    expect([proven, otherAgent, person].flatMap((s) => s.emitted)).toEqual([]);
   });
 });
 
@@ -1014,7 +1228,7 @@ describe('BridleClientWsHandler — a deleted account’s sockets', () => {
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
+      noShareExchanges as never,
       {} as never,
       reach,
     );
@@ -1247,7 +1461,7 @@ describe('BridleClientWsHandler — a console session that was ended (RANCH-79)'
       {} as never,
       {} as never,
       {} as never,
-      {} as never,
+      noShareExchanges as never,
       {} as never,
       reach,
     );

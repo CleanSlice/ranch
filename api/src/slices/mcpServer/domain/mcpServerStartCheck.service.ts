@@ -1,5 +1,9 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { StartReportService } from '#/setup/startChecks/startReport.service';
+import {
+  StartReportService,
+  startReportName,
+} from '#/setup/startChecks/startReport.service';
+import { shownHost } from '#/setup/remoteText';
 import { OutsideAddressService, internalHostOf } from '#/setup/outsideAddress';
 import { IMcpServerGateway } from './mcpServer.gateway';
 
@@ -17,8 +21,10 @@ import { IMcpServerGateway } from './mcpServer.gateway';
  *
  * Only what can be told without the network (scheme, credentials, the host
  * as written, the list): resolving every stored host at start would slow
- * the start and fail on a network blip. A line names the row and the host,
- * never the address: a path or a query can carry a secret.
+ * the start and fail on a network blip. A line names the row by its id and
+ * the host, never the address: a path or a query can carry a secret. The
+ * row's name is typed by an Admin or read out of a template's manifest: it
+ * comes last, quoted and short.
  *
  * It waits for the list to be seeded, without holding the start: the
  * built-in rows are refused by the rule as they are, and are on the list a
@@ -48,7 +54,11 @@ export class McpServerStartCheckService implements OnApplicationBootstrap {
         const host = internalHostOf(server.url);
         this.report.add(
           'tool_server_address_refused',
-          `${server.name} (id ${server.id}), ${host ? `host ${host}` : 'not a web address'}`,
+          startReportName(
+            `id ${server.id}, ` +
+              (host ? `host ${shownHost(host)}` : 'not a web address'),
+            server.name,
+          ),
         );
       }
     } catch (e) {

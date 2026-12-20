@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { quotedRemoteText } from '../remoteText';
 import { SIGNING_SECRET_ADVISED_LENGTH } from './signingSecret';
 
 /**
@@ -25,6 +26,21 @@ export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;
 
 /** A name is one line of this many characters at most. */
 export const START_REPORT_NAME_MAX = 200;
+
+/**
+ * The name of a line about a thing that also carries a name somebody else
+ * gave it: the name on a fetched card, a row's name out of a template's
+ * manifest. `facts` is what this installation knows itself (an id, a
+ * host) and leads; the given name follows, quoted, short and on one line
+ * (`quotedRemoteText`). It is left out whole when the line has no room for
+ * it, so the cut of a line never falls inside the facts because of a name.
+ */
+export function startReportName(facts: string, givenName: unknown): string {
+  const quoted = quotedRemoteText(givenName);
+  if (!quoted) return facts;
+  const named = `${facts}, ${quoted}`;
+  return named.length <= START_REPORT_NAME_MAX ? named : facts;
+}
 
 export interface IStartReportLine {
   kind: StartReportKindTypes;
@@ -53,6 +69,10 @@ export interface IStartReport {
  * field for a value, the name is cut to one short line, and the sentence
  * comes from `START_REPORT_KINDS`, so a contributor cannot put a secret or a
  * stored address into the log by reporting it.
+ *
+ * A name leads with what the installation knows itself. Text somebody
+ * outside wrote (a card's name, a manifest's) goes through
+ * `startReportName`, which puts it last, quoted and short.
  *
  * Contributing: inject this service (the module is global), add the kind to
  * `START_REPORT_KINDS`, and call `add(kind, name)` from `onModuleInit` or

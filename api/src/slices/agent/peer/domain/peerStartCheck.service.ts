@@ -1,5 +1,9 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
-import { StartReportService } from '#/setup/startChecks/startReport.service';
+import {
+  StartReportService,
+  startReportName,
+} from '#/setup/startChecks/startReport.service';
+import { shownHost } from '#/setup/remoteText';
 import { OutsideAddressService, internalHostOf } from '#/setup/outsideAddress';
 import { IPeerGateway } from './peer.gateway';
 import { selectCallableInterface } from './a2a.legacy';
@@ -20,8 +24,12 @@ import { selectCallableInterface } from './a2a.legacy';
  * their address is built from this API's own base at every call.
  *
  * Only what can be told without the network. A line names the connection
- * and a host, never an address. It waits for the list to be seeded without
- * holding the start; a failure is logged and stops nothing.
+ * by what this installation knows itself (its id, the agent it belongs to)
+ * and a host, never an address. The name on the card is written by whoever
+ * serves the card, and this report is read by the Owner and by the Ranch
+ * assistant: it comes last, quoted and short, and is left out when the line
+ * has no room for it. It waits for the list to be seeded without holding
+ * the start; a failure is logged and stops nothing.
  */
 @Injectable()
 export class PeerStartCheckService implements OnApplicationBootstrap {
@@ -44,11 +52,13 @@ export class PeerStartCheckService implements OnApplicationBootstrap {
         const refused = await this.refusedAddressOf(peer, policy);
         if (!refused) continue;
         const host = internalHostOf(refused);
-        const name = String(peer.cardSnapshot?.name ?? '').trim();
         this.report.add(
           'peer_address_refused',
-          `${name ? `${name} ` : ''}(connection ${peer.id} of agent ${peer.agentId}), ` +
-            (host ? `host ${host}` : 'not a web address'),
+          startReportName(
+            `connection ${peer.id} of agent ${peer.agentId}, ` +
+              (host ? `host ${shownHost(host)}` : 'not a web address'),
+            peer.cardSnapshot?.name,
+          ),
         );
       }
     } catch (e) {

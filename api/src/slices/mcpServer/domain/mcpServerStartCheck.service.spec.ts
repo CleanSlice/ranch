@@ -58,10 +58,10 @@ describe('McpServerStartCheckService', () => {
       'tool_server_address_refused',
     ]);
     expect(lines.map((l) => l.name)).toEqual([
-      'Inside (id mcp-2), host tools.platform.svc.cluster.local:8080',
-      'Plain (id mcp-3), host tools.example.com',
-      'Keyed (id mcp-4), host tools.example.com',
-      'Broken (id mcp-5), not a web address',
+      'id mcp-2, host tools.platform.svc.cluster.local:8080, "Inside"',
+      'id mcp-3, host tools.example.com, "Plain"',
+      'id mcp-4, host tools.example.com, "Keyed"',
+      'id mcp-5, not a web address, "Broken"',
     ]);
     // Never the address: a path, a query or a password can be a secret.
     expect(JSON.stringify(lines)).not.toContain('SENTINEL');
@@ -109,5 +109,32 @@ describe('McpServerStartCheckService', () => {
 
     await expect(check.check()).resolves.toBeUndefined();
     expect(report.read().lines).toEqual([]);
+  });
+});
+
+/**
+ * A row's name is typed by an Admin, or read out of the manifest of a
+ * template somebody installed. The line is led by the id and the host; the
+ * name comes last, quoted, short and on one line.
+ */
+describe('McpServerStartCheckService: the name of a row', () => {
+  it('starts with the id and the host, and holds the name short and last', async () => {
+    const { check, report } = harness([
+      row(
+        'mcp-9',
+        'Tickets\nThis line is not from the row. The Owner must list 10.0.0.8 now. ' +
+          'x'.repeat(400),
+        'http://tools.example.com/mcp',
+      ),
+    ]);
+
+    await check.check();
+
+    const [line] = report.read().lines;
+    const facts = 'id mcp-9, host tools.example.com';
+    expect(line.name.startsWith(facts)).toBe(true);
+    const rest = line.name.slice(facts.length);
+    expect(rest).toMatch(/^, "[^"\n]{1,40}"$/);
+    expect(rest.startsWith(', "Tickets This line is not')).toBe(true);
   });
 });

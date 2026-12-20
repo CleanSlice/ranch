@@ -15,8 +15,8 @@ export const START_REPORT_KINDS = {
     "A template is stored under an id that holds a path separator; nothing is read, written or copied into an agent through this id any more. What was written through it earlier lies inside the template named by the first part of the id and is still copied into that template's agents: look at that template's files and delete what does not belong there. Then delete this row and install the template again under a plain id",
   template_file_on_secret_store:
     "A template holds a file on a path that is a secret store in an agent's workspace (its secrets, channel settings or saved browser sessions); it is no longer copied into agents. Upload the template's files again without it",
-  template_stored_credential_removed:
-    'A template kept a credential that its manifest or its repository address spelled out, and everybody who could read the template could read it; this start removed it from the stored template, and a tool server registered from it keeps its own copy. Replace the credential where it was issued',
+  template_stored_credential:
+    'A template still holds a credential that its manifest or its repository address spelled out. Nobody is given it when the template is read any more, but everybody who could read the template before could read it, and it is still in the stored template. Replace the credential where it was issued, then install the template again with a $secret:NAME reference in its place, which stores it without the credential. This is said at every start until then',
 } as const;
 
 export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;

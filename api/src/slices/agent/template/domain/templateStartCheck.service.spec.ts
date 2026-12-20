@@ -17,16 +17,16 @@ const template = (id: string, name: string): ITemplateData =>
 
 function build(
   rows: ITemplateData[] | Error,
-  rewritten: { id: string; name: string }[] | Error = [],
+  holding: { id: string; name: string }[] | Error = [],
 ) {
   const templates = {
     findAll: jest.fn(() =>
       rows instanceof Error ? Promise.reject(rows) : Promise.resolve(rows),
     ),
-    rewriteStoredAsRead: jest.fn(() =>
-      rewritten instanceof Error
-        ? Promise.reject(rewritten)
-        : Promise.resolve(rewritten),
+    findHoldingCredential: jest.fn(() =>
+      holding instanceof Error
+        ? Promise.reject(holding)
+        : Promise.resolve(holding),
     ),
     update: jest.fn(),
     delete: jest.fn(),
@@ -100,7 +100,7 @@ describe('TemplateStartCheck: templates whose id is not one path segment', () =>
   });
 });
 
-describe('TemplateStartCheck: rows that held a credential their manifest spelled out', () => {
+describe('TemplateStartCheck: rows that hold a credential their manifest spelled out', () => {
   beforeEach(() => {
     jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
@@ -110,7 +110,7 @@ describe('TemplateStartCheck: rows that held a credential their manifest spelled
     jest.restoreAllMocks();
   });
 
-  it('has them rewritten at start and names each one, by name and id', async () => {
+  it('names each one at start, by name and id, and writes to none', async () => {
     const { check, templates, report } = build(
       [],
       [
@@ -120,22 +120,23 @@ describe('TemplateStartCheck: rows that held a credential their manifest spelled
     );
     await check.onApplicationBootstrap();
 
-    expect(templates.rewriteStoredAsRead).toHaveBeenCalledTimes(1);
+    expect(templates.findHoldingCredential).toHaveBeenCalledTimes(1);
+    expect(templates.update).not.toHaveBeenCalled();
     expect(report.read().lines).toEqual([
       {
-        kind: 'template_stored_credential_removed',
+        kind: 'template_stored_credential',
         name: 'Docs Helper (docs-helper)',
-        text: START_REPORT_KINDS.template_stored_credential_removed,
+        text: START_REPORT_KINDS.template_stored_credential,
       },
       {
-        kind: 'template_stored_credential_removed',
+        kind: 'template_stored_credential',
         name: 'Bakery (bakery)',
-        text: START_REPORT_KINDS.template_stored_credential_removed,
+        text: START_REPORT_KINDS.template_stored_credential,
       },
     ]);
   });
 
-  it('says nothing when no row held one', async () => {
+  it('says nothing when no row holds one', async () => {
     const { check, report } = build([], []);
     await check.onApplicationBootstrap();
 

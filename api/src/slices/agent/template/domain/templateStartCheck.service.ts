@@ -15,10 +15,14 @@ import { isStoredTemplateId } from './templateId';
  *
  * A row installed before this change may also hold a credential: the
  * manifest was kept as the archive wrote it, and the address as the
- * repository was cloned. A read withholds both now, and a start takes them
- * out of the row, once, and names the template, because whoever could read
- * it until now could read the credential and it should be replaced. This is
- * the one thing here that writes, and it removes only what no read returns.
+ * repository was cloned. A read withholds both now, and a start names the
+ * template, because whoever could read it until now could read the
+ * credential and it should be replaced. The row is left as it is: taking a
+ * credential out of it cannot be undone, and a report that lives until the
+ * next restart is no record of having done so. The template is named at
+ * every start until it is stored again without the credential.
+ *
+ * Nothing here writes.
  *
  * Nothing here stops a start: a table that cannot be read is a warning, and
  * one check failing does not keep the other from running.
@@ -34,10 +38,10 @@ export class TemplateStartCheck implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     try {
-      await this.removeStoredCredentials();
+      await this.reportStoredCredentials();
     } catch (err) {
       this.logger.warn(
-        `The stored templates could not be rewritten at start: ${(err as Error).message}`,
+        `The stored templates could not be checked for credentials at start: ${(err as Error).message}`,
       );
     }
     try {
@@ -49,10 +53,10 @@ export class TemplateStartCheck implements OnApplicationBootstrap {
     }
   }
 
-  private async removeStoredCredentials(): Promise<void> {
-    for (const template of await this.templates.rewriteStoredAsRead()) {
+  private async reportStoredCredentials(): Promise<void> {
+    for (const template of await this.templates.findHoldingCredential()) {
       this.report.add(
-        'template_stored_credential_removed',
+        'template_stored_credential',
         `${template.name} (${template.id})`,
       );
     }

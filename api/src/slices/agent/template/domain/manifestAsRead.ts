@@ -48,9 +48,9 @@ function isSecretReference(value: unknown): value is string {
 /**
  * Whether a stored manifest holds something a read withholds: a value under
  * a secret-named field, anywhere, that is not a reference in a tool server
- * entry. For the start pass that rewrites such rows (RANCH-79). A field that
+ * entry. For the start pass that names such rows (RANCH-79). A field that
  * is there and empty holds nothing, and a manifest in its read form holds
- * nothing, so a row is found once and never again.
+ * nothing, so a row is no longer named once it has been stored again.
  */
 export function manifestHoldsSecret(manifest: unknown): boolean {
   const secretNamed = new Set<string>(SECRET_FIELDS);

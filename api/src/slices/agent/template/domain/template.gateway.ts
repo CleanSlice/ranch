@@ -31,12 +31,11 @@ export abstract class ITemplateGateway {
     tx?: unknown,
   ): Promise<ITemplateData>;
   /**
-   * Rewrites each row whose stored manifest or source address is not in the
-   * form a read answers, and names the rows it rewrote (RANCH-79). For the
-   * start pass only: after it, no row holds a credential a manifest or a
-   * repository address carried.
+   * Names each row whose stored manifest or source address still holds a
+   * credential that no read answers (RANCH-79). For the start pass only,
+   * and it writes nothing: the rows are named until they are stored again.
    */
-  abstract rewriteStoredAsRead(): Promise<{ id: string; name: string }[]>;
+  abstract findHoldingCredential(): Promise<{ id: string; name: string }[]>;
   abstract countAgents(id: string): Promise<number>;
   abstract delete(id: string): Promise<void>;
 }

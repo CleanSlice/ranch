@@ -208,56 +208,26 @@ export class TemplateGateway extends ITemplateGateway {
   }
 
   /**
-   * Rewrites each row that holds a credential its manifest or its address
-   * spelled out, and says which rows those were (RANCH-79). Until this
-   * change an install kept the manifest as the archive wrote it and the
-   * address as it was cloned; a read no longer returns either credential,
-   * and this takes them out of the table as well. A row that holds none is
-   * not touched, a rewritten row holds none, so the pass does its work once
-   * and finds nothing afterwards. `updatedAt` is written back as it was:
-   * nothing about the template changed that a person did.
+   * Names each row that still holds a credential its manifest or its address
+   * spelled out (RANCH-79). Until this change an install kept the manifest
+   * as the archive wrote it and the address as it was cloned. No read
+   * returns either credential now, and a row written from now on holds
+   * none; a row stored earlier holds its own until the template is stored
+   * again. This only reads. Taking a credential out of a row cannot be
+   * undone, so it is left to whoever owns the template, and the rows are
+   * named again at every start until they hold none.
    */
-  async rewriteStoredAsRead(): Promise<{ id: string; name: string }[]> {
+  async findHoldingCredential(): Promise<{ id: string; name: string }[]> {
     const records = await this.prisma.template.findMany({
-      select: {
-        id: true,
-        name: true,
-        manifestJson: true,
-        sourceUrl: true,
-        updatedAt: true,
-      },
+      select: { id: true, name: true, manifestJson: true, sourceUrl: true },
     });
-    const rewritten: { id: string; name: string }[] = [];
-    for (const record of records) {
-      const manifestHolds = manifestHoldsSecret(record.manifestJson);
-      const sourceUrl = sourceUrlAsRead(record.sourceUrl);
-      const urlHolds = sourceUrl !== record.sourceUrl;
-      if (!manifestHolds && !urlHolds) continue;
-      try {
-        await this.prisma.template.update({
-          where: { id: record.id },
-          data: {
-            ...(manifestHolds && {
-              manifestJson: manifestAsRead(
-                record.manifestJson,
-              ) as unknown as Prisma.InputJsonValue,
-            }),
-            ...(urlHolds && { sourceUrl }),
-            updatedAt: record.updatedAt,
-          },
-          select: { id: true },
-        });
-        rewritten.push({ id: record.id, name: record.name });
-      } catch (err) {
-        // One row that cannot be written does not keep the rest as they
-        // are; the next start tries it again. A read withholds the
-        // credential either way.
-        this.logger.warn(
-          `Template ${record.id}: the stored credential could not be removed: ${(err as Error).name}`,
-        );
-      }
-    }
-    return rewritten;
+    return records
+      .filter(
+        (record) =>
+          manifestHoldsSecret(record.manifestJson) ||
+          sourceUrlAsRead(record.sourceUrl) !== record.sourceUrl,
+      )
+      .map((record) => ({ id: record.id, name: record.name }));
   }
 
   async countAgents(id: string): Promise<number> {

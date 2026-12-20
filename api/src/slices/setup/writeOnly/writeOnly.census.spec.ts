@@ -659,9 +659,9 @@ describe('7. a template’s row leaves its table through one mapper', () => {
   });
 
   it('every row the gateway returns has passed the mapper', () => {
-    const rewrite = methodBody(gateway, '  async rewriteStoredAsRead(');
-    expect(rewrite).not.toBe('');
-    const answering = gateway.replace(rewrite, '');
+    const startPass = methodBody(gateway, '  async findHoldingCredential(');
+    expect(startPass).not.toBe('');
+    const answering = gateway.replace(startPass, '');
     const rows = answering.match(
       /\.template\s*\.\s*(?:find\w*|create\w*|update\w*|upsert)\(/g,
     );
@@ -669,9 +669,9 @@ describe('7. a template’s row leaves its table through one mapper', () => {
     expect(rows?.length).toBeGreaterThan(0);
     expect(mapped).toHaveLength(rows?.length ?? -1);
     // The one method that reads the columns as stored answers ids and names.
-    expect(rewrite).toContain('Promise<{ id: string; name: string }[]>');
-    expect(rewrite).not.toContain('toEntity(');
-    expect(rewrite.match(/rewritten\.push\(([^)]*)\)/)?.[1]).toBe(
+    expect(startPass).toContain('Promise<{ id: string; name: string }[]>');
+    expect(startPass).not.toContain('toEntity(');
+    expect(startPass.match(/\.map\(\(record\) => \(([^)]*)\)\)/)?.[1]).toBe(
       '{ id: record.id, name: record.name }',
     );
   });
@@ -698,9 +698,11 @@ describe('7. a template’s row leaves its table through one mapper', () => {
     const update = methodBody(gateway, '  async update(');
     expect(update).toContain('sourceUrl: sourceUrlAsRead(data.sourceUrl)');
     expect(update).toMatch(/manifestAsRead\(\s*data\.manifestJson/);
-    // And no other write of either column, but the start pass that removes.
-    const rewrite = methodBody(gateway, '  async rewriteStoredAsRead(');
-    const elsewhere = gateway.replace(update, '').replace(rewrite, '');
+    // And no other use of either column, but the start pass that reads them
+    // to name a template and returns neither.
+    const startPass = methodBody(gateway, '  async findHoldingCredential(');
+    expect(startPass).not.toMatch(/\.(?:update|create|upsert)\w*\(/);
+    const elsewhere = gateway.replace(update, '').replace(startPass, '');
     expect(elsewhere).not.toMatch(/\b(?:manifestJson|sourceUrl)\b/);
   });
 });

@@ -135,12 +135,11 @@ describe('TemplateGateway: a row and its files under an id of one path segment',
 });
 
 /**
- * What a start does to the rows stored before a read withheld anything
+ * What a start says about the rows stored before a read withheld anything
  * (RANCH-79): a row that holds a credential its manifest or its address
- * spelled out is rewritten without it, once, and named; every other row is
- * left exactly as it is.
+ * spelled out is named, and no row is written to.
  */
-describe('TemplateGateway.rewriteStoredAsRead', () => {
+describe('TemplateGateway.findHoldingCredential', () => {
   const LITERAL = 'sk-live-do-not-leak-me';
   const STORED_AT = new Date('2026-03-04T05:06:07.000Z');
 
@@ -162,8 +161,8 @@ describe('TemplateGateway.rewriteStoredAsRead', () => {
     ...over,
   });
 
-  it('takes a literal out of a stored manifest and says which template it was', async () => {
-    const { gateway, table } = buildOver([
+  it('names a template whose stored manifest holds a literal', async () => {
+    const { gateway } = buildOver([
       stored({
         manifestJson: manifest([
           { id: 'mcp-tools', authType: 'bearer', authValue: LITERAL },
@@ -172,18 +171,13 @@ describe('TemplateGateway.rewriteStoredAsRead', () => {
       }),
     ]);
 
-    await expect(gateway.rewriteStoredAsRead()).resolves.toEqual([
+    await expect(gateway.findHoldingCredential()).resolves.toEqual([
       { id: 'docs-helper', name: 'Docs Helper' },
-    ]);
-    expect(JSON.stringify(table)).not.toContain(LITERAL);
-    expect(table[0].manifestJson?.mcp).toEqual([
-      { id: 'mcp-tools', authType: 'bearer', authValueSet: true },
-      { id: 'mcp-other', authValue: '$secret:MCP_OTHER_AUTH' },
     ]);
   });
 
-  it('takes out any other secret-named field a manifest holds', async () => {
-    const { gateway, table } = buildOver([
+  it('names one for any other secret-named field a manifest holds', async () => {
+    const { gateway } = buildOver([
       stored({
         manifestJson: manifest(
           [{ id: 'mcp-tools', config: { token: LITERAL, region: 'eu' } }],
@@ -192,49 +186,36 @@ describe('TemplateGateway.rewriteStoredAsRead', () => {
       }),
     ]);
 
-    await expect(gateway.rewriteStoredAsRead()).resolves.toHaveLength(1);
-    expect(JSON.stringify(table)).not.toContain(LITERAL);
-    expect(table[0].manifestJson?.permissions).toEqual({
-      network: ['example.com'],
-    });
+    await expect(gateway.findHoldingCredential()).resolves.toHaveLength(1);
   });
 
-  it('takes what a repository was cloned with out of the stored address, and leaves the manifest column alone', async () => {
-    const { gateway, template, table } = buildOver([
+  it('names one whose stored address holds what a repository was cloned with', async () => {
+    const { gateway } = buildOver([
       stored({
         sourceUrl: `https://deploy:${LITERAL}@git.example.com/templates/docs-helper.git`,
       }),
     ]);
 
-    await expect(gateway.rewriteStoredAsRead()).resolves.toEqual([
+    await expect(gateway.findHoldingCredential()).resolves.toEqual([
       { id: 'docs-helper', name: 'Docs Helper' },
     ]);
-    expect(table[0].sourceUrl).toBe(
-      'https://git.example.com/templates/docs-helper.git',
-    );
-    expect(template.update).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: {
-          sourceUrl: 'https://git.example.com/templates/docs-helper.git',
-          updatedAt: STORED_AT,
-        },
-      }),
-    );
   });
 
-  it('keeps the time the template was last changed: nobody changed it', async () => {
-    const { gateway, table } = buildOver([
+  it('answers a name and an id and nothing of what the row holds', async () => {
+    const { gateway } = buildOver([
       stored({
+        sourceUrl: `https://${LITERAL}@git.example.com/templates/docs-helper.git`,
         manifestJson: manifest([{ id: 'mcp-tools', authValue: LITERAL }]),
       }),
     ]);
-    await gateway.rewriteStoredAsRead();
 
-    expect(table[0].updatedAt).toEqual(STORED_AT);
+    const named = await gateway.findHoldingCredential();
+    expect(JSON.stringify(named)).not.toContain(LITERAL);
+    expect(Object.keys(named[0]).sort()).toEqual(['id', 'name']);
   });
 
-  it('leaves a row that holds no credential exactly as it is stored', async () => {
-    const { gateway, template } = buildOver([
+  it('does not name a row that holds no credential', async () => {
+    const { gateway } = buildOver([
       stored({ id: 'plain' }),
       stored({
         id: 'bakery',
@@ -242,7 +223,7 @@ describe('TemplateGateway.rewriteStoredAsRead', () => {
         sourceUrl: 'https://git.example.com/templates/bakery.git',
         manifestJson: manifest([
           // No credential at all, a reference, an empty one: nothing a read
-          // withholds, so the row is not touched even to add a flag.
+          // withholds.
           { id: 'mcp-open', url: 'https://open.example.com/mcp' },
           { id: 'mcp-tools', authValue: '$secret:MCP_TOOLS_AUTH' },
           { id: 'mcp-empty', authValue: '' },
@@ -254,23 +235,23 @@ describe('TemplateGateway.rewriteStoredAsRead', () => {
       }),
     ]);
 
-    await expect(gateway.rewriteStoredAsRead()).resolves.toEqual([]);
-    expect(template.update).not.toHaveBeenCalled();
+    await expect(gateway.findHoldingCredential()).resolves.toEqual([]);
   });
 
-  it('does its work once: a second pass over the rewritten rows finds nothing', async () => {
-    const { gateway, template } = buildOver([
-      stored({
-        sourceUrl: `https://${LITERAL}@git.example.com/templates/docs-helper.git`,
-        manifestJson: manifest([
-          { id: 'mcp-tools', authType: 'bearer', authValue: LITERAL },
-          { id: 'mcp-open', url: 'https://open.example.com/mcp' },
-        ]),
-      }),
-    ]);
+  it('writes nothing: the row is as it was stored, and is named again at the next start', async () => {
+    const row = stored({
+      sourceUrl: `https://${LITERAL}@git.example.com/templates/docs-helper.git`,
+      manifestJson: manifest([
+        { id: 'mcp-tools', authType: 'bearer', authValue: LITERAL },
+        { id: 'mcp-open', url: 'https://open.example.com/mcp' },
+      ]),
+    });
+    const before = JSON.stringify(row);
+    const { gateway, template, table } = buildOver([row]);
 
-    await expect(gateway.rewriteStoredAsRead()).resolves.toHaveLength(1);
-    await expect(gateway.rewriteStoredAsRead()).resolves.toEqual([]);
-    expect(template.update).toHaveBeenCalledTimes(1);
+    await expect(gateway.findHoldingCredential()).resolves.toHaveLength(1);
+    await expect(gateway.findHoldingCredential()).resolves.toHaveLength(1);
+    expect(template.update).not.toHaveBeenCalled();
+    expect(JSON.stringify(table[0])).toBe(before);
   });
 });

@@ -5,11 +5,16 @@ import { AgentDelegation } from "./delegation"
 // and may delegate to it". The reverse direction is a separate row — connecting
 // B to A says nothing about A's own peers.
 //
-// The token is stored in plaintext, like the share link and unlike an API key,
+// The token is stored in a form the API can read back, unlike an API key,
 // because here the API is both issuer AND presenter: `ask_agent` runs inside
 // the API and must read the credential back to present it to the peer. A
 // hash-only store would force a second, recoverable secret alongside it.
 // Never returned by a DTO, never logged. See research.md R4.
+//
+// `token` and `outboundToken` are sealed once the installation has a
+// RANCH_SECRETS_KEY (RANCH-79, setup/prisma/secretColumns). A sealed token is
+// a different string in every row and cannot be searched, so a caller's
+// credential is found by `tokenHash`.
 //
 // cardSnapshot is the peer's A2A card as read at connect or last Refresh. The
 // delegating agent reasons from the snapshot, never from a live read, so a peer
@@ -33,6 +38,13 @@ model AgentPeer {
   // deleting the row revokes it. Null on external rows: the foreign agent
   // never calls us through this connection.
   token         String?   @unique
+  // SHA-256 (hex) of `token`: what a presented credential is looked up by
+  // (RANCH-79). Written with the token on every write through the client,
+  // key or no key, and filled for older rows at start; until then such a row
+  // is still found by its plain token (PeerGateway.findByToken). The unique
+  // index on `token` stays for that fallback: dropping it is not a change an
+  // older pod can run beside.
+  tokenHash     String?   @unique
   // Bearer we present to an external agent. Write-only: no DTO carries it.
   outboundToken String?
   cardSnapshot  Json

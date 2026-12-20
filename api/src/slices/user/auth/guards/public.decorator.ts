@@ -7,8 +7,8 @@ export const PUBLIC_METADATA_KEY = 'isPublic';
  * registered as the global APP_GUARD, skips its check (CLEAN-175).
  *
  * It lifts the JWT requirement and nothing else: a route that also carries
- * ApiKeyGuard, BridleApiKeyGuard, a peer guard or verifies a token by hand is
- * still authenticated by that guard. Use it for exactly those routes, for the
+ * ApiKeyGuard, AgentServiceGuard (an agent's runtime), BridleApiKeyGuard, a
+ * peer guard or verifies a token by hand is still authenticated by that guard. Use it for exactly those routes, for the
  * handful that must work before login (health, setup, login, refresh,
  * logout), and for SSE streams where EventSource cannot send a header.
  *

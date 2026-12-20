@@ -54,8 +54,9 @@ async function onDeletedHere() {
       </Button>
       <p class="basis-full text-[13px] text-muted-foreground">
         Stops the pod, cancels its workflow, deletes scenarios and evaluation
-        history, revokes its service tokens. Cannot be undone. What is stored
-        for it under
+        history. Cannot be undone. Its service token is not revoked: it opens
+        no Ranch tool once the agent is gone, and expires by itself within a
+        year of the last deploy. What is stored for it under
         <code class="font-mono text-xs break-all">agents/{{ agent.id }}/</code>
         — files, skills, secrets, usage — is kept unless you choose to wipe it
         in the confirmation.

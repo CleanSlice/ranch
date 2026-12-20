@@ -47,7 +47,7 @@ defineProps<{ entry: IRailEntry }>();
         <IconShield
           v-if="entry.isAdmin"
           class="size-3.5 shrink-0 text-primary"
-          title="This agent has the ranch_* admin tools and a service token"
+          title="The Ranch assistant: its tools act with the Owner's standing for as long as it holds this role"
         />
       </span>
 

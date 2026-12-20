@@ -81,6 +81,8 @@ function makeHarness(
     world?: IPeerWorld;
     /** Rows of the delegation history, newest first. */
     delegations?: Array<Record<string, any>>;
+    /** The Owner's internal host list (RANCH-79). Empty, unless said. */
+    internalHosts?: string[];
   } = {},
 ) {
   const agents = options.agents ?? [
@@ -209,10 +211,18 @@ function makeHarness(
     // Every name is a public host here; nothing is requested, the client
     // above is a stub.
     outsideAddressServiceFor(
-      {},
+      options.internalHosts ? { internalHosts: options.internalHosts } : {},
       {
-        lookup: () =>
-          Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+        lookup: (host: string) =>
+          Promise.resolve([
+            {
+              // Names under .internal sit inside the installation.
+              address: host.endsWith('.internal')
+                ? '10.0.0.8'
+                : '93.184.216.34',
+              family: 4,
+            },
+          ]),
       },
     ),
   );
@@ -663,6 +673,100 @@ describe('PeerService — importing an external agent by URL (CLEAN-95)', () => 
       expect(Object.keys(rows)).toHaveLength(0);
     },
   );
+
+  /**
+   * RANCH-79. A card is a document somebody else wrote. The Owner's list
+   * says which hosts inside the installation a person here may name, and
+   * nothing about what a remote document names: the interface a card
+   * names is judged without the list, unless the address the person typed
+   * is itself a listed host and the interface is that same host.
+   */
+  describe('the interface a card names and the Owner’s list', () => {
+    const listed = ['agents.internal', 'other.internal'];
+    const INSIDE_BASE = 'http://agents.internal/a2a/agents/agent-x';
+    const naming = (url: string) =>
+      foreignCard('Foreign Bot', [
+        { url, protocolBinding: 'JSONRPC', protocolVersion: '1.0' },
+      ]);
+
+    it('refuses a card from an outside host that names a listed address inside', async () => {
+      const { service, rows } = makeHarness({
+        externalCard: naming('http://agents.internal/a2a'),
+        internalHosts: listed,
+      });
+
+      await expect(
+        service.connectByUrl('a', EXT_BASE, undefined, OWNER),
+      ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+      await expect(service.previewByUrl('a', EXT_BASE)).rejects.toMatchObject({
+        response: { code: 'PEER_URL_INVALID' },
+      });
+      expect(Object.keys(rows)).toHaveLength(0);
+    });
+
+    it('imports a card read from a listed host whose interface is that same host', async () => {
+      const { service, rows } = makeHarness({
+        externalCard: naming('http://agents.internal/a2a/agents/agent-x'),
+        internalHosts: listed,
+      });
+
+      await service.connectByUrl('a', INSIDE_BASE, undefined, OWNER);
+
+      expect(Object.values(rows)[0].cardUrl).toBe(
+        `${INSIDE_BASE}/.well-known/agent-card.json`,
+      );
+    });
+
+    it.each([
+      ['another listed host', 'http://other.internal/a2a'],
+      ['the same host on another port', 'http://agents.internal:9000/a2a'],
+      ['the same host over another scheme', 'https://agents.internal/a2a'],
+    ])('refuses a listed card whose interface is on %s', async (_what, url) => {
+      const { service, rows } = makeHarness({
+        externalCard: naming(url),
+        internalHosts: listed,
+      });
+
+      await expect(
+        service.connectByUrl('a', INSIDE_BASE, undefined, OWNER),
+      ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+      expect(Object.keys(rows)).toHaveLength(0);
+    });
+
+    it('refuses a refreshed card that moves its interface onto a listed address inside', async () => {
+      const { service, fetchCard, rows } = makeHarness({
+        internalHosts: listed,
+      });
+      const imported = await service.connectByUrl(
+        'a',
+        EXT_BASE,
+        undefined,
+        OWNER,
+      );
+      fetchCard.mockResolvedValueOnce(naming('http://agents.internal/a2a'));
+
+      await expect(
+        service.refresh('a', imported.id, OWNER),
+      ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+      expect(
+        Object.values(rows)[0].cardSnapshot.supportedInterfaces[0].url,
+      ).toBe('https://other.example/a2a/agents/agent-x');
+    });
+
+    it('refuses a pasted card that names a listed address inside: nobody typed that address', async () => {
+      const { service, rows } = makeHarness({ internalHosts: listed });
+
+      await expect(
+        service.connectByCard(
+          'a',
+          JSON.stringify(naming('http://agents.internal/a2a')),
+          undefined,
+          OWNER,
+        ),
+      ).rejects.toMatchObject({ response: { code: 'PEER_URL_INVALID' } });
+      expect(Object.keys(rows)).toHaveLength(0);
+    });
+  });
 
   it('persists nothing when the card cannot be fetched', async () => {
     const { service, rows } = makeHarness({

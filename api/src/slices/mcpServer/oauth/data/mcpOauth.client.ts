@@ -26,8 +26,9 @@ const LOGGED_BODY_CHARS = 300;
  * Every address here was announced by a remote document, so every call goes
  * through the outside-address rule (RANCH-79): checked at the moment of the
  * call, made at the address that was checked, a redirect never followed. An
- * announced endpoint gets the Owner's internal host list only when the tool
- * server it belongs to is on that list, the same as in the discovery walk.
+ * announced endpoint is judged without the Owner's internal host list,
+ * unless the tool server it belongs to is on that list and the endpoint is
+ * on that server's own host, the same as in the discovery walk.
  *
  * What a remote server answers is not ours to relay: a failed answer goes
  * to the API log, and what is thrown is a sentence of our own. The caller may
@@ -190,9 +191,7 @@ export class McpOauthClient {
     serverUrl: string | undefined,
     init: { headers: Record<string, string>; body: string },
   ): Promise<Response> {
-    const withoutList = !(
-      serverUrl && (await this.outside.isListed(serverUrl))
-    );
+    const judged = await this.outside.announced(serverUrl, endpoint);
     let res: Response;
     try {
       res = await this.outside.fetch(endpoint, {
@@ -202,7 +201,7 @@ export class McpOauthClient {
         redirect: 'manual',
         timeoutMs: CALL_TIMEOUT_MS,
         maxBytes: ANSWER_MAX_BYTES,
-        withoutList,
+        ...judged,
       });
     } catch (e) {
       if (e instanceof OutsideAddressRefused) {

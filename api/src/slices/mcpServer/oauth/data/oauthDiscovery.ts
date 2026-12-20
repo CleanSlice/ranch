@@ -27,9 +27,12 @@ import type { IAuthServerMetadata } from '../domain/mcpOauth.types';
  * document that names an authorization server, a token, registration or
  * revocation endpoint the rule refuses is dropped whole, as is one whose
  * authorization endpoint (the link a person is sent to) is not an https
- * address. What a document announces gets the Owner's internal host list
- * only when the tool server itself is on it: a public server's documents
- * cannot point the API at a host inside the installation.
+ * address. What a document announces is judged without the Owner's internal
+ * host list: the list is about hosts a person here named, not about what a
+ * document names. The one exception is a tool server that is itself on the
+ * list, speaking of its own host (`OutsideAddressService.announced`). So a
+ * public server's documents cannot point the API at a host inside the
+ * installation, and a listed server's cannot point it at another one.
  */
 export interface IOauthDiscovery {
   metadata: IAuthServerMetadata;
@@ -54,14 +57,14 @@ const JSON_HEADERS = { Accept: 'application/json' };
 /** The part of the outside-address rule this walk uses. */
 export type DiscoveryAddresses = Pick<
   OutsideAddressService,
-  'fetch' | 'assertCallable' | 'assertSaveable' | 'isListed'
+  'fetch' | 'assertCallable' | 'assertSaveable' | 'announced'
 >;
 
-/** One walk: the rule, and whether the Owner's list applies in it. */
+/** One walk: the rule, and the tool server every address is announced for. */
 interface IWalk {
   outside: DiscoveryAddresses;
-  /** Announced addresses are judged without the list. */
-  withoutList: boolean;
+  /** The address a person registered: what the walk started from. */
+  serverUrl: string;
 }
 
 type FetchFn = (
@@ -94,14 +97,14 @@ export async function discoverOauthServer(
   } catch {
     return null;
   }
-  const walk: IWalk = {
-    outside,
-    withoutList: !(await outside.isListed(serverUrl)),
-  };
-  const fetchFn: FetchFn = (url, init) =>
+  const walk: IWalk = { outside, serverUrl };
+  // Each request is made under the judgement its address was checked
+  // under: with the list for the tool server's own host, without it for
+  // any other host a document named.
+  const fetchFn: FetchFn = async (url, init) =>
     outside.fetch(url, {
       ...init,
-      withoutList: walk.withoutList,
+      ...(await outside.announced(serverUrl, url)),
       maxBytes: DOCUMENT_MAX_BYTES,
     });
 
@@ -264,9 +267,10 @@ async function readAuthServerMetadata(
   // the address as written (https, no credentials), not to where it
   // resolves, which is the person's network to answer.
   try {
-    await walk.outside.assertSaveable(doc.authorization_endpoint, {
-      withoutList: walk.withoutList,
-    });
+    await walk.outside.assertSaveable(
+      doc.authorization_endpoint,
+      await walk.outside.announced(walk.serverUrl, doc.authorization_endpoint),
+    );
   } catch {
     return null;
   }
@@ -296,10 +300,9 @@ async function readJson<T>(url: URL, fetchFn: FetchFn): Promise<T | null> {
 
 /**
  * An address a document handed us is followed only when the rule passes it:
- * https, no credentials, public (or, for a tool server the Owner listed, a
- * listed host). Anything else is skipped, not reported: the next candidate
- * may do. The tool server's own origin passes because the server itself
- * did, at the top of the walk, and for no other reason.
+ * https, no credentials, public (or, for a tool server the Owner listed,
+ * that server's own host). Anything else is skipped, not reported: the next
+ * candidate may do.
  */
 function admitted(url: URL, walk: IWalk): Promise<boolean> {
   return admittedAddress(url.toString(), walk);
@@ -307,7 +310,10 @@ function admitted(url: URL, walk: IWalk): Promise<boolean> {
 
 async function admittedAddress(raw: string, walk: IWalk): Promise<boolean> {
   try {
-    await walk.outside.assertCallable(raw, { withoutList: walk.withoutList });
+    await walk.outside.assertCallable(
+      raw,
+      await walk.outside.announced(walk.serverUrl, raw),
+    );
     return true;
   } catch {
     return false;

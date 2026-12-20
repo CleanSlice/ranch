@@ -156,6 +156,32 @@ export class OutsideAddressService {
     }
   }
 
+  /**
+   * How an address read out of a fetched document is judged: an agent
+   * card's interface, an endpoint a metadata document announces, an entry
+   * of a sitemap. The Owner's list says which hosts inside the installation
+   * a person here may name. It says nothing about what a document served
+   * by somebody else names, so such an address is judged without the list.
+   *
+   * One exception: the address the person did type (`source`) is itself a
+   * listed host, and the announced address is on that same host (scheme,
+   * host and port). A listed host speaking of itself is still the host the
+   * Owner listed; a listed host naming another listed host is not.
+   *
+   * Pass the answer to `assertSaveable`, `assertCallable` and `fetch`
+   * alike, so the check and the request are made under one judgement.
+   */
+  async announced(
+    source: string | null | undefined,
+    announced: string,
+  ): Promise<{ withoutList: boolean }> {
+    const own =
+      Boolean(source) &&
+      sameOrigin(source as string, announced) &&
+      (await this.isListed(source as string));
+    return { withoutList: !own };
+  }
+
   /** The refusal `assertSaveable` would throw, or null. For a report. */
   async shapeRefusal(
     raw: string,
@@ -307,6 +333,16 @@ export class OutsideAddressService {
       );
     }
     return e;
+  }
+}
+
+/** Same scheme, host and port. Never true for an address without them. */
+function sameOrigin(a: string, b: string): boolean {
+  try {
+    const one = new URL(a).origin;
+    return one !== 'null' && one === new URL(b).origin;
+  } catch {
+    return false;
   }
 }
 

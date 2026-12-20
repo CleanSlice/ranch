@@ -706,6 +706,31 @@ describe('the address rule on a peer call (RANCH-79)', () => {
     expect(transport).toHaveBeenCalledTimes(1);
   });
 
+  it('makes the request without the list when told the address came out of a card', async () => {
+    const { client, transport } = wired(
+      { internalHosts: ['agents.corp.example.com'] },
+      { 'agents.corp.example.com': '10.0.0.9' },
+    );
+
+    await expect(
+      client.sendMessage(
+        'http://agents.corp.example.com/a2a/agents/x',
+        TOKEN,
+        params,
+        1000,
+        A2aDialects.V1,
+        { withoutList: true },
+      ),
+    ).rejects.toMatchObject({ code: DelegationErrorCodes.AddressRefused });
+    await expect(
+      client.fetchCard('http://agents.corp.example.com/card', TOKEN, {
+        withoutList: true,
+      }),
+    ).rejects.toBeInstanceOf(PeerCardUnreachableError);
+
+    expect(transport).not.toHaveBeenCalled();
+  });
+
   it('a run from source calls a mock peer on the developer’s machine', async () => {
     const { client, transport } = wired(
       { runFromSource: true },

@@ -39,6 +39,7 @@ function wired(
     'auth.example.test': PUBLIC,
     'inside.example.test': '10.0.0.8',
     'tools.internal': '10.0.0.8',
+    'other.internal': '10.0.0.9',
   };
   const transport = jest.fn((request: IOutsideRequest) => {
     const a = routes[request.url.toString()] ?? { status: 404 };
@@ -235,6 +236,19 @@ describe.each(CALLS)(
         call(listed.client, inside, 'http://tools.internal/mcp'),
       ).resolves.not.toThrow();
       expect(listed.transport).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not give the list to an endpoint on another listed host than the tool server’s', async () => {
+      const elsewhere = 'http://other.internal/x';
+      const { client, transport } = wired(
+        { [elsewhere]: { status: 200, body: { client_id: 'c' } } },
+        { internalHosts: ['tools.internal', 'other.internal'] },
+      );
+
+      await expect(
+        call(client, elsewhere, 'http://tools.internal/mcp'),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(transport).not.toHaveBeenCalled();
     });
   },
 );

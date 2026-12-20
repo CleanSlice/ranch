@@ -490,7 +490,9 @@ export class PeerService {
 
     const card = this.cardFromText(text);
     const ownBase = await this.cards.ownA2aBase();
-    const iface = await this.vetExternalCard(card, ownBase);
+    // Nobody typed an address here: the card is all there is, so what it
+    // names is judged without the Owner's list (RANCH-79).
+    const iface = await this.vetExternalCard(card, ownBase, null);
     const cardUrl = this.canonicalCardUrl(iface.url);
 
     return { cardUrl, card };
@@ -580,7 +582,7 @@ export class PeerService {
       throw this.importUnreadable(err, cardUrl);
     }
 
-    await this.vetExternalCard(card, ownBase);
+    await this.vetExternalCard(card, ownBase, cardUrl);
 
     return { cardUrl, card };
   }
@@ -598,10 +600,17 @@ export class PeerService {
    *   cannot know about;
    * - that interface is publicly reachable — otherwise the row saves fine and
    *   every delegation fails later with nothing in the console to explain it.
+   *
+   * The interface is the card's word, not the person's: it is judged
+   * without the Owner's internal host list, unless `cardUrl` (the address
+   * the person typed, null for a pasted card) is itself a listed host and
+   * the interface is on that same host (RANCH-79). Delegation judges it
+   * the same way when it dials.
    */
   private async vetExternalCard(
     card: IA2aAgentCard,
     ownBase: string,
+    cardUrl: string | null,
   ): Promise<IA2aAgentInterface> {
     // JSON-RPC on 1.0 or on the old dialect — both are callable, and the
     // choice here is the choice delegation makes later (CLEAN-114).
@@ -640,7 +649,10 @@ export class PeerService {
     if (isOwnA2aAddress(iface.url, ownBase)) throw this.selfUrl();
 
     try {
-      await this.outside.assertCallable(iface.url);
+      await this.outside.assertCallable(
+        iface.url,
+        await this.outside.announced(cardUrl, iface.url),
+      );
     } catch (err) {
       throw this.addressRefused(
         err,
@@ -702,7 +714,11 @@ export class PeerService {
         // A refreshed card is new remote content: held to the same bar as an
         // import, so a peer cannot move its interface somewhere private (or
         // onto us) between import and refresh (CLEAN-97).
-        await this.vetExternalCard(card, await this.cards.ownA2aBase());
+        await this.vetExternalCard(
+          card,
+          await this.cards.ownA2aBase(),
+          cardUrl,
+        );
       }
       const updated = await this.peers.updateSnapshot(row.id, {
         cardSnapshot: card,

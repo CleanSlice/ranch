@@ -401,7 +401,7 @@ describe('discoverOauthServer — the Owner’s internal host list (RANCH-79)', 
     token_endpoint: 'http://tools.internal/token',
     registration_endpoint: 'http://tools.internal/register',
   };
-  const names = { 'tools.internal': '10.0.0.8' };
+  const names = { 'tools.internal': '10.0.0.8', 'other.internal': '10.0.0.9' };
 
   it('walks a tool server the Owner listed, over http and at an address inside', async () => {
     const { outside } = network(
@@ -433,6 +433,60 @@ describe('discoverOauthServer — the Owner’s internal host list (RANCH-79)', 
     );
 
     expect(await discoverOauthServer(INSIDE, outside)).toBeNull();
+  });
+
+  // The list vouches for a host a person here named. A listed host
+  // speaking of itself is still that host; naming another listed host is
+  // the document's word, not the Owner's.
+  it.each([
+    ['a token endpoint', { token_endpoint: 'http://other.internal/token' }],
+    [
+      'a registration endpoint',
+      { registration_endpoint: 'http://other.internal/register' },
+    ],
+    [
+      'a token endpoint on its own host under another port',
+      { token_endpoint: 'http://tools.internal:9000/token' },
+    ],
+  ])(
+    'does not let the document of a listed server name %s on another listed host',
+    async (_what, patch) => {
+      const { outside, calls } = network(
+        {
+          'http://tools.internal/.well-known/oauth-authorization-server': {
+            status: 200,
+            body: { ...INSIDE_META, ...patch },
+          },
+        },
+        { internalHosts: ['tools.internal', 'other.internal'], names },
+      );
+
+      expect(await discoverOauthServer(INSIDE, outside)).toBeNull();
+      expect(calls.every((c) => c.startsWith('http://tools.internal/'))).toBe(
+        true,
+      );
+    },
+  );
+
+  it('does not follow a listed server to an authorization server on another listed host', async () => {
+    const { outside, calls } = network(
+      {
+        'http://tools.internal/.well-known/oauth-protected-resource/mcp': {
+          status: 200,
+          body: { authorization_servers: ['http://other.internal/'] },
+        },
+        'http://other.internal/.well-known/oauth-authorization-server': {
+          status: 200,
+          body: INSIDE_META,
+        },
+      },
+      { internalHosts: ['tools.internal', 'other.internal'], names },
+    );
+
+    expect(await discoverOauthServer(INSIDE, outside)).toBeNull();
+    expect(calls.some((c) => c.startsWith('http://other.internal'))).toBe(
+      false,
+    );
   });
 
   it('does not let the document of a public server name a listed host', async () => {

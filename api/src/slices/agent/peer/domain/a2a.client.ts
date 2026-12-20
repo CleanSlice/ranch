@@ -47,9 +47,15 @@ const REPLY_MAX_BYTES = 16 * 1024 * 1024;
  * Owner-only setting or the environment: the host of that address is then
  * this installation's own for the call. It is never said for an address a
  * person pasted or a card named.
+ *
+ * `withoutList` is said for an address that came out of a card: the
+ * request is made without the Owner's internal host list, the same way the
+ * caller judged the address before it (`OutsideAddressService.announced`).
+ * A check made one way and a request made another would be two rules.
  */
 export interface IA2aCallOptions {
   installationOwn?: boolean;
+  withoutList?: boolean;
 }
 
 /** Enough of a failing body to diagnose, not enough to flood a log line. */
@@ -322,13 +328,16 @@ function legacyProtocolVersion(value: unknown): string | null {
 }
 
 /**
- * The host of an address the caller vouched for as this installation's own.
- * Nothing for any other call: the Owner's list alone decides those.
+ * How the rule's fetch is told to judge this call: the host of an address
+ * the caller vouched for as this installation's own, or no list at all for
+ * an address that came out of a card. Nothing for any other call: the
+ * Owner's list alone decides those.
  */
 function ownHost(
   url: string,
   options: IA2aCallOptions,
-): { installationHosts?: string[] } {
+): { installationHosts?: string[]; withoutList?: boolean } {
+  if (options.withoutList) return { withoutList: true };
   if (!options.installationOwn) return {};
   const host = internalHostOf(url);
   return host ? { installationHosts: [host] } : {};

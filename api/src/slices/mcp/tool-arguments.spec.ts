@@ -214,6 +214,8 @@ const STRING_SAMPLES = [
   'https://example.com/sitemap.xml',
   'person@example.com',
   '00000000-0000-4000-8000-000000000000',
+  // A repository as owner/name (`import_skill`).
+  'sample-owner/sample-name',
 ];
 const NUMBER_SAMPLES = [1, 0, 10, 0.5];
 

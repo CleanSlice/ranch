@@ -24,4 +24,52 @@ model AgentShareLink {
   updatedBy     String
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
+
+  // Who has come through this link, each by a proof (RANCH-79).
+  visitors      ShareVisitor[]
+}
+
+// What proves a share visitor, kept apart from the name of their
+// conversation (RANCH-79). The browser holds a proof and presents it with
+// the link's token; this row maps a one-way hash of it to the conversation
+// (`channel`, the `share-…` name the chat index, the transcript file and the
+// console all show). The name used to be `share-` + the value presented, so
+// whoever read a name could present it. Nothing here can be turned back into
+// a proof, and a name alone opens nothing.
+model ShareVisitor {
+  id         String         @id @default(uuid())
+  // The link the visitor came through. One per agent, and the row outlives
+  // Revoke and Regenerate, so a visitor keeps their conversation across both;
+  // deleting the agent takes the link and, with it, these rows.
+  linkId     String
+  link       AgentShareLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  // sha256 over the agent's id and the proof, base64url. The agent is in the
+  // hash so that one browser value gives unrelated rows on two agents.
+  proofHash  String         @unique
+  // The conversation's visible name. Made up by the server for a new
+  // visitor; the old `share-<id>` for a conversation from before the change,
+  // which is why no transcript, chat index row or attachment was renamed.
+  channel    String
+  // True when the row was made by exchanging an id from before the change:
+  // that id was on display, and is refused from the moment this row exists.
+  legacy     Boolean        @default(false)
+  createdAt  DateTime       @default(now())
+  // Moved at most once an hour (see ShareLinkService); for a later clean-up
+  // of rows nobody returned to.
+  lastSeenAt DateTime       @default(now())
+
+  // One holder per conversation: two exchanges of the same old id race on
+  // this, and the loser is told the conversation has a holder.
+  @@unique([linkId, channel])
+}
+
+// One row: when this installation began asking share visitors for a proof.
+// Ids from before the change are exchanged for a proof for a limited number
+// of days counted from here (SHARE_LEGACY_DOOR_DAYS). Written by the
+// migration that created the table, which is the moment the release reached
+// the installation; an installation whose schema was pushed without
+// migrations gets the row the first time the question is asked.
+model ShareVisitorCutover {
+  id        Int      @id @default(1)
+  startedAt DateTime @default(now())
 }

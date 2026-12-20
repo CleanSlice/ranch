@@ -14,8 +14,74 @@ export const SHARE_TOKEN_BYTES = 32;
 export const SHARE_CLIENT_PREFIX = 'share-';
 
 /** Same rule as the existing `sanitizeAnonId` in the bridle websocket handler:
- *  a visitor id is opaque, url-safe and short. */
+ *  what a visitor presents is opaque, url-safe and short. This is the widest
+ *  shape, kept for ids from before the change (RANCH-79); a proof is held to
+ *  `SHARE_PROOF_RE`. */
 export const SHARE_VISITOR_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * The shortest proof a visitor is taken by: 22 base64url characters, 132
+ * bits, which is what the share page has always minted. The shape used to
+ * admit one character, when the value only named a conversation; it proves
+ * its holder now, and a value that can be guessed proves nobody.
+ */
+export const SHARE_PROOF_MIN_LENGTH = 22;
+
+/** A proof: the widest shape, at least `SHARE_PROOF_MIN_LENGTH` long. */
+export const SHARE_PROOF_RE = /^[A-Za-z0-9_-]{22,64}$/;
+
+/** Random bytes in the name the server gives a new visitor's conversation:
+ *  16 bytes, 22 base64url characters, the length the names always had. */
+export const SHARE_CHANNEL_BYTES = 16;
+
+/**
+ * How many days, counted from the moment the release reached the
+ * installation, an id from before the change is still taken (RANCH-79).
+ *
+ * Before the change the id a browser kept was also the suffix of its
+ * conversation's name, which the console, the logs and an export show. A
+ * returning visitor has nothing else to show, so the id is taken once more
+ * and exchanged for a proof; and until they return, their conversation
+ * opens to whoever read its name, exactly as it did before. The number is
+ * the length of that exposure. Thirty days is long enough for somebody who
+ * talks to an agent now and then to come back once, and short enough that
+ * the names on display stop being keys within a month. It is the number the
+ * release note carries. After it an old id opens nothing: the conversation
+ * stays where it is, readable by the people who manage the agent, and its
+ * visitor starts a new one.
+ */
+export const SHARE_LEGACY_DOOR_DAYS = 30;
+
+/** One visitor as the table holds them, without the hash of their proof:
+ *  nothing above the data layer has a use for it. */
+export interface IShareVisitorData {
+  id: string;
+  linkId: string;
+  /** The conversation's visible name (`share-…`). */
+  channel: string;
+  /** Made by exchanging an id from before the change. */
+  legacy: boolean;
+  createdAt: string;
+  lastSeenAt: string;
+}
+
+/** What entering a share conversation answers. */
+export interface IShareVisitorEntry {
+  agentId: string;
+  /** The conversation's visible name (`share-…`): the chat client id. */
+  channel: string;
+}
+
+/**
+ * An id from before the change was exchanged for a proof. `legacyId` is what
+ * sockets admitted on the id alone presented; it stays in memory and is
+ * never logged.
+ */
+export interface IShareLegacyExchange {
+  agentId: string;
+  channel: string;
+  legacyId: string;
+}
 
 /** One persisted share-link row. Dates are ISO strings — the domain never
  *  handles `Date` instances so the state can be serialised as-is. */
@@ -101,11 +167,28 @@ export interface IShareResolved {
 }
 
 /** Machine-readable codes carried in the error body so the console can tell
- *  the three failure modes apart without parsing messages. */
+ *  the failure modes apart without parsing messages. */
 export const ShareLinkErrorCodes = {
   LinkInvalid: 'SHARE_LINK_INVALID',
   VisitorInvalid: 'SHARE_VISITOR_INVALID',
+  /** An id from before the change that was already exchanged for a proof. */
+  VisitorReplaced: 'SHARE_VISITOR_REPLACED',
+  /** An id from before the change, after `SHARE_LEGACY_DOOR_DAYS`. */
+  VisitorExpired: 'SHARE_VISITOR_EXPIRED',
   NotFound: 'SHARE_LINK_NOT_FOUND',
+} as const;
+
+/**
+ * The sentences of the refusals a visitor from before the change can meet
+ * (RANCH-79). Each says what was refused and what to do, and neither repeats
+ * what was presented: an error body is logged and shown.
+ */
+export const ShareVisitorRefusals = {
+  [ShareLinkErrorCodes.VisitorInvalid]:
+    'The key this browser presented for the conversation is too short to be one. Reload the page to get a new key.',
+  [ShareLinkErrorCodes.VisitorReplaced]:
+    'This conversation was reopened and now has a new key, kept by the browser that reopened it. Reload the page: it opens the conversation if this is that browser, and starts a new one if it is not.',
+  [ShareLinkErrorCodes.VisitorExpired]: `A conversation started before the last update could be reopened for ${SHARE_LEGACY_DOOR_DAYS} days after it. That time has passed. Reload the page to start a new conversation.`,
 } as const;
 
 export type ShareLinkErrorCode =

@@ -200,6 +200,69 @@ from Settings → Bridle, so the same value is typed there
 Replacing the signing secret later ends every token it signed:
 [secret rotation, "The signing secret"](../operations/secret-rotation.md#the-signing-secret).
 
+### 9. Addresses the API may call
+
+The API fetches addresses people give it: a knowledge page or a sitemap, the
+card of an outside agent, a tool server and its sign-in, a template
+repository. Each must be **`https`, without credentials in the address, on a
+host that resolves to a public address**. A redirect is held to the same
+rule, and the call is made at the address that was checked. A refusal says
+which of these failed and, for a host inside your network, where to allow it.
+
+The one exception is the Owner's **internal host list** (Settings → Internal
+hosts, the setting `security.internal_hosts`): hosts inside this
+installation's network that the API may call all the same, over `http` as
+well. Only the Owner writes it. An entry is a host name or an address,
+with a port when only that port is meant (`wiki.example.com`,
+`10.0.0.7:9000`): no scheme, no path, no pattern. At its first start on this
+version the API puts its own hosts on the list (its tool endpoint and the
+built-in tool servers as they are stored), so they keep working.
+
+The list covers what a person typed. An address read out of a fetched
+document (the interface on an agent's card, the endpoints a sign-in document
+names, a page a sitemap lists) is covered only when the document itself came
+from a listed host and names that same host. A tool server that a template's
+manifest names is never covered: where it is inside your network, an Owner or
+an Admin registers it by hand.
+
+Addresses stored before this rule are not rewritten and not removed. The
+**start report** names the ones that no longer pass: in the API log at start,
+on `GET /start-report` (Owner), and through the assistant's
+`get_start_report`. Each line names a row by its id and host, never by its
+address:
+
+- a tool server whose address is refused is still handed to its agents; the
+  API does not probe it or run its sign-in until the address passes or the
+  Owner lists its host;
+- an outside agent whose card or interface address is refused is not asked
+  anything until it is connected again by an address that passes, or the
+  Owner lists its host;
+- a knowledge source whose address is refused says so in its index error. A
+  page that a sitemap added before this version, on a host inside your
+  network, is fetched again once that sitemap is added again from the listed
+  host.
+
+A template repository is cloned over `https` only, without credentials in
+the address. A run from source (`bun run dev`) may also call the developer's
+own machine over `http`, and clone over `ssh`.
+
+#### The cluster's certificate
+
+The API checks the certificate of the cluster API it talks to, and no setting
+switches that off. A cluster with a certificate authority of its own is given
+that authority: mount the certificate and point `NODE_EXTRA_CA_CERTS` at it.
+The recipes in `k8s/` and `terraform/` already point it at the service
+account's `ca.crt`, which is all a cluster needs when the API runs inside it.
+
+`KUBE_INSECURE=true` is honoured only by a run from source, for a local
+cluster whose certificate nothing on the developer's machine trusts, and the
+start report names it when it is on. A released image does not honour it and
+says so in its start report. The stored setting
+`infrastructure.kube_skip_tls_verify` is no longer read: an installation that
+had set it to `true` is told in the start report, and may lose pod status,
+logs and knowledge instances until the authority is supplied. The Owner
+removes the row with `delete_setting`, which also ends the line.
+
 ## Forking for Your Organization
 
 Ranch is designed to be forked per-organization:

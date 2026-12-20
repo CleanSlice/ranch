@@ -1,5 +1,13 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import * as YAML from 'yaml';
+import {
+  isTemplateId,
+  templateIdRefusal,
+} from '#/agent/template/domain/templateId';
+import {
+  isArchiveRelativePath,
+  outsideArchiveRefusal,
+} from '../domain/archivePath';
 import { IManifestGateway } from '../domain/manifest.gateway';
 import {
   IManifest,
@@ -111,6 +119,16 @@ export class ManifestGateway extends IManifestGateway {
           errors.push(`metadata.${k}: required, must be non-empty string`);
         }
       }
+      // The id names where the template's files are kept: one path segment
+      // (RANCH-79). Refused on its own, with its code, whatever else is
+      // wrong with the manifest.
+      if (
+        typeof meta.id === 'string' &&
+        meta.id !== '' &&
+        !isTemplateId(meta.id)
+      ) {
+        throw templateIdRefusal('template.yaml: metadata.id');
+      }
       if (meta.i18n !== undefined) {
         if (
           typeof meta.i18n !== 'object' ||
@@ -144,6 +162,19 @@ export class ManifestGateway extends IManifestGateway {
     } else {
       if (typeof files.agent !== 'string' || files.agent === '') {
         errors.push('files.agent: required, must be non-empty string');
+      } else if (!isArchiveRelativePath(files.agent)) {
+        // What these two name is read from disk and stored in the template
+        // (RANCH-79): a path inside the archive, refused with its own code.
+        throw outsideArchiveRefusal('files.agent');
+      }
+      // Absent, null and '' all mean "no paddock", as the install reads it.
+      const paddock = files.paddock;
+      if (paddock !== undefined && paddock !== null && paddock !== '') {
+        if (typeof paddock !== 'string') {
+          errors.push('files.paddock: must be a string when present');
+        } else if (!isArchiveRelativePath(paddock)) {
+          throw outsideArchiveRefusal('files.paddock');
+        }
       }
     }
 

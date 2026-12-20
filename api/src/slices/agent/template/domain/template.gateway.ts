@@ -30,6 +30,12 @@ export abstract class ITemplateGateway {
     audience: TemplateAudienceTypes,
     tx?: unknown,
   ): Promise<ITemplateData>;
+  /**
+   * Names each row whose stored manifest or source address still holds a
+   * credential that no read answers (RANCH-79). For the start pass only,
+   * and it writes nothing: the rows are named until they are stored again.
+   */
+  abstract findHoldingCredential(): Promise<{ id: string; name: string }[]>;
   abstract countAgents(id: string): Promise<number>;
   abstract delete(id: string): Promise<void>;
 }

@@ -121,6 +121,10 @@ export class TemplateFileController {
       contentType: file.mimetype,
     }));
 
+    // Asked before the wipe: a folder that is refused (a path that climbs
+    // out, a file on a secret-store path, a file too large) leaves the
+    // template's files as they were (RANCH-79).
+    this.fileGateway.checkUploads(uploads);
     await this.fileGateway.wipe(id);
     await this.fileGateway.uploadMany(id, uploads);
     await this.templateGateway.touch(id);

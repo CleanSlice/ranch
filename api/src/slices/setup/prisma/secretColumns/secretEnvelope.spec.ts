@@ -4,8 +4,8 @@ import {
   SealedValueRefusal,
   isSealed,
   open,
+  opens,
   seal,
-  sealOnce,
   type ISecretsKey,
 } from './secretEnvelope';
 
@@ -120,23 +120,84 @@ describe('secretEnvelope', () => {
     }
   });
 
-  it('never seals a value twice', () => {
+  it('seals whatever it is given, text in the sealed form included', () => {
     const key = newKey();
-    const once = sealOnce(PLAIN, key, COLUMN);
-    const twice = sealOnce(once, key, COLUMN);
+    const once = seal(PLAIN, key, COLUMN);
+    const again = seal(once, key, COLUMN);
 
-    expect(twice).toBe(once);
-    expect(open(twice, key, COLUMN)).toBe(PLAIN);
+    // Not passed through: it reads back as the text that was given.
+    expect(again).not.toBe(once);
+    expect(open(again, key, COLUMN)).toBe(once);
+    expect(open(open(again, key, COLUMN), key, COLUMN)).toBe(PLAIN);
   });
 
-  it('seals a plain value that only looks like an envelope, so it reads back as written', () => {
+  it('does not open in the same column of another model', () => {
     const key = newKey();
-    // Sealed for another column: under this one it does not open, so here it
-    // is somebody's text, and text is sealed.
-    const lookalike = seal('other', key, 'McpServer.authValue');
-    const stored = sealOnce(lookalike, key, COLUMN);
+    const sealed = seal(PLAIN, key, 'Setting.value');
 
-    expect(stored).not.toBe(lookalike);
-    expect(open(stored, key, COLUMN)).toBe(lookalike);
+    expect(open(sealed, key, 'Setting.value')).toBe(PLAIN);
+    expect(() => open(sealed, key, 'AssistantSettingPin.value')).toThrow(
+      SealedValueRefusal,
+    );
+  });
+
+  describe('a value bound to its row', () => {
+    const row = (group: string, name: string) => ({
+      column: 'Setting.value',
+      row: [group, name],
+    });
+
+    it('opens in its row and in no other', () => {
+      const key = newKey();
+      const sealed = seal(PLAIN, key, row('integrations', 'github_pat'));
+
+      expect(open(sealed, key, row('integrations', 'github_pat'))).toBe(PLAIN);
+      expect(opens(sealed, key, row('integrations', 'github_pat'))).toBe(true);
+      for (const other of [
+        row('integrations', 'bridle_api_key'),
+        row('general', 'github_pat'),
+        // The same characters cut differently are another row.
+        row('integrations.github', '_pat'),
+        row('integrations', 'github_pat,'),
+        { column: 'Setting.value' },
+        { column: 'Setting.value', row: ['integrations'] },
+        {
+          column: 'AssistantSettingPin.value',
+          row: ['integrations', 'github_pat'],
+        },
+      ]) {
+        expect(opens(sealed, key, other)).toBe(false);
+        expect(() => open(sealed, key, other)).toThrow(SealedValueRefusal);
+      }
+    });
+
+    it('does not open where the column is not bound to a row, and the other way round', () => {
+      const key = newKey();
+      const unbound = seal(PLAIN, key, 'Setting.value');
+
+      expect(opens(unbound, key, row('g', 'n'))).toBe(false);
+      expect(opens(seal(PLAIN, key, row('g', 'n')), key, 'Setting.value')).toBe(
+        false,
+      );
+    });
+
+    it('never says what names the row in a refusal', () => {
+      const key = newKey();
+      const sealed = seal(PLAIN, key, {
+        column: 'McpOauthState.codeVerifier',
+        row: ['state-made-up-1'],
+      });
+      let message = '';
+      try {
+        open(sealed, key, {
+          column: 'McpOauthState.codeVerifier',
+          row: ['state-made-up-2'],
+        });
+      } catch (err) {
+        message = (err as Error).message;
+      }
+      expect(message).toContain('McpOauthState.codeVerifier');
+      expect(message).not.toContain('state-made-up');
+    });
   });
 });

@@ -26,6 +26,12 @@ export const START_REPORT_KINDS = {
   peer_switch_removed:
     'A2A_ALLOW_PRIVATE_PEERS is set, and nothing reads it any more: an outside agent on a private address or over plain http is refused unless the Owner lists its host under Settings → Internal hosts. Take the variable out of the API’s environment',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
+  template_id_not_one_segment:
+    "A template is stored under an id that holds a path separator; nothing is read, written or copied into an agent through this id any more. What was written through it earlier lies inside the template named by the first part of the id and is still copied into that template's agents: look at that template's files and delete what does not belong there. Then delete this row and install the template again under a plain id",
+  template_file_on_secret_store:
+    "A template holds a file on a path that is a secret store in an agent's workspace (its secrets, channel settings or saved browser sessions); it is no longer copied into agents. Upload the template's files again without it",
+  template_stored_credential:
+    'A template still holds a credential that its manifest or its repository address spelled out. Nobody is given it when the template is read any more, but everybody who could read the template before could read it, and it is still in the stored template. Replace the credential where it was issued, then install the template again with a $secret:NAME reference in its place, which stores it without the credential. This is said at every start until then',
   tool_server_address_refused:
     'A registered tool server has an address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that is not on the internal host list. It is still handed to its agents as before; the API itself does not probe it or run its sign-in, and its address can only be changed to one that passes. If the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
 } as const;

@@ -18,6 +18,9 @@ import { IExtractedArchive } from '../domain/templateInstall.types';
 const CLONE_TIMEOUT_MS = 60_000; // 1 minute — git clone of a small repo
 /** How much of what git printed is kept: the end, where it says why. */
 const STDERR_KEPT_CHARS = 16 * 1024;
+// What git may write to its output before the run is stopped: far more than
+// the file list of a template repository.
+const STDOUT_KEPT_CHARS = 16 * 1024 * 1024;
 // A repository address is one an Owner or an Admin typed, and `git` opens
 // the connection, not this API (RANCH-79, K7). So it is held to the
 // outside-address rule before the child process starts (https, no
@@ -87,6 +90,13 @@ export class GitGateway extends IGitGateway {
     try {
       const args = [
         ...settings.flatMap((setting) => ['-c', setting]),
+        // A repository can carry links; a zip cannot. Checked out as plain
+        // files holding the link's text, they point nowhere, so nothing in
+        // the tree an install reads leads outside it (RANCH-79). Before the
+        // command, so it holds for the checkout as well. `dropLinks` then
+        // removes those files.
+        '-c',
+        'core.symlinks=false',
         'clone',
         '--depth',
         '1',
@@ -98,6 +108,7 @@ export class GitGateway extends IGitGateway {
         rootDir,
       ];
       await this.runGit(args, 'git clone');
+      await this.dropLinks(rootDir);
       // Drop the `.git` directory — it's noise for our pipeline and would be
       // included in the file walker downstream.
       await fs.rm(path.join(rootDir, '.git'), {
@@ -110,6 +121,39 @@ export class GitGateway extends IGitGateway {
     }
 
     return { rootDir, cleanup };
+  }
+
+  /**
+   * Removes what the repository keeps as links. With `core.symlinks=false`
+   * a link is checked out as a small file whose content is the path it
+   * pointed at; left in place, that would be installed as a file of the
+   * template and copied into its agents. A link is not followed and not
+   * installed: the walk never saw one before either (it reads plain files),
+   * so this keeps what an install takes from a repository as it was.
+   * Asked of the index while `.git` is still there: mode 120000 is a link.
+   */
+  private async dropLinks(rootDir: string): Promise<void> {
+    const listed = await this.runGit(
+      ['-C', rootDir, 'ls-files', '-s', '-z'],
+      'git ls-files',
+    );
+    const inside = path.resolve(rootDir) + path.sep;
+    let dropped = 0;
+    for (const entry of (listed ?? '').split('\0')) {
+      if (!entry.startsWith('120000 ')) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const target = path.resolve(rootDir, entry.slice(tab + 1));
+      if (!target.startsWith(inside)) continue;
+      await fs.rm(target, { force: true });
+      dropped += 1;
+    }
+    if (dropped > 0) {
+      this.logger.warn(
+        `${dropped} link${dropped === 1 ? '' : 's'} in the repository ` +
+          'left out of the install: a link is not followed.',
+      );
+    }
   }
 
   private validate(url: string, ref?: string): void {
@@ -218,6 +262,7 @@ export class GitGateway extends IGitGateway {
 
   // Spawn git as an argv array (no shell), so URL/ref values cannot inject
   // shell commands even if validation slips. Times out hard at CLONE_TIMEOUT_MS.
+  // Resolves with what git wrote to its output.
   private runGit(args: string[], what: string): Promise<string> {
     return new Promise<string>((resolve, reject) => {
       const child = spawn('git', args, {
@@ -235,8 +280,17 @@ export class GitGateway extends IGitGateway {
         // as much as it likes before that.
         stderr = (stderr + d.toString('utf8')).slice(-STDERR_KEPT_CHARS);
       });
+      let tooMuch = false;
       child.stdout.on('data', (d: Buffer) => {
-        if (stdout.length < 4096) stdout += d.toString('utf8');
+        if (tooMuch) return;
+        stdout += d.toString('utf8');
+        // What is read here is a version line or the list of a repository's
+        // files, and the list is used whole or not at all: cut short, it
+        // would leave links in place.
+        if (stdout.length > STDOUT_KEPT_CHARS) {
+          tooMuch = true;
+          child.kill('SIGKILL');
+        }
       });
 
       const timeoutHandle = setTimeout(() => {
@@ -262,6 +316,14 @@ export class GitGateway extends IGitGateway {
       });
       child.on('close', (code) => {
         clearTimeout(timeoutHandle);
+        if (tooMuch) {
+          reject(
+            new BadRequestException(
+              `${what} answered more than an install reads`,
+            ),
+          );
+          return;
+        }
         if (code === 0) {
           resolve(stdout);
           return;

@@ -5,6 +5,7 @@ import {
   ICreateTemplateData,
   isTemplateAudience,
 } from '../domain';
+import { manifestAsRead, sourceUrlAsRead } from '../domain/manifestAsRead';
 
 type TemplateWithRelations = Template & {
   skills?: { id: string }[];
@@ -13,6 +14,16 @@ type TemplateWithRelations = Template & {
 
 @Injectable()
 export class TemplateMapper {
+  /**
+   * A manifest column in its read form: null stays null, anything else
+   * passes `manifestAsRead`, which changes nothing in a manifest that is
+   * already in that form.
+   */
+  manifestAsStored(manifest: unknown): Record<string, unknown> | null {
+    if (manifest === null || manifest === undefined) return null;
+    return manifestAsRead(manifest);
+  }
+
   toEntity(record: TemplateWithRelations): ITemplateData {
     return {
       id: record.id,
@@ -25,11 +36,14 @@ export class TemplateMapper {
       paddockConfig:
         (record.paddockConfig as unknown as Record<string, unknown>) ?? {},
       defaultKnowledgeIds: record.defaultKnowledgeIds,
-      sourceUrl: record.sourceUrl,
+      // Every answer about a template is built from this entity, by every
+      // route and tool, so this is where a credential stops (RANCH-79,
+      // write-only since CLEAN-275): the manifest in its read form and the
+      // address without what it was cloned with, whenever the row was
+      // stored and whatever it holds.
+      sourceUrl: sourceUrlAsRead(record.sourceUrl),
       sourceType: record.sourceType,
-      manifestJson:
-        (record.manifestJson as unknown as Record<string, unknown> | null) ??
-        null,
+      manifestJson: this.manifestAsStored(record.manifestJson),
       version: record.version,
       skillIds: (record.skills ?? []).map((s) => s.id),
       mcpServerIds: (record.mcpServers ?? []).map((m) => m.id),
@@ -69,10 +83,15 @@ export class TemplateMapper {
       ...(data.paddockConfig !== undefined && {
         paddockConfig: data.paddockConfig as unknown as Prisma.InputJsonValue,
       }),
-      ...(data.sourceUrl !== undefined && { sourceUrl: data.sourceUrl }),
+      // Kept as they are read: a row never stores what a read withholds.
+      ...(data.sourceUrl !== undefined && {
+        sourceUrl: sourceUrlAsRead(data.sourceUrl),
+      }),
       ...(data.sourceType !== undefined && { sourceType: data.sourceType }),
       ...(data.manifestJson !== undefined && {
-        manifestJson: data.manifestJson as unknown as Prisma.InputJsonValue,
+        manifestJson: manifestAsRead(
+          data.manifestJson,
+        ) as unknown as Prisma.InputJsonValue,
       }),
       ...(data.version !== undefined && { version: data.version }),
       createdById: data.createdById ?? null,

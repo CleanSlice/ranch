@@ -1,7 +1,11 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { basename, join } from 'path';
 import { TemplateInstallTool } from './templateInstall.tool';
-import type { TemplateInstallService } from './domain/templateInstall.service';
+import { TemplateInstallService } from './domain/templateInstall.service';
+import { ManifestGateway } from './data/manifest.gateway';
 import type { ITemplateGateway, ITemplateData } from '#/agent/template/domain';
 import type { IInstallPreview, IInstallResult } from './domain';
 import { UserRoleTypes } from '#/user/user/domain';
@@ -281,5 +285,219 @@ describe('TemplateInstallTool — export_template', () => {
     expect(text).toContain('Template nope not found');
     expect(text).toContain('list_templates');
     expect(text).not.toContain('downloadPath');
+  });
+});
+
+/**
+ * RANCH-79: the tool and the route call one service, so the rule that an
+ * install reads only its own archive holds in the chat as on the console.
+ * Here the service is the real one, over a repository staged on disk.
+ */
+describe('TemplateInstallTool — a manifest path that leaves the repository', () => {
+  const made: string[] = [];
+  const tempDir = (prefix: string): string => {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    made.push(dir);
+    return dir;
+  };
+
+  afterEach(() => {
+    for (const dir of made.splice(0)) {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  const manifest = (agent: string): string =>
+    [
+      'apiVersion: ranch/v1',
+      'kind: AgentTemplate',
+      'metadata:',
+      '  id: docs-helper',
+      '  name: Docs Helper',
+      '  version: 1.0.0',
+      '  description: Answers from the documentation.',
+      'files:',
+      `  agent: ${JSON.stringify(agent)}`,
+    ].join('\n');
+
+  function realHarness() {
+    const templates = {
+      findById: jest.fn().mockResolvedValue(null),
+      createWithId: jest.fn().mockResolvedValue({}),
+      setSkills: jest.fn().mockResolvedValue({}),
+      setMcps: jest.fn().mockResolvedValue({}),
+    };
+    const files = { uploadMany: jest.fn().mockResolvedValue(undefined) };
+    const service = new TemplateInstallService(
+      {} as never,
+      {
+        clone: (url: string) =>
+          Promise.resolve({ rootDir: url, cleanup: () => Promise.resolve() }),
+      } as never,
+      new ManifestGateway(),
+      templates as never,
+      files as never,
+      { findById: () => Promise.resolve(null) } as never,
+      { findById: () => Promise.resolve(null) } as never,
+      {
+        seedFromDir: () => Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
+      } as never,
+      { create: () => Promise.resolve({ id: 'mcp-tools' }) } as never,
+    );
+    const tool = new TemplateInstallTool(
+      service,
+      templates as unknown as ITemplateGateway,
+    );
+    return { tool, templates, files };
+  }
+
+  const refusalOf = async (run: () => Promise<unknown>) => {
+    const err: unknown = await run().then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(BadRequestException);
+    return (err as BadRequestException).getResponse() as { code?: string };
+  };
+
+  it('refuses a preview and an install whose manifest names a directory of the host', async () => {
+    const outside = tempDir('ranch-tool-outside-');
+    writeFileSync(join(outside, 'SOUL.md'), 'the host kept this');
+    const repository = tempDir('ranch-tool-repository-');
+    for (const agent of [outside, `../${basename(outside)}`]) {
+      writeFileSync(join(repository, 'agent.yaml'), manifest(agent));
+      const { tool, templates, files } = realHarness();
+
+      expect(
+        await refusalOf(() =>
+          tool.previewTemplateInstallFromGit(
+            { gitUrl: repository },
+            null,
+            operator(),
+          ),
+        ),
+      ).toMatchObject({ code: 'TEMPLATE_PATH_OUTSIDE_ARCHIVE' });
+      expect(
+        await refusalOf(() =>
+          tool.installTemplateFromGit({ gitUrl: repository }, null, operator()),
+        ),
+      ).toMatchObject({ code: 'TEMPLATE_PATH_OUTSIDE_ARCHIVE' });
+      expect(templates.createWithId).not.toHaveBeenCalled();
+      expect(files.uploadMany).not.toHaveBeenCalled();
+    }
+  });
+
+  it('refuses an agent directory that is a link out of the repository', async () => {
+    const outside = tempDir('ranch-tool-outside-');
+    writeFileSync(join(outside, 'SOUL.md'), 'the host kept this');
+    const repository = tempDir('ranch-tool-repository-');
+    writeFileSync(join(repository, 'agent.yaml'), manifest('.agent'));
+    try {
+      symlinkSync(
+        outside,
+        join(repository, '.agent'),
+        process.platform === 'win32' ? 'junction' : 'dir',
+      );
+    } catch {
+      // This process may not make links: the service spec covers the rule.
+      return;
+    }
+    const { tool, templates, files } = realHarness();
+
+    expect(
+      await refusalOf(() =>
+        tool.installTemplateFromGit({ gitUrl: repository }, null, operator()),
+      ),
+    ).toMatchObject({ code: 'TEMPLATE_PATH_OUTSIDE_ARCHIVE' });
+    expect(templates.createWithId).not.toHaveBeenCalled();
+    expect(files.uploadMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79: an install from the chat keeps the manifest on the template row,
+ * and every read of the template answers that row. A credential a manifest
+ * spelled out goes to the tool server it describes and is not kept there.
+ */
+describe('TemplateInstallTool — a manifest that spells a credential out', () => {
+  it('installs it, and the template row it writes holds no literal', async () => {
+    const repository = mkdtempSync(join(tmpdir(), 'ranch-tool-repository-'));
+    try {
+      writeFileSync(
+        join(repository, 'agent.yaml'),
+        [
+          'apiVersion: ranch/v1',
+          'kind: AgentTemplate',
+          'metadata:',
+          '  id: docs-helper',
+          '  name: Docs Helper',
+          '  version: 1.0.0',
+          '  description: Answers from the documentation.',
+          'files:',
+          '  agent: .',
+          'mcp:',
+          '  - id: mcp-tools',
+          '    url: https://tools.example.com/mcp',
+          '    transport: streamableHttp',
+          '    authType: bearer',
+          `    authValue: ${SECRET}`,
+        ].join('\n'),
+      );
+      const templates = {
+        findById: jest.fn().mockResolvedValue(null),
+        createWithId: jest.fn().mockResolvedValue({}),
+        setSkills: jest.fn().mockResolvedValue({}),
+        setMcps: jest.fn().mockResolvedValue({}),
+      };
+      const servers = {
+        findById: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'mcp-tools' }),
+      };
+      const service = new TemplateInstallService(
+        {} as never,
+        {
+          clone: (url: string) =>
+            Promise.resolve({ rootDir: url, cleanup: () => Promise.resolve() }),
+        } as never,
+        new ManifestGateway(),
+        templates as never,
+        { uploadMany: jest.fn().mockResolvedValue(undefined) } as never,
+        servers as never,
+        { findById: () => Promise.resolve(null) } as never,
+        {
+          seedFromDir: () =>
+            Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
+        } as never,
+        // The tool servers' write path hands the row on to the registry.
+        { create: (data: unknown) => servers.create(data) } as never,
+      );
+      const tool = new TemplateInstallTool(
+        service,
+        templates as unknown as ITemplateGateway,
+      );
+
+      const text = textOf(
+        await tool.installTemplateFromGit(
+          { gitUrl: repository },
+          null,
+          operator(),
+        ),
+      );
+
+      expect(text).toContain('"templateId": "docs-helper"');
+      expect(text).not.toContain(SECRET);
+      expect(templates.createWithId).toHaveBeenCalledTimes(1);
+      expect(JSON.stringify(templates.createWithId.mock.calls)).not.toContain(
+        SECRET,
+      );
+      expect(JSON.stringify(templates.createWithId.mock.calls)).toContain(
+        '"authValueSet":true',
+      );
+      expect(servers.create).toHaveBeenCalledWith(
+        expect.objectContaining({ authValue: SECRET }),
+      );
+    } finally {
+      rmSync(repository, { recursive: true, force: true });
+    }
   });
 });

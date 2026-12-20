@@ -1,5 +1,8 @@
 import { EventEmitter } from 'events';
 import * as childProcess from 'child_process';
+import * as fs from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
 import { BadRequestException } from '@nestjs/common';
 import {
   OUTSIDE_ADDRESS_REFUSED,
@@ -469,5 +472,128 @@ describe('GitGateway: what a failed clone says', () => {
     const error = await refusalOf(gateway().clone(REPO));
 
     expect(error.message).toBe('git clone failed (exit 1).');
+  });
+});
+
+/**
+ * A repository can carry links, which a zip cannot (RANCH-79). The clone
+ * asks git to check them out as plain files holding the link's text, so
+ * nothing in the tree an install reads points outside it, and then removes
+ * those files.
+ */
+describe('GitGateway: links in a repository (RANCH-79)', () => {
+  type WithRunGit = {
+    runGit: (args: string[], what: string) => Promise<string>;
+  };
+  const TEMPLATE = 'https://git.example.com/templates/docs-helper.git';
+  const VERSION = 'git version 2.45.1\n';
+
+  it('checks links out as plain files, beside the settings that pin the address', async () => {
+    const git = gateway();
+    const runGit = jest
+      .spyOn(git as unknown as WithRunGit, 'runGit')
+      .mockImplementation((args: string[]) =>
+        Promise.resolve(args.includes('--version') ? VERSION : ''),
+      );
+
+    const archive = await git.clone(TEMPLATE, 'v1.2.0');
+    try {
+      const args =
+        runGit.mock.calls
+          .map((call) => call[0])
+          .find((list) => list.includes('clone')) ?? [];
+      const clone = args.indexOf('clone');
+      expect(clone).toBeGreaterThan(0);
+      // A `-c` before the command holds for the whole run, the checkout too.
+      const before = args.slice(0, clone);
+      const at = before.indexOf('core.symlinks=false');
+      expect(at).toBeGreaterThan(0);
+      expect(before[at - 1]).toBe('-c');
+      expect(args).toEqual(
+        expect.arrayContaining(['--branch', 'v1.2.0', archive.rootDir]),
+      );
+      expect(
+        args.some(
+          (arg) =>
+            arg.startsWith('https://git.example.com') &&
+            arg.endsWith('/templates/docs-helper.git'),
+        ),
+      ).toBe(true);
+    } finally {
+      await archive.cleanup();
+    }
+    await expect(fs.stat(archive.rootDir)).rejects.toBeDefined();
+  });
+
+  it('removes what the repository keeps as links, and nothing else', async () => {
+    const git = gateway();
+    const exists = (file: string) =>
+      fs.stat(file).then(
+        () => true,
+        () => false,
+      );
+    // What a checkout with `core.symlinks=false` leaves: the link is a file
+    // holding the path it pointed at.
+    const outside = path.join(os.tmpdir(), 'ranch-git-spec-' + process.pid);
+    await fs.writeFile(outside, 'kept');
+    jest
+      .spyOn(git as unknown as WithRunGit, 'runGit')
+      .mockImplementation(async (args: string[]) => {
+        if (args.includes('--version')) return VERSION;
+        if (args.includes('clone')) {
+          const dir = args[args.length - 1];
+          await fs.mkdir(path.join(dir, 'agent'), { recursive: true });
+          await fs.writeFile(path.join(dir, 'agent', 'SOUL.md'), 'soul');
+          await fs.writeFile(path.join(dir, 'agent', 'LINK.md'), '/etc/passwd');
+          return '';
+        }
+        return [
+          '100644 1111111111111111111111111111111111111111 0\tagent/SOUL.md',
+          '120000 2222222222222222222222222222222222222222 0\tagent/LINK.md',
+          `120000 3333333333333333333333333333333333333333 0\t${outside}`,
+          '',
+        ].join('\0');
+      });
+
+    const archive = await git.clone(TEMPLATE);
+    try {
+      const agent = path.join(archive.rootDir, 'agent');
+      expect(await exists(path.join(agent, 'SOUL.md'))).toBe(true);
+      expect(await exists(path.join(agent, 'LINK.md'))).toBe(false);
+      // A listed path that is not inside the clone is never touched.
+      expect(await exists(outside)).toBe(true);
+    } finally {
+      await archive.cleanup();
+      await fs.rm(outside, { force: true });
+    }
+  });
+
+  it('refuses a file list it could not read whole', async () => {
+    spawnMock.mockImplementation((_command: string, args: string[]) => {
+      const child = new EventEmitter() as FakeChild;
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = jest.fn(() => {
+        setImmediate(() => child.emit('close', null));
+      });
+      setImmediate(() => {
+        if (args.includes('--version')) {
+          child.stdout.emit('data', Buffer.from(VERSION));
+          child.emit('close', 0);
+        } else if (args.includes('ls-files')) {
+          const chunk = Buffer.alloc(4 * 1024 * 1024, 'a');
+          for (let i = 0; i < 5; i++) child.stdout.emit('data', chunk);
+        } else {
+          child.emit('close', 0);
+        }
+      });
+      return child;
+    });
+
+    const error = await refusalOf(gateway().clone(TEMPLATE));
+
+    expect(error.message).toBe(
+      'git ls-files answered more than an install reads',
+    );
   });
 });

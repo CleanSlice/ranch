@@ -14,6 +14,16 @@ import {
   IUpdateTemplateData,
   TemplateAudienceTypes,
 } from '../domain/template.types';
+import {
+  manifestAsRead,
+  manifestHoldsSecret,
+  sourceUrlAsRead,
+} from '../domain/manifestAsRead';
+import {
+  assertTemplateId,
+  isStoredTemplateId,
+  templateKeyPrefix,
+} from '../domain/templateId';
 import { TemplateMapper } from './template.mapper';
 
 @Injectable()
@@ -64,6 +74,9 @@ export class TemplateGateway extends ITemplateGateway {
   async createWithId(
     data: ICreateTemplateData & { id: string },
   ): Promise<ITemplateData> {
+    // The one way a row gets an id somebody chose (an install, the built-in
+    // template): one path segment, or no row (RANCH-79).
+    assertTemplateId(data.id);
     const record = await this.prisma.template.create({
       data: { ...this.mapper.toCreate(data), id: data.id },
       include: {
@@ -94,13 +107,19 @@ export class TemplateGateway extends ITemplateGateway {
         ...(data.paddockConfig !== undefined && {
           paddockConfig: data.paddockConfig as unknown as Prisma.InputJsonValue,
         }),
-        ...(data.sourceUrl !== undefined && { sourceUrl: data.sourceUrl }),
+        // Kept as they are read: a row never stores what a read withholds
+        // (RANCH-79).
+        ...(data.sourceUrl !== undefined && {
+          sourceUrl: sourceUrlAsRead(data.sourceUrl),
+        }),
         ...(data.sourceType !== undefined && { sourceType: data.sourceType }),
         ...(data.manifestJson !== undefined && {
           manifestJson:
             data.manifestJson === null
               ? Prisma.JsonNull
-              : (data.manifestJson as unknown as Prisma.InputJsonValue),
+              : (manifestAsRead(
+                  data.manifestJson,
+                ) as unknown as Prisma.InputJsonValue),
         }),
         ...(data.version !== undefined && { version: data.version }),
         ...(data.llmCredentialId !== undefined && {
@@ -188,14 +207,46 @@ export class TemplateGateway extends ITemplateGateway {
     return this.mapper.toEntity(record);
   }
 
+  /**
+   * Names each row that still holds a credential its manifest or its address
+   * spelled out (RANCH-79). Until this change an install kept the manifest
+   * as the archive wrote it and the address as it was cloned. No read
+   * returns either credential now, and a row written from now on holds
+   * none; a row stored earlier holds its own until the template is stored
+   * again. This only reads. Taking a credential out of a row cannot be
+   * undone, so it is left to whoever owns the template, and the rows are
+   * named again at every start until they hold none.
+   */
+  async findHoldingCredential(): Promise<{ id: string; name: string }[]> {
+    const records = await this.prisma.template.findMany({
+      select: { id: true, name: true, manifestJson: true, sourceUrl: true },
+    });
+    return records
+      .filter(
+        (record) =>
+          manifestHoldsSecret(record.manifestJson) ||
+          sourceUrlAsRead(record.sourceUrl) !== record.sourceUrl,
+      )
+      .map((record) => ({ id: record.id, name: record.name }));
+  }
+
   async countAgents(id: string): Promise<number> {
     return this.prisma.agent.count({ where: { templateId: id } });
   }
 
   async delete(id: string): Promise<void> {
     await this.prisma.template.delete({ where: { id } });
+    // A row whose id is not one path segment can be removed, and that is
+    // all: `templates/<id>/` would be a folder inside another template, so
+    // no key is built from it and no stored file goes with it (RANCH-79).
+    if (!isStoredTemplateId(id)) {
+      this.logger.warn(
+        'A template whose id is not one path segment was deleted; its row is gone and no stored file was touched.',
+      );
+      return;
+    }
     try {
-      await this.wipeS3Prefix(`templates/${id}/`);
+      await this.wipeS3Prefix(templateKeyPrefix(id));
     } catch (err) {
       this.logger.warn(
         `S3 cleanup failed for template ${id}: ${(err as Error).message}`,

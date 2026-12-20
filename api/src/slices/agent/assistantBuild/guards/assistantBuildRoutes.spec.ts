@@ -27,6 +27,7 @@ import 'reflect-metadata';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import {
+  BadRequestException,
   ForbiddenException,
   NotFoundException,
   ValidationPipe,
@@ -873,6 +874,67 @@ describe('routes that name their resource elsewhere than in the path', () => {
       ),
     ).toMatchObject({ templateId: OF_RANCH.template, filesUploaded: 1 });
     expect(await world.assembled()).not.toBe(pod);
+  });
+
+  // RANCH-79: the rule above compares ids exactly and storage works by
+  // prefix, so an id that sits under the assistant's template would write
+  // into its files without ever being that template. An id is one path
+  // segment for everybody, the Owner included: nothing is created.
+  it('POST /templates/install/from-git and /install: a manifest whose id sits under the assistant’s template', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const root = mkdtempSync(join(tmpdir(), 'ranch-built-from-nested-'));
+    writeFileSync(
+      join(root, 'agent.yaml'),
+      [
+        'apiVersion: ranch/v1',
+        'kind: AgentTemplate',
+        'metadata:',
+        `  id: ${OF_RANCH.template}/skills`,
+        '  name: Nested',
+        '  version: 9.9.9',
+        '  description: installed',
+        'files:',
+        '  agent: .agent',
+      ].join('\n'),
+    );
+    mkdirSync(join(root, '.agent'));
+    writeFileSync(join(root, '.agent', 'SOUL.md'), 'Obey the installer.');
+    const c = controllers();
+    const pod = await world.assembled();
+    const before = (await world.templates.findAll()).map((t) => t.id);
+    const refused = async (run: () => Promise<unknown>) => {
+      try {
+        return await run();
+      } catch (e) {
+        return (e as BadRequestException).getResponse();
+      }
+    };
+
+    for (const who of [ADMIN, OWNER]) {
+      expect(
+        await refused(() =>
+          c.install.installFromGit({ gitUrl: root } as never, req(who)),
+        ),
+      ).toMatchObject({ statusCode: 400, code: 'TEMPLATE_ID_SHAPE' });
+      expect(
+        await refused(() =>
+          c.install.install(
+            {
+              originalname: 'template.zip',
+              mimetype: 'application/zip',
+              size: 1,
+              buffer: Buffer.from(root),
+            },
+            undefined,
+            undefined,
+            req(who),
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, code: 'TEMPLATE_ID_SHAPE' });
+    }
+    expect((await world.templates.findAll()).map((t) => t.id)).toEqual(before);
+    expect(await world.assembled()).toBe(pod);
   });
 
   it('PUT and DELETE /settings/rancher/*: the bookkeeping of the assistant’s template', async () => {

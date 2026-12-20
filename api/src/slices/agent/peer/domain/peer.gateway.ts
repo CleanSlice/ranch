@@ -55,6 +55,11 @@ export interface IAgentLink {
 export abstract class IPeerGateway {
   /** Peers of this caller, oldest first. Never the connections pointing AT it. */
   abstract listByAgent(agentId: string): Promise<IAgentPeerData[]>;
+  /**
+   * Every connection to an agent outside this installation. For the start
+   * report (RANCH-79): rows whose address the outside-address rule refuses.
+   */
+  abstract listExternal(): Promise<IAgentPeerData[]>;
   /** Every internal connection of the installation as a directed pair. */
   abstract listInternalLinks(): Promise<IAgentLink[]>;
   abstract findById(id: string): Promise<IAgentPeerData | null>;

@@ -15,12 +15,14 @@ import type { TemplateAudienceTypes } from '#/agent/template/domain/template.typ
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { isSecretStorePath } from '#/agent/file/domain/secretStorePaths';
 import { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
+import { McpServerService } from '#/mcpServer/domain/mcpServer.service';
 import { ISkillGateway } from '#/skill/domain/skill.gateway';
 import { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
 import { IManifestGateway } from './manifest.gateway';
 import { IArchiveGateway } from './archive.gateway';
 import { IGitGateway } from './git.gateway';
 import { outsideArchiveRefusal } from './archivePath';
+import { OUTSIDE_ADDRESS_REFUSED } from '#/setup/outsideAddress/outsideAddress';
 import {
   IManifest,
   IInstallParamValues,
@@ -79,6 +81,16 @@ const RENDERABLE_EXTENSIONS = new Set([
 // warning is one line a person reads, not a listing.
 const LEFT_OUT_NAMED = 20;
 
+/** The tool servers' write path refusing an address under the rule. */
+function isAddressRefusal(err: unknown): boolean {
+  if (!(err instanceof BadRequestException)) return false;
+  const answer = err.getResponse();
+  return (
+    typeof answer === 'object' &&
+    (answer as { code?: unknown }).code === OUTSIDE_ADDRESS_REFUSED
+  );
+}
+
 @Injectable()
 export class TemplateInstallService {
   private readonly logger = new Logger(TemplateInstallService.name);
@@ -92,6 +104,7 @@ export class TemplateInstallService {
     private readonly mcpServerGateway: IMcpServerGateway,
     private readonly skillGateway: ISkillGateway,
     private readonly scenarioService: PaddockScenarioService,
+    private readonly mcpServers: McpServerService,
   ) {}
 
   // ===== public entry points =====
@@ -346,6 +359,7 @@ export class TemplateInstallService {
     const mcpRefs = manifest.mcp ?? [];
     const resolvedMcp: string[] = [];
     const unresolvedMcp: string[] = [];
+    const failedMcp: string[] = [];
     const createdMcp: string[] = [];
     for (const m of mcpRefs) {
       const found = await this.mcpServerGateway.findById(m.id);
@@ -360,9 +374,14 @@ export class TemplateInstallService {
           resolvedMcp.push(created.id);
           createdMcp.push(created.id);
         } catch (err) {
-          unresolvedMcp.push(m.id);
+          // Not among the "missing url/transport" ones: it had both.
+          failedMcp.push(m.id);
           warnings.push(
-            `Failed to create McpServer ${m.id}: ${(err as Error).message}`,
+            `Failed to create McpServer ${m.id}: ${(err as Error).message}${
+              isAddressRefusal(err)
+                ? ' An address a template names is judged without the Owner’s list, so listing the host does not add this server here: add it by hand under MCP servers.'
+                : ''
+            }`,
           );
         }
       } else {
@@ -405,7 +424,7 @@ export class TemplateInstallService {
       scenariosSeeded,
       mcpAttached: resolvedMcp,
       skillsAttached: resolvedSkills,
-      unresolvedMcp,
+      unresolvedMcp: [...unresolvedMcp, ...failedMcp],
       unresolvedSkills,
       warnings,
     };
@@ -420,19 +439,27 @@ export class TemplateInstallService {
     m: IManifestMcpRef,
     suppliedSecrets: IInstallSecretValues,
   ): Promise<{ id: string }> {
-    const created = await this.mcpServerGateway.create({
-      id: m.id,
-      name: m.name ?? m.id,
-      description: m.description ?? null,
-      url: m.url as string,
-      transport: m.transport,
-      authType: m.authType ?? 'none',
-      authValue: this.resolveSecretReference(m.authValue, suppliedSecrets),
-      // Never from the archive. `builtIn` marks the servers this API
-      // seeds itself: it puts a row first in every list and makes it
-      // undeletable, and an archive is somebody else's file (CLEAN-271).
-      builtIn: false,
-    });
+    // Through the tool servers' one write path, so the address is held to
+    // the outside-address rule (RANCH-79). It comes out of a manifest
+    // somebody else wrote, so it is judged without the Owner's internal
+    // host list; a refusal becomes a warning of this install, and the
+    // operator registers the server by hand.
+    const created = await this.mcpServers.create(
+      {
+        id: m.id,
+        name: m.name ?? m.id,
+        description: m.description ?? null,
+        url: m.url as string,
+        transport: m.transport,
+        authType: m.authType ?? 'none',
+        authValue: this.resolveSecretReference(m.authValue, suppliedSecrets),
+        // Never from the archive. `builtIn` marks the servers this API
+        // seeds itself: it puts a row first in every list and makes it
+        // undeletable, and an archive is somebody else's file (CLEAN-271).
+        builtIn: false,
+      },
+      { announced: true },
+    );
     return { id: created.id };
   }
 

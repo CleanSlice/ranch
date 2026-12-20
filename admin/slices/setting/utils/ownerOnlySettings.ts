@@ -34,6 +34,7 @@ export const OWNER_ONLY_SETTING_KEYS: readonly string[] = [
   'integrations.aws_access_key_id',
   'integrations.aws_secret_access_key',
   'knowledge.s3_bucket',
+  'security.internal_hosts',
   'infrastructure.kube_skip_tls_verify',
 ];
 
@@ -47,6 +48,10 @@ export const OWNER_ONLY_SETTINGS_TEXT =
 /** Under the self-registration switch. */
 export const OWNER_ONLY_REGISTRATION_TEXT =
   'Whether anyone can create an account here is the Owner’s decision. Only the Owner can change this setting.';
+
+/** Under the internal host list. */
+export const OWNER_ONLY_INTERNAL_HOSTS_TEXT =
+  'Which hosts inside the network Ranch may call is the Owner’s decision. Only the Owner can change this list.';
 
 /** In the storage step of setup. */
 export const OWNER_ONLY_STORAGE_TEXT =

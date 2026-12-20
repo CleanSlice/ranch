@@ -2,12 +2,14 @@ export * from './setting.types';
 export {
   ISettingGateway,
   writeSettingBy,
+  SettingValueRefused,
   type ISettingWriteHook,
   type IStoredSetting,
 } from './setting.gateway';
 export * from './settingScope';
 export * from './settingCatalog';
 export * from './ownerOnlySettings';
+export * from './internalHostsSetting';
 export {
   IInfraConfigGateway,
   type WorkflowProviderTypes,

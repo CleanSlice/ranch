@@ -41,6 +41,18 @@ describe('SlackWebhookNotifier', () => {
     expect(init.signal).toBeDefined();
   });
 
+  it('follows no redirect: the message goes to the checked address or nowhere', async () => {
+    // RANCH-79. The address was checked when it was saved; where a redirect
+    // points was not.
+    fetchMock.mockResolvedValue(answer(302));
+
+    const result = await notifier.send(ADDRESS, MESSAGE);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][1].redirect).toBe('manual');
+    expect(result).toMatchObject({ ok: false, error: 'Slack answered 302' });
+  });
+
   it.each([400, 403, 404, 410])(
     'treats %d as final: the address is wrong, revoked or gone',
     async (status) => {

@@ -12,7 +12,14 @@ export class UpdateMcpServerDto {
   @IsString()
   description?: string | null;
 
-  @ApiProperty({ required: false })
+  @ApiProperty({
+    required: false,
+    description:
+      'A new address is held to the same rule as at registration (https, ' +
+      'no credentials, public or an internal host the Owner listed): 400 ' +
+      'OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is ' +
+      'is not judged again.',
+  })
   @IsOptional()
   @IsString()
   url?: string;

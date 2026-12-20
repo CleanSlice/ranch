@@ -128,7 +128,9 @@ describe('InfraConfigGateway.getEnvironment', () => {
     });
     expect(await both.gateway.getEnvironment()).toBe('staging');
 
-    const envOnly = makeHarness({ env: { RANCH_ENVIRONMENT: ' dev-client-1 ' } });
+    const envOnly = makeHarness({
+      env: { RANCH_ENVIRONMENT: ' dev-client-1 ' },
+    });
     expect(await envOnly.gateway.getEnvironment()).toBe('dev-client-1');
   });
 
@@ -142,5 +144,45 @@ describe('InfraConfigGateway.getEnvironment', () => {
     expect(
       await makeHarness({ findByKeyThrows: true }).gateway.getEnvironment(),
     ).toBeNull();
+  });
+});
+
+/**
+ * RANCH-79, K6. Whether the certificate of the cluster API is checked was
+ * a stored setting, which an Admin could write and which the environment
+ * was copied into at first start. It is neither any more: nothing here
+ * reads it, and nothing here writes it.
+ */
+describe('InfraConfigGateway: the certificate switch is not a setting', () => {
+  it('has no reader for it', () => {
+    const { gateway } = makeHarness({
+      settings: { 'infrastructure/kube_skip_tls_verify': { value: 'true' } },
+    });
+
+    expect('getKubeSkipTlsVerify' in gateway).toBe(false);
+  });
+
+  it('does not copy KUBE_INSECURE into the settings at first start', async () => {
+    const upsert = jest.fn(async () => undefined);
+    const settingGateway = {
+      findByKey: jest.fn(async () => null),
+      findByGroup: jest.fn(async () => []),
+      upsert,
+    } as unknown as ISettingGateway;
+    const env: Record<string, string> = {
+      KUBE_INSECURE: 'true',
+      AGENTS_NAMESPACE: 'agents',
+    };
+    const gateway = new InfraConfigGateway(settingGateway, {
+      get: (key: string) => env[key],
+    } as unknown as ConfigService);
+
+    await gateway.onApplicationBootstrap();
+
+    const written = upsert.mock.calls.map(
+      (call) => (call as unknown as [string, string])[1],
+    );
+    expect(written).toContain('agents_namespace');
+    expect(written).not.toContain('kube_skip_tls_verify');
   });
 });

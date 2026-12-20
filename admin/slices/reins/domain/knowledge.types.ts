@@ -232,6 +232,8 @@ export interface ISourceArchiveResult {
 export interface ISourceSitemapResult {
   added: number;
   discovered: number;
+  /** Pages the sitemap lists whose address is not accepted as a source. */
+  skipped: number;
 }
 
 export interface ISourceFilesResult {

@@ -124,6 +124,10 @@ function onSubmit() {
           <p v-if="isBuiltIn" class="text-xs text-muted-foreground">
             Built-in entry — URL is locked (managed by the API itself).
           </p>
+          <p v-else class="text-xs text-muted-foreground">
+            A public <code>https</code> address. A server inside your own network is accepted once the Owner lists its host under
+            <NuxtLink to="/settings/internal-hosts" class="font-medium underline underline-offset-2 hover:text-foreground">Settings &rarr; Internal hosts</NuxtLink>.
+          </p>
           <p v-if="errors.url" class="text-xs text-destructive">{{ errors.url }}</p>
         </div>
 

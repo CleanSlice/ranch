@@ -18,7 +18,17 @@ export class CreateMcpServerDto {
   @IsString()
   description?: string | null;
 
-  @ApiProperty()
+  // Held to the outside-address rule by McpServerService (RANCH-79), which
+  // knows the Owner's internal host list and the run mode; the validator
+  // here only says "a string".
+  @ApiProperty({
+    example: 'https://tools.example.com/mcp',
+    description:
+      'Address of the MCP endpoint: https, without a user name or a ' +
+      'password, on a public host or on one the Owner listed under ' +
+      'Settings → Internal hosts. A refused address is a 400 with code ' +
+      'OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.',
+  })
   @IsString()
   url: string;
 

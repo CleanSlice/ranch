@@ -60,6 +60,8 @@ import {
   ownerOnlySettingRefusal,
   readingSettingsAsShown,
   settingAsRead,
+  settingValueRefusal,
+  SETTING_VALUE_REFUSED_REASON,
   writeSettingBy,
 } from '#/setting/domain';
 import { IUsageGateway } from '#/usage/domain';
@@ -1214,6 +1216,15 @@ export class RancherTool {
     }
     // When it is not the Owner who writes, the Ranch assistant keeps the
     // value this setting had until the Owner applies the change (CLEAN-271).
+    // A value the key does not take (the internal host list is a list of
+    // hosts) is said in its own words, and nothing is stored (RANCH-79).
+    const valueRefusal = settingValueRefusal(group, name, {
+      value,
+      valueType: valueType ?? 'string',
+    });
+    if (valueRefusal) {
+      return ok({ error: valueRefusal, reason: SETTING_VALUE_REFUSED_REASON });
+    }
     const saved = (await writeSettingBy(
       this.settings,
       group,

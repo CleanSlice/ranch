@@ -3,6 +3,12 @@ import {
   Logger,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import {
+  OutsideAddressRefused,
+  OutsideAnswerTooLarge,
+  outsideFetch,
+  type OutsideAddressService,
+} from '#/setup/outsideAddress';
 import { ILightragClient } from '../domain/lightrag.client';
 import {
   IIngestTextInput,
@@ -164,8 +170,75 @@ export interface LightragHttpClientOptions {
    * takes the base's writes.
    */
   resolvePools?: LightragPoolsResolver;
+  /** For the knowledge index itself, whose address the Owner set. */
   fetchImpl?: FetchImpl;
+  /**
+   * For the page of a url source, whose address somebody stored: the
+   * outside-address rule's fetch (RANCH-79). The module wires the
+   * installation's own (`OutsideAddressService.fetch`, with the Owner's
+   * internal host list); left out, the page is held to the rule with no
+   * list at all.
+   */
+  outsideFetch?: OutsidePageFetch;
+  /**
+   * How a url a sitemap named is judged
+   * (`OutsideAddressService.announced`): with the Owner's list only when
+   * that sitemap is on a listed host and the page is on that same host.
+   * Left out, such a url is judged without the list.
+   */
+  announced?: PageAnnounced;
 }
+
+/** The part of the rule's fetch a page read uses. */
+export type OutsidePageFetch = OutsideAddressService['fetch'];
+export type PageAnnounced = (
+  source: string,
+  url: string,
+) => Promise<{ withoutList: boolean }>;
+
+/** One page, redirects and body included. */
+const PAGE_TIMEOUT_MS = 15_000;
+/**
+ * A page moves (http to https is not one of these: plain http is refused
+ * before any request; www, a trailing slash, a new path are). Each hop is
+ * held to the rule again, and a hop to another host loses the Owner's list.
+ */
+const PAGE_MAX_REDIRECTS = 3;
+/** Past this a page is not a page; the text of one is a fraction of it. */
+const PAGE_MAX_BYTES = 10 * 1024 * 1024;
+
+/**
+ * How a page that may not be fetched is reported. It lands in the source's
+ * `indexError`, where the wording decides whether the row is retried by
+ * itself (`classifyIndexFailure`): a refusal is not an outage, so nothing
+ * here may read like one. No "fetch failed", no "timed out".
+ */
+export const PAGE_REFUSED_PREFIX = 'This address cannot be fetched: ';
+
+/**
+ * Added to the refusal of a url a sitemap named, when the Owner's list was
+ * not applied to it: the sentence before it points at the list, and here the
+ * list is not what decides.
+ */
+export const PAGE_ANNOUNCED_NOTE =
+  ' This address was named by a sitemap, not typed by a person: the ' +
+  'internal host list covers it only when that sitemap is on the same ' +
+  'listed host. Add the sitemap again from that host, or add the page by ' +
+  'its own address.';
+
+/** Refusals the list could have changed; only they carry the note. */
+const LIST_REASONS: readonly string[] = [
+  'scheme',
+  'private_host',
+  'private_address',
+  'unresolved',
+];
+
+/** The rule with no list and no allowance: when nothing was wired. */
+const strictPageFetch: OutsidePageFetch = (input, init = {}) => {
+  const { installationHosts: _hosts, withoutList: _without, ...rest } = init;
+  return outsideFetch(input, rest, { internalHosts: [], runFromSource: false });
+};
 
 interface ResolvedRequestConfig {
   baseUrl: string;
@@ -178,6 +251,8 @@ export class LightragHttpClient extends ILightragClient {
   private readonly resolveConfig: LightragConfigResolver;
   private readonly resolvePools: LightragPoolsResolver | null;
   private readonly fetchImpl: FetchImpl;
+  private readonly outsideFetch: OutsidePageFetch;
+  private readonly announced: PageAnnounced;
   /** `${baseUrl} ${via}` pairs already announced in the log, once each. */
   private readonly contextPathsSeen = new Set<string>();
 
@@ -186,6 +261,9 @@ export class LightragHttpClient extends ILightragClient {
     this.resolveConfig = options.resolveConfig;
     this.resolvePools = options.resolvePools ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
+    this.outsideFetch = options.outsideFetch ?? strictPageFetch;
+    this.announced =
+      options.announced ?? (() => Promise.resolve({ withoutList: true }));
   }
 
   /**
@@ -256,7 +334,7 @@ export class LightragHttpClient extends ILightragClient {
     // LightRAG dropped /documents/url; fetch + extract text in ranch-api
     // and forward to /documents/text. file_source carries the URL so the
     // resulting document remains traceable in the LightRAG dashboard.
-    const text = await this.fetchAsCleanText(input.url);
+    const text = await this.fetchAsCleanText(input.url, input.announcedBy);
     if (text.length === 0) {
       throw new LightragClientError(
         `URL produced no extractable text after HTML strip: ${input.url}`,
@@ -281,24 +359,71 @@ export class LightragHttpClient extends ILightragClient {
     });
   }
 
-  private async fetchAsCleanText(url: string): Promise<string> {
-    const res = await this.fetchImpl(url, {
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        // Some docs sites return a generic shell to unknown user agents.
-        // A real browser UA gets the rendered HTML reliably.
-        'user-agent':
-          'Mozilla/5.0 (compatible; RanchKnowledgeBot/1.0; +https://ranch.cleanslice.org)',
-      },
-    });
-    if (!res.ok) {
-      throw new LightragClientError(
-        `URL fetch failed: ${url} -> HTTP ${res.status}`,
-        res.status,
-        url,
-      );
+  /**
+   * The page of a url source, as text. The address is a string somebody
+   * stored (a person, a tool call, a sitemap), and what comes back is
+   * indexed and quoted to whoever asks: fetched through the
+   * outside-address rule, never the plain fetch (RANCH-79). Checked at
+   * every index run, so a row stored before the rule, or whose name moved
+   * since, is held to it too.
+   *
+   * A url a sitemap named (`announcedBy`) is fetched under the judgement
+   * it was stored under: without the Owner's list, unless that sitemap is
+   * on a listed host and the page is on that same host. The list says what
+   * a person here may name, and a sitemap is not a person here.
+   */
+  private async fetchAsCleanText(
+    url: string,
+    announcedBy?: string | null,
+  ): Promise<string> {
+    // Judged before the request and passed to it: one judgement for both.
+    const judged = announcedBy
+      ? await this.announced(announcedBy, url)
+      : { withoutList: false };
+    let html: string;
+    try {
+      const res = await this.outsideFetch(url, {
+        withoutList: judged.withoutList,
+        timeoutMs: PAGE_TIMEOUT_MS,
+        maxRedirects: PAGE_MAX_REDIRECTS,
+        maxBytes: PAGE_MAX_BYTES,
+        headers: {
+          // Some docs sites return a generic shell to unknown user agents.
+          // A real browser UA gets the rendered HTML reliably.
+          'user-agent':
+            'Mozilla/5.0 (compatible; RanchKnowledgeBot/1.0; +https://ranch.cleanslice.org)',
+        },
+      });
+      if (!res.ok) {
+        await res.body?.cancel().catch(() => undefined);
+        throw new LightragClientError(
+          `URL fetch failed: ${url} -> HTTP ${res.status}`,
+          res.status,
+          url,
+        );
+      }
+      html = await res.text();
+    } catch (err) {
+      if (err instanceof OutsideAddressRefused) {
+        const note =
+          judged.withoutList && LIST_REASONS.includes(err.reason)
+            ? PAGE_ANNOUNCED_NOTE
+            : '';
+        throw new LightragClientError(
+          `${PAGE_REFUSED_PREFIX}${err.message}${note}`,
+          400,
+          url,
+        );
+      }
+      if (err instanceof OutsideAnswerTooLarge) {
+        throw new LightragClientError(
+          `${PAGE_REFUSED_PREFIX}the page is larger than ${Math.floor(PAGE_MAX_BYTES / (1024 * 1024))} MB.`,
+          413,
+          url,
+        );
+      }
+      throw err;
     }
-    const html = await res.text();
     return stripHtmlToText(html);
   }
 

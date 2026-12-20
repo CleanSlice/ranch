@@ -12,6 +12,8 @@ import type { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import type { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
 import type { ISkillGateway } from '#/skill/domain/skill.gateway';
 import type { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
+import { OutsideAddressRefused } from '#/setup/outsideAddress/outsideAddress';
+import { outsideAddressRefusal } from '#/setup/outsideAddress/outsideAddress.service';
 import { ArchiveGateway } from '../data/archive.gateway';
 import { ManifestGateway } from '../data/manifest.gateway';
 import type { IGitGateway } from './git.gateway';
@@ -75,6 +77,8 @@ function build() {
     } as unknown as IMcpServerGateway,
     { findById: jest.fn().mockResolvedValue(null) } as unknown as ISkillGateway,
     scenarios as unknown as PaddockScenarioService,
+    // The tool servers' write path: nothing in this file registers one.
+    { create: jest.fn().mockResolvedValue({ id: 'mcp-tools' }) } as never,
   );
   return { service, templates, templateFiles, scenarios, uploads };
 }
@@ -504,8 +508,16 @@ describe('TemplateInstallService: what is kept of a manifest that spells a crede
         Promise.resolve({ id: data.id }),
       ),
     };
-    (h.service as unknown as { mcpServerGateway: unknown }).mcpServerGateway =
-      servers;
+    const service = h.service as unknown as {
+      mcpServerGateway: unknown;
+      mcpServers: unknown;
+    };
+    service.mcpServerGateway = servers;
+    // A server is registered through the tool servers' write path, which
+    // hands the row on to the registry once the address is accepted.
+    service.mcpServers = {
+      create: (data: { id: string }) => servers.create(data),
+    };
     return { ...h, servers };
   }
 
@@ -532,6 +544,28 @@ describe('TemplateInstallService: what is kept of a manifest that spells a crede
     expect(h.servers.create).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'mcp-tools', authValue: LITERAL }),
     );
+  });
+
+  it('a server the address rule refuses is said once, with what to do', async () => {
+    const h = buildWithServers();
+    h.servers.create.mockRejectedValue(
+      outsideAddressRefusal(
+        new OutsideAddressRefused(
+          'scheme',
+          'Only https addresses are accepted.',
+          'tools.example.com',
+        ),
+        'This address cannot be used for a tool server. ',
+      ),
+    );
+
+    const result = await h.service.install(await withCredential(), {});
+
+    const about = result.warnings.filter((w) => w.includes('mcp-tools'));
+    expect(about).toHaveLength(1);
+    expect(about[0]).toContain('Only https addresses are accepted.');
+    expect(about[0]).toContain('add it by hand under MCP servers');
+    expect(result.unresolvedMcp).toContain('mcp-tools');
   });
 
   it('an upgrade: the row is updated without the literal too', async () => {

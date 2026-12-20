@@ -16,7 +16,6 @@ export abstract class IInfraConfigGateway {
   abstract getArgoUrl(): Promise<string>;
   abstract getWorkflowProvider(): Promise<WorkflowProviderTypes>;
   abstract getAgentsNamespace(): Promise<string>;
-  abstract getKubeSkipTlsVerify(): Promise<boolean>;
   abstract getLightragUrl(): Promise<string>;
   abstract getLightragApiKey(): Promise<string>;
   abstract getReinsBucket(): Promise<string>;

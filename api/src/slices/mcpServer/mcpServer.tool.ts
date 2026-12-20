@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
@@ -16,7 +16,7 @@ import {
 } from '#/mcp/tooling';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import { IAuthTokenPayload } from '#/user/auth/domain';
-import { IMcpServerGateway, mcpServerAsRead } from './domain';
+import { IMcpServerGateway, McpServerService, mcpServerAsRead } from './domain';
 import { keepUnlessGiven } from '#/setup/writeOnly';
 import type {
   ICreateMcpServerData,
@@ -59,7 +59,10 @@ const ATTACH_LINE =
 export class McpServerTool implements IConditionallyListedTool {
   private readonly logger = new Logger(McpServerTool.name);
 
-  constructor(private readonly servers: IMcpServerGateway) {}
+  constructor(
+    private readonly servers: IMcpServerGateway,
+    private readonly writes: McpServerService,
+  ) {}
 
   async isListedForRequest(httpRequest: Request): Promise<boolean> {
     return Promise.resolve(callerIsOperator(httpRequest));
@@ -142,7 +145,13 @@ export class McpServerTool implements IConditionallyListedTool {
       'its agents.',
     parameters: z.object({
       name: z.string().max(80).describe('Display name, up to 80 characters'),
-      url: z.string().describe('The MCP endpoint URL'),
+      url: z
+        .string()
+        .describe(
+          'The MCP endpoint address: https, without a user name or a ' +
+            'password, on a public host or on one the Owner listed as an ' +
+            'internal host. Any other address is refused with the reason.',
+        ),
       description: z.string().optional(),
       transport: z
         .enum(TRANSPORTS)
@@ -184,7 +193,14 @@ export class McpServerTool implements IConditionallyListedTool {
       authValue: args.authValue,
       enabled: args.enabled,
     };
-    const server = await this.servers.create(data);
+    let server: IMcpServerData;
+    try {
+      server = await this.writes.create(data);
+    } catch (e) {
+      // An address the outside-address rule refuses: the sentence says why.
+      if (e instanceof BadRequestException) return err(e.message);
+      throw e;
+    }
     this.logger.log(
       `MCP server registered through MCP: id=${server.id} authType=${server.authType}`,
     );
@@ -221,7 +237,14 @@ export class McpServerTool implements IConditionallyListedTool {
       // null clears the description; the dispatcher reads a null as "not
       // sent" unless the schema says null means something.
       description: z.string().nullable().optional(),
-      url: z.string().optional(),
+      url: z
+        .string()
+        .optional()
+        .describe(
+          'A new address is held to the same rule as at registration: ' +
+            'https, no credentials, public or an internal host the Owner ' +
+            'listed.',
+        ),
       transport: z.enum(TRANSPORTS).optional(),
       authType: z.enum(AUTH_TYPES).optional(),
       authValue: z
@@ -279,7 +302,13 @@ export class McpServerTool implements IConditionallyListedTool {
       ignored = Object.keys(requested).filter((key) => !(key in allowed));
     }
 
-    const server = await this.servers.update(id, data);
+    let server: IMcpServerData;
+    try {
+      server = await this.writes.update(existing, data);
+    } catch (e) {
+      if (e instanceof BadRequestException) return err(e.message);
+      throw e;
+    }
     this.logger.log(
       `MCP server updated through MCP: id=${id} fields=${Object.keys(data).join(',')}`,
     );

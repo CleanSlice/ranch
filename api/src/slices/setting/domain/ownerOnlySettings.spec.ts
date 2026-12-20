@@ -57,9 +57,17 @@ const DESTINATIONS = [
   'integrations.aws_secret_access_key',
   // The bucket knowledge source files are kept in.
   'knowledge.s3_bucket',
-  // Whether the API checks who it hands its cluster credential to.
+  // Retired: nothing reads it. Still the Owner's alone, so the row a
+  // start report names is not put back by somebody else (RANCH-79, K6).
   'infrastructure.kube_skip_tls_verify',
 ];
+
+/**
+ * The exception list of the outside-address rule. In the table with the
+ * destinations; its writes are walked in `internalHostsSetting.spec.ts`,
+ * because its value is a list of hosts and not any string.
+ */
+const INTERNAL_HOSTS = 'security.internal_hosts';
 
 /**
  * Catalogued, and not in the table on purpose: nothing reads it. The
@@ -236,7 +244,12 @@ const SURFACES: Surface[] = [
 describe('the settings only the Owner writes', () => {
   it('the table holds self-registration and every destination key, and nothing this spec does not name', () => {
     expect([...OWNER_ONLY_SETTING_KEYS].sort()).toEqual(
-      ['agent_defaults.image', SELF_REGISTRATION, ...DESTINATIONS].sort(),
+      [
+        'agent_defaults.image',
+        SELF_REGISTRATION,
+        ...DESTINATIONS,
+        INTERNAL_HOSTS,
+      ].sort(),
     );
   });
 

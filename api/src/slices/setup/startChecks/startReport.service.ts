@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { quotedRemoteText } from '../remoteText';
 import { SIGNING_SECRET_ADVISED_LENGTH } from './signingSecret';
 
 /**
@@ -12,8 +13,18 @@ export const START_REPORT_KINDS = {
     'An API key with an administrator scope (admin or embed:mint-admin) was not issued by the Owner. It keeps working as before; such a key is now issued by the Owner only. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
   api_key_issuer_refused_today:
     'An API key was issued by an account that would be refused one today: it is gone, disabled, below Admin, or does not reach every agent. The key keeps working and is not held to the agents of that account. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
+  cluster_certificate_check_off:
+    'KUBE_INSECURE is on in this run from source: the API does not check the certificate of the cluster it hands its credential to. A released build does not honour the variable; a cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS or the kubeconfig',
+  cluster_certificate_setting_retired:
+    'A stored setting that used to switch off the check of the cluster API’s certificate is set to true, and nothing reads it any more: a released build always checks the certificate. If pod status, logs or knowledge instances now fail on it, the cluster’s certificate authority is given through NODE_EXTRA_CA_CERTS. The Owner removes the row through delete_setting with the group and name here, which also ends this line',
+  cluster_certificate_switch_not_honoured:
+    'KUBE_INSECURE is set, and a released build does not honour it: the certificate of the cluster API is checked. A cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS, which the deploy recipes point at the service account’s ca.crt. Take the variable out of the API’s environment',
   integration_owner_not_operator:
     'A connected integration account is not used by any agent: the account that connected it is gone, disabled or below Admin. An Owner or Admin connects the service again; the Owner removes this one, with its stored credential, through delete_integration_account and the id named here',
+  peer_address_refused:
+    'An outside agent connected as a colleague has a card or an interface address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that the internal host list does not cover. Questions to it are refused until the address passes. It is connected again by an address that does; or, if the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
+  peer_switch_removed:
+    'A2A_ALLOW_PRIVATE_PEERS is set, and nothing reads it any more: an outside agent on a private address or over plain http is refused unless the Owner lists its host under Settings → Internal hosts. Take the variable out of the API’s environment',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
   template_id_not_one_segment:
     "A template is stored under an id that holds a path separator; nothing is read, written or copied into an agent through this id any more. What was written through it earlier lies inside the template named by the first part of the id and is still copied into that template's agents: look at that template's files and delete what does not belong there. Then delete this row and install the template again under a plain id",
@@ -21,12 +32,29 @@ export const START_REPORT_KINDS = {
     "A template holds a file on a path that is a secret store in an agent's workspace (its secrets, channel settings or saved browser sessions); it is no longer copied into agents. Upload the template's files again without it",
   template_stored_credential:
     'A template still holds a credential that its manifest or its repository address spelled out. Nobody is given it when the template is read any more, but everybody who could read the template before could read it, and it is still in the stored template. Replace the credential where it was issued, then install the template again with a $secret:NAME reference in its place, which stores it without the credential. This is said at every start until then',
+  tool_server_address_refused:
+    'A registered tool server has an address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that is not on the internal host list. It is still handed to its agents as before; the API itself does not probe it or run its sign-in, and its address can only be changed to one that passes. If the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
 } as const;
 
 export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;
 
 /** A name is one line of this many characters at most. */
 export const START_REPORT_NAME_MAX = 200;
+
+/**
+ * The name of a line about a thing that also carries a name somebody else
+ * gave it: the name on a fetched card, a row's name out of a template's
+ * manifest. `facts` is what this installation knows itself (an id, a
+ * host) and leads; the given name follows, quoted, short and on one line
+ * (`quotedRemoteText`). It is left out whole when the line has no room for
+ * it, so the cut of a line never falls inside the facts because of a name.
+ */
+export function startReportName(facts: string, givenName: unknown): string {
+  const quoted = quotedRemoteText(givenName);
+  if (!quoted) return facts;
+  const named = `${facts}, ${quoted}`;
+  return named.length <= START_REPORT_NAME_MAX ? named : facts;
+}
 
 export interface IStartReportLine {
   kind: StartReportKindTypes;
@@ -55,6 +83,10 @@ export interface IStartReport {
  * field for a value, the name is cut to one short line, and the sentence
  * comes from `START_REPORT_KINDS`, so a contributor cannot put a secret or a
  * stored address into the log by reporting it.
+ *
+ * A name leads with what the installation knows itself. Text somebody
+ * outside wrote (a card's name, a manifest's) goes through
+ * `startReportName`, which puts it last, quoted and short.
  *
  * Contributing: inject this service (the module is global), add the kind to
  * `START_REPORT_KINDS`, and call `add(kind, name)` from `onModuleInit` or

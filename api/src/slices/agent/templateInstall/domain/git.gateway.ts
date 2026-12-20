@@ -5,7 +5,9 @@ export abstract class IGitGateway {
   // same `IExtractedArchive` shape that `extractZip` returns. Caller must
   // invoke `cleanup` regardless of success.
   //
-  // Implementation must reject non-https/ssh URLs at the input boundary
-  // (no `file://`, no shell-meta strings) to prevent abuse.
+  // The address is held to the outside-address rule before anything is
+  // started (RANCH-79): https, no credentials, a public host or one the
+  // Owner listed; no `file://`, no shell-meta strings. ssh only in a run
+  // from source.
   abstract clone(url: string, ref?: string): Promise<IExtractedArchive>;
 }

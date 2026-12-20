@@ -634,7 +634,7 @@ export class PeerAdminTool implements IConditionallyListedTool {
  * everybody who talks to it (`PeerService.externalAudience`): it is where
  * their questions leave the installation, and its card is text in front of
  * the agent on every turn. The address is vetted either way
- * (`assertPublicPeerAddress`, `assertResolvesPublic`, `vetExternalCard`);
+ * (the outside-address rule of `setup/outsideAddress`, `vetExternalCard`);
  * who decides it for everybody is the point, and that is not a person the
  * assistant setting let in (CLEAN-254). Their own outside colleague is
  * `import_my_peer_by_address`, in the chat with that agent.

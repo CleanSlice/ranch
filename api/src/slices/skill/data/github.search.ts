@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   Logger,
   ServiceUnavailableException,
@@ -246,7 +247,7 @@ export class GithubSearch {
     //    skill folder (siblings of SKILL.md).
     const dir = parentDir(skillPath);
     const treeRes = await fetch(
-      `https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`,
+      `https://api.github.com/repos/${repoPath(repo)}/git/trees/${sha}?recursive=1`,
       { headers: githubHeaders(token) },
     );
     if (!treeRes.ok) {
@@ -274,7 +275,7 @@ export class GithubSearch {
         }
         if (!isLikelyText(b.path)) return null;
         const raw = await fetch(
-          `https://raw.githubusercontent.com/${repo}/${sha}/${b.path}`,
+          `https://raw.githubusercontent.com/${repoPath(repo)}/${sha}/${b.path}`,
           { headers: token ? { Authorization: `Bearer ${token}` } : undefined },
         );
         if (!raw.ok) {
@@ -356,7 +357,7 @@ export class GithubSearch {
     if (cached) return cached;
     try {
       const res = await fetch(
-        `https://raw.githubusercontent.com/${repo}/${sha}/${path}`,
+        `https://raw.githubusercontent.com/${repoPath(repo)}/${sha}/${path}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
       if (!res.ok) throw new Error(`raw ${res.status}`);
@@ -381,7 +382,7 @@ export class GithubSearch {
     token: string | null,
   ): Promise<{ tree: { path: string; type: string; size?: number }[] }> {
     const res = await fetch(
-      `https://api.github.com/repos/${repo}/git/trees/${sha}?recursive=1`,
+      `https://api.github.com/repos/${repoPath(repo)}/git/trees/${sha}?recursive=1`,
       { headers: githubHeaders(token) },
     );
     if (!res.ok)
@@ -396,7 +397,7 @@ export class GithubSearch {
     token: string | null,
   ): Promise<string> {
     const res = await fetch(
-      `https://api.github.com/repos/${repo}/commits/HEAD`,
+      `https://api.github.com/repos/${repoPath(repo)}/commits/HEAD`,
       { headers: githubHeaders(token) },
     );
     if (!res.ok)
@@ -502,8 +503,13 @@ export function parseGithubUrl(input: string): {
   } catch {
     return null;
   }
+  // An address of GitHub itself: https, the usual port, nobody's password.
+  if (u.protocol !== 'https:' || u.port || u.username || u.password) {
+    return null;
+  }
   const host = u.hostname.toLowerCase();
   const segs = u.pathname.split('/').filter(Boolean);
+  if (segs.length >= 2 && !isGithubRepo(`${segs[0]}/${segs[1]}`)) return null;
 
   if (host === 'raw.githubusercontent.com') {
     // /<owner>/<repo>/<ref>/<...path>
@@ -527,6 +533,29 @@ export function parseGithubUrl(input: string): {
     path: rest.join('/'),
     kind: type === 'tree' ? 'tree' : 'blob',
   };
+}
+
+/**
+ * `owner/name`, the only shape a repository has (RANCH-79). It goes into
+ * the path of a request that carries the installation's GitHub token, so
+ * nothing else may: not a third segment, not a dot-dot, not a query.
+ */
+export const GITHUB_REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
+
+export function isGithubRepo(repo: unknown): repo is string {
+  if (typeof repo !== 'string' || !GITHUB_REPO_PATTERN.test(repo)) return false;
+  return repo.split('/').every((part) => part !== '.' && part !== '..');
+}
+
+/** The repository as it goes into a request, or the 400 that says why not. */
+function repoPath(repo: string): string {
+  if (!isGithubRepo(repo)) {
+    throw new BadRequestException(
+      'The repository must be given as owner/name, for example ' +
+        'some-owner/skills: letters, digits, dots, hyphens and underscores.',
+    );
+  }
+  return repo;
 }
 
 function parentDir(path: string): string {

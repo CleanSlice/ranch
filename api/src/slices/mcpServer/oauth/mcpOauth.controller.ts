@@ -1,11 +1,9 @@
 import { randomBytes } from 'crypto';
 import {
-  BadRequestException,
   ForbiddenException,
   Body,
   Controller,
   Get,
-  HttpException,
   Logger,
   Param,
   Post,
@@ -24,6 +22,10 @@ import { Public } from '#/user/auth/guards';
 import { BridleApiKeyGuard } from '#/bridle/guards/bridleApiKey.guard';
 import { callbackPageCsp, renderCallbackPage } from './callbackPage';
 import { McpOauthService } from './domain/mcpOauth.service';
+import {
+  McpOauthCallbackRefused,
+  isSaidOnCallbackPage,
+} from './domain/mcpOauthCallbackRefusal';
 import {
   McpOauthStatusDto,
   StartMcpOauthDto,
@@ -93,7 +95,7 @@ export class McpOauthController {
     let returnTo: string | null = null;
     try {
       if (!code || !state) {
-        throw new BadRequestException('Missing code or state');
+        throw new McpOauthCallbackRefused('Missing code or state');
       }
       const { serverName, redirectBack } = await this.service.handleCallback(
         serverId,
@@ -107,15 +109,16 @@ export class McpOauthController {
       if (returnTo) sub = 'Your account is linked.';
     } catch (err) {
       heading = 'Connection failed';
-      // Only our own, deliberately worded rejections reach the person
-      // ("handshake expired — start again"). Anything else — a provider's
-      // token endpoint echoing its body, a network error — is logged here
-      // and shown as a generic hint: it is not ours to relay, and it may
-      // contain whatever the provider chose to put there.
-      sub =
-        err instanceof HttpException
-          ? err.message
-          : 'Please try connecting again from the chat.';
+      // Only the rejections the service worded for the person signing in
+      // reach this page ("handshake expired — start again"), and they are
+      // told apart by their class, not by being an HTTP error: a provider's
+      // answer, an address the outside-address rule refused, a setting that
+      // is not configured all arrive as HTTP errors too, and none of them
+      // is for whoever holds a link to a public page (RANCH-79, A35). Those
+      // are logged here and shown as one fixed sentence.
+      sub = isSaidOnCallbackPage(err)
+        ? err.message
+        : 'Please try connecting again from the chat.';
       this.logger.warn(
         `OAuth callback failed (serverId=${serverId}): ${
           err instanceof Error ? err.message : String(err)

@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   ISourceData,
   SourceIndexStatusTypes,
@@ -20,6 +20,17 @@ export class SourceDto implements Omit<ISourceData, 'textUrl'> {
   @ApiProperty({ enum: ['file', 'url', 'text'] }) type: SourceTypes;
   @ApiProperty() name: string;
   @ApiProperty({ type: String, nullable: true }) url: string | null;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    description:
+      'Who named the url: the address of the sitemap that listed it, ' +
+      '"unknown" for a sitemap row older than this field, null for a url a ' +
+      'person typed. A url a sitemap named is fetched without the ' +
+      "Owner's internal host list, unless that sitemap is on a listed " +
+      'host and the page is on that same host.',
+  })
+  announcedBy?: string | null;
   @ApiProperty({ type: String, nullable: true }) mimeType: string | null;
   @ApiProperty({ type: String, nullable: true }) content: string | null;
   @ApiProperty({ type: Number, nullable: true }) sizeBytes: number | null;

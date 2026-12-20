@@ -35,8 +35,9 @@ const gitInstallParameters = z.object({
     .min(1)
     .max(1000)
     .describe(
-      'Git URL of the template repository — https://, http://, git@host:... ' +
-        'or ssh://host/.../repo.git',
+      'Address of the template repository: https, without a user name or a ' +
+        'password, on a public host or on one the Owner listed as an ' +
+        'internal host. Any other address is refused with the reason.',
     ),
   gitRef: z
     .string()

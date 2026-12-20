@@ -342,6 +342,7 @@ describe('TemplateInstallTool — a manifest path that leaves the repository', (
       {
         seedFromDir: () => Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
       } as never,
+      { create: () => Promise.resolve({ id: 'mcp-tools' }) } as never,
     );
     const tool = new TemplateInstallTool(
       service,
@@ -467,6 +468,8 @@ describe('TemplateInstallTool — a manifest that spells a credential out', () =
           seedFromDir: () =>
             Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
         } as never,
+        // The tool servers' write path hands the row on to the registry.
+        { create: (data: unknown) => servers.create(data) } as never,
       );
       const tool = new TemplateInstallTool(
         service,

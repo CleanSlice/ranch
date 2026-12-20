@@ -18,7 +18,7 @@ import {
 } from '@nestjs/swagger';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
-import { IMcpServerGateway, mcpServerAsRead } from './domain';
+import { IMcpServerGateway, McpServerService, mcpServerAsRead } from './domain';
 import { keepUnlessGiven } from '#/setup/writeOnly';
 import { CreateMcpServerDto, McpServerDto, UpdateMcpServerDto } from './dtos';
 import { McpToolSummaryDto } from './dtos/mcpToolSummary.dto';
@@ -35,6 +35,7 @@ export class McpServerController {
     private gateway: IMcpServerGateway,
     private registry: McpRegistryService,
     private build: AssistantBuildService,
+    private servers: McpServerService,
   ) {}
 
   @Get()
@@ -88,7 +89,7 @@ export class McpServerController {
   @ApiOperation({ summary: 'Register a new MCP server.' })
   @ApiOkResponse({ type: McpServerDto })
   async create(@Body() dto: CreateMcpServerDto) {
-    const created = await this.gateway.create(
+    const created = await this.servers.create(
       keepUnlessGiven(dto, ['authValue']),
     );
     return this.build.markOne('mcpServer', mcpServerAsRead(created));
@@ -114,13 +115,16 @@ export class McpServerController {
       };
       return this.build.markOne(
         'mcpServer',
-        mcpServerAsRead(await this.gateway.update(id, allowed)),
+        mcpServerAsRead(await this.servers.update(existing, allowed)),
       );
     }
     return this.build.markOne(
       'mcpServer',
       mcpServerAsRead(
-        await this.gateway.update(id, keepUnlessGiven(dto, ['authValue'])),
+        await this.servers.update(
+          existing,
+          keepUnlessGiven(dto, ['authValue']),
+        ),
       ),
     );
   }

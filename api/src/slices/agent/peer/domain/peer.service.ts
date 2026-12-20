@@ -25,10 +25,10 @@ import {
 } from './peerAccess';
 import { AgentCardService } from './agentCard.service';
 import {
-  A2aClient,
-  assertPublicPeerAddress,
-  assertResolvesPublic,
-} from './a2a.client';
+  OutsideAddressRefused,
+  OutsideAddressService,
+} from '#/setup/outsideAddress';
+import { A2aClient } from './a2a.client';
 import {
   A2A_CARD_PATH,
   A2A_JSONRPC_BINDING,
@@ -99,6 +99,7 @@ export class PeerService {
     private readonly permission: AgentPermissionService,
     private readonly delegations: IDelegationGateway,
     private readonly users: IUserGateway,
+    private readonly outside: OutsideAddressService,
   ) {}
 
   /**
@@ -278,7 +279,11 @@ export class PeerService {
     });
 
     try {
-      const card = await this.client.fetchCard(cardUrl, token);
+      // This API's own address, built from its own base: said so, and the
+      // read is still made under the rule's fetch (RANCH-79).
+      const card = await this.client.fetchCard(cardUrl, token, {
+        installationOwn: true,
+      });
       row = await this.peers.updateSnapshot(row.id, {
         cardSnapshot: card,
         cardUrl,
@@ -485,7 +490,9 @@ export class PeerService {
 
     const card = this.cardFromText(text);
     const ownBase = await this.cards.ownA2aBase();
-    const iface = await this.vetExternalCard(card, ownBase);
+    // Nobody typed an address here: the card is all there is, so what it
+    // names is judged without the Owner's list (RANCH-79).
+    const iface = await this.vetExternalCard(card, ownBase, null);
     const cardUrl = this.canonicalCardUrl(iface.url);
 
     return { cardUrl, card };
@@ -560,11 +567,12 @@ export class PeerService {
     const ownBase = await this.cards.ownA2aBase();
     if (isOwnA2aAddress(cardUrl, ownBase)) throw this.selfUrl();
 
+    // The outside-address rule, said before the read: https, no
+    // credentials, a public address or a host the Owner listed (RANCH-79).
     try {
-      assertPublicPeerAddress(cardUrl);
-      await assertResolvesPublic(cardUrl);
+      await this.outside.assertCallable(cardUrl);
     } catch (err) {
-      throw this.invalidUrl(err instanceof Error ? err.message : String(err));
+      throw this.addressRefused(err);
     }
 
     let card;
@@ -574,7 +582,7 @@ export class PeerService {
       throw this.importUnreadable(err, cardUrl);
     }
 
-    await this.vetExternalCard(card, ownBase);
+    await this.vetExternalCard(card, ownBase, cardUrl);
 
     return { cardUrl, card };
   }
@@ -592,10 +600,17 @@ export class PeerService {
    *   cannot know about;
    * - that interface is publicly reachable — otherwise the row saves fine and
    *   every delegation fails later with nothing in the console to explain it.
+   *
+   * The interface is the card's word, not the person's: it is judged
+   * without the Owner's internal host list, unless `cardUrl` (the address
+   * the person typed, null for a pasted card) is itself a listed host and
+   * the interface is on that same host (RANCH-79). Delegation judges it
+   * the same way when it dials.
    */
   private async vetExternalCard(
     card: IA2aAgentCard,
     ownBase: string,
+    cardUrl: string | null,
   ): Promise<IA2aAgentInterface> {
     // JSON-RPC on 1.0 or on the old dialect — both are callable, and the
     // choice here is the choice delegation makes later (CLEAN-114).
@@ -634,15 +649,17 @@ export class PeerService {
     if (isOwnA2aAddress(iface.url, ownBase)) throw this.selfUrl();
 
     try {
-      assertPublicPeerAddress(iface.url);
-      await assertResolvesPublic(iface.url);
+      await this.outside.assertCallable(
+        iface.url,
+        await this.outside.announced(cardUrl, iface.url),
+      );
     } catch (err) {
-      throw new BadRequestException({
-        code: PeerErrorCodes.UrlInvalid,
-        message: `This card sends delegations to ${iface.url}, which cannot be used: ${
-          err instanceof Error ? err.message : String(err)
-        }`,
-      });
+      throw this.addressRefused(
+        err,
+        // The address is text out of the card: the rule's sentence names
+        // its host, and the address itself is not repeated.
+        'The address this card sends delegations to cannot be used: ',
+      );
     }
 
     return iface;
@@ -685,18 +702,25 @@ export class PeerService {
       : (row.token ?? undefined);
 
     try {
-      if (external) {
-        // The stored address was vetted at import, but its DNS may have
-        // moved to a private range since (SSRF, CLEAN-95).
-        assertPublicPeerAddress(cardUrl);
-        await assertResolvesPublic(cardUrl);
-      }
-      const card = await this.client.fetchCard(cardUrl, credential);
+      // The stored address of an outside agent was vetted at import, but
+      // its DNS may have moved to a private range since (SSRF, CLEAN-95):
+      // the client checks it again where the request is made, and connects
+      // to what it checked (RANCH-79). An agent of this Ranch is read at
+      // this API's own address.
+      const card = external
+        ? await this.client.fetchCard(cardUrl, credential)
+        : await this.client.fetchCard(cardUrl, credential, {
+            installationOwn: true,
+          });
       if (external) {
         // A refreshed card is new remote content: held to the same bar as an
         // import, so a peer cannot move its interface somewhere private (or
         // onto us) between import and refresh (CLEAN-97).
-        await this.vetExternalCard(card, await this.cards.ownA2aBase());
+        await this.vetExternalCard(
+          card,
+          await this.cards.ownA2aBase(),
+          cardUrl,
+        );
       }
       const updated = await this.peers.updateSnapshot(row.id, {
         cardSnapshot: card,
@@ -869,6 +893,20 @@ export class PeerService {
     }
     url.pathname = path;
     return url.toString();
+  }
+
+  /**
+   * The refusal of the outside-address rule as this slice answers it: the
+   * code consoles and tools already know for an address that cannot be
+   * used, the rule's own sentence, and its reason beside the code.
+   */
+  private addressRefused(err: unknown, prefix = ''): BadRequestException {
+    const refused = err instanceof OutsideAddressRefused ? err : null;
+    return new BadRequestException({
+      code: PeerErrorCodes.UrlInvalid,
+      ...(refused ? { reason: refused.reason } : {}),
+      message: `${prefix}${err instanceof Error ? err.message : String(err)}`,
+    });
   }
 
   private invalidUrl(detail: string): BadRequestException {

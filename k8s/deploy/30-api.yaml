@@ -50,6 +50,11 @@ spec:
             # Trust the k3s API server's self-signed CA for in-cluster API
             # calls (KubePodGateway watches, log streaming via CoreV1Api).
             # The CA is auto-mounted by the ServiceAccount projection.
+            # This is the only way the API is told whose certificate to
+            # trust: a released image does not honour KUBE_INSECURE, and no
+            # setting switches the check off. A cluster with a certificate
+            # authority of its own mounts that certificate and points this
+            # variable at it.
             - name: NODE_EXTRA_CA_CERTS
               value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
             - name: CORS_ORIGIN

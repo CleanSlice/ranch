@@ -2,7 +2,11 @@ import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { McpProbeTool } from './mcpProbe.tool';
 import type { McpProbeService } from './domain/mcpProbe.service';
-import type { IMcpProbeResult, IMcpServerData, IMcpServerGateway } from './domain';
+import type {
+  IMcpProbeResult,
+  IMcpServerData,
+  IMcpServerGateway,
+} from './domain';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asTrustedAgent } from '#/mcp/testing';
 
@@ -13,7 +17,9 @@ import { asTrustedAgent } from '#/mcp/testing';
 const SENTINEL = 'SENTINEL-BEARER';
 
 const request = (roles: UserRoleTypes[]): Request =>
-  ({ user: { sub: 'agent:agent-ops', email: '', roles } }) as unknown as Request;
+  ({
+    user: { sub: 'agent:agent-ops', email: '', roles },
+  }) as unknown as Request;
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
 
@@ -33,7 +39,9 @@ const row = (): IMcpServerData => ({
   updatedAt: new Date('2026-09-23T10:00:00.000Z'),
 });
 
-const finding = (overrides: Partial<IMcpProbeResult> = {}): IMcpProbeResult => ({
+const finding = (
+  overrides: Partial<IMcpProbeResult> = {},
+): IMcpProbeResult => ({
   url: 'https://mcp.silpo.test/mcp',
   reachable: false,
   transport: 'streamableHttp',
@@ -61,14 +69,19 @@ function harness() {
   return { tool, probe, servers };
 }
 
-const textOf = (result: { content: { text: string }[] }) => result.content[0].text;
+const textOf = (result: { content: { text: string }[] }) =>
+  result.content[0].text;
 
 describe('McpProbeTool — who may use it', () => {
   it('hides the tool from a plain agent and refuses a call by name', async () => {
     const { tool } = harness();
     await expect(tool.isListedForRequest(plainAgent())).resolves.toBe(false);
     await expect(
-      tool.probeMcpServer({ url: 'https://mcp.silpo.test/mcp' }, {}, plainAgent()),
+      tool.probeMcpServer(
+        { url: 'https://mcp.silpo.test/mcp' },
+        {},
+        plainAgent(),
+      ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
@@ -88,7 +101,9 @@ describe('McpProbeTool — by url', () => {
       operator(),
     );
 
-    expect(probe.probe).toHaveBeenCalledWith({ url: 'https://mcp.silpo.test/mcp' });
+    expect(probe.probe).toHaveBeenCalledWith({
+      url: 'https://mcp.silpo.test/mcp',
+    });
     const body = JSON.parse(textOf(result)) as Record<string, unknown>;
     expect(body).toMatchObject({ authType: 'oauth', authRequired: true });
     expect(body.next).toContain('authType=oauth');
@@ -98,10 +113,16 @@ describe('McpProbeTool — by url', () => {
   it('turns the guard refusal into a tool error, not an exception', async () => {
     const { tool, probe } = harness();
     probe.probe.mockRejectedValueOnce(
-      new BadRequestException('The address 10.0.0.5 is a private or local host'),
+      new BadRequestException(
+        'The address 10.0.0.5 is a private or local host',
+      ),
     );
 
-    const result = await tool.probeMcpServer({ url: 'http://10.0.0.5/mcp' }, {}, operator());
+    const result = await tool.probeMcpServer(
+      { url: 'http://10.0.0.5/mcp' },
+      {},
+      operator(),
+    );
 
     expect(result.isError).toBe(true);
     expect(textOf(result)).toContain('private or local host');
@@ -117,7 +138,7 @@ describe('McpProbeTool — by url', () => {
 });
 
 describe('McpProbeTool — by id', () => {
-  it('probes the row with its stored credential, guard off, and never echoes the credential', async () => {
+  it('probes the row with its stored credential, under the same rule as a pasted url, and never echoes the credential', async () => {
     const { tool, probe } = harness();
     probe.probe.mockResolvedValueOnce(
       finding({
@@ -138,14 +159,15 @@ describe('McpProbeTool — by id', () => {
       url: 'https://mcp.jira.test/mcp',
       authType: 'bearer',
       authValue: SENTINEL,
-      allowPrivate: true,
     });
     const text = textOf(result);
     expect(text).not.toContain(SENTINEL);
     const body = JSON.parse(text) as Record<string, unknown>;
     expect(body.registered).toEqual({ id: 'mcp-1', name: 'Jira' });
     expect(body.server).toEqual({ name: 'jira-mcp', version: '2.0.0' });
-    expect(body.next).toContain('«Jira» answers over streamableHttp with 1 tools');
+    expect(body.next).toContain(
+      '«Jira» answers over streamableHttp with 1 tools',
+    );
   });
 
   it('names the next move when an unknown id is given', async () => {

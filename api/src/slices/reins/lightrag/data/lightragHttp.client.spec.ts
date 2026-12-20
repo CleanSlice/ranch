@@ -1,3 +1,9 @@
+import { Readable } from 'node:stream';
+import {
+  outsideAddressServiceFor,
+  type IOutsideRequest,
+} from '#/setup/outsideAddress';
+import { classifyIndexFailure } from '../../source/domain/indexFailure';
 import { LightragHttpClient } from './lightragHttp.client';
 import {
   LightragClientError,
@@ -951,5 +957,434 @@ describe('LightragHttpClient.deleteDocuments: more than one pool', () => {
 
     expect(result.confirmed).toBe(false);
     expect(result.reason).toContain('no index answers');
+  });
+});
+
+/**
+ * RANCH-79, A15. The address of a url source is a string somebody stored.
+ * The page behind it is fetched by this API, and what comes back is indexed
+ * and then quoted to whoever asks the knowledge base: a fetch of an address
+ * inside the installation is a read of it. The page goes through the
+ * outside-address rule's fetch; the knowledge index itself, whose address
+ * the Owner set, keeps the plain one.
+ *
+ * Nothing here reaches a network: names resolve from a table and the
+ * transport answers by URL.
+ */
+describe('LightragHttpClient.ingestUrl: the page is fetched under the address rule', () => {
+  const PUBLIC = '93.184.216.34';
+  type Page = { status: number; body?: string; location?: string };
+
+  function wired(
+    pages: Record<string, Page>,
+    policy: { internalHosts?: string[] } = {},
+  ) {
+    // The knowledge index: takes the text, answers with a handle.
+    const index: FetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ track_id: 'track-1' }), { status: 200 }),
+      ),
+    );
+    const asked: string[] = [];
+    const transport = jest.fn((request: IOutsideRequest) => {
+      const url = request.url.toString();
+      asked.push(url);
+      const page = pages[url] ?? { status: 404 };
+      return Promise.resolve({
+        status: page.status,
+        statusText: '',
+        headers: [
+          ['content-type', 'text/html'],
+          ...(page.location ? [['location', page.location]] : []),
+        ] as [string, string][],
+        body: Readable.from([Buffer.from(page.body ?? '')]),
+      });
+    });
+    const outside = outsideAddressServiceFor(policy, {
+      lookup: (host) =>
+        host === 'nowhere.example.com'
+          ? Promise.reject(new Error('ENOTFOUND'))
+          : Promise.resolve([
+              {
+                address:
+                  host.endsWith('.internal') || host === 'inside.example.com'
+                    ? '10.0.0.8'
+                    : PUBLIC,
+                family: 4,
+              },
+            ]),
+      transport,
+    });
+    const client = new LightragHttpClient({
+      resolveConfig: () =>
+        Promise.resolve({
+          url: 'http://lightrag:9621',
+          apiKey: 'k',
+          enabled: true,
+        }),
+      fetchImpl: index as unknown as FetchImpl,
+      outsideFetch: outside.fetch,
+    });
+    const ingest = (url: string) =>
+      client.ingestUrl({ knowledgeId: 'k1', url, fileSource: 'src-1' });
+    return { ingest, index, transport, asked };
+  }
+
+  it.each([
+    ['a file', 'file:///etc/passwd'],
+    ['a loopback address', 'http://127.0.0.1:8080/admin'],
+    [
+      'the metadata address of a cloud',
+      'http://169.254.169.254/latest/meta-data/',
+    ],
+    ['a private address over https', 'https://10.0.0.8/wiki'],
+    ['plain http to a public host', 'http://docs.example.com/page'],
+    [
+      'a name that answers with an address inside',
+      'https://inside.example.com/page',
+    ],
+    ['a host inside that nobody listed', 'http://wiki.internal/page'],
+    [
+      'an address with credentials',
+      'https://someone:word@docs.example.com/page',
+    ],
+  ])('does not fetch %s, and indexes nothing', async (_what, url) => {
+    const { ingest, index, transport } = wired({});
+
+    const error = await ingest(url).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(LightragClientError);
+    expect((error as Error).message).toMatch(
+      /^This address cannot be fetched: /,
+    );
+    expect(transport).not.toHaveBeenCalled();
+    // Neither the plain fetch: it is for the knowledge index alone.
+    expect(index).not.toHaveBeenCalled();
+  });
+
+  it('says the same sentence whatever a name resolved to, and never the address it saw', async () => {
+    const { ingest } = wired({});
+    const said = (url: string) =>
+      ingest(url).then(
+        () => '',
+        (e: Error) => e.message,
+      );
+
+    const inside = await said('https://inside.example.com/page');
+    const nowhere = await said('https://nowhere.example.com/page');
+
+    expect(inside).toMatch(/^This address cannot be fetched: /);
+    expect(inside).not.toContain('10.0.0.8');
+    expect(inside.replace(/inside/g, 'nowhere')).toBe(nowhere);
+  });
+
+  it('does not follow a public page that redirects to an address inside', async () => {
+    const { ingest, index, asked } = wired({
+      'https://docs.example.com/page': {
+        status: 302,
+        location: 'http://169.254.169.254/latest/meta-data/',
+      },
+    });
+
+    const error = await ingest('https://docs.example.com/page').catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as Error).message).toMatch(
+      /^This address cannot be fetched: /,
+    );
+    expect((error as Error).message).not.toContain('169.254');
+    expect(asked).toEqual(['https://docs.example.com/page']);
+    expect(index).not.toHaveBeenCalled();
+  });
+
+  it('does not let a redirect reach a listed host: the list is for the address that was stored', async () => {
+    const { ingest, asked } = wired(
+      {
+        'https://docs.example.com/page': {
+          status: 302,
+          location: 'http://wiki.internal/secret',
+        },
+      },
+      { internalHosts: ['wiki.internal'] },
+    );
+
+    await expect(ingest('https://docs.example.com/page')).rejects.toThrow(
+      /^This address cannot be fetched: /,
+    );
+    expect(asked).toEqual(['https://docs.example.com/page']);
+  });
+
+  it('follows a redirect to another public page and indexes its text', async () => {
+    const { ingest, index, transport, asked } = wired({
+      'https://docs.example.com/page': {
+        status: 301,
+        location: 'https://www.example.com/page',
+      },
+      'https://www.example.com/page': {
+        status: 200,
+        body: '<html><body><h1>Returns</h1><p>Thirty days.</p></body></html>',
+      },
+    });
+
+    await expect(ingest('https://docs.example.com/page')).resolves.toEqual({
+      docId: 'track-1',
+    });
+
+    expect(asked).toEqual([
+      'https://docs.example.com/page',
+      'https://www.example.com/page',
+    ]);
+    // Each hop went to the address that was checked for it.
+    for (const [request] of transport.mock.calls) {
+      expect(request.addresses).toEqual([{ address: PUBLIC, family: 4 }]);
+    }
+    // The text went to the knowledge index, over the plain fetch.
+    expect(index).toHaveBeenCalledTimes(1);
+    const [target, init] = index.mock.calls[0];
+    expect(target).toBe('http://lightrag:9621/documents/text');
+    const sent = typeof init?.body === 'string' ? init.body : '';
+    expect(sent).toContain('Thirty days.');
+  });
+
+  it('gives up on a page that keeps redirecting', async () => {
+    const pages: Record<string, Page> = {};
+    for (let i = 0; i < 6; i++) {
+      pages[`https://docs.example.com/${i}`] = {
+        status: 302,
+        location: `https://docs.example.com/${i + 1}`,
+      };
+    }
+    const { ingest, asked } = wired(pages);
+
+    await expect(ingest('https://docs.example.com/0')).rejects.toThrow(
+      /^This address cannot be fetched: /,
+    );
+    expect(asked.length).toBeLessThanOrEqual(4);
+  });
+
+  it('fetches a page on a host the Owner listed, over plain http', async () => {
+    const { ingest, index } = wired(
+      {
+        'http://wiki.internal/page': {
+          status: 200,
+          body: '<p>Inside notes</p>',
+        },
+      },
+      { internalHosts: ['wiki.internal'] },
+    );
+
+    await expect(ingest('http://wiki.internal/page')).resolves.toEqual({
+      docId: 'track-1',
+    });
+    expect(index).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops reading a page that is larger than a page is', async () => {
+    const { ingest, index } = wired({
+      'https://docs.example.com/huge': {
+        status: 200,
+        body: 'x'.repeat(11 * 1024 * 1024),
+      },
+    });
+
+    await expect(ingest('https://docs.example.com/huge')).rejects.toThrow(
+      /^This address cannot be fetched: /,
+    );
+    expect(index).not.toHaveBeenCalled();
+  });
+
+  it('words every refusal so that it is not retried as an outage', async () => {
+    const { ingest } = wired({
+      'https://docs.example.com/page': {
+        status: 302,
+        location: 'http://10.0.0.8/',
+      },
+    });
+    const messages = await Promise.all(
+      [
+        'file:///etc/passwd',
+        'http://docs.example.com/page',
+        'https://inside.example.com/page',
+        'https://nowhere.example.com/page',
+        'https://docs.example.com/page',
+      ].map((url) => ingest(url).catch((e: Error) => e.message)),
+    );
+
+    for (const message of messages) {
+      expect(message).toEqual(
+        expect.stringMatching(/^This address cannot be fetched: /),
+      );
+      expect(classifyIndexFailure(message as string)).toBe('permanent');
+    }
+  });
+
+  it('holds the page to the strict rule when no outside fetch was wired', async () => {
+    const index: FetchMock = jest.fn();
+    const client = new LightragHttpClient({
+      resolveConfig: () =>
+        Promise.resolve({
+          url: 'http://lightrag:9621',
+          apiKey: 'k',
+          enabled: true,
+        }),
+      fetchImpl: index as unknown as FetchImpl,
+    });
+
+    await expect(
+      client.ingestUrl({
+        knowledgeId: 'k1',
+        url: 'http://127.0.0.1:8080/admin',
+      }),
+    ).rejects.toThrow(/^This address cannot be fetched: /);
+    expect(index).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79, A15. A url a sitemap named is not a url a person typed: the
+ * Owner's internal host list says which hosts inside the installation a
+ * person here may name, and a sitemap served by somebody else is not a
+ * person here. The row keeps the sitemap that named it (`announcedBy`), and
+ * the page is fetched under the judgement it was stored under: without the
+ * list, unless that sitemap is itself on a listed host and the page is on
+ * that same host.
+ */
+describe('LightragHttpClient.ingestUrl: a page a sitemap named', () => {
+  const PUBLIC = '93.184.216.34';
+  const OUTSIDE_SITEMAP = 'https://docs.example.com/sitemap.xml';
+
+  function wired(internalHosts: string[]) {
+    const index: FetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ track_id: 'track-1' }), { status: 200 }),
+      ),
+    );
+    const transport = jest.fn((_request: IOutsideRequest) =>
+      Promise.resolve({
+        status: 200,
+        statusText: '',
+        headers: [['content-type', 'text/html']] as [string, string][],
+        body: Readable.from([Buffer.from('<p>Thirty days.</p>')]),
+      }),
+    );
+    const outside = outsideAddressServiceFor(
+      { internalHosts },
+      {
+        lookup: (host) =>
+          Promise.resolve([
+            {
+              address:
+                host.endsWith('.internal') || host === 'inside.example.com'
+                  ? '10.0.0.8'
+                  : PUBLIC,
+              family: 4,
+            },
+          ]),
+        transport,
+      },
+    );
+    const client = new LightragHttpClient({
+      resolveConfig: () =>
+        Promise.resolve({
+          url: 'http://lightrag:9621',
+          apiKey: 'k',
+          enabled: true,
+        }),
+      fetchImpl: index as unknown as FetchImpl,
+      outsideFetch: outside.fetch,
+      announced: (source: string, url: string) =>
+        outside.announced(source, url),
+    } as ConstructorParameters<typeof LightragHttpClient>[0]);
+    const ingest = (url: string, announcedBy?: string | null) =>
+      client.ingestUrl({
+        knowledgeId: 'k1',
+        url,
+        fileSource: 'src-1',
+        announcedBy,
+      } as Parameters<LightragHttpClient['ingestUrl']>[0]);
+    return { ingest, index, transport };
+  }
+
+  it.each([
+    [
+      'a listed host over http',
+      ['wiki.internal'],
+      'http://wiki.internal/secret',
+    ],
+    [
+      'a listed name that answers inside',
+      ['inside.example.com'],
+      'https://inside.example.com/secret',
+    ],
+    ['a listed address', ['10.0.0.8'], 'https://10.0.0.8/secret'],
+  ])(
+    'does not fetch %s that a sitemap on another host named',
+    async (_what, listed, url) => {
+      const { ingest, index, transport } = wired(listed);
+
+      const error = await ingest(url, OUTSIDE_SITEMAP).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(LightragClientError);
+      expect((error as Error).message).toMatch(
+        /^This address cannot be fetched: /,
+      );
+      // The person is told why the Owner's list did not help.
+      expect((error as Error).message).toMatch(/named by a sitemap/);
+      expect((error as Error).message).not.toContain('10.0.0.8/');
+      expect(transport).not.toHaveBeenCalled();
+      expect(index).not.toHaveBeenCalled();
+      // A refusal of this kind does not pass with time.
+      expect(classifyIndexFailure((error as Error).message)).toBe('permanent');
+    },
+  );
+
+  it('does not fetch a listed host that a sitemap on another listed host named', async () => {
+    const { ingest, transport } = wired(['wiki.internal', 'docs.internal']);
+
+    await expect(
+      ingest('http://wiki.internal/secret', 'http://docs.internal/sitemap.xml'),
+    ).rejects.toThrow(/^This address cannot be fetched: /);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch a listed host for a row whose sitemap is no longer known', async () => {
+    // What the migration writes on a row stored before the column existed.
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(
+      ingest('http://wiki.internal/secret', 'unknown'),
+    ).rejects.toThrow(/^This address cannot be fetched: /);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('fetches the own pages of a sitemap that is on a listed host', async () => {
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(
+      ingest('http://wiki.internal/notes', 'http://wiki.internal/sitemap.xml'),
+    ).resolves.toEqual({ docId: 'track-1' });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the list for a url a person typed', async () => {
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(ingest('http://wiki.internal/notes')).resolves.toEqual({
+      docId: 'track-1',
+    });
+    await expect(ingest('http://wiki.internal/notes', null)).resolves.toEqual({
+      docId: 'track-1',
+    });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches a public page a sitemap named, as before', async () => {
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(
+      ingest('https://docs.example.com/returns', OUTSIDE_SITEMAP),
+    ).resolves.toEqual({ docId: 'track-1' });
+    expect(transport).toHaveBeenCalledTimes(1);
   });
 });

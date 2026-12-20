@@ -60,7 +60,11 @@ Object.assign(globalThis, {
   useMaintenanceStore: () => ({ check: async () => undefined }),
 });
 
-const { useAuthStore } = await import('./auth');
+// Other test files put a stand-in in this module's place for the whole run
+// (`mock.module` is never undone), so the store itself is asked for under a
+// name no stand-in holds.
+const theStoreItself = './auth.ts?the-store-itself';
+const { useAuthStore } = (await import(theStoreItself)) as typeof import('./auth');
 const { SIGN_OUT_SIGNAL_KEY, isSignOutSignal } = await import(
   '../utils/signOutSignal'
 );

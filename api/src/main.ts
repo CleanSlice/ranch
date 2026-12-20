@@ -3,7 +3,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as fs from 'fs';
 
-import { json, urlencoded, type Request } from 'express';
+import { json } from 'express';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as cookieParser from 'cookie-parser';
 
@@ -22,8 +22,11 @@ import {
   type ISigningSecret,
 } from './slices/setup/startChecks/signingSecret';
 import { StartReportService } from './slices/setup/startChecks/startReport.service';
+import {
+  applyOriginRules,
+  refuseFormBodies,
+} from './slices/setup/origin/crossSiteWrite';
 import { IAgentGateway } from '#/agent/agent/domain';
-import { originAllowed } from '#/agent/agent/domain/origin';
 
 // Error tracking (CLEAN-218). On only in a built image with SENTRY_DSN set;
 // everywhere else this returns at once and the SDK is never loaded.
@@ -69,17 +72,25 @@ function signingSecretOrExit(): ISigningSecret {
 
 async function bootstrap() {
   const signing = signingSecretOrExit();
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // `bodyParser: false`: Nest would otherwise register its own JSON and
+  // form parsers. The JSON one is registered below with its limit; a form
+  // parser is not wanted on any route (RANCH-79, see refuseFormBodies).
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    bodyParser: false,
+  });
   // Behind the load balancer, read the client address from X-Forwarded-For
   // so per-IP limits count real clients, not the balancer (CLEAN-201).
   trustLoadBalancer(app);
 
+  // No form-encoded body is read on any route, and one that arrives is told
+  // so before anything parses it (RANCH-79): a form is what a page on
+  // another site can make a browser send.
+  app.use(refuseFormBodies());
   // Express defaults to a ~100KB json body — smaller than the 1 MiB file
   // cap in the file gateways, so large SOUL.md saves died with 413 before
   // ever reaching the size check (CLEAN-56). 2mb leaves headroom over the
   // gateway cap, which stays the real limit.
   app.use(json({ limit: '2mb' }));
-  app.use(urlencoded({ extended: true, limit: '2mb' }));
   // The console session cookie (`ranch_session`, Path=/auth) is read only by
   // /auth/refresh and /auth/logout (CLEAN-72).
   app.use(cookieParser());
@@ -102,69 +113,18 @@ async function bootstrap() {
 
   app.useGlobalInterceptors(new ResponseInterceptor(app.get(Reflector)));
 
-  // CORS is resolved per-request so the public Bridle widget routes
-  // (`/api/agent/:agentId/...`) honour the SAME `allowedOrigins` the operator
-  // configures on the agent in the Access block of its Overview — the exact list the
-  // /ws/client handshake already enforces (see bridleClientWs.handler.ts).
-  // Without this, the widget's socket connects (WS reads allowedOrigins) but
-  // its HTTP transcript/message calls fall back to the static CORS_ORIGIN
-  // allowlist, which can never include arbitrary customer shop domains.
-  //
-  // Resolution order for a request carrying an `Origin`:
-  //   1. Origin in the static CORS_ORIGIN allowlist (dashboard, admin) → allow.
-  //   2. Path is `/api/agent/:agentId/...` and Origin is in that agent's
-  //      `allowedOrigins` → allow (reflects the operator's per-agent config).
-  //   3. Otherwise → no CORS headers, browser blocks.
-  // Requests without an Origin header (curl, server-to-server, same-origin)
-  // are always allowed — CORS only governs browsers.
-  const staticOrigins =
-    process.env.CORS_ORIGIN?.split(',')
-      .map((o) => o.trim())
-      .filter(Boolean) ?? [];
-
-  if (staticOrigins.length === 0) {
-    // No allowlist configured (local dev): reflect any origin.
-    app.enableCors({ origin: true, credentials: true });
-  } else {
-    const agentGateway = app.get(IAgentGateway, { strict: false });
-    const agentRoute = /^\/api\/agent\/([^/?#]+)/;
-    // Short-TTL cache so transcript polling + preflight don't hammer the DB.
-    // 30s is well under any realistic origin-edit-to-retry interval.
-    const ALLOWED_TTL_MS = 30_000;
-    const allowedCache = new Map<string, { origins: string[]; exp: number }>();
-
-    const agentAllowsOrigin = async (
-      agentId: string,
-      origin: string,
-    ): Promise<boolean> => {
-      const cached = allowedCache.get(agentId);
-      const now = Date.now();
-      if (cached && cached.exp > now) {
-        return originAllowed(cached.origins, origin);
-      }
-      const agent = await agentGateway.findById(agentId).catch(() => null);
-      const origins = agent?.allowedOrigins ?? [];
-      allowedCache.set(agentId, { origins, exp: now + ALLOWED_TTL_MS });
-      return originAllowed(origins, origin);
-    };
-
-    app.enableCors(
-      (req: Request, cb: (err: Error | null, options: object) => void) => {
-        const resolve = (allow: boolean) =>
-          cb(null, { origin: allow, credentials: true });
-        const origin = req.headers.origin;
-        if (!origin) return resolve(true);
-        if (staticOrigins.includes(origin)) return resolve(true);
-
-        const match = agentRoute.exec(req.url ?? '');
-        if (!match) return resolve(false);
-        const agentId = decodeURIComponent(match[1]);
-        agentAllowsOrigin(agentId, origin)
-          .then(resolve)
-          .catch(() => resolve(false));
-      },
-    );
-  }
+  // Which origins may call the API, decided per request and in one place for
+  // CORS (who may read an answer) and for the cross-site check (who may
+  // write from another site, RANCH-79): the static `CORS_ORIGIN` list for
+  // the consoles, and for the widget's routes `/api/agent/:agentId/...` the
+  // origins the operator set on that agent, the list the chat socket's
+  // handshake already enforces. With no list configured (local development)
+  // every origin is reflected and nothing is checked. The rules and who
+  // passes them are written in slices/setup/origin/crossSiteWrite.ts.
+  applyOriginRules(app, {
+    corsOrigin: process.env.CORS_ORIGIN,
+    agents: app.get(IAgentGateway, { strict: false }),
+  });
 
   const config = new DocumentBuilder()
     .setTitle('Ranch API')

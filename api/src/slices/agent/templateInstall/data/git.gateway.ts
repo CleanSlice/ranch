@@ -33,6 +33,13 @@ export class GitGateway extends IGitGateway {
 
     try {
       const args = [
+        // A repository can carry links; a zip cannot. Checked out as plain
+        // files holding the link's text, they point nowhere, so nothing in
+        // the tree an install reads leads outside it (RANCH-79). Before the
+        // command, so it holds for the checkout as well. `dropLinks` then
+        // removes those files.
+        '-c',
+        'core.symlinks=false',
         'clone',
         '--depth',
         '1',
@@ -42,6 +49,7 @@ export class GitGateway extends IGitGateway {
         rootDir,
       ];
       await this.runGit(args);
+      await this.dropLinks(rootDir);
       // Drop the `.git` directory — it's noise for our pipeline and would be
       // included in the file walker downstream.
       await fs.rm(path.join(rootDir, '.git'), {
@@ -54,6 +62,36 @@ export class GitGateway extends IGitGateway {
     }
 
     return { rootDir, cleanup };
+  }
+
+  /**
+   * Removes what the repository keeps as links. With `core.symlinks=false`
+   * a link is checked out as a small file whose content is the path it
+   * pointed at; left in place, that would be installed as a file of the
+   * template and copied into its agents. A link is not followed and not
+   * installed: the walk never saw one before either (it reads plain files),
+   * so this keeps what an install takes from a repository as it was.
+   * Asked of the index while `.git` is still there: mode 120000 is a link.
+   */
+  private async dropLinks(rootDir: string): Promise<void> {
+    const listed = await this.runGit(['-C', rootDir, 'ls-files', '-s', '-z']);
+    const inside = path.resolve(rootDir) + path.sep;
+    let dropped = 0;
+    for (const entry of (listed ?? '').split('\0')) {
+      if (!entry.startsWith('120000 ')) continue;
+      const tab = entry.indexOf('\t');
+      if (tab < 0) continue;
+      const target = path.resolve(rootDir, entry.slice(tab + 1));
+      if (!target.startsWith(inside)) continue;
+      await fs.rm(target, { force: true });
+      dropped += 1;
+    }
+    if (dropped > 0) {
+      this.logger.warn(
+        `${dropped} link${dropped === 1 ? '' : 's'} in the repository ` +
+          'left out of the install: a link is not followed.',
+      );
+    }
   }
 
   private validate(url: string, ref?: string): void {
@@ -80,8 +118,9 @@ export class GitGateway extends IGitGateway {
 
   // Spawn git as an argv array (no shell), so URL/ref values cannot inject
   // shell commands even if validation slips. Times out hard at CLONE_TIMEOUT_MS.
-  private runGit(args: string[]): Promise<void> {
-    return new Promise<void>((resolve, reject) => {
+  // Resolves with what git wrote to its output.
+  private runGit(args: string[]): Promise<string> {
+    return new Promise<string>((resolve, reject) => {
       const child = spawn('git', args, {
         stdio: ['ignore', 'pipe', 'pipe'],
         env: {
@@ -93,6 +132,10 @@ export class GitGateway extends IGitGateway {
       let stderr = '';
       child.stderr.on('data', (d: Buffer) => {
         stderr += d.toString('utf8');
+      });
+      let stdout = '';
+      child.stdout.on('data', (d: Buffer) => {
+        stdout += d.toString('utf8');
       });
 
       const timeoutHandle = setTimeout(() => {
@@ -119,7 +162,7 @@ export class GitGateway extends IGitGateway {
       child.on('close', (code) => {
         clearTimeout(timeoutHandle);
         if (code === 0) {
-          resolve();
+          resolve(stdout);
           return;
         }
         const trimmed = stderr.trim().slice(0, 500);

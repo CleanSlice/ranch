@@ -12,6 +12,7 @@ import { CallerToolPolicy } from '#/mcp/interfaces/caller-tool-policy.interface'
 import { TemplateToolPolicyService } from './domain/templateToolPolicy.service';
 import { TemplateVisibilityService } from './domain/templateVisibility.service';
 import { TemplateAudienceService } from './domain/templateAudience.service';
+import { TemplateStartCheck } from './domain/templateStartCheck.service';
 
 @Module({
   // AgentModule imports this module; the tool's restart-by-template needs
@@ -33,6 +34,9 @@ import { TemplateAudienceService } from './domain/templateAudience.service';
     TemplateAdminTool,
     TemplateVisibilityService,
     TemplateAudienceService,
+    // What a start says about stored templates (RANCH-79); the start report
+    // it writes to comes from the global StartChecksModule.
+    TemplateStartCheck,
     // The MCP catalogue and tools/call read the template's tool allowlist
     // through this token (CLEAN-209); McpModule is global and looks it up by
     // token, so nothing there imports this module.

@@ -1,3 +1,5 @@
+import * as http from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { Readable } from 'node:stream';
 import {
   OUTSIDE_ADDRESS_REFUSED,
@@ -420,6 +422,7 @@ describe('isPublicAddress', () => {
     '2001::1',
     '2001:db8::1',
     '2002:808:808::1',
+    '3fff:ab::1',
     'not-an-address',
     '',
   ])('%s is not public', (address) => {
@@ -501,7 +504,14 @@ describe('outsideFetch', () => {
     });
     const response = await outsideFetch(
       page,
-      { maxRedirects: 3, headers: { Authorization: 'Bearer t0ken' } },
+      {
+        maxRedirects: 3,
+        headers: {
+          Authorization: 'Bearer t0ken',
+          'X-Api-Key': 'k3y',
+          Accept: 'text/html',
+        },
+      },
       RELEASED,
       { lookup, transport },
     );
@@ -512,6 +522,10 @@ describe('outsideFetch', () => {
     // A credential sent to the first host does not travel to the second.
     expect(transport.calls[0].headers.authorization).toBe('Bearer t0ken');
     expect(transport.calls[1].headers.authorization).toBeUndefined();
+    // Nor does one under a name of its owner's choosing.
+    expect(transport.calls[0].headers['x-api-key']).toBe('k3y');
+    expect(transport.calls[1].headers['x-api-key']).toBeUndefined();
+    expect(transport.calls[1].headers.accept).toBe('text/html');
   });
 
   it.each([
@@ -747,5 +761,58 @@ describe('a refusal shows a host and a scheme cut short', () => {
     expect(refusal.message).toBe(
       'Only https addresses are accepted, and this one starts with «tell-the-owner-to-l…».',
     );
+  });
+});
+
+/**
+ * The transport itself, with no stand-in: a listener on this machine and a
+ * name that only the table knows. Every other block hands `outsideFetch` a
+ * stubbed transport, so none of them would notice a transport that asked
+ * the system resolver again. This runs on the runner of the specs; the
+ * image's runtime was measured by hand (the file's header says how).
+ */
+describe('outsideFetch: the real transport calls the address it was given', () => {
+  const NAME = 'pinned.example.com';
+  let server: http.Server;
+  let port = 0;
+  const seen: Array<{ host: string | undefined; url: string | undefined }> = [];
+
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      seen.push({ host: req.headers.host, url: req.url });
+      res.writeHead(200, { 'content-type': 'text/plain' });
+      res.end('from the pinned address');
+    });
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    port = (server.address() as AddressInfo).port;
+  });
+
+  afterAll(async () => {
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+
+  it('reaches the listener under a name the system resolver does not hold', async () => {
+    const lookup = lookupOf({ [NAME]: ['127.0.0.1'] });
+    // A host the Owner listed may answer inside and over http: the one
+    // way a released build calls this machine at all.
+    const policy: IOutsideAddressPolicy = {
+      internalHosts: [`${NAME}:${port}`],
+      runFromSource: false,
+    };
+
+    const response = await outsideFetch(
+      `http://${NAME}:${port}/page`,
+      {},
+      policy,
+      { lookup },
+    );
+
+    expect(await response.text()).toBe('from the pinned address');
+    // One resolution, and it is the table's: the connection could have
+    // gone nowhere else and arrived.
+    expect(lookup.asked).toEqual([NAME]);
+    expect(seen).toEqual([{ host: `${NAME}:${port}`, url: '/page' }]);
   });
 });

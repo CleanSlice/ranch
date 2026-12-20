@@ -26,11 +26,9 @@
  *   - The tool protocol SDK (1.10.0) does NOT take a fetch for its requests:
  *     the streamable HTTP transport calls the global `fetch` for every POST
  *     and for its event stream, and the SSE transport takes one only for
- *     the event stream. So the tool server probe cannot be pinned. It falls
- *     back to "resolve, check, then call" (`assertCallable` right before the
- *     handshake) and tells the SDK to fail on a redirect for the requests
- *     that accept request options; the gap between the check and the SDK's
- *     own resolution stays open there, and nowhere else.
+ *     the event stream. So the tool server probe does not use the SDK's
+ *     transports: `mcpServer/data/mcpProbe.transport.ts` speaks the two
+ *     of them over `outsideFetch`, pinned like every other call.
  *
  * A refusal says what was refused and what to do about it, and never what a
  * name resolved to: "did not resolve to a public address" is one sentence
@@ -217,6 +215,8 @@ export function isPublicAddress(address: string): boolean {
   if (v6[0] === 0x2001 && v6[1] <= 0x01ff) return false;
   if (v6[0] === 0x2001 && v6[1] === 0x0db8) return false;
   if (v6[0] === 0x2002) return false;
+  // The second documentation prefix (3fff::/20).
+  if (v6[0] === 0x3fff && v6[1] <= 0x0fff) return false;
   return true;
 }
 
@@ -772,6 +772,16 @@ function toResponse(
   });
 }
 
+/** The request headers a redirect to another host keeps. Lower-case. */
+const CARRIED_TO_ANOTHER_HOST: ReadonlySet<string> = new Set([
+  'accept',
+  'accept-encoding',
+  'accept-language',
+  'content-length',
+  'content-type',
+  'user-agent',
+]);
+
 function sameHost(a: URL, b: URL): boolean {
   return a.protocol === b.protocol && a.host === b.host;
 }
@@ -884,9 +894,13 @@ export async function outsideFetch(
         lookup,
       );
       if (!sameHost(current.url, next)) {
-        // A credential given for one host is not carried to another.
-        delete headers.authorization;
-        delete headers.cookie;
+        // A credential given for one host is not carried to another,
+        // whatever its header is called: a tool server's key travels under
+        // a name of its owner's choosing. Only what says how to read the
+        // request and its answer goes on.
+        for (const name of Object.keys(headers)) {
+          if (!CARRIED_TO_ANOTHER_HOST.has(name)) delete headers[name];
+        }
       }
       current = resolved;
     } catch (err) {

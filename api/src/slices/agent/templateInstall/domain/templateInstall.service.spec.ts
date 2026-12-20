@@ -12,6 +12,8 @@ import type { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import type { IMcpServerGateway } from '#/mcpServer/domain/mcpServer.gateway';
 import type { ISkillGateway } from '#/skill/domain/skill.gateway';
 import type { PaddockScenarioService } from '#/paddock/scenario/domain/scenario.service';
+import { OutsideAddressRefused } from '#/setup/outsideAddress/outsideAddress';
+import { outsideAddressRefusal } from '#/setup/outsideAddress/outsideAddress.service';
 import { ArchiveGateway } from '../data/archive.gateway';
 import { ManifestGateway } from '../data/manifest.gateway';
 import type { IGitGateway } from './git.gateway';
@@ -542,6 +544,28 @@ describe('TemplateInstallService: what is kept of a manifest that spells a crede
     expect(h.servers.create).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'mcp-tools', authValue: LITERAL }),
     );
+  });
+
+  it('a server the address rule refuses is said once, with what to do', async () => {
+    const h = buildWithServers();
+    h.servers.create.mockRejectedValue(
+      outsideAddressRefusal(
+        new OutsideAddressRefused(
+          'scheme',
+          'Only https addresses are accepted.',
+          'tools.example.com',
+        ),
+        'This address cannot be used for a tool server. ',
+      ),
+    );
+
+    const result = await h.service.install(await withCredential(), {});
+
+    const about = result.warnings.filter((w) => w.includes('mcp-tools'));
+    expect(about).toHaveLength(1);
+    expect(about[0]).toContain('Only https addresses are accepted.');
+    expect(about[0]).toContain('add it by hand under MCP servers');
+    expect(result.unresolvedMcp).toContain('mcp-tools');
   });
 
   it('an upgrade: the row is updated without the literal too', async () => {

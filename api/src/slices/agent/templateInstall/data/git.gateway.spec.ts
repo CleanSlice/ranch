@@ -525,6 +525,33 @@ describe('GitGateway: links in a repository (RANCH-79)', () => {
     await expect(fs.stat(archive.rootDir)).rejects.toBeDefined();
   });
 
+  it('runs git without the host own settings and without a content filter', async () => {
+    gitOf();
+    const git = gateway();
+    const archive = await git.clone(TEMPLATE);
+    await archive.cleanup();
+
+    // Every git that was started, the version check included.
+    expect(spawnMock.mock.calls.length).toBeGreaterThan(1);
+    for (const call of spawnMock.mock.calls as unknown[][]) {
+      const options = call[2] as { env: Record<string, string> };
+      expect(options.env.GIT_CONFIG_NOSYSTEM).toBe('1');
+      expect(options.env.GIT_CONFIG_GLOBAL).toBe('/dev/null');
+      expect(options.env.GIT_LFS_SKIP_SMUDGE).toBe('1');
+    }
+    const [args] = clones();
+    const before = args.slice(0, args.indexOf('clone'));
+    for (const setting of [
+      'filter.lfs.smudge=',
+      'filter.lfs.process=',
+      'filter.lfs.required=false',
+    ]) {
+      const at = before.indexOf(setting);
+      expect(at).toBeGreaterThan(0);
+      expect(before[at - 1]).toBe('-c');
+    }
+  });
+
   it('removes what the repository keeps as links, and nothing else', async () => {
     const git = gateway();
     const exists = (file: string) =>

@@ -65,6 +65,38 @@ const URL_BLOCKLIST = /[`$;&|<>]|^file:\/\/|^\.\.?\//;
 // Refs may be branches, tags, or short SHAs — reject anything else.
 const REF_PATTERN = /^[A-Za-z0-9._/-]{1,100}$/;
 
+/**
+ * git runs with the settings this file hands it and no others (RANCH-79).
+ *
+ * The host's own git settings are not this rule's to trust: a proxy or an
+ * address rewrite kept there sends the clone somewhere the check never saw,
+ * and a content filter registered there (git-lfs registers one for every
+ * user) is started by the checkout with a repository's own files as its
+ * settings. So the global and the system files are not read. `/dev/null`
+ * is what git itself documents for that, on Windows too.
+ */
+const OWN_SETTINGS_ONLY = {
+  GIT_CONFIG_NOSYSTEM: '1',
+  GIT_CONFIG_GLOBAL: '/dev/null',
+  // Said twice, for a git-lfs that is reached some other way: it then
+  // leaves its pointer files as they are and calls nothing.
+  GIT_LFS_SKIP_SMUDGE: '1',
+} as const;
+
+/**
+ * The large-file filter, switched off by name for this one command. A
+ * repository picks its filter in `.gitattributes` and names the server in
+ * `.lfsconfig`, both its own files, and that server is called by a client
+ * that none of the address settings bind. A template is read as the text
+ * git stores; a pointer file stays a pointer file.
+ */
+const NO_CONTENT_FILTERS = [
+  'filter.lfs.smudge=',
+  'filter.lfs.process=',
+  'filter.lfs.clean=',
+  'filter.lfs.required=false',
+] as const;
+
 @Injectable()
 export class GitGateway extends IGitGateway {
   private readonly logger = new Logger(GitGateway.name);
@@ -97,6 +129,7 @@ export class GitGateway extends IGitGateway {
         // removes those files.
         '-c',
         'core.symlinks=false',
+        ...NO_CONTENT_FILTERS.flatMap((setting) => ['-c', setting]),
         'clone',
         '--depth',
         '1',
@@ -232,7 +265,11 @@ export class GitGateway extends IGitGateway {
     return { settings, address };
   }
 
-  /** A name can be tied to its checked address only by git 2.37 or newer. */
+  /**
+   * A name can be tied to its checked address only by git 2.37 or newer.
+   * An installation that cloned with an older git before this rule has to
+   * update it, or upload its templates as a zip.
+   */
   private async assertPinnable(): Promise<void> {
     this.gitVersion ??= this.readGitVersion();
     let version: [number, number] | null;
@@ -271,6 +308,7 @@ export class GitGateway extends IGitGateway {
           ...process.env,
           GIT_TERMINAL_PROMPT: '0', // never prompt for credentials
           GIT_ASKPASS: 'echo',
+          ...OWN_SETTINGS_ONLY,
         },
       });
       let stderr = '';

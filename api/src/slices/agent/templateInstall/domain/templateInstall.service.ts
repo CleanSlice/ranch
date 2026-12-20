@@ -22,6 +22,7 @@ import { IManifestGateway } from './manifest.gateway';
 import { IArchiveGateway } from './archive.gateway';
 import { IGitGateway } from './git.gateway';
 import { outsideArchiveRefusal } from './archivePath';
+import { OUTSIDE_ADDRESS_REFUSED } from '#/setup/outsideAddress/outsideAddress';
 import {
   IManifest,
   IInstallParamValues,
@@ -79,6 +80,16 @@ const RENDERABLE_EXTENSIONS = new Set([
 // How many left-out files a warning names before it counts the rest: a
 // warning is one line a person reads, not a listing.
 const LEFT_OUT_NAMED = 20;
+
+/** The tool servers' write path refusing an address under the rule. */
+function isAddressRefusal(err: unknown): boolean {
+  if (!(err instanceof BadRequestException)) return false;
+  const answer = err.getResponse();
+  return (
+    typeof answer === 'object' &&
+    (answer as { code?: unknown }).code === OUTSIDE_ADDRESS_REFUSED
+  );
+}
 
 @Injectable()
 export class TemplateInstallService {
@@ -348,6 +359,7 @@ export class TemplateInstallService {
     const mcpRefs = manifest.mcp ?? [];
     const resolvedMcp: string[] = [];
     const unresolvedMcp: string[] = [];
+    const failedMcp: string[] = [];
     const createdMcp: string[] = [];
     for (const m of mcpRefs) {
       const found = await this.mcpServerGateway.findById(m.id);
@@ -362,9 +374,14 @@ export class TemplateInstallService {
           resolvedMcp.push(created.id);
           createdMcp.push(created.id);
         } catch (err) {
-          unresolvedMcp.push(m.id);
+          // Not among the "missing url/transport" ones: it had both.
+          failedMcp.push(m.id);
           warnings.push(
-            `Failed to create McpServer ${m.id}: ${(err as Error).message}`,
+            `Failed to create McpServer ${m.id}: ${(err as Error).message}${
+              isAddressRefusal(err)
+                ? ' An address a template names is judged without the Owner’s list, so listing the host does not add this server here: add it by hand under MCP servers.'
+                : ''
+            }`,
           );
         }
       } else {
@@ -407,7 +424,7 @@ export class TemplateInstallService {
       scenariosSeeded,
       mcpAttached: resolvedMcp,
       skillsAttached: resolvedSkills,
-      unresolvedMcp,
+      unresolvedMcp: [...unresolvedMcp, ...failedMcp],
       unresolvedSkills,
       warnings,
     };

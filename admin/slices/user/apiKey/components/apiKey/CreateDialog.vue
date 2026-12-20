@@ -70,7 +70,7 @@ const SCOPE_OPTIONS: Array<{ value: ApiKeyScopeTypes; label: string; description
     value: ApiKeyScopeTypes.EmbedMint,
     label: 'embed:mint',
     description:
-      'Sign short-lived browser embed JWTs via POST /auth/embed/token. A token lives 7 days at most, whatever is asked for. Owner/Admin roles are stripped from minted tokens unless the key also has embed:mint-admin.',
+      'Sign short-lived browser embed JWTs via POST /auth/embed/token. Each token this key signs lives 7 days at most, whatever is asked for; the key itself lives as long as Expires below says. Owner/Admin roles are stripped from minted tokens unless the key also has embed:mint-admin.',
   },
   {
     value: ApiKeyScopeTypes.EmbedMintAdmin,

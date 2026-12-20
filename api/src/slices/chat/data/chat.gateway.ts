@@ -637,4 +637,20 @@ export class ChatGateway extends IChatGateway {
     }
     return unseen;
   }
+
+  // ── Whether a name is a conversation (RANCH-79) ──────────────
+
+  async hasBridleConversation(
+    agentId: string,
+    externalUserId: string,
+  ): Promise<boolean> {
+    // Closed conversations count: `archived` rows keep the client id, and a
+    // visitor who pressed New chat and left is still that visitor. Served by
+    // the index on [externalUserId, channel, lastMessageAt].
+    const row = await this.prisma.chatSession.findFirst({
+      where: { agentId, channel: 'bridle', externalUserId },
+      select: { id: true },
+    });
+    return row !== null;
+  }
 }

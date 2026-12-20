@@ -211,6 +211,18 @@ export abstract class IChatGateway {
     externalUserId: string,
     agentIds?: readonly string[],
   ): Promise<IUnseenChat[]>;
+
+  /**
+   * Whether the index holds a bridle conversation of this agent under this
+   * client id, current or closed (RANCH-79). What a share link asks to tell
+   * an id from before visitors had a proof from a value nobody has used:
+   * the old id is the suffix of a name that exists. Existence only; nothing
+   * of the conversation is read.
+   */
+  abstract hasBridleConversation(
+    agentId: string,
+    externalUserId: string,
+  ): Promise<boolean>;
 }
 
 export interface IChatChange {

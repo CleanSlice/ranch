@@ -279,16 +279,19 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
     });
   }
 
-  addUrlSource(id: string, name: string, url: string): Promise<ISource | null> {
-    return this.execute(async () => {
-      const res = await KnowledgeSourcesService.addKnowledgeSource({
+  async addUrlSource(id: string, name: string, url: string): Promise<ISource | null> {
+    const res = await this.execute(() =>
+      KnowledgeSourcesService.addKnowledgeSource({
         path: { knowledgeId: id },
         body: { type: 'url', name, url },
-      });
-      // A refused address is said, not shown as an added source (RANCH-79).
-      throwIfSourceRefused(res);
-      return this.mapper.toSource(unwrapEnvelope(res.data));
-    });
+      }),
+    );
+    // A refused address is said, not shown as an added source. Outside
+    // execute(), for the reason given on `remove`: its mapper would put
+    // a generic error in place of the API's sentence, and that sentence is
+    // what says to use https or to have the Owner list the host (RANCH-79).
+    throwIfSourceRefused(res);
+    return this.mapper.toSource(unwrapEnvelope(res.data));
   }
 
   // Multipart can't go through the generated SDK; post on the axios instance

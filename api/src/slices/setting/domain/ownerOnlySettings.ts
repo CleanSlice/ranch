@@ -188,14 +188,16 @@ const OWNER_ONLY_ENTRIES: Readonly<Record<string, IOwnerOnlyEntry>> = {
       'names the hosts inside this installation’s network that the API ' +
       'may call, with the credentials it holds for them',
   },
-  // Not an address, and filed here all the same: with the check off, the
-  // API hands its cluster credential, and every manifest it creates there,
-  // to whoever answers at the cluster's address.
+  // Retired (RANCH-79, K6): this row used to switch off the check of the
+  // cluster API's certificate. Nothing reads it now and the catalogue does
+  // not name it. It stays in this table so that the row an installation
+  // may still hold, and which its start report names when it is true, is
+  // the Owner's alone to remove, and nobody else's to put back.
   'infrastructure.kube_skip_tls_verify': {
     code: OwnerOnlySettingCodes.Destination,
     reason:
-      'decides whether the API checks who it is talking to before it ' +
-      'sends the cluster its own credential',
+      'is a retired switch for the check of the cluster’s certificate: ' +
+      'nothing reads it, and the row is the Owner’s to remove',
   },
 };
 

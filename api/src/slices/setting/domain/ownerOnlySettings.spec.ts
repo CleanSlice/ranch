@@ -57,7 +57,8 @@ const DESTINATIONS = [
   'integrations.aws_secret_access_key',
   // The bucket knowledge source files are kept in.
   'knowledge.s3_bucket',
-  // Whether the API checks who it hands its cluster credential to.
+  // Retired: nothing reads it. Still the Owner's alone, so the row a
+  // start report names is not put back by somebody else (RANCH-79, K6).
   'infrastructure.kube_skip_tls_verify',
 ];
 

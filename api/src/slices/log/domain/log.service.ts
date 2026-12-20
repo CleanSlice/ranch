@@ -1,11 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { CoreV1Api, KubeConfig } from '@kubernetes/client-node';
+import { CoreV1Api } from '@kubernetes/client-node';
 import {
   formatKubeError,
   kubeErrorCode,
   kubeErrorMessage,
 } from '#/agent/pod/domain/kubeError';
 import { IInfraConfigGateway } from '#/setting/domain';
+import { loadKubeConfig } from '#/setup/kube/kubeConfig';
 import type { IPodLogRead, IPodLogSummary } from './log.types';
 import { summarizeLogText } from './logLines';
 
@@ -41,27 +42,15 @@ export class LogService {
   }> {
     if (this.kubeContext) return this.kubeContext;
 
-    const [namespace, skipTls] = await Promise.all([
-      this.infraConfig.getAgentsNamespace(),
-      this.infraConfig.getKubeSkipTlsVerify(),
-    ]);
+    const namespace = await this.infraConfig.getAgentsNamespace();
 
-    const kc = new KubeConfig();
-    kc.loadFromDefault();
-
-    // In-cluster the apiserver uses k3s's self-signed CA. It's mounted at
+    // In-cluster the apiserver uses the cluster's own CA. It's mounted at
     // /var/run/secrets/kubernetes.io/serviceaccount/ca.crt; the deployment
     // exposes it via NODE_EXTRA_CA_CERTS so Node's global TLS stack trusts
-    // it. For local dev / kubeconfigs without embedded CA, enable
-    // `infrastructure.kube_skip_tls_verify` to bypass verification.
-    if (skipTls) {
-      const current = kc.getCurrentCluster();
-      if (current) {
-        kc.clusters = kc.clusters.map((c) =>
-          c.name === current.name ? { ...c, skipTLSVerify: true } : c,
-        );
-      }
-    }
+    // it. A kubeconfig carries its CA itself. No setting switches the check
+    // off; a run from source may, by its environment (RANCH-79, K6:
+    // `loadKubeConfig`).
+    const kc = loadKubeConfig();
 
     this.kubeContext = {
       coreApi: kc.makeApiClient(CoreV1Api),

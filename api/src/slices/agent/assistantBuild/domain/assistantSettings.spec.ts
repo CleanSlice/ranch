@@ -379,7 +379,6 @@ function approvedState(): void {
   // Values the code parses rather than passes on.
   set('knowledge', 'enabled', 'true');
   set('infrastructure', 'workflow_provider', 'argo');
-  set('infrastructure', 'kube_skip_tls_verify', 'false');
   set('integrations', 'aws_secret_access_key', 'APPROVED-SECRET-KEY');
   set('integrations', 'bridle_api_key', 'APPROVED-HUB-KEY');
   set('organization', 'name', 'Acme');

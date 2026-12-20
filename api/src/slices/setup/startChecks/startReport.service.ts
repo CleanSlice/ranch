@@ -13,10 +13,18 @@ export const START_REPORT_KINDS = {
     'An API key with an administrator scope (admin or embed:mint-admin) was not issued by the Owner. It keeps working as before; such a key is now issued by the Owner only. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
   api_key_issuer_refused_today:
     'An API key was issued by an account that would be refused one today: it is gone, disabled, below Admin, or does not reach every agent. The key keeps working and is not held to the agents of that account. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
+  cluster_certificate_check_off:
+    'KUBE_INSECURE is on in this run from source: the API does not check the certificate of the cluster it hands its credential to. A released build does not honour the variable; a cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS or the kubeconfig',
+  cluster_certificate_setting_retired:
+    'A stored setting that used to switch off the check of the cluster API’s certificate is set to true, and nothing reads it any more: a released build always checks the certificate. If pod status, logs or knowledge instances now fail on it, the cluster’s certificate authority is given through NODE_EXTRA_CA_CERTS. The Owner removes the row through delete_setting with the group and name here, which also ends this line',
+  cluster_certificate_switch_not_honoured:
+    'KUBE_INSECURE is set, and a released build does not honour it: the certificate of the cluster API is checked. A cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS, which the deploy recipes point at the service account’s ca.crt. Take the variable out of the API’s environment',
   integration_owner_not_operator:
     'A connected integration account is not used by any agent: the account that connected it is gone, disabled or below Admin. An Owner or Admin connects the service again; the Owner removes this one, with its stored credential, through delete_integration_account and the id named here',
   peer_address_refused:
     'An outside agent connected as a colleague has a card or an interface address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that the internal host list does not cover. Questions to it are refused until the address passes. It is connected again by an address that does; or, if the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
+  peer_switch_removed:
+    'A2A_ALLOW_PRIVATE_PEERS is set, and nothing reads it any more: an outside agent on a private address or over plain http is refused unless the Owner lists its host under Settings → Internal hosts. Take the variable out of the API’s environment',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
   tool_server_address_refused:
     'A registered tool server has an address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that is not on the internal host list. It is still handed to its agents as before; the API itself does not probe it or run its sign-in, and its address can only be changed to one that passes. If the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',

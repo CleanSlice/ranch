@@ -352,16 +352,6 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
   },
   {
     group: 'infrastructure',
-    name: 'kube_skip_tls_verify',
-    valueType: 'string',
-    description:
-      "'true' to skip TLS verification against the cluster API " +
-      '(env KUBE_INSECURE).',
-    restartRequired: false,
-    secret: false,
-  },
-  {
-    group: 'infrastructure',
     name: 'lightrag_url',
     valueType: 'string',
     description:

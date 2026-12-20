@@ -17,6 +17,7 @@ import { IPodGateway } from '../domain/pod.gateway';
 import { formatKubeError } from '../domain/kubeError';
 import { parseCpuToMilli, parseMemoryToBytes } from '../domain/quantity';
 import { IInfraConfigGateway } from '#/setting/domain';
+import { loadKubeConfig } from '#/setup/kube/kubeConfig';
 import {
   AGENT_SLOT_CPU_MILLI,
   AGENT_SLOT_MEM_BYTES,
@@ -41,7 +42,11 @@ const RECONNECT_MAX_MS = 30_000;
 // agent-workflow.manifest.ts.
 const AGENT_NODE_LABEL_KEY = 'node-role';
 const AGENT_NODE_LABEL_VALUE = 'agents';
-const TOLERATED_TAINT = { key: 'workload', value: 'agent', effect: 'NoSchedule' };
+const TOLERATED_TAINT = {
+  key: 'workload',
+  value: 'agent',
+  effect: 'NoSchedule',
+};
 
 const CAPACITY_CACHE_TTL_MS = 15_000;
 
@@ -72,22 +77,11 @@ export class KubePodGateway
   }
 
   async onModuleInit(): Promise<void> {
-    const [namespace, skipTls] = await Promise.all([
-      this.infraConfig.getAgentsNamespace(),
-      this.infraConfig.getKubeSkipTlsVerify(),
-    ]);
-    this.namespace = namespace;
+    this.namespace = await this.infraConfig.getAgentsNamespace();
 
-    this.kc = new KubeConfig();
-    this.kc.loadFromDefault();
-    if (skipTls) {
-      const current = this.kc.getCurrentCluster();
-      if (current) {
-        this.kc.clusters = this.kc.clusters.map((c) =>
-          c.name === current.name ? { ...c, skipTLSVerify: true } : c,
-        );
-      }
-    }
+    // The cluster's certificate is checked; only a run from source may
+    // skip that, by its environment (RANCH-79, K6: `loadKubeConfig`).
+    this.kc = loadKubeConfig();
     this.coreApi = this.kc.makeApiClient(CoreV1Api);
     this.metricsClient = new Metrics(this.kc);
 
@@ -448,13 +442,14 @@ export function computeClusterCapacity(
   nodes: V1Node[],
   pods: V1Pod[],
 ): IClusterCapacity {
-  const requestsByNode = new Map<string, { cpuMilli: number; memBytes: number }>();
+  const requestsByNode = new Map<
+    string,
+    { cpuMilli: number; memBytes: number }
+  >();
   let usedAgentSlots = 0;
 
   for (const pod of pods) {
-    if (
-      pod.metadata?.labels?.[AGENT_POD_LABEL_KEY] === AGENT_POD_LABEL_VALUE
-    ) {
+    if (pod.metadata?.labels?.[AGENT_POD_LABEL_KEY] === AGENT_POD_LABEL_VALUE) {
       usedAgentSlots += 1;
     }
     // Unscheduled (Pending) pods hold no node capacity yet.
@@ -473,7 +468,8 @@ export function computeClusterCapacity(
     .map((node) => {
       const name = node.metadata?.name ?? '';
       const allocCpu = parseCpuToMilli(node.status?.allocatable?.cpu) ?? 0;
-      const allocMem = parseMemoryToBytes(node.status?.allocatable?.memory) ?? 0;
+      const allocMem =
+        parseMemoryToBytes(node.status?.allocatable?.memory) ?? 0;
       const used = requestsByNode.get(name) ?? { cpuMilli: 0, memBytes: 0 };
       const freeCpuMilli = allocCpu - used.cpuMilli;
       const freeMemBytes = allocMem - used.memBytes;
@@ -489,7 +485,10 @@ export function computeClusterCapacity(
       return { name, freeCpuMilli, freeMemBytes, freeSlots };
     });
 
-  const freeAgentSlots = nodeCapacities.reduce((sum, n) => sum + n.freeSlots, 0);
+  const freeAgentSlots = nodeCapacities.reduce(
+    (sum, n) => sum + n.freeSlots,
+    0,
+  );
 
   return {
     freeAgentSlots,
@@ -534,7 +533,10 @@ function effectivePodRequests(pod: V1Pod): {
     memBytes += parseMemoryToBytes(c.resources?.requests?.memory) ?? 0;
   }
   for (const c of pod.spec?.initContainers ?? []) {
-    cpuMilli = Math.max(cpuMilli, parseCpuToMilli(c.resources?.requests?.cpu) ?? 0);
+    cpuMilli = Math.max(
+      cpuMilli,
+      parseCpuToMilli(c.resources?.requests?.cpu) ?? 0,
+    );
     memBytes = Math.max(
       memBytes,
       parseMemoryToBytes(c.resources?.requests?.memory) ?? 0,

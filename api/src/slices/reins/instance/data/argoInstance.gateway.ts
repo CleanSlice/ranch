@@ -1,6 +1,7 @@
 import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { CoreV1Api, KubeConfig, V1Pod } from '@kubernetes/client-node';
+import { CoreV1Api, V1Pod } from '@kubernetes/client-node';
 import { IInfraConfigGateway } from '#/setting/domain';
+import { loadKubeConfig } from '#/setup/kube/kubeConfig';
 import { IPodGateway } from '#/agent/pod/domain';
 import {
   IInstanceGateway,
@@ -51,21 +52,10 @@ export class ArgoInstanceGateway extends IInstanceGateway {
   // mode (the router owns the choice), so kube init must not run at boot.
   private async ensureInit(): Promise<CoreV1Api> {
     if (this.coreApi) return this.coreApi;
-    const [namespace, skipTls] = await Promise.all([
-      this.infraConfig.getAgentsNamespace(),
-      this.infraConfig.getKubeSkipTlsVerify(),
-    ]);
-    this.namespace = namespace;
-    const kc = new KubeConfig();
-    kc.loadFromDefault();
-    if (skipTls) {
-      const current = kc.getCurrentCluster();
-      if (current) {
-        kc.clusters = kc.clusters.map((c) =>
-          c.name === current.name ? { ...c, skipTLSVerify: true } : c,
-        );
-      }
-    }
+    this.namespace = await this.infraConfig.getAgentsNamespace();
+    // The cluster's certificate is checked; only a run from source may
+    // skip that, by its environment (RANCH-79, K6: `loadKubeConfig`).
+    const kc = loadKubeConfig();
     this.coreApi = kc.makeApiClient(CoreV1Api);
     return this.coreApi;
   }

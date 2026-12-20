@@ -76,3 +76,19 @@ describe('nearestSettingDefinition', () => {
     expect(nearestSettingDefinition('unknown_group', 's3_bucket')).toBeNull();
   });
 });
+
+/**
+ * RANCH-79, K6. The assistant is told what settings exist from this
+ * catalogue; a switch that turns off the check of the cluster's certificate
+ * is not one of them.
+ */
+describe('SETTING_CATALOG: the certificate switch is gone', () => {
+  it('does not name it, by key or by its environment variable', () => {
+    expect(
+      findSettingDefinition('infrastructure', 'kube_skip_tls_verify'),
+    ).toBeNull();
+    const text = describeSettingCatalog();
+    expect(text).not.toContain('kube_skip_tls_verify');
+    expect(text).not.toContain('KUBE_INSECURE');
+  });
+});

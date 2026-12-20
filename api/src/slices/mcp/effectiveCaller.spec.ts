@@ -10,6 +10,14 @@
  * The defect this closes: the Ranch admin agent's token carries Owner, and
  * "operator" used to mean "the token carries Owner". So the agent did Owner
  * things for whoever was chatting with it, a plain User included.
+ *
+ * The second defect (RANCH-79): "the token's power" was read from the roles
+ * written into the token when it was issued, and an agent's token lives a
+ * year. Demoted, replaced or deleted, the agent kept the Owner's standing.
+ * The power of an agent's token is now what its row says today: the Ranch
+ * assistant, an ordinary agent, or no row at all. The handler reads the row
+ * once per call and notes it on the view; `callFor` below does the same from
+ * a table of rows.
  */
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
@@ -23,10 +31,12 @@ import {
   makeActingParty,
 } from '#/user/auth/domain/__fixtures__/actingParty';
 import {
+  AGENT_GONE_REFUSAL,
   GUEST_REFUSAL,
   OPERATOR_REFUSAL,
   PERSON_REFUSAL,
   audienceAllows,
+  callerAgentIsGone,
   callerAgentId,
   callerIsOperator,
   callerIsOwner,
@@ -37,6 +47,7 @@ import {
   requireOperator,
   requireOwner,
   requirePerson,
+  setCallerAgentStanding,
   setCallerParty,
   withCallerParty,
 } from './tooling';
@@ -56,18 +67,56 @@ const consoleBearer = (sub: string, role: UserRoleTypes): Bearer => ({
   sid: `sid-${sub}`,
 });
 
+// The tokens say what each agent was when it was deployed: `ranch` as the
+// assistant (Owner, as tokens issued before RANCH-79 carry), `helper` as an
+// ordinary agent. What they are today is the table below.
 const RANCH = agentBearer('ranch', true);
 const HELPER = agentBearer('helper', false);
 
-/** What the handler does for one call: resolve the party, hand out a view. */
+/** The agents of this installation, as their rows read today. */
+type AgentRows = Map<string, { isAdmin: boolean }>;
+
+const rowsOf = (rows: Record<string, { isAdmin: boolean }>): AgentRows =>
+  new Map(Object.entries(rows));
+
+/** Where the tokens above still tell the truth. */
+const ROWS = rowsOf({ ranch: { isAdmin: true }, helper: { isAdmin: false } });
+
+/** The handler's one read per call: what the calling agent's row says. */
+function noteStanding(view: Request, rows: AgentRows): Request {
+  const agentId = callerAgentId(view);
+  if (agentId === null) return view;
+  const row = rows.get(agentId);
+  setCallerAgentStanding(
+    view,
+    !row ? 'gone' : row.isAdmin ? 'assistant' : 'agent',
+  );
+  return view;
+}
+
+/**
+ * What the handler does for one call: resolve the party, read the calling
+ * agent's row, hand out a view.
+ */
 async function callFor(
   acting: ReturnType<typeof makeActingParty>,
   bearer: Bearer,
   actor?: Record<string, unknown> | null,
+  rows: AgentRows = ROWS,
 ): Promise<Request> {
   const base = requestOf(bearer);
-  return withCallerParty(base, await acting.service.resolve(bearer, actor));
+  return noteStanding(
+    withCallerParty(base, await acting.service.resolve(bearer, actor)),
+    rows,
+  );
 }
+
+/** A view for `party`, with the row of the bearer's agent read from `rows`. */
+const viewFor = (
+  bearer: Bearer,
+  party: ICallerParty,
+  rows: AgentRows = ROWS,
+): Request => noteStanding(withCallerParty(requestOf(bearer), party), rows);
 
 const allowed = (req: Request): ToolAudienceTypes[] =>
   TOOL_AUDIENCES.filter((audience) => audienceAllows(audience, req));
@@ -224,7 +273,111 @@ describe('effective caller: an agent runtime with role Agent', () => {
   });
 });
 
-describe('effective caller: the Ranch admin agent (token carries Owner)', () => {
+describe('effective caller: an agent’s standing is its row today, not its token (RANCH-79)', () => {
+  const TRUSTED = { kind: 'trusted', via: 'internal' };
+
+  it('a token that says Owner, for an agent the Owner demoted: an ordinary agent', async () => {
+    const acting = makeActingParty();
+    const rows = rowsOf({ ranch: { isAdmin: false } });
+    const req = await callFor(acting, RANCH, TRUSTED, rows);
+
+    expect(callerLevel(req)).toBe(0);
+    expect(callerIsOperator(req)).toBe(false);
+    expect(callerIsOwner(req)).toBe(false);
+    expect(allowed(req)).toEqual(['everyone', 'agent']);
+    expect(() => requireOwner(req)).toThrow(
+      new ForbiddenException(OPERATOR_REFUSAL),
+    );
+    // Still an agent for its own self-service tools.
+    expect(requireAgent(req)).toBe('ranch');
+  });
+
+  it('the same token after another agent was promoted in its place: an ordinary agent', async () => {
+    const acting = makeActingParty();
+    const rows = rowsOf({
+      ranch: { isAdmin: false },
+      helper: { isAdmin: true },
+    });
+
+    const old = await callFor(acting, RANCH, TRUSTED, rows);
+    expect(callerIsOperator(old)).toBe(false);
+    expect(allowed(old)).toEqual(['everyone', 'agent']);
+
+    // And the agent that is the assistant now has the standing, on a token
+    // that was issued to it as an ordinary agent and says so.
+    const current = await callFor(acting, HELPER, TRUSTED, rows);
+    expect(callerIsOwner(current)).toBe(true);
+    expect(() => requireOwner(current)).not.toThrow();
+  });
+
+  it('the Owner behind a demoted agent’s old token is a person at a plain agent, no more', async () => {
+    const acting = makeActingParty();
+    const owner = acting.signIn('user-o', UserRoleTypes.Owner);
+    const token = await acting.service.mint({
+      userId: owner.userId,
+      agentId: 'ranch',
+      sid: owner.sid,
+    });
+    const req = await callFor(
+      acting,
+      RANCH,
+      { kind: 'person', token },
+      rowsOf({ ranch: { isAdmin: false } }),
+    );
+
+    expect(callerPerson(req)?.role).toBe(UserRoleTypes.Owner);
+    expect(callerLevel(req)).toBe(0);
+    expect(allowed(req)).toEqual(['everyone', 'agent', 'person', 'reader']);
+  });
+
+  it('a deleted agent has no standing at all: not an ordinary agent’s, not a guest’s', async () => {
+    const acting = makeActingParty();
+    const owner = acting.signIn('user-o', UserRoleTypes.Owner);
+    const token = await acting.service.mint({
+      userId: owner.userId,
+      agentId: 'ranch',
+      sid: owner.sid,
+    });
+    const nobody = rowsOf({ helper: { isAdmin: false } });
+
+    for (const actor of [
+      TRUSTED,
+      undefined,
+      { kind: 'guest' },
+      // Even with the Owner proven behind the call.
+      { kind: 'person', token },
+    ]) {
+      const req = await callFor(acting, RANCH, actor, nobody);
+      expect(callerAgentIsGone(req)).toBe(true);
+      expect(callerLevel(req)).toBe(0);
+      expect(allowed(req)).toEqual([]);
+      expect(() => requireAgent(req)).toThrow(
+        new ForbiddenException(AGENT_GONE_REFUSAL),
+      );
+      expect(() => requireOwner(req)).toThrow(ForbiddenException);
+    }
+  });
+
+  it('a call nobody read the row for is an ordinary agent’s: the omission grants nothing', () => {
+    const req = withCallerParty(requestOf(RANCH), { kind: 'trusted' });
+
+    expect(callerLevel(req)).toBe(0);
+    expect(callerAgentIsGone(req)).toBe(false);
+    expect(allowed(req)).toEqual(['everyone', 'agent']);
+  });
+
+  it('a person’s console token is not an agent’s: no row is asked and none is missed', () => {
+    const req = noteStanding(
+      requestOf(consoleBearer('user-o', UserRoleTypes.Owner)),
+      rowsOf({}),
+    );
+
+    expect(callerAgentIsGone(req)).toBe(false);
+    expect(callerIsOwner(req)).toBe(true);
+  });
+});
+
+describe('effective caller: the Ranch assistant (its row says so)', () => {
   it('trusted: the agent, full power, as today', async () => {
     const acting = makeActingParty();
     const req = await callFor(acting, RANCH, {
@@ -396,8 +549,8 @@ describe('effective caller: the Ranch admin agent (token carries Owner)', () => 
 });
 
 describe('effective caller: nothing attached to the request', () => {
-  it('an agent bearer is a guest, whatever roles its token carries', () => {
-    const req = requestOf(RANCH);
+  it('an agent bearer is a guest, whatever its row and its token say', () => {
+    const req = noteStanding(requestOf(RANCH), ROWS);
 
     expect(callerParty(req)).toEqual({ kind: 'guest' });
     expect(callerIsOperator(req)).toBe(false);
@@ -434,23 +587,35 @@ describe('effective caller: nothing attached to the request', () => {
 
 describe('effective caller: the lesser of the token and the party', () => {
   const cases: Array<[string, Bearer, ICallerParty, number]> = [
-    ['Owner token, trusted', RANCH, { kind: 'trusted' }, 3],
+    ['the assistant, trusted', RANCH, { kind: 'trusted' }, 3],
     [
-      'Owner token, Admin person',
+      'a token that says Owner on an ordinary agent’s row, trusted',
+      agentBearer('helper', true),
+      { kind: 'trusted' },
+      0,
+    ],
+    [
+      'a token that says Agent on the assistant’s row, trusted',
+      agentBearer('ranch', false),
+      { kind: 'trusted' },
+      3,
+    ],
+    [
+      'the assistant, Admin person',
       RANCH,
       { kind: 'person', userId: 'u', role: UserRoleTypes.Admin },
       2,
     ],
     [
-      'Owner token, User person',
+      'the assistant, User person',
       RANCH,
       { kind: 'person', userId: 'u', role: UserRoleTypes.User },
       1,
     ],
-    ['Owner token, guest', RANCH, { kind: 'guest' }, 0],
-    ['Agent token, trusted', HELPER, { kind: 'trusted' }, 0],
+    ['the assistant, guest', RANCH, { kind: 'guest' }, 0],
+    ['an ordinary agent, trusted', HELPER, { kind: 'trusted' }, 0],
     [
-      'Agent token, Owner person',
+      'an ordinary agent, Owner person',
       HELPER,
       { kind: 'person', userId: 'u', role: UserRoleTypes.Owner },
       0,
@@ -470,11 +635,11 @@ describe('effective caller: the lesser of the token and the party', () => {
   ];
 
   it.each(cases)('%s', (_label, bearer, party, level) => {
-    expect(callerLevel(withCallerParty(requestOf(bearer), party))).toBe(level);
+    expect(callerLevel(viewFor(bearer, party))).toBe(level);
   });
 
   it('a person party with a role that is not a person’s grants nothing', () => {
-    const req = withCallerParty(requestOf(RANCH), {
+    const req = viewFor(RANCH, {
       kind: 'person',
       userId: 'agent:ranch',
       role: UserRoleTypes.Agent,
@@ -491,7 +656,7 @@ describe('effective caller: the lesser of the token and the party', () => {
       'trusted',
       null,
     ]) {
-      const req = requestOf(RANCH);
+      const req = noteStanding(requestOf(RANCH), ROWS);
       setCallerParty(req, bad as never);
       expect(callerParty(req)).toEqual({ kind: 'guest' });
       expect(callerIsOperator(req)).toBe(false);
@@ -502,18 +667,26 @@ describe('effective caller: the lesser of the token and the party', () => {
 describe('withCallerParty: one view per call', () => {
   it('reads the request through and keeps the party to itself', () => {
     const base = requestOf(RANCH);
-    const forUser = withCallerParty(base, {
-      kind: 'person',
-      userId: 'user-1',
-      role: UserRoleTypes.User,
-    });
-    const forItself = withCallerParty(base, { kind: 'trusted' });
+    const forUser = noteStanding(
+      withCallerParty(base, {
+        kind: 'person',
+        userId: 'user-1',
+        role: UserRoleTypes.User,
+      }),
+      ROWS,
+    );
+    const forItself = noteStanding(
+      withCallerParty(base, { kind: 'trusted' }),
+      ROWS,
+    );
 
     expect((forUser as unknown as { user: Bearer }).user).toBe(RANCH);
     expect(callerIsOperator(forUser)).toBe(false);
     expect(callerIsOperator(forItself)).toBe(true);
-    // The shared request learned nothing from either call.
+    // The shared request learned nothing from either call: no party, and no
+    // standing for the next call to inherit.
     expect(callerParty(base)).toEqual({ kind: 'guest' });
+    expect(callerLevel(withCallerParty(base, { kind: 'trusted' }))).toBe(0);
     expect(Object.keys(forUser)).toEqual([]);
     expect(JSON.stringify(forUser)).toBe('{}');
   });

@@ -3,6 +3,7 @@ import { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
+  callerAgentIsAssistant,
   callerIsOperator,
   callerIsOwner,
   callerParty,
@@ -13,8 +14,6 @@ import {
   OPERATOR_REFUSAL,
   PERSON_REFUSAL,
 } from '#/mcp/tooling';
-import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
-import { UserRoleTypes } from '#/user/user/domain';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import { ISettingGateway } from '#/setting/domain';
 import { PeerService } from './domain/peer.service';
@@ -104,19 +103,14 @@ export class PeerSelfTool implements IConditionallyListedTool {
 
   /**
    * The Ranch admin agent, in a turn that is not the Owner's. The agent is
-   * told by its token, which carries operator power only for that agent;
-   * `callerIsOwner` is the lesser of the token and the party the call is
-   * made for. A turn of the agent's own passes here and is stopped by the
-   * rule that a person is needed.
+   * told by its row, read once per call and noted on the request (RANCH-79):
+   * its token used to say so, and went on saying so after a demotion.
+   * `callerIsOwner` is the lesser of the agent's standing and the party the
+   * call is made for. A turn of the agent's own passes here and is stopped
+   * by the rule that a person is needed.
    */
   private isOwnersAgentForSomebodyElse(httpRequest: Request): boolean {
-    const roles =
-      (httpRequest as Request & { user?: IAuthTokenPayload })?.user?.roles ??
-      [];
-    const isRanchAdminAgent =
-      roles.includes(UserRoleTypes.Owner) ||
-      roles.includes(UserRoleTypes.Admin);
-    return isRanchAdminAgent && !callerIsOwner(httpRequest);
+    return callerAgentIsAssistant(httpRequest) && !callerIsOwner(httpRequest);
   }
 
   /**

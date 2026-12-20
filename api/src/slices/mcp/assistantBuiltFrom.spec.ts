@@ -102,6 +102,7 @@ import {
 } from './decorators';
 import { ACTING_PARTY_RESOLVER } from './interfaces/acting-party.interface';
 import { AGENT_MANAGER_RESOLVER } from './interfaces/agent-manager.interface';
+import { AGENT_STANDING_RESOLVER } from './interfaces/agent-standing.interface';
 import { ASSISTANT_BUILD_RESOLVER } from './interfaces/assistant-build.interface';
 import { ASSISTANT_GRANT_RESOLVER } from './interfaces/assistant-grant.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
@@ -552,6 +553,8 @@ let buildResolver: { ingredients: () => Promise<unknown> } = world.build;
 const provided = new Map<unknown, unknown>([
   [ACTING_PARTY_RESOLVER, actingParties],
   [AGENT_MANAGER_RESOLVER, permission],
+  // What the calling agent is, from its row in this world (RANCH-79).
+  [AGENT_STANDING_RESOLVER, permission],
   [ASSISTANT_GRANT_RESOLVER, policy],
   [
     ASSISTANT_BUILD_RESOLVER,

@@ -92,12 +92,13 @@ function harness(opts: Options = {}) {
 
 describe('agentPrincipal', () => {
   it('mints the shape issueAgentServiceToken signs', () => {
-    expect(agentPrincipal({ id: 'x', isAdmin: true })).toEqual({
+    // The same for the assistant and for any other agent (RANCH-79): what an
+    // agent may do is read from its row, so its token says Agent and no more.
+    expect(agentPrincipal({ id: 'x' })).toEqual({
       sub: 'agent:x',
       email: 'agent-x@ranch.local',
-      roles: [UserRoleTypes.Owner],
+      roles: [UserRoleTypes.Agent],
     });
-    expect(agentPrincipal({ id: 'y', isAdmin: false }).roles).toEqual([UserRoleTypes.Agent]);
   });
 });
 
@@ -128,6 +129,11 @@ describe('ToolCatalogService.forAgent', () => {
     expect(callerParty(req)).toEqual({ kind: 'trusted' });
     expect(callerIsOperator(req)).toBe(true);
     expect(callerIsOwner(req)).toBe(true);
+    // From the row this service just read, not from a role in the principal
+    // (RANCH-79): the principal says Agent, as the pod's token does.
+    expect((req as unknown as { user: { roles: string[] } }).user.roles).toEqual([
+      UserRoleTypes.Agent,
+    ]);
   });
 
   it('a plain agent listed for itself is still a plain agent', async () => {

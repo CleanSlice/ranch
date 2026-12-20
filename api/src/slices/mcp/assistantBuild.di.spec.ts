@@ -16,6 +16,11 @@ import {
   type IAssistantBuild,
   type IAssistantBuildResolver,
 } from './interfaces/assistant-build.interface';
+import {
+  AGENT_STANDING_RESOLVER,
+  type AgentRowStandingTypes,
+  type IAgentStandingResolver,
+} from './interfaces/agent-standing.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
 import { McpRegistryService } from './services/mcp-registry.service';
 import { ToolCatalogService } from './services/tool-catalog.service';
@@ -123,6 +128,28 @@ class BuildService implements IAssistantBuildResolver {
 })
 class BuildModule {}
 
+/**
+ * Stands in for the agent slice: `ranch` is the assistant today (RANCH-79).
+ * Provided under a `useExisting` alias, as AgentPermissionModule does it.
+ */
+@Injectable()
+class StandingService implements IAgentStandingResolver {
+  assistant = 'ranch';
+
+  standingOf(agentId: string): Promise<AgentRowStandingTypes | null> {
+    return Promise.resolve(agentId === this.assistant ? 'assistant' : 'agent');
+  }
+}
+
+@Module({
+  providers: [
+    StandingService,
+    { provide: AGENT_STANDING_RESOLVER, useExisting: StandingService },
+  ],
+  exports: [StandingService],
+})
+class StandingModule {}
+
 @Injectable()
 class PartyService implements IActingPartyResolver {
   role = UserRoleTypes.Admin;
@@ -148,7 +175,7 @@ class PartyModule {}
 describe('the tools handler in a real container (CLEAN-271)', () => {
   it('finds what the assistant is built from behind its alias, and a tool refuses on it', async () => {
     const app = await Test.createTestingModule({
-      imports: [McpLikeModule, BuildModule, PartyModule],
+      imports: [McpLikeModule, BuildModule, PartyModule, StandingModule],
     }).compile();
     await app.init();
 
@@ -202,7 +229,53 @@ describe('the tools handler in a real container (CLEAN-271)', () => {
       written: 'skill-of-the-assistant',
     });
 
+    // The same token once its agent is no longer the assistant (RANCH-79):
+    // the row was found behind its alias and read, so the Owner behind the
+    // call is a person at an ordinary agent, and an `admin` tool is not
+    // theirs through it. The token still says Owner; nothing reads that.
+    app.get(StandingService).assistant = 'another-agent';
+    await expect(
+      handlers.get(CallToolRequestSchema)!({
+        params: {
+          name: 'update_skill',
+          arguments: { id: 'skill-of-somebody' },
+          _meta: { 'ranch/actor': { kind: 'person', token: 't' } },
+        },
+      }),
+    ).resolves.toMatchObject({
+      isError: true,
+      content: [
+        { text: 'Tool "update_skill" is not available to this caller.' },
+      ],
+    });
+
     await app.close();
+  });
+
+  it('the application provides the read of an agent’s row, global and exported (RANCH-79)', async () => {
+    const { AppModule } = await import('../../app.module');
+    const { AgentPermissionModule } =
+      await import('#/agent/agent/agentPermission.module');
+    const { AgentPermissionService } =
+      await import('#/agent/agent/domain/agentPermission.service');
+
+    const imports = Reflect.getMetadata(
+      MODULE_METADATA.IMPORTS,
+      AppModule,
+    ) as unknown[];
+    expect(imports).toContain(AgentPermissionModule);
+    expect(
+      Reflect.getMetadata('__module:global__', AgentPermissionModule),
+    ).toBe(true);
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, AgentPermissionModule),
+    ).toContainEqual({
+      provide: AGENT_STANDING_RESOLVER,
+      useExisting: AgentPermissionService,
+    });
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.EXPORTS, AgentPermissionModule),
+    ).toContain(AGENT_STANDING_RESOLVER);
   });
 
   it('the application imports the module that provides it, global and exported', async () => {

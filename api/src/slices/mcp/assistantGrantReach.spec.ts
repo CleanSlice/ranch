@@ -67,6 +67,7 @@ import {
 } from './decorators';
 import { ACTING_PARTY_RESOLVER } from './interfaces/acting-party.interface';
 import { AGENT_MANAGER_RESOLVER } from './interfaces/agent-manager.interface';
+import { AGENT_STANDING_RESOLVER } from './interfaces/agent-standing.interface';
 import { ASSISTANT_GRANT_RESOLVER } from './interfaces/assistant-grant.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
 import type { McpRegistryService } from './services/mcp-registry.service';
@@ -383,6 +384,8 @@ const actingParties = {
 const provided = new Map<unknown, unknown>([
   [ACTING_PARTY_RESOLVER, actingParties],
   [AGENT_MANAGER_RESOLVER, permission],
+  // What the calling agent is, from its row in this world (RANCH-79).
+  [AGENT_STANDING_RESOLVER, permission],
   [ASSISTANT_GRANT_RESOLVER, policy],
 ]);
 const moduleRef = {
@@ -556,10 +559,13 @@ describe('a User given "Restart an agent", who created nothing (CLEAN-254)', () 
     },
   );
 
-  it('has no manage-agent tool through another agent, plain or trusted with operator power', async () => {
+  it('has no manage-agent tool through another agent, whatever its token says of itself', async () => {
+    // `B` is an ordinary agent by its row (RANCH-79). A token of it that
+    // says Owner, as one issued while it was the assistant would, is read
+    // exactly like one that says Agent.
     for (const roles of [['agent'], [UserRoleTypes.Owner]]) {
       const other = session({
-        user: { sub: 'agent:other', email: '', roles },
+        user: { sub: `agent:${B}`, email: '', roles },
       });
       expect(manageOnly(await other.list(as('user')))).toEqual([]);
       expect(await other.call('restart_agent', { id: A }, as('user'))).toBe(

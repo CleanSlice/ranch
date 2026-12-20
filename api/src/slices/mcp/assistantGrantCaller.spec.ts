@@ -9,7 +9,13 @@
 import type { Request } from 'express';
 import { UserRoleTypes } from '#/user/user/domain';
 import type { ICallerParty } from '#/user/auth/domain/auth.types';
-import { asGuest, asPeer, asPerson, asTrustedAgent } from './testing';
+import {
+  asAgentRowSays,
+  asGuest,
+  asPeer,
+  asPerson,
+  asTrustedAgent,
+} from './testing';
 import {
   audienceAllows,
   callerGrantedTool,
@@ -136,7 +142,7 @@ describe('manageCaller: the grant is about the tool this call runs', () => {
   });
 
   it('drops a mark the party arrived with', () => {
-    const req = assistantToken();
+    const req = asAgentRowSays(assistantToken());
     setCallerParty(req, { ...USER, grantedThroughAssistant: true });
     expect(manageCaller(req)).toEqual(USER);
     setCalledTool(req, 'restart_agent');
@@ -155,10 +161,10 @@ describe('manageCaller: the grant is about the tool this call runs', () => {
 
   it('one view per call: a grant noted for one call is not on the next', () => {
     const shared = assistantToken();
-    const first = withCallerParty(shared, USER);
+    const first = asAgentRowSays(withCallerParty(shared, USER));
     setCallerAssistantGrant(first, ['restart_agent']);
     setCalledTool(first, 'restart_agent');
-    const second = withCallerParty(shared, USER);
+    const second = asAgentRowSays(withCallerParty(shared, USER));
     setCalledTool(second, 'restart_agent');
 
     expect(manageCaller(first)).toHaveProperty('grantedThroughAssistant', true);

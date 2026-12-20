@@ -2,13 +2,19 @@ import { Body, Controller, HttpCode, Post } from '@nestjs/common';
 import { Public } from '#/user/auth/guards';
 import {
   ApiBadRequestResponse,
+  ApiForbiddenResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { ShareLinkService } from './domain';
-import { ShareResolveRequestDto, ShareResolvedDto } from './dtos';
+import { SHARE_LEGACY_DOOR_DAYS, ShareLinkService } from './domain';
+import {
+  ShareResolveRequestDto,
+  ShareResolvedDto,
+  ShareVisitorDto,
+  ShareVisitorRequestDto,
+} from './dtos';
 
 /**
  * Visitor side of agent sharing (CLEAN-66). Unguarded on purpose: whoever
@@ -42,7 +48,7 @@ export class ShareController {
   @ApiNotFoundResponse({
     description:
       'No usable link behind this token — unknown, revoked, or pointing at ' +
-      "an agent that no longer exists. One identical body (`{ code: " +
+      'an agent that no longer exists. One identical body (`{ code: ' +
       "'SHARE_LINK_NOT_FOUND' }`) for all three, so a visitor cannot tell " +
       'a link that was turned off from one that never existed (FR-013).',
   })
@@ -76,5 +82,58 @@ export class ShareController {
         kinds: [...resolved.attachments.kinds],
       },
     };
+  }
+
+  // The visitor's own door (RANCH-79). Public like `resolve`, and a POST
+  // for the same reason: nothing a visitor holds goes into a URL.
+  @Public()
+  @Post('visitor')
+  @HttpCode(200)
+  @ApiOperation({
+    operationId: 'enterShareConversation',
+    summary:
+      'Tell which conversation a share visitor has with the agent behind a ' +
+      'link. The visitor is whoever holds the link and a proof: a random ' +
+      'value their browser made and keeps, of which only a hash is stored. ' +
+      'A proof seen for the first time starts a new conversation under a ' +
+      'name the server makes up; the name is shown in the console and ' +
+      'opens nothing by itself. A browser that kept an id from before ' +
+      'visitors had a proof sends it as `legacyId`: when it names a ' +
+      'conversation of the agent, the conversation is given to the proof ' +
+      'and the id opens nothing afterwards. That exchange is made once ' +
+      `per conversation and for ${SHARE_LEGACY_DOOR_DAYS} days after the release that introduced ` +
+      'the proof. Called by the share page before it opens the chat; the ' +
+      'chat routes and the socket then take the proof as `X-Share-Visitor` ' +
+      'and `shareVisitor`.',
+  })
+  @ApiOkResponse({ type: ShareVisitorDto })
+  @ApiNotFoundResponse({
+    description:
+      'No usable link behind this token. The same body as `resolve` ' +
+      "answers (`{ code: 'SHARE_LINK_NOT_FOUND' }`).",
+  })
+  @ApiForbiddenResponse({
+    description:
+      'The old id can no longer be exchanged. `{ code: ' +
+      "'SHARE_VISITOR_REPLACED', message }`: it was exchanged already, and " +
+      'the conversation opens to the browser that did it. `{ code: ' +
+      `'SHARE_VISITOR_EXPIRED', message }\`: the ${SHARE_LEGACY_DOOR_DAYS} days have passed. In ` +
+      'both cases the same call without `legacyId` starts a new ' +
+      'conversation. Never 401: a share visitor has no account to sign in ' +
+      'to.',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'The token, the proof or the old id does not have its shape; ' +
+      'rejected by validation before any lookup happens.',
+  })
+  async enter(@Body() dto: ShareVisitorRequestDto): Promise<ShareVisitorDto> {
+    const entry = await this.shareLinks.enterAsVisitor(
+      dto.token,
+      dto.proof,
+      dto.legacyId,
+    );
+    // Named, like `resolve`: nothing reaches a visitor by being on a record.
+    return { conversation: entry.channel };
   }
 }

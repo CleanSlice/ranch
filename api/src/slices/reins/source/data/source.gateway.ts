@@ -61,6 +61,8 @@ import { SourceMapper } from './source.mapper';
 const TRACK_POLL_INTERVAL_MS = 3_000;
 /** Failed rows one reconcile pass retries at most; see findDueForRetry. */
 const RETRY_BATCH = 50;
+/** Addresses named in one statement when a sitemap vouches for its rows. */
+const VOUCH_CHUNK = 500;
 const TRACK_POLL_TIMEOUT_MS = 15 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
@@ -659,6 +661,32 @@ export class SourceGateway extends ISourceGateway {
     const rows = data.map((d) => this.mapper.toCreate(d));
     await this.prisma.source.createMany({ data: rows });
     return [];
+  }
+
+  /**
+   * A sitemap a person added again vouches for the rows it names
+   * (RANCH-79): they are judged by this sitemap from now on. Only rows a
+   * sitemap created; a url a person typed is theirs and stays so.
+   */
+  async vouchAnnounced(
+    knowledgeId: string,
+    urls: string[],
+    sitemapUrl: string,
+  ): Promise<number> {
+    let vouched = 0;
+    for (let at = 0; at < urls.length; at += VOUCH_CHUNK) {
+      const res = await this.prisma.source.updateMany({
+        where: {
+          knowledgeId,
+          type: 'url',
+          url: { in: urls.slice(at, at + VOUCH_CHUNK) },
+          announcedBy: { not: null },
+        },
+        data: { announcedBy: sitemapUrl },
+      });
+      vouched += res.count;
+    }
+    return vouched;
   }
 
   async delete(id: string): Promise<void> {
@@ -1993,6 +2021,9 @@ export class SourceGateway extends ISourceGateway {
         knowledgeId,
         url: source.url,
         fileSource: source.id,
+        // The page is fetched under the judgement the row was stored
+        // under: a url a sitemap named is not one a person typed.
+        announcedBy: source.announcedBy ?? null,
       });
       return res.docId;
     }

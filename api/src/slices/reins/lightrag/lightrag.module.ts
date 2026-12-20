@@ -44,6 +44,7 @@ import {
           // rule; the calls to the knowledge index keep the plain fetch
           // (its address is an Owner-only setting).
           outsideFetch: outside.fetch,
+          announced: (source, url) => outside.announced(source, url),
           resolveConfig: async (
             ctx?: ILightragCallContext,
           ): Promise<LightragRequestConfig> => {

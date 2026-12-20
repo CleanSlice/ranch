@@ -41,6 +41,16 @@ export abstract class ISourceGateway {
   abstract breakdown(knowledgeId: string): Promise<ISourceBreakdown>;
   abstract create(data: ICreateSourceData): Promise<ISourceData>;
   abstract createMany(data: ICreateSourceData[]): Promise<ISourceData[]>;
+  /**
+   * Marks the url rows of a base that a sitemap created, among `urls`, as
+   * named by `sitemapUrl` (RANCH-79). Never a url a person typed. Answers
+   * with how many rows it marked.
+   */
+  abstract vouchAnnounced(
+    knowledgeId: string,
+    urls: string[],
+    sitemapUrl: string,
+  ): Promise<number>;
   abstract delete(id: string): Promise<void>;
 
   abstract uploadFile(

@@ -56,6 +56,17 @@ export interface IOutsideCheckOptions {
   withoutList?: boolean;
 }
 
+/**
+ * `announced` for the many addresses one document names, with the list
+ * read once: a sitemap of a thousand pages is one reading, not a thousand.
+ */
+export interface IAnnouncedJudge {
+  /** How this address is judged: what `announced` answers for it. */
+  of(announced: string): { withoutList: boolean };
+  /** What `assertSaveable` would refuse it with under that judgement. */
+  shapeRefusal(announced: string): OutsideAddressRefused | null;
+}
+
 /** How long a contributor waits for the list to be seeded before it reads. */
 const SEED_WAIT_MS = 20_000;
 
@@ -149,11 +160,7 @@ export class OutsideAddressService {
 
   /** Whether the host of this address is on the Owner's list. */
   async isListed(raw: string): Promise<boolean> {
-    try {
-      return checkOutsideAddressShape(raw, await this.policy()).internal;
-    } catch {
-      return false;
-    }
+    return listedUnder(raw, await this.policy());
   }
 
   /**
@@ -180,6 +187,33 @@ export class OutsideAddressService {
       sameOrigin(source as string, announced) &&
       (await this.isListed(source as string));
     return { withoutList: !own };
+  }
+
+  /**
+   * `announced` for every address of one document. The list is read here,
+   * once, and the answers are given from that reading.
+   */
+  async judgeOf(source: string | null | undefined): Promise<IAnnouncedJudge> {
+    const policy = await this.policy();
+    const strict: IOutsideAddressPolicy = {
+      internalHosts: [],
+      runFromSource: policy.runFromSource,
+    };
+    const listed = Boolean(source) && listedUnder(source as string, policy);
+    const own = (announced: string): boolean =>
+      listed && sameOrigin(source as string, announced);
+    return {
+      of: (announced) => ({ withoutList: !own(announced) }),
+      shapeRefusal: (announced) => {
+        try {
+          checkOutsideAddressShape(announced, own(announced) ? policy : strict);
+          return null;
+        } catch (e) {
+          if (e instanceof OutsideAddressRefused) return e;
+          throw e;
+        }
+      },
+    };
   }
 
   /** The refusal `assertSaveable` would throw, or null. For a report. */
@@ -333,6 +367,15 @@ export class OutsideAddressService {
       );
     }
     return e;
+  }
+}
+
+/** Whether the host of this address is on the list of this policy. */
+function listedUnder(raw: string, policy: IOutsideAddressPolicy): boolean {
+  try {
+    return checkOutsideAddressShape(raw, policy).internal;
+  } catch {
+    return false;
   }
 }
 

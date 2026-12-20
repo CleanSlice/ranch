@@ -14,6 +14,13 @@ export interface IIngestUrlInput {
   url: string;
   /** Recorded as the document's file_source; defaults to the url. */
   fileSource?: string;
+  /**
+   * Who named the url (RANCH-79): the sitemap that listed it, or nothing
+   * when a person typed it. A url a sitemap named is fetched without the
+   * Owner's internal host list, unless that sitemap is on a listed host and
+   * the page is on that same host.
+   */
+  announcedBy?: string | null;
 }
 
 export interface IIngestFileInput {

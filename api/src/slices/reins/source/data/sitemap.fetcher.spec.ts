@@ -94,6 +94,7 @@ describe('fetchSitemapUrls — the sitemap itself', () => {
         'https://docs.example.com/b?x=1&y=2',
       ],
       skipped: 0,
+      ownPages: [],
     });
     expect(asked).toEqual([SITEMAP]);
   });
@@ -152,6 +153,7 @@ describe('fetchSitemapUrls — the sitemap itself', () => {
     await expect(fetchSitemapUrls(SITEMAP, { outside })).resolves.toEqual({
       urls: ['https://www.example.com/a'],
       skipped: 0,
+      ownPages: [],
     });
   });
 });
@@ -216,6 +218,7 @@ describe('fetchSitemapUrls — what a sitemap names', () => {
     await expect(fetchSitemapUrls(SITEMAP, { outside })).resolves.toEqual({
       urls: ['https://docs.example.com/a', 'https://docs.example.com/c'],
       skipped: 4,
+      ownPages: [],
     });
   });
 
@@ -235,6 +238,7 @@ describe('fetchSitemapUrls — what a sitemap names', () => {
     await expect(fetchSitemapUrls(SITEMAP, { outside })).resolves.toEqual({
       urls: ['https://docs.example.com/a'],
       skipped: 1,
+      ownPages: [],
     });
   });
 
@@ -258,6 +262,8 @@ describe('fetchSitemapUrls — what a sitemap names', () => {
       // The other listed host is the document's word, not the Owner's.
       urls: ['http://wiki.internal/a', 'https://docs.example.com/c'],
       skipped: 1,
+      // The list applies to the listed host's own page and to no other.
+      ownPages: ['http://wiki.internal/a'],
     });
     expect(asked).toEqual([inside, 'http://wiki.internal/pages.xml']);
   });
@@ -279,7 +285,7 @@ describe('fetchSitemapUrls — what a sitemap names', () => {
         outside,
         urlPrefix: 'http://docs.example.com/guide/',
       }),
-    ).resolves.toEqual({ urls: [], skipped: 1 });
+    ).resolves.toEqual({ urls: [], skipped: 1, ownPages: [] });
   });
 
   it('still says when a document is not a sitemap at all', async () => {

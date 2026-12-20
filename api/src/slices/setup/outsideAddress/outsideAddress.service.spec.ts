@@ -215,3 +215,50 @@ describe('OutsideAddressService — seeding the list once', () => {
     expect(upsert).not.toHaveBeenCalled();
   });
 });
+
+describe('OutsideAddressService.judgeOf: one reading for a whole document', () => {
+  it('answers as announced does, address by address', async () => {
+    const outside = outsideAddressServiceFor({
+      internalHosts: ['wiki.internal', 'docs.internal'],
+    });
+    const listed = await outside.judgeOf('http://wiki.internal/sitemap.xml');
+    const stranger = await outside.judgeOf(
+      'https://docs.example.com/sitemap.xml',
+    );
+
+    for (const named of [
+      'http://wiki.internal/a',
+      'https://wiki.internal/a',
+      'http://docs.internal/a',
+      'https://www.example.com/a',
+    ]) {
+      expect(listed.of(named)).toEqual(
+        await outside.announced('http://wiki.internal/sitemap.xml', named),
+      );
+      expect(stranger.of(named)).toEqual({ withoutList: true });
+    }
+    expect(listed.of('http://wiki.internal/a')).toEqual({ withoutList: false });
+  });
+
+  it('refuses a listed host a stranger names, and lets a listed host speak of itself', async () => {
+    const outside = outsideAddressServiceFor({
+      internalHosts: ['wiki.internal', 'docs.internal'],
+    });
+    const listed = await outside.judgeOf('http://wiki.internal/sitemap.xml');
+    const stranger = await outside.judgeOf(
+      'https://docs.example.com/sitemap.xml',
+    );
+
+    expect(listed.shapeRefusal('http://wiki.internal/a')).toBeNull();
+    expect(listed.shapeRefusal('http://docs.internal/a')?.reason).toBe(
+      'scheme',
+    );
+    expect(stranger.shapeRefusal('https://wiki.internal/a')?.reason).toBe(
+      'private_host',
+    );
+    expect(stranger.shapeRefusal('https://www.example.com/a')).toBeNull();
+    expect((await outside.judgeOf(null)).of('http://wiki.internal/a')).toEqual({
+      withoutList: true,
+    });
+  });
+});

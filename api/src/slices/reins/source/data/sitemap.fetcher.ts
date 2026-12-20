@@ -44,10 +44,7 @@ const SITEMAP_MAX_BYTES = 50 * 1024 * 1024;
 export const SITEMAP_REFUSED_PREFIX = 'This sitemap cannot be fetched: ';
 
 /** The part of the outside-address rule a sitemap walk uses. */
-export type SitemapAddresses = Pick<
-  OutsideAddressService,
-  'fetch' | 'assertSaveable' | 'announced'
->;
+export type SitemapAddresses = Pick<OutsideAddressService, 'fetch' | 'judgeOf'>;
 
 export class SitemapError extends Error {
   constructor(
@@ -74,6 +71,12 @@ export interface ISitemapPages {
    * inside the installation. They are not stored.
    */
   skipped: number;
+  /**
+   * The pages among `urls` the Owner's internal host list applies to: the
+   * sitemap the person named is on a listed host, and so is the page, the
+   * same one. Every other page is this sitemap's word alone.
+   */
+  ownPages: string[];
 }
 
 export async function fetchSitemapUrls(
@@ -82,7 +85,10 @@ export async function fetchSitemapUrls(
 ): Promise<ISitemapPages> {
   const { outside } = options;
   const collected: string[] = [];
+  const ownPages: string[] = [];
   let skipped = 0;
+  // One reading of the Owner's list for the whole walk.
+  const judge = await outside.judgeOf(sitemapUrl);
   const seenSitemaps = new Set<string>();
 
   async function walk(url: string, depth: number): Promise<void> {
@@ -96,11 +102,7 @@ export async function fetchSitemapUrls(
 
     // The address the person named is judged as they named it; one that a
     // sitemap named, as that sitemap's word.
-    const xml = await fetchXml(
-      outside,
-      url,
-      depth === 0 ? {} : await outside.announced(sitemapUrl, url),
-    );
+    const xml = await fetchXml(outside, url, depth === 0 ? {} : judge.of(url));
     const locs = extractLocs(xml);
 
     if (isSitemapIndex(xml)) {
@@ -128,22 +130,17 @@ export async function fetchSitemapUrls(
       }
       // What can be told of a page without the network: it is fetched, and
       // held to the whole rule, only when the source is indexed.
-      try {
-        await outside.assertSaveable(
-          pageUrl,
-          await outside.announced(sitemapUrl, pageUrl),
-        );
-      } catch (e) {
-        if (!(e instanceof OutsideAddressRefused)) throw e;
+      if (judge.shapeRefusal(pageUrl)) {
         skipped += 1;
         continue;
       }
       collected.push(pageUrl);
+      if (!judge.of(pageUrl).withoutList) ownPages.push(pageUrl);
     }
   }
 
   await walk(sitemapUrl, 0);
-  return { urls: collected, skipped };
+  return { urls: collected, skipped, ownPages };
 }
 
 async function fetchXml(

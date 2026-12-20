@@ -695,6 +695,7 @@ export class SourceService {
     }
 
     const { urls, skipped } = pages;
+    const ownPages = new Set(pages.ownPages);
 
     const existing = await this.gateway.findByKnowledgeId(knowledgeId);
     const existingUrls = new Set(
@@ -715,10 +716,25 @@ export class SourceService {
         type: 'url' as const,
         name: url,
         url,
+        // The row keeps who named it: the page is fetched later under the
+        // judgement it is stored under, never a wider one.
+        announcedBy: sitemapUrl,
       }));
 
     if (toCreate.length > 0) {
       await this.gateway.createMany(toCreate);
+    }
+
+    // Rows that exist already are not created twice. The ones this sitemap
+    // may speak for (it is on a listed host, and so are they, the same
+    // one) are now named by it: that is how a person vouches again for
+    // pages stored before the rule. A sitemap on any other host changes
+    // nothing about a row that exists.
+    const again = uniqueUrls.filter(
+      (url) => existingUrls.has(url) && ownPages.has(url),
+    );
+    if (again.length > 0) {
+      await this.gateway.vouchAnnounced(knowledgeId, again, sitemapUrl);
     }
 
     return { added: toCreate.length, discovered: urls.length, skipped };

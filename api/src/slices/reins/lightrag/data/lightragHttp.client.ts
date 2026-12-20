@@ -180,10 +180,21 @@ export interface LightragHttpClientOptions {
    * list at all.
    */
   outsideFetch?: OutsidePageFetch;
+  /**
+   * How a url a sitemap named is judged
+   * (`OutsideAddressService.announced`): with the Owner's list only when
+   * that sitemap is on a listed host and the page is on that same host.
+   * Left out, such a url is judged without the list.
+   */
+  announced?: PageAnnounced;
 }
 
 /** The part of the rule's fetch a page read uses. */
 export type OutsidePageFetch = OutsideAddressService['fetch'];
+export type PageAnnounced = (
+  source: string,
+  url: string,
+) => Promise<{ withoutList: boolean }>;
 
 /** One page, redirects and body included. */
 const PAGE_TIMEOUT_MS = 15_000;
@@ -204,6 +215,25 @@ const PAGE_MAX_BYTES = 10 * 1024 * 1024;
  */
 export const PAGE_REFUSED_PREFIX = 'This address cannot be fetched: ';
 
+/**
+ * Added to the refusal of a url a sitemap named, when the Owner's list was
+ * not applied to it: the sentence before it points at the list, and here the
+ * list is not what decides.
+ */
+export const PAGE_ANNOUNCED_NOTE =
+  ' This address was named by a sitemap, not typed by a person: the ' +
+  'internal host list covers it only when that sitemap is on the same ' +
+  'listed host. Add the sitemap again from that host, or add the page by ' +
+  'its own address.';
+
+/** Refusals the list could have changed; only they carry the note. */
+const LIST_REASONS: readonly string[] = [
+  'scheme',
+  'private_host',
+  'private_address',
+  'unresolved',
+];
+
 /** The rule with no list and no allowance: when nothing was wired. */
 const strictPageFetch: OutsidePageFetch = (input, init = {}) => {
   const { installationHosts: _hosts, withoutList: _without, ...rest } = init;
@@ -222,6 +252,7 @@ export class LightragHttpClient extends ILightragClient {
   private readonly resolvePools: LightragPoolsResolver | null;
   private readonly fetchImpl: FetchImpl;
   private readonly outsideFetch: OutsidePageFetch;
+  private readonly announced: PageAnnounced;
   /** `${baseUrl} ${via}` pairs already announced in the log, once each. */
   private readonly contextPathsSeen = new Set<string>();
 
@@ -231,6 +262,8 @@ export class LightragHttpClient extends ILightragClient {
     this.resolvePools = options.resolvePools ?? null;
     this.fetchImpl = options.fetchImpl ?? fetch;
     this.outsideFetch = options.outsideFetch ?? strictPageFetch;
+    this.announced =
+      options.announced ?? (() => Promise.resolve({ withoutList: true }));
   }
 
   /**
@@ -301,7 +334,7 @@ export class LightragHttpClient extends ILightragClient {
     // LightRAG dropped /documents/url; fetch + extract text in ranch-api
     // and forward to /documents/text. file_source carries the URL so the
     // resulting document remains traceable in the LightRAG dashboard.
-    const text = await this.fetchAsCleanText(input.url);
+    const text = await this.fetchAsCleanText(input.url, input.announcedBy);
     if (text.length === 0) {
       throw new LightragClientError(
         `URL produced no extractable text after HTML strip: ${input.url}`,
@@ -333,11 +366,24 @@ export class LightragHttpClient extends ILightragClient {
    * outside-address rule, never the plain fetch (RANCH-79). Checked at
    * every index run, so a row stored before the rule, or whose name moved
    * since, is held to it too.
+   *
+   * A url a sitemap named (`announcedBy`) is fetched under the judgement
+   * it was stored under: without the Owner's list, unless that sitemap is
+   * on a listed host and the page is on that same host. The list says what
+   * a person here may name, and a sitemap is not a person here.
    */
-  private async fetchAsCleanText(url: string): Promise<string> {
+  private async fetchAsCleanText(
+    url: string,
+    announcedBy?: string | null,
+  ): Promise<string> {
+    // Judged before the request and passed to it: one judgement for both.
+    const judged = announcedBy
+      ? await this.announced(announcedBy, url)
+      : { withoutList: false };
     let html: string;
     try {
       const res = await this.outsideFetch(url, {
+        withoutList: judged.withoutList,
         timeoutMs: PAGE_TIMEOUT_MS,
         maxRedirects: PAGE_MAX_REDIRECTS,
         maxBytes: PAGE_MAX_BYTES,
@@ -359,8 +405,12 @@ export class LightragHttpClient extends ILightragClient {
       html = await res.text();
     } catch (err) {
       if (err instanceof OutsideAddressRefused) {
+        const note =
+          judged.withoutList && LIST_REASONS.includes(err.reason)
+            ? PAGE_ANNOUNCED_NOTE
+            : '';
         throw new LightragClientError(
-          `${PAGE_REFUSED_PREFIX}${err.message}`,
+          `${PAGE_REFUSED_PREFIX}${err.message}${note}`,
           400,
           url,
         );

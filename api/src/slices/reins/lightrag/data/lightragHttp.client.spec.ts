@@ -1240,3 +1240,151 @@ describe('LightragHttpClient.ingestUrl: the page is fetched under the address ru
     expect(index).not.toHaveBeenCalled();
   });
 });
+
+/**
+ * RANCH-79, A15. A url a sitemap named is not a url a person typed: the
+ * Owner's internal host list says which hosts inside the installation a
+ * person here may name, and a sitemap served by somebody else is not a
+ * person here. The row keeps the sitemap that named it (`announcedBy`), and
+ * the page is fetched under the judgement it was stored under: without the
+ * list, unless that sitemap is itself on a listed host and the page is on
+ * that same host.
+ */
+describe('LightragHttpClient.ingestUrl: a page a sitemap named', () => {
+  const PUBLIC = '93.184.216.34';
+  const OUTSIDE_SITEMAP = 'https://docs.example.com/sitemap.xml';
+
+  function wired(internalHosts: string[]) {
+    const index: FetchMock = jest.fn((_url: string, _init?: RequestInit) =>
+      Promise.resolve(
+        new Response(JSON.stringify({ track_id: 'track-1' }), { status: 200 }),
+      ),
+    );
+    const transport = jest.fn((_request: IOutsideRequest) =>
+      Promise.resolve({
+        status: 200,
+        statusText: '',
+        headers: [['content-type', 'text/html']] as [string, string][],
+        body: Readable.from([Buffer.from('<p>Thirty days.</p>')]),
+      }),
+    );
+    const outside = outsideAddressServiceFor(
+      { internalHosts },
+      {
+        lookup: (host) =>
+          Promise.resolve([
+            {
+              address:
+                host.endsWith('.internal') || host === 'inside.example.com'
+                  ? '10.0.0.8'
+                  : PUBLIC,
+              family: 4,
+            },
+          ]),
+        transport,
+      },
+    );
+    const client = new LightragHttpClient({
+      resolveConfig: () =>
+        Promise.resolve({
+          url: 'http://lightrag:9621',
+          apiKey: 'k',
+          enabled: true,
+        }),
+      fetchImpl: index as unknown as FetchImpl,
+      outsideFetch: outside.fetch,
+      announced: (source: string, url: string) =>
+        outside.announced(source, url),
+    } as ConstructorParameters<typeof LightragHttpClient>[0]);
+    const ingest = (url: string, announcedBy?: string | null) =>
+      client.ingestUrl({
+        knowledgeId: 'k1',
+        url,
+        fileSource: 'src-1',
+        announcedBy,
+      } as Parameters<LightragHttpClient['ingestUrl']>[0]);
+    return { ingest, index, transport };
+  }
+
+  it.each([
+    [
+      'a listed host over http',
+      ['wiki.internal'],
+      'http://wiki.internal/secret',
+    ],
+    [
+      'a listed name that answers inside',
+      ['inside.example.com'],
+      'https://inside.example.com/secret',
+    ],
+    ['a listed address', ['10.0.0.8'], 'https://10.0.0.8/secret'],
+  ])(
+    'does not fetch %s that a sitemap on another host named',
+    async (_what, listed, url) => {
+      const { ingest, index, transport } = wired(listed);
+
+      const error = await ingest(url, OUTSIDE_SITEMAP).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(LightragClientError);
+      expect((error as Error).message).toMatch(
+        /^This address cannot be fetched: /,
+      );
+      // The person is told why the Owner's list did not help.
+      expect((error as Error).message).toMatch(/named by a sitemap/);
+      expect((error as Error).message).not.toContain('10.0.0.8/');
+      expect(transport).not.toHaveBeenCalled();
+      expect(index).not.toHaveBeenCalled();
+      // A refusal of this kind does not pass with time.
+      expect(classifyIndexFailure((error as Error).message)).toBe('permanent');
+    },
+  );
+
+  it('does not fetch a listed host that a sitemap on another listed host named', async () => {
+    const { ingest, transport } = wired(['wiki.internal', 'docs.internal']);
+
+    await expect(
+      ingest('http://wiki.internal/secret', 'http://docs.internal/sitemap.xml'),
+    ).rejects.toThrow(/^This address cannot be fetched: /);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('does not fetch a listed host for a row whose sitemap is no longer known', async () => {
+    // What the migration writes on a row stored before the column existed.
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(
+      ingest('http://wiki.internal/secret', 'unknown'),
+    ).rejects.toThrow(/^This address cannot be fetched: /);
+    expect(transport).not.toHaveBeenCalled();
+  });
+
+  it('fetches the own pages of a sitemap that is on a listed host', async () => {
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(
+      ingest('http://wiki.internal/notes', 'http://wiki.internal/sitemap.xml'),
+    ).resolves.toEqual({ docId: 'track-1' });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the list for a url a person typed', async () => {
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(ingest('http://wiki.internal/notes')).resolves.toEqual({
+      docId: 'track-1',
+    });
+    await expect(ingest('http://wiki.internal/notes', null)).resolves.toEqual({
+      docId: 'track-1',
+    });
+    expect(transport).toHaveBeenCalledTimes(2);
+  });
+
+  it('fetches a public page a sitemap named, as before', async () => {
+    const { ingest, transport } = wired(['wiki.internal']);
+
+    await expect(
+      ingest('https://docs.example.com/returns', OUTSIDE_SITEMAP),
+    ).resolves.toEqual({ docId: 'track-1' });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+});

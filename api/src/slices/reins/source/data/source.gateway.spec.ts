@@ -2097,3 +2097,119 @@ describe('SourceGateway: a source that is in two pools during the move', () => {
     expect(prisma.sharedHandles['src-1']).toBe('track-shared');
   });
 });
+
+/**
+ * RANCH-79, A15. The row says who named its url; the fetch is made under
+ * that judgement, so the gateway hands it over with the address.
+ */
+describe('SourceGateway: a url source is fetched as the row was stored', () => {
+  it('hands the sitemap that named the page to the fetch', async () => {
+    const prisma = makePrismaStub({ 'src-1': null });
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.indexSource(
+      makeSource({
+        type: 'url',
+        url: 'https://docs.example.com/a',
+        content: null,
+        announcedBy: 'https://docs.example.com/sitemap.xml',
+      } as Partial<ISourceData>),
+    );
+
+    expect(lightrag.ingestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://docs.example.com/a',
+        announcedBy: 'https://docs.example.com/sitemap.xml',
+      }),
+    );
+  });
+
+  it('hands none for a url a person typed', async () => {
+    const prisma = makePrismaStub({ 'src-1': null });
+    const lightrag = makeLightragStub([processed()]);
+    const gateway = makeGateway(prisma, lightrag);
+
+    await gateway.indexSource(
+      makeSource({
+        type: 'url',
+        url: 'https://docs.example.com/a',
+        content: null,
+      }),
+    );
+
+    expect(lightrag.ingestUrl).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://docs.example.com/a',
+        announcedBy: null,
+      }),
+    );
+  });
+
+  it('lets a sitemap vouch only for rows a sitemap created', async () => {
+    const updateMany = jest.fn((_args: unknown) =>
+      Promise.resolve({ count: 2 }),
+    );
+    const gateway = new SourceGateway(
+      { source: { updateMany } } as unknown as Prisma,
+      new SourceMapper(),
+      makeLightragStub([processed()]) as unknown as Lightrag,
+      makeS3Stub() as unknown as S3,
+      {} as unknown as KnowledgeConfig,
+    );
+    const vouch = (
+      gateway as unknown as {
+        vouchAnnounced: (
+          knowledgeId: string,
+          urls: string[],
+          sitemapUrl: string,
+        ) => Promise<number>;
+      }
+    ).vouchAnnounced.bind(gateway);
+
+    await expect(
+      vouch(
+        'knowledge-1',
+        ['http://wiki.internal/a', 'http://wiki.internal/b'],
+        'http://wiki.internal/sitemap.xml',
+      ),
+    ).resolves.toBe(2);
+
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        knowledgeId: 'knowledge-1',
+        type: 'url',
+        url: { in: ['http://wiki.internal/a', 'http://wiki.internal/b'] },
+        // A url a person typed is theirs: it is never handed to a sitemap.
+        announcedBy: { not: null },
+      },
+      data: { announcedBy: 'http://wiki.internal/sitemap.xml' },
+    });
+  });
+
+  it('asks nothing of the database when no row is named', async () => {
+    const updateMany = jest.fn((_args: unknown) =>
+      Promise.resolve({ count: 0 }),
+    );
+    const gateway = new SourceGateway(
+      { source: { updateMany } } as unknown as Prisma,
+      new SourceMapper(),
+      makeLightragStub([processed()]) as unknown as Lightrag,
+      makeS3Stub() as unknown as S3,
+      {} as unknown as KnowledgeConfig,
+    );
+
+    await expect(
+      (
+        gateway as unknown as {
+          vouchAnnounced: (
+            k: string,
+            u: string[],
+            s: string,
+          ) => Promise<number>;
+        }
+      ).vouchAnnounced('knowledge-1', [], 'http://wiki.internal/sitemap.xml'),
+    ).resolves.toBe(0);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+});

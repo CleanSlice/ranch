@@ -401,6 +401,7 @@ describe('SourceService — the address of a url source (RANCH-79)', () => {
         type: 'url',
         name: 'https://docs.example.com/a',
         url: 'https://docs.example.com/a',
+        announcedBy: 'https://docs.example.com/sitemap.xml',
       },
     ]);
   });
@@ -421,5 +422,193 @@ describe('SourceService — the address of a url source (RANCH-79)', () => {
     });
     expect(refusal.message).toMatch(/^This sitemap cannot be fetched: /);
     expect(createMany).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79, A15. A row a sitemap created keeps the sitemap that named it,
+ * so the page is fetched later under the judgement it was stored under
+ * (`LightragHttpClient.ingestUrl`). A url a person typed keeps none.
+ */
+describe('SourceService — who named a url source (RANCH-79)', () => {
+  const urlset = (...locs: string[]) =>
+    `<urlset>${locs.map((loc) => `<url><loc>${loc}</loc></url>`).join('')}</urlset>`;
+
+  function harness(
+    internalHosts: string[],
+    sitemap: string,
+    existing: Array<Partial<ISourceData>> = [],
+  ) {
+    const create = jest.fn((data: Record<string, unknown>) =>
+      Promise.resolve(
+        source({ ...data, id: 'src-new' } as Partial<ISourceData>),
+      ),
+    );
+    const createMany = jest.fn((_rows: unknown[]) => Promise.resolve());
+    const vouchAnnounced = jest.fn(
+      (_knowledgeId: string, _urls: string[], _sitemapUrl: string) =>
+        Promise.resolve(0),
+    );
+    const gateway = {
+      create,
+      createMany,
+      vouchAnnounced,
+      findByKnowledgeId: jest.fn(() =>
+        Promise.resolve(existing.map((row) => source(row))),
+      ),
+    } as unknown as ISourceGateway;
+    const outside = outsideAddressServiceFor(
+      { internalHosts },
+      {
+        lookup: (host) =>
+          Promise.resolve([
+            {
+              address: host.endsWith('.internal')
+                ? '10.0.0.8'
+                : '93.184.216.34',
+              family: 4,
+            },
+          ]),
+        transport: () =>
+          Promise.resolve({
+            status: 200,
+            statusText: '',
+            headers: [['content-type', 'application/xml']] as [
+              string,
+              string,
+            ][],
+            body: Readable.from([Buffer.from(sitemap)]),
+          }),
+      },
+    );
+    const service = new SourceService(
+      gateway,
+      {} as ImportJobRegistry,
+      {} as TextExtractionService,
+      outside,
+    );
+    return { service, create, createMany, vouchAnnounced };
+  }
+
+  it('stores nothing of a listed address that a sitemap on another host names', async () => {
+    const { service, createMany } = harness(
+      ['wiki.internal', '10.0.0.8'],
+      urlset(
+        'http://wiki.internal/secret',
+        'https://wiki.internal/secret',
+        'https://10.0.0.8/secret',
+      ),
+    );
+
+    const result = await service.addFromSitemap(
+      'kb-1',
+      'https://docs.example.com/sitemap.xml',
+    );
+
+    expect(result).toEqual({ added: 0, discovered: 0, skipped: 3 });
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('stores each page with the sitemap that named it', async () => {
+    const { service, createMany } = harness(
+      [],
+      urlset('https://docs.example.com/a', 'https://www.example.com/b'),
+    );
+
+    await service.addFromSitemap(
+      'kb-1',
+      'https://docs.example.com/sitemap.xml',
+    );
+
+    expect(createMany).toHaveBeenCalledWith([
+      {
+        knowledgeId: 'kb-1',
+        type: 'url',
+        name: 'https://docs.example.com/a',
+        url: 'https://docs.example.com/a',
+        announcedBy: 'https://docs.example.com/sitemap.xml',
+      },
+      {
+        knowledgeId: 'kb-1',
+        type: 'url',
+        name: 'https://www.example.com/b',
+        url: 'https://www.example.com/b',
+        announcedBy: 'https://docs.example.com/sitemap.xml',
+      },
+    ]);
+  });
+
+  it('stores the own pages of a sitemap on a listed host, named by it', async () => {
+    const { service, createMany } = harness(
+      ['wiki.internal'],
+      urlset('http://wiki.internal/notes'),
+    );
+
+    const result = await service.addFromSitemap(
+      'kb-1',
+      'http://wiki.internal/sitemap.xml',
+    );
+
+    expect(result).toEqual({ added: 1, discovered: 1, skipped: 0 });
+    expect(createMany).toHaveBeenCalledWith([
+      {
+        knowledgeId: 'kb-1',
+        type: 'url',
+        name: 'http://wiki.internal/notes',
+        url: 'http://wiki.internal/notes',
+        announcedBy: 'http://wiki.internal/sitemap.xml',
+      },
+    ]);
+  });
+
+  it('stores a url a person typed with no sitemap behind it', async () => {
+    const { service, create } = harness(['wiki.internal'], '');
+
+    await service.addUrl('kb-1', {
+      name: 'Notes',
+      url: 'http://wiki.internal/notes',
+    });
+
+    const [row] = create.mock.calls[0];
+    expect(row).not.toHaveProperty('announcedBy');
+  });
+
+  it('lets a listed sitemap vouch again for its own pages stored earlier', async () => {
+    // Rows stored before the rule carry no sitemap they can be judged by.
+    // Adding the sitemap again, from the listed host, is how they are
+    // vouched for; it creates no second row.
+    const { service, createMany, vouchAnnounced } = harness(
+      ['wiki.internal'],
+      urlset('http://wiki.internal/notes', 'http://wiki.internal/new'),
+      [{ id: 'src-old', type: 'url', url: 'http://wiki.internal/notes' }],
+    );
+
+    const result = await service.addFromSitemap(
+      'kb-1',
+      'http://wiki.internal/sitemap.xml',
+    );
+
+    expect(result).toEqual({ added: 1, discovered: 2, skipped: 0 });
+    expect(createMany).toHaveBeenCalledTimes(1);
+    expect(vouchAnnounced).toHaveBeenCalledWith(
+      'kb-1',
+      ['http://wiki.internal/notes'],
+      'http://wiki.internal/sitemap.xml',
+    );
+  });
+
+  it('does not let a sitemap on another host vouch for a row that exists', async () => {
+    const { service, vouchAnnounced } = harness(
+      ['wiki.internal'],
+      urlset('https://docs.example.com/a'),
+      [{ id: 'src-old', type: 'url', url: 'https://docs.example.com/a' }],
+    );
+
+    await service.addFromSitemap(
+      'kb-1',
+      'https://docs.example.com/sitemap.xml',
+    );
+
+    expect(vouchAnnounced).not.toHaveBeenCalled();
   });
 });

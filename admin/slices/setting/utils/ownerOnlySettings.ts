@@ -49,6 +49,10 @@ export const OWNER_ONLY_SETTINGS_TEXT =
 export const OWNER_ONLY_REGISTRATION_TEXT =
   'Whether anyone can create an account here is the Owner’s decision. Only the Owner can change this setting.';
 
+/** Under the internal host list. */
+export const OWNER_ONLY_INTERNAL_HOSTS_TEXT =
+  'Which hosts inside the network Ranch may call is the Owner’s decision. Only the Owner can change this list.';
+
 /** In the storage step of setup. */
 export const OWNER_ONLY_STORAGE_TEXT =
   'Where agents keep their files is set by the Owner. Ask the Owner to finish this step.';

@@ -181,10 +181,16 @@ async function runMode(): Promise<AddOutcome> {
   );
   sitemapUrl.value = '';
   urlPrefix.value = '';
+  // Pages whose address is not accepted as a source (not https, or a host
+  // inside the installation) are said, so a short list is not a mystery.
+  const skipped =
+    result.skipped > 0
+      ? ` ${result.skipped} page${result.skipped === 1 ? ' was' : 's were'} skipped: the address is not accepted as a source.`
+      : '';
   return {
     close: false,
     problem: null,
-    notice: `Added ${result.added} of ${result.discovered} discovered URL${result.discovered === 1 ? '' : 's'}. Run Index to ingest them.`,
+    notice: `Added ${result.added} of ${result.discovered} discovered URL${result.discovered === 1 ? '' : 's'}.${skipped} Run Index to ingest them.`,
   };
 }
 

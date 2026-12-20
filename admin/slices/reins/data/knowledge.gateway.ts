@@ -31,6 +31,7 @@ import type {
 } from '../domain/knowledge.types';
 import { KnowledgeMapper } from './knowledge.mapper';
 import { throwIfDeletionRefused } from '../utils/deletionRefusal';
+import { throwIfSourceRefused } from '../utils/sourceRefusal';
 
 /**
  * Pulls the human filename out of a Content-Disposition header, preferring
@@ -284,6 +285,8 @@ export class KnowledgeGateway extends BaseGateway implements IKnowledgeGateway {
         path: { knowledgeId: id },
         body: { type: 'url', name, url },
       });
+      // A refused address is said, not shown as an added source (RANCH-79).
+      throwIfSourceRefused(res);
       return this.mapper.toSource(unwrapEnvelope(res.data));
     });
   }

@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import { FileTool, isPrivateAddress } from './file.tool';
+import { FileTool, archiveLinkAddress, isPrivateAddress } from './file.tool';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IBridleGateway } from '#/bridle/domain';
 import type { IFileGateway, SyncGuardService } from './domain';
@@ -636,5 +636,80 @@ describe('isPrivateAddress', () => {
     ]) {
       expect(isPrivateAddress(ip)).toBe(false);
     }
+  });
+});
+
+/**
+ * RANCH-79, D24. The archive link is judged by the same check as every
+ * other outside address (`setup/outsideAddress`), with no internal host list
+ * at all: spellings of an inside address the old range table let through
+ * are refused, and a name that answers inside is told from one that does
+ * not answer by nobody.
+ */
+describe('isPrivateAddress: the one judge of an address', () => {
+  it.each([
+    ['loopback written as a mapped hex address', '::ffff:7f00:1'],
+    ['a private range written as a mapped hex address', '::ffff:a00:1'],
+    ['the benchmarking range', '198.18.0.1'],
+    ['multicast', '224.0.0.1'],
+    ['the reserved range', '240.0.0.1'],
+    ['a private range behind the NAT64 prefix', '64:ff9b::a00:1'],
+  ])('flags %s', (_what, ip) => {
+    expect(isPrivateAddress(ip)).toBe(true);
+  });
+});
+
+describe('archiveLinkAddress', () => {
+  const lookup = (host: string) =>
+    host === 'nowhere.example.com'
+      ? Promise.reject(new Error('ENOTFOUND'))
+      : Promise.resolve([
+          {
+            address:
+              host === 'inside.example.com' ? '10.0.0.8' : '93.184.216.34',
+            family: 4,
+          },
+        ]);
+  const said = (url: string) =>
+    archiveLinkAddress(url, lookup).then(
+      () => '',
+      (e: Error) => e.message,
+    );
+
+  it('answers with the address that was checked', async () => {
+    await expect(
+      archiveLinkAddress('https://files.example.com/a.zip', lookup),
+    ).resolves.toMatchObject({ address: '93.184.216.34', family: 4 });
+  });
+
+  it.each([
+    ['plain http', 'http://files.example.com/a.zip', /Only https links/],
+    ['a file', 'file:///etc/passwd', /Only https links/],
+    [
+      'a password in the link',
+      'https://bot:hunter2@files.example.com/a.zip',
+      /must not carry credentials/,
+    ],
+    ['a private address', 'https://10.0.0.8/a.zip', /private address/],
+    ['this machine', 'https://localhost/a.zip', /private address/],
+    [
+      'a cluster name',
+      'https://files.platform.svc.cluster.local/a.zip',
+      /private address/,
+    ],
+  ])('refuses %s', async (_what, url, sentence) => {
+    const message = await said(url);
+    expect(message).toMatch(sentence);
+    expect(message).not.toContain('hunter2');
+    // Nothing here can be allowed by a setting: the sentence does not say so.
+    expect(message).not.toMatch(/Internal hosts/);
+  });
+
+  it('says the same of a name that answers inside as of one that does not answer', async () => {
+    const inside = await said('https://inside.example.com/a.zip');
+    const nowhere = await said('https://nowhere.example.com/a.zip');
+
+    expect(inside).toBe(nowhere);
+    expect(inside).toMatch(/does not resolve to a public address/);
   });
 });

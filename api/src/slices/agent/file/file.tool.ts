@@ -50,7 +50,12 @@ import {
 } from './domain';
 import type { IFileChangeProposal, IImportTarget } from './domain';
 import { randomUUID } from 'crypto';
-import { lookup } from 'dns/promises';
+import {
+  OutsideAddressRefused,
+  isPublicAddress,
+  resolveOutsideAddress,
+  type OutsideLookupFn,
+} from '#/setup/outsideAddress';
 import { request as httpsRequest } from 'https';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
@@ -825,32 +830,15 @@ export class FileTool implements IConditionallyListedTool {
 
   /** https only, public addresses only, capped at the archive limit. */
   private async fetchArchive(url: string): Promise<Buffer> {
-    let target: URL;
-    try {
-      target = new URL(url);
-    } catch {
-      throw new Error('The link is not a valid URL');
-    }
-    if (target.protocol !== 'https:')
-      throw new Error('Only https links are accepted');
-    if (target.username || target.password) {
-      throw new Error('The link must not carry credentials');
-    }
-    // Resolve once, refuse private ranges, and PIN that address into the
-    // connection: a second resolution at connect time is what a DNS-rebinding
-    // host exploits (public answer for the check, private one for the fetch).
-    // TLS still validates the certificate against the hostname (SNI is set
-    // from `servername`), so the pin does not weaken the transport.
-    const addresses = await lookup(target.hostname, { all: true });
-    if (!addresses.length) throw new Error('The link does not resolve');
-    for (const a of addresses) {
-      if (isPrivateAddress(a.address)) {
-        throw new Error('The link points at a private address');
-      }
-    }
-    const pinned = addresses[0];
+    // Resolve once, refuse what is not public, and PIN that address into
+    // the connection: a second resolution at connect time is what a
+    // DNS-rebinding host exploits (public answer for the check, private one
+    // for the fetch). TLS still validates the certificate against the
+    // hostname (SNI is set from `servername`), so the pin does not weaken
+    // the transport.
+    const pinned = await archiveLinkAddress(url);
     return downloadPinned(
-      target,
+      pinned.target,
       pinned.address,
       pinned.family,
       IMPORT_MAX_ARCHIVE_BYTES,
@@ -1170,34 +1158,52 @@ export function downloadPinned(
   });
 }
 
-/** Loopback, link-local, private and unspecified ranges (SSRF guard). */
+/**
+ * Where an archive link may be fetched from, checked the way every outside
+ * address is (RANCH-79, `setup/outsideAddress`): https, no credentials,
+ * every address the name resolves to public. Stricter than the rule in one
+ * thing, as it always was: nothing here is allowed by the Owner's internal
+ * host list or by a run from source, because the link comes out of a chat.
+ * So the sentences are this tool's own and promise no setting. A name that
+ * answers inside and one that does not answer get the same sentence.
+ */
+export async function archiveLinkAddress(
+  url: string,
+  lookup?: OutsideLookupFn,
+): Promise<{ target: URL; address: string; family: number }> {
+  try {
+    const resolved = await resolveOutsideAddress(
+      url,
+      { internalHosts: [], runFromSource: false },
+      lookup,
+    );
+    const [first] = resolved.addresses;
+    return {
+      target: resolved.url,
+      address: first.address,
+      family: first.family,
+    };
+  } catch (e) {
+    if (!(e instanceof OutsideAddressRefused)) throw e;
+    switch (e.reason) {
+      case 'credentials':
+        throw new Error('The link must not carry credentials');
+      case 'private_host':
+      case 'private_address':
+        throw new Error('The link points at a private address');
+      case 'unresolved':
+        throw new Error('The link does not resolve to a public address');
+      default:
+        throw new Error('Only https links are accepted');
+    }
+  }
+}
+
+/**
+ * Whether an address is anything but a public one. Kept under this name
+ * for its callers; the judgement is `isPublicAddress` of the
+ * outside-address rule, so there is one table of ranges in the API.
+ */
 export function isPrivateAddress(address: string): boolean {
-  const ip = address.toLowerCase();
-  if (
-    ip === '::1' ||
-    ip === '::' ||
-    ip.startsWith('fe80:') ||
-    ip.startsWith('fc') ||
-    ip.startsWith('fd')
-  ) {
-    return true;
-  }
-  const v4 = ip.startsWith('::ffff:') ? ip.slice(7) : ip;
-  const parts = v4.split('.').map((p) => Number(p));
-  if (
-    parts.length !== 4 ||
-    parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)
-  ) {
-    return false;
-  }
-  const [a, b] = parts;
-  return (
-    a === 0 ||
-    a === 10 ||
-    a === 127 ||
-    (a === 169 && b === 254) ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 100 && b >= 64 && b <= 127)
-  );
+  return !isPublicAddress(address);
 }

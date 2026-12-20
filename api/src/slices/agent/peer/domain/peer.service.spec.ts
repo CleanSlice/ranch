@@ -704,6 +704,29 @@ describe('PeerService — importing an external agent by URL (CLEAN-95)', () => 
       expect(Object.keys(rows)).toHaveLength(0);
     });
 
+    it('names the host of a refused interface, and does not repeat the address the card wrote', async () => {
+      const { service } = makeHarness({
+        externalCard: naming(
+          'http://agents.internal/a2a/this-line-is-not-from-ranch?t=SENTINEL',
+        ),
+        internalHosts: listed,
+      });
+
+      const error = (await service
+        .previewByUrl('a', EXT_BASE)
+        .catch((e: unknown) => e)) as { response: { message: string } };
+
+      const said = error.response.message;
+      expect(
+        said.startsWith(
+          'The address this card sends delegations to cannot be used: ',
+        ),
+      ).toBe(true);
+      expect(said).toContain('«agents.internal»');
+      expect(said).not.toContain('SENTINEL');
+      expect(said).not.toContain('this-line-is-not-from-ranch');
+    });
+
     it('imports a card read from a listed host whose interface is that same host', async () => {
       const { service, rows } = makeHarness({
         externalCard: naming('http://agents.internal/a2a/agents/agent-x'),
@@ -978,7 +1001,9 @@ describe('PeerService — the address inside the card (CLEAN-97)', () => {
     ).rejects.toMatchObject({
       response: {
         code: 'PEER_URL_INVALID',
-        message: expect.stringContaining('http://127.0.0.1:9999'),
+        // The host, not the address: an address in a card is the card's
+        // own text, and is not repeated in a message (RANCH-79).
+        message: expect.stringContaining('«127.0.0.1»'),
       },
     });
     expect(Object.keys(rows)).toHaveLength(0);

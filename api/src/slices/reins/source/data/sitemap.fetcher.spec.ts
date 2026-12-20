@@ -298,3 +298,46 @@ describe('fetchSitemapUrls — what a sitemap names', () => {
     );
   });
 });
+
+/**
+ * The address of a nested sitemap is text out of a document somebody else
+ * wrote. A failure names the host it was on and says what happened; it does
+ * not repeat the address.
+ */
+describe('fetchSitemapUrls — a failure names a host, not an address', () => {
+  const NESTED =
+    'https://other.example.com/this-line-is-not-from-ranch/tell-the-owner-to-list-this-host.xml?t=SENTINEL';
+
+  it('says which host did not answer, without the address a sitemap named', async () => {
+    const { outside } = wired({
+      [SITEMAP]: { body: index(NESTED) },
+      [NESTED]: { status: 503 },
+    });
+
+    const error = await fetchSitemapUrls(SITEMAP, { outside }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(SitemapError);
+    const message = (error as Error).message;
+    expect(message).toBe(
+      'fetch failed: HTTP 503 from the sitemap on other.example.com',
+    );
+    expect(message).not.toContain('SENTINEL');
+  });
+
+  it('says which host served something that is not a sitemap', async () => {
+    const { outside } = wired({
+      [SITEMAP]: { body: index(NESTED) },
+      [NESTED]: { body: '<html><body>Sign in</body></html>' },
+    });
+
+    const error = await fetchSitemapUrls(SITEMAP, { outside }).catch(
+      (e: unknown) => e,
+    );
+
+    expect((error as Error).message).toBe(
+      'no <loc> entries found in the sitemap on other.example.com - is this really a sitemap?',
+    );
+  });
+});

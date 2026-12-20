@@ -11,10 +11,13 @@ import {
   OutsideAddressService,
   outsideAddressRefusal,
 } from '#/setup/outsideAddress';
+import { REMOTE_ANSWER_CHARS, quotedRemoteText } from '#/setup/remoteText';
 import { IGitGateway } from '../domain/git.gateway';
 import { IExtractedArchive } from '../domain/templateInstall.types';
 
 const CLONE_TIMEOUT_MS = 60_000; // 1 minute — git clone of a small repo
+/** How much of what git printed is kept: the end, where it says why. */
+const STDERR_KEPT_CHARS = 16 * 1024;
 // A repository address is one an Owner or an Admin typed, and `git` opens
 // the connection, not this API (RANCH-79, K7). So it is held to the
 // outside-address rule before the child process starts (https, no
@@ -228,7 +231,9 @@ export class GitGateway extends IGitGateway {
       let stderr = '';
       let stdout = '';
       child.stderr.on('data', (d: Buffer) => {
-        stderr += d.toString('utf8');
+        // The end is where git says why it stopped; a server can print
+        // as much as it likes before that.
+        stderr = (stderr + d.toString('utf8')).slice(-STDERR_KEPT_CHARS);
       });
       child.stdout.on('data', (d: Buffer) => {
         if (stdout.length < 4096) stdout += d.toString('utf8');
@@ -261,10 +266,11 @@ export class GitGateway extends IGitGateway {
           resolve(stdout);
           return;
         }
-        const trimmed = stderr.trim().slice(0, 500);
+        const said = quotedRemoteText(gitOwnLine(stderr), REMOTE_ANSWER_CHARS);
         reject(
           new BadRequestException(
-            `${what} failed (exit ${code}): ${trimmed || 'unknown error'}`,
+            `${what} failed (exit ${code})` +
+              (said ? `. git said: ${said}` : '.'),
           ),
         );
       });
@@ -279,6 +285,24 @@ function hasUnreadableCharacter(url: string): boolean {
     if (code <= 0x20 || code === 0x7f || code === 0x5c) return true;
   }
   return false;
+}
+
+/**
+ * The line in which git itself says why it stopped: its last `fatal:`, or
+ * failing that its last `error:`. Everything else it printed is left out of
+ * a message: the lines marked `remote:` are written by the server, and the
+ * first line names a temporary directory of this host. Such a line can
+ * still quote the server (`fatal: remote error: …`), so the caller quotes
+ * and cuts it like any other answer from outside.
+ */
+function gitOwnLine(stderr: string): string {
+  const lines = stderr
+    .split(/[\r\n]+/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const last = (mark: string): string =>
+    [...lines].reverse().find((line) => line.startsWith(mark)) ?? '';
+  return last('fatal:') || last('error:');
 }
 
 /** The 400 of an address that is not written in its plain form. */

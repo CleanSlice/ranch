@@ -656,7 +656,9 @@ export class PeerService {
     } catch (err) {
       throw this.addressRefused(
         err,
-        `This card sends delegations to ${iface.url}, which cannot be used: `,
+        // The address is text out of the card: the rule's sentence names
+        // its host, and the address itself is not repeated.
+        'The address this card sends delegations to cannot be used: ',
       );
     }
 

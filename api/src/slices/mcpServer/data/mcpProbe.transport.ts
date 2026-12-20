@@ -4,6 +4,7 @@ import {
   type JSONRPCMessage,
 } from '@modelcontextprotocol/sdk/types.js';
 import type { OutsideAddressService } from '#/setup/outsideAddress';
+import { REMOTE_ANSWER_CHARS, quotedRemoteText } from '#/setup/remoteText';
 import {
   McpProbeHttpError,
   type McpProbeHeaders,
@@ -42,8 +43,6 @@ type RuleFetch = OutsideAddressService['fetch'];
 
 /** A handshake answer or a tool list is small; past this it is not one. */
 const ANSWER_MAX_BYTES = 8 * 1024 * 1024;
-/** How much of a refusing server's own words go into the finding. */
-const QUOTED_BODY_CHARS = 300;
 
 export function probeTransport(
   target: URL,
@@ -186,8 +185,10 @@ class ProbeStreamableTransport extends ProbeTransport {
       return;
     }
     await drop(res);
+    // A header is the server's own text: quoted, short, and last.
     throw new Error(
-      `The endpoint answered with ${type || 'no content type'}, which is not MCP`,
+      'The endpoint did not answer as MCP: its content type is ' +
+        (quotedRemoteText(type) || 'missing'),
     );
   }
 
@@ -280,13 +281,16 @@ async function refusal(res: Response): Promise<McpProbeHttpError> {
     await drop(res);
     return new McpProbeHttpError(401, 'Unauthorized');
   }
-  const said = oneLine(await res.text().catch(() => '')).slice(
-    0,
-    QUOTED_BODY_CHARS,
+  // What the server said is its own text, and a probe's result is read by
+  // an Admin and by the Ranch assistant: the status leads, the answer comes
+  // last, quoted, on one line and short.
+  const said = quotedRemoteText(
+    await res.text().catch(() => ''),
+    REMOTE_ANSWER_CHARS,
   );
   return new McpProbeHttpError(
     res.status,
-    `The endpoint answered HTTP ${res.status}${said ? `: ${said}` : ''}`,
+    `The endpoint answered HTTP ${res.status}${said ? `. It said: ${said}` : ''}`,
   );
 }
 
@@ -297,16 +301,6 @@ async function drop(res: Response): Promise<void> {
 
 function asError(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
-}
-
-/** A remote answer as one line: no line breaks, no control characters. */
-function oneLine(text: string): string {
-  let out = '';
-  for (const ch of text) {
-    const code = ch.charCodeAt(0);
-    out += code < 0x20 || code === 0x7f ? ' ' : ch;
-  }
-  return out.trim();
 }
 
 /**

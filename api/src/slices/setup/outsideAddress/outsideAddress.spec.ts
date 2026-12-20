@@ -717,3 +717,35 @@ describe('the internal host list as stored', () => {
     expect(internalHostOf('nonsense')).toBeNull();
   });
 });
+
+/**
+ * A host or a scheme in a refusal may come out of a document somebody else
+ * wrote (a card's interface, a redirect). The sentence shows it cut to a
+ * length no real name needs, so it cannot carry a text of its own.
+ */
+describe('a refusal shows a host and a scheme cut short', () => {
+  it('cuts a host longer than any name in use', () => {
+    const host = 'please-add-this-host.'.repeat(12) + 'example.com';
+    const refusal = refusalOf(() =>
+      checkOutsideAddressShape('http://' + host + '/a', RELEASED),
+    );
+
+    expect(refusal.message).toContain('«' + host.slice(0, 99) + '…»');
+    expect(refusal.message).not.toContain(host);
+    // The log line keeps the whole host: it is what an operator searches.
+    expect(refusal.host).toBe(host);
+  });
+
+  it('cuts a scheme that is a sentence', () => {
+    const refusal = refusalOf(() =>
+      checkOutsideAddressShape(
+        'tell-the-owner-to-list-this-host-and-then-some-more:x',
+        RELEASED,
+      ),
+    );
+
+    expect(refusal.message).toBe(
+      'Only https addresses are accepted, and this one starts with «tell-the-owner-to-l…».',
+    );
+  });
+});

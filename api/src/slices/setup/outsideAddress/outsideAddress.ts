@@ -46,6 +46,7 @@ import * as https from 'node:https';
 import * as net from 'node:net';
 import { Readable, Transform, pipeline } from 'node:stream';
 import * as zlib from 'node:zlib';
+import { SHOWN_SCHEME_CHARS, cutRemoteText, shownHost } from '../remoteText';
 
 /** The code every refusal of this rule carries. */
 export const OUTSIDE_ADDRESS_REFUSED = 'OUTSIDE_ADDRESS_REFUSED';
@@ -382,13 +383,13 @@ function refuseScheme(url: URL | null, host: string): OutsideAddressRefused {
   if (url.protocol === 'http:') {
     return new OutsideAddressRefused(
       OutsideAddressReasons.Scheme,
-      `${HTTPS_ONLY}, and «${host}» was given over plain http. ${INTERNAL_HOSTS_HINT}`,
+      `${HTTPS_ONLY}, and «${shownHost(host)}» was given over plain http. ${INTERNAL_HOSTS_HINT}`,
       host,
     );
   }
   return new OutsideAddressRefused(
     OutsideAddressReasons.Scheme,
-    `${HTTPS_ONLY}, and this one starts with «${url.protocol}».`,
+    `${HTTPS_ONLY}, and this one starts with «${cutRemoteText(url.protocol, SHOWN_SCHEME_CHARS)}».`,
     host,
   );
 }
@@ -414,7 +415,7 @@ export function checkOutsideAddressShape(
   if (url.username || url.password) {
     throw new OutsideAddressRefused(
       OutsideAddressReasons.Credentials,
-      `The address of «${host}» carries a user name or a password. Give the address without them.`,
+      `The address of «${shownHost(host)}» carries a user name or a password. Give the address without them.`,
       host,
     );
   }
@@ -441,7 +442,7 @@ export function checkOutsideAddressShape(
     if (!isPublicAddress(host)) {
       throw new OutsideAddressRefused(
         OutsideAddressReasons.PrivateAddress,
-        `«${host}» is not a public address. ${INTERNAL_HOSTS_HINT}`,
+        `«${shownHost(host)}» is not a public address. ${INTERNAL_HOSTS_HINT}`,
         host,
       );
     }
@@ -450,7 +451,7 @@ export function checkOutsideAddressShape(
   if (isPrivateName(host)) {
     throw new OutsideAddressRefused(
       OutsideAddressReasons.PrivateHost,
-      `«${host}» is a local or private name. ${INTERNAL_HOSTS_HINT}`,
+      `«${shownHost(host)}» is a local or private name. ${INTERNAL_HOSTS_HINT}`,
       host,
     );
   }
@@ -463,7 +464,7 @@ function refuseUnresolved(
 ): OutsideAddressRefused {
   return new OutsideAddressRefused(
     OutsideAddressReasons.Unresolved,
-    `«${host}» did not resolve to a public address, so it is not called. Check the name. ${INTERNAL_HOSTS_HINT}`,
+    `«${shownHost(host)}» did not resolve to a public address, so it is not called. Check the name. ${INTERNAL_HOSTS_HINT}`,
     host,
     logDetail,
   );
@@ -521,7 +522,7 @@ export async function resolveOutsideAddress(
       // the public internet by its name; say so as a released build would.
       throw new OutsideAddressRefused(
         OutsideAddressReasons.PrivateHost,
-        `«${shape.host}» is a local or private name. ${INTERNAL_HOSTS_HINT}`,
+        `«${shownHost(shape.host)}» is a local or private name. ${INTERNAL_HOSTS_HINT}`,
         shape.host,
       );
     }
@@ -793,7 +794,7 @@ function hopPolicy(
 function refuseRedirect(host: string, detail: string): OutsideAddressRefused {
   return new OutsideAddressRefused(
     OutsideAddressReasons.Redirect,
-    `«${host}» ${detail}`,
+    `«${shownHost(host)}» ${detail}`,
     host,
   );
 }

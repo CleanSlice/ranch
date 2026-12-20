@@ -25,7 +25,13 @@ import {
   OutsideAddressRefused,
   OutsideAnswerTooLarge,
   type OutsideAddressService,
+  internalHostOf,
 } from '#/setup/outsideAddress';
+import {
+  REMOTE_ANSWER_CHARS,
+  quotedRemoteText,
+  shownHost,
+} from '#/setup/remoteText';
 
 const SITEMAP_FETCH_TIMEOUT_MS = 10_000;
 // Maximum nesting depth for sitemap-index recursion. 3 covers
@@ -94,7 +100,7 @@ export async function fetchSitemapUrls(
   async function walk(url: string, depth: number): Promise<void> {
     if (depth >= MAX_DEPTH) {
       throw new SitemapError(
-        `sitemap nesting exceeds depth ${MAX_DEPTH} (at ${url})`,
+        `sitemap nesting exceeds depth ${MAX_DEPTH} (at ${placeOf(url)})`,
       );
     }
     if (seenSitemaps.has(url)) return;
@@ -119,7 +125,7 @@ export async function fetchSitemapUrls(
     // no clue why.
     if (locs.length === 0) {
       throw new SitemapError(
-        `no <loc> entries found at ${url} - is this really a sitemap?`,
+        `no <loc> entries found in ${placeOf(url)} - is this really a sitemap?`,
       );
     }
 
@@ -158,7 +164,9 @@ async function fetchXml(
     });
     if (!res.ok) {
       await res.body?.cancel().catch(() => undefined);
-      throw new SitemapError(`fetch failed for ${url}: HTTP ${res.status}`);
+      throw new SitemapError(
+        `fetch failed: HTTP ${res.status} from ${placeOf(url)}`,
+      );
     }
     return await res.text();
   } catch (e) {
@@ -168,12 +176,32 @@ async function fetchXml(
     }
     if (e instanceof OutsideAnswerTooLarge) {
       throw new SitemapError(
-        `${SITEMAP_REFUSED_PREFIX}${url} is larger than a sitemap may be.`,
+        `${SITEMAP_REFUSED_PREFIX}${placeOf(url)} is larger than a sitemap may be.`,
       );
     }
-    const message = e instanceof Error ? e.message : String(e);
-    throw new SitemapError(`fetch failed for ${url}: ${message}`);
+    // What went wrong on the way is the runtime's own text, but it can
+    // quote the other side (a certificate's names): last, quoted, short.
+    const said = quotedRemoteText(
+      e instanceof Error ? e.message : String(e),
+      REMOTE_ANSWER_CHARS,
+    );
+    throw new SitemapError(
+      `fetch failed for ${placeOf(url)}${said ? `: ${said}` : ''}`,
+    );
   }
+}
+
+/**
+ * Where a sitemap is, for a message: its host. The address of a nested
+ * sitemap is text out of a document somebody else wrote, and a message is
+ * read by the person who added the sitemap and by the Ranch assistant, so
+ * the address itself is not repeated in one.
+ */
+function placeOf(url: string): string {
+  const host = internalHostOf(url);
+  return host
+    ? `the sitemap on ${shownHost(host)}`
+    : 'a sitemap whose address is not a web address';
 }
 
 // A document is treated as a sitemap-index iff it contains a <sitemapindex>

@@ -2,8 +2,14 @@ import { BadGatewayException, Injectable, Logger } from '@nestjs/common';
 import {
   OutsideAddressRefused,
   OutsideAddressService,
+  internalHostOf,
   outsideAddressRefusal,
 } from '#/setup/outsideAddress';
+import {
+  REMOTE_ANSWER_CHARS,
+  quotedRemoteText,
+  shownHost,
+} from '#/setup/remoteText';
 import { IOauthTokenResponse } from '../domain/mcpOauth.types';
 import { discoverOauthServer, IOauthDiscovery } from './oauthDiscovery';
 
@@ -58,11 +64,16 @@ export class McpOauthClient {
     const answer = await discoverOauthServer(serverUrl, this.outside);
     if (!answer) {
       throw new BadGatewayException(
-        `OAuth discovery failed: no authorization server metadata for ${serverUrl}`,
+        `OAuth discovery failed: no authorization server metadata on ${hostOf(serverUrl)}`,
       );
     }
+    // The issuer is the document's own text: last, quoted, short, on one
+    // line. The tool server is named by its host: its address can carry a
+    // key in its path or query.
     this.logger.log(
-      `OAuth discovery for ${serverUrl}: ${answer.metadata.issuer} via ${answer.via}`,
+      `OAuth discovery for ${hostOf(serverUrl)} via ${answer.via}: issuer ` +
+        (quotedRemoteText(answer.metadata.issuer, REMOTE_ANSWER_CHARS) ||
+          'not named'),
     );
     this.discovered.set(serverUrl, { at: Date.now(), answer });
     return answer;
@@ -217,7 +228,8 @@ export class McpOauthClient {
     if (res.ok) return res;
     const body = await res.text().catch(() => '');
     this.logger.warn(
-      `${what} failed (${res.status}): ${oneLine(body).slice(0, LOGGED_BODY_CHARS)}`,
+      `${what} failed (${res.status})` +
+        `: ${quotedRemoteText(body, LOGGED_BODY_CHARS) || 'no answer body'}`,
     );
     throw new BadGatewayException(
       res.status >= 300 && res.status < 400
@@ -239,12 +251,8 @@ export class McpOauthClient {
   }
 }
 
-/** A remote answer as one log line: no line breaks, no control characters. */
-function oneLine(text: string): string {
-  let out = '';
-  for (const ch of text) {
-    const code = ch.charCodeAt(0);
-    out += code < 0x20 || code === 0x7f ? ' ' : ch;
-  }
-  return out;
+/** A tool server as a message or a log line names it: its host. */
+function hostOf(serverUrl: string): string {
+  const host = internalHostOf(serverUrl);
+  return host ? shownHost(host) : 'an address that is not a web address';
 }

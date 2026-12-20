@@ -1,5 +1,9 @@
 import { Readable } from 'node:stream';
-import { BadGatewayException, BadRequestException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 import {
   OUTSIDE_ADDRESS_REFUSED,
   outsideAddressServiceFor,
@@ -376,5 +380,53 @@ describe('McpOauthClient.discover', () => {
     );
     expect(transport).not.toHaveBeenCalled();
     expect(globalFetch).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * What a metadata document says of itself is its own text. It reaches the
+ * API log on one line, quoted and short, after what this installation
+ * knows; and a failure names the tool server by its host, not its address.
+ */
+describe('McpOauthClient.discover: what is said and logged', () => {
+  it('logs the issuer a document names last, quoted, short and on one line', async () => {
+    const log = jest
+      .spyOn(Logger.prototype, 'log')
+      .mockImplementation(() => undefined);
+    const { client } = wired({
+      'https://mcp.example.test/.well-known/oauth-authorization-server': {
+        status: 200,
+        body: {
+          issuer:
+            'https://mcp.example.test\nERROR this line is not from the API ' +
+            'x'.repeat(600),
+          authorization_endpoint: 'https://mcp.example.test/authorize',
+          token_endpoint: 'https://mcp.example.test/token',
+        },
+      },
+    });
+
+    await client.discover(`${SERVER}?key=${MARKER}`);
+
+    const lines = log.mock.calls.map((call) => String(call[0]));
+    log.mockRestore();
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(
+      /^OAuth discovery for mcp\.example\.test via [a-z-]+: issuer "https:\/\/mcp\.example\.test ERROR[^"\n]{1,90}"$/,
+    );
+    expect(lines[0]).not.toContain(MARKER);
+  });
+
+  it('names the host of a tool server that has no metadata, not its address', async () => {
+    const { client } = wired();
+
+    const error = await client
+      .discover(`${SERVER}?key=${MARKER}`)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(BadGatewayException);
+    expect((error as Error).message).toBe(
+      'OAuth discovery failed: no authorization server metadata on mcp.example.test',
+    );
   });
 });

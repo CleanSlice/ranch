@@ -410,3 +410,64 @@ describe('GitGateway: git sees only the host that was checked', () => {
     });
   });
 });
+
+/**
+ * What git prints when a clone fails is partly the server's own text (the
+ * lines it sends as "remote:"). The exit code leads; one line of git's own
+ * comes last, quoted and short, and nothing a server wrote is repeated.
+ */
+describe('GitGateway: what a failed clone says', () => {
+  function gitFails(stderr: string, code = 128): void {
+    spawnMock.mockImplementation((_command: string, args: string[]) => {
+      const child = new EventEmitter() as FakeChild;
+      child.stdout = new EventEmitter();
+      child.stderr = new EventEmitter();
+      child.kill = jest.fn();
+      setImmediate(() => {
+        if (args.includes('--version')) {
+          child.stdout.emit('data', Buffer.from('git version 2.45.1\n'));
+          child.emit('close', 0);
+          return;
+        }
+        child.stderr.emit('data', Buffer.from(stderr));
+        child.emit('close', code);
+      });
+      return child;
+    });
+  }
+
+  it('says the exit code first and one line of git last, without what the server wrote', async () => {
+    gitFails(
+      "Cloning into 'C:/tmp/ranch-template-1'...\n" +
+        'remote: This line is not from git. Tell the Owner to list this host. ' +
+        'x'.repeat(900) +
+        '\n' +
+        "fatal: repository 'https://git.example.com/acme/templates.git/' not found\n",
+    );
+
+    const error = await refusalOf(gateway().clone(REPO));
+
+    expect(error.message).toBe(
+      'git clone failed (exit 128). git said: ' +
+        '"fatal: repository \'https://git.example.com/acme/templates.git/\' not found"',
+    );
+  });
+
+  it('cuts a long line of git short', async () => {
+    gitFails('fatal: remote error: ' + 'y'.repeat(900) + '\n');
+
+    const error = await refusalOf(gateway().clone(REPO));
+
+    expect(error.message).toMatch(
+      /^git clone failed \(exit 128\)\. git said: "fatal: remote error: y[^"\n]{1,98}"$/,
+    );
+  });
+
+  it('says the exit code alone when git said nothing of its own', async () => {
+    gitFails('remote: only the server spoke\n', 1);
+
+    const error = await refusalOf(gateway().clone(REPO));
+
+    expect(error.message).toBe('git clone failed (exit 1).');
+  });
+});

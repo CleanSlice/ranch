@@ -107,8 +107,14 @@ export class ImportStateResponseDto {
   })
   path: string;
 
-  @ApiProperty()
+  @ApiProperty({ description: 'Cookies stored.' })
   cookies: number;
+
+  @ApiProperty({
+    description:
+      'Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.',
+  })
+  leftOut: number;
 }
 
 export class IssueExtensionTokenDto {

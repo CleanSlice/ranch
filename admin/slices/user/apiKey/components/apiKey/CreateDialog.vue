@@ -15,6 +15,7 @@ import {
   ApiKeyScopeTypes,
   type ICreatedApiKey,
 } from '#apiKey/stores/apiKey';
+import { OWNER_ONLY_SCOPES_TEXT, offeredApiKeyScopes } from '#apiKey/domain';
 import { formatDateTime } from '#common/utils/format';
 
 const props = defineProps<{ open: boolean }>();
@@ -90,6 +91,19 @@ const SCOPE_OPTIONS: Array<{ value: ApiKeyScopeTypes; label: string; description
       'Full API surface (escape hatch). Equivalent to a logged-in Owner. Use with care; prefer narrower scopes.',
   },
 ];
+
+// The two administrator scopes are issued by the Owner only (RANCH-79): for
+// anybody else they are not offered, and a line says who can. The API
+// refuses them either way, and its sentence is shown as received.
+const authStore = useAuthStore();
+const offered = computed(() => {
+  const scopesOffered = offeredApiKeyScopes(
+    authStore.user?.role,
+    SCOPE_OPTIONS.map((opt) => opt.value),
+  );
+  return SCOPE_OPTIONS.filter((opt) => scopesOffered.includes(opt.value));
+});
+const someKeptBack = computed(() => offered.value.length < SCOPE_OPTIONS.length);
 
 const isOpen = computed({
   get: () => props.open,
@@ -184,9 +198,10 @@ async function onSubmit() {
           <div class="grid gap-3">
             <Label>Scopes</Label>
             <label
-              v-for="opt in SCOPE_OPTIONS"
+              v-for="opt in offered"
               :key="opt.value"
               class="flex items-start gap-3 rounded-md border p-3 hover:bg-muted/40"
+              :data-scope-option="opt.value"
             >
               <Checkbox
                 :model-value="scopes.has(opt.value)"
@@ -197,6 +212,9 @@ async function onSubmit() {
                 <p class="text-xs text-muted-foreground">{{ opt.description }}</p>
               </div>
             </label>
+            <AccessNote v-if="someKeptBack" data-scopes-owner-only>
+              {{ OWNER_ONLY_SCOPES_TEXT }}
+            </AccessNote>
           </div>
 
           <div class="grid gap-2">
@@ -239,7 +257,7 @@ async function onSubmit() {
             </p>
           </div>
 
-          <p v-if="submitError" class="text-xs text-destructive">{{ submitError }}</p>
+          <p v-if="submitError" class="text-xs text-destructive" data-submit-error>{{ submitError }}</p>
         </form>
 
         <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

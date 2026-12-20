@@ -330,3 +330,88 @@ describe('IntegrationService — a row is connected by an operator', () => {
     expect(create).toHaveBeenCalledTimes(1);
   });
 });
+
+/**
+ * A hand-over is a site's sign-in. Ranch's own session cookie is the
+ * person's console sign-in: alone it renews access tokens as that person,
+ * so it is never stored where an agent's runtime reads (RANCH-79). The
+ * extension leaves it out; the service leaves it out again, because an
+ * older build of the extension, or anything else holding the token, sends
+ * what it likes.
+ */
+describe('IntegrationService — Ranch’s own cookies never land in a hand-over', () => {
+  const cookie = (name: string, domain: string) => ({
+    name,
+    value: `value-of-${name}`,
+    domain,
+    path: '/',
+    expires: -1,
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax' as const,
+  });
+
+  function importHarness() {
+    const account = row({
+      userId: 'admin-1',
+      service: 'instagram',
+      accountKey: 'main',
+      mechanism: 'browser',
+      status: 'pending',
+    });
+    const saved: IUserBrowserStatePayload[] = [];
+    const set = jest.fn(
+      (
+        _userId: string,
+        _profile: string,
+        payload: IUserBrowserStatePayload,
+      ) => {
+        saved.push(payload);
+        return Promise.resolve();
+      },
+    );
+    const gateway = {
+      findById: () => Promise.resolve(account),
+      update: (_userId: string, _id: string, patch: { status: string }) =>
+        Promise.resolve({ ...account, ...patch }),
+    } as unknown as IIntegrationGateway;
+    const users = {
+      findById: (id: string) =>
+        Promise.resolve(ACCOUNTS.find((a) => a.id === id) ?? null),
+    } as unknown as IUserGateway;
+    const service = new IntegrationService(
+      gateway,
+      {} as unknown as IUserSecretGateway,
+      { set } as unknown as IUserBrowserStateGateway,
+      new IntegrationOwnerService(
+        new AgentAccessService(new MemoryAgentAccessGateway([]), users),
+      ),
+    );
+    return { service, account, saved };
+  }
+
+  it('drops the session cookies of both consoles and the one from before, and keeps the site’s', async () => {
+    const { service, account, saved } = importHarness();
+    const site = cookie('sessionid', '.example.com');
+
+    await service.importCookies('admin-1', account.id, [
+      site,
+      cookie('ranch_session_admin', 'api.ranch.example.com'),
+      cookie('ranch_session_app', 'api.ranch.example.com'),
+      cookie('ranch_session', 'api.ranch.example.com'),
+    ] as never);
+
+    expect(saved).toHaveLength(1);
+    expect(saved[0].storageState.cookies).toEqual([site]);
+  });
+
+  it('drops them whatever domain the sender wrote on them', async () => {
+    const { service, account, saved } = importHarness();
+
+    await service.importCookies('admin-1', account.id, [
+      cookie('ranch_session_admin', '.example.com'),
+    ] as never);
+
+    expect(saved[0].storageState.cookies).toEqual([]);
+  });
+});

@@ -134,7 +134,9 @@ export class PeerAccessService {
   async viewerOf(party: ICallerParty, agentId: string): Promise<IPeerViewer> {
     if (party.kind === 'person') {
       const [reach, managed] = await Promise.all([
-        this.access.reachableIds(party),
+        // Over records (RANCH-79): a task handed to a peer that was deleted
+        // still names it, and the denial that hid the peer went with it.
+        this.access.reachOverRecords(party),
         this.permission.manageable(party, agentId),
       ]);
       return {
@@ -154,7 +156,7 @@ export class PeerAccessService {
       ) {
         return NOBODY;
       }
-      const reach = await this.access.reachableIds({
+      const reach = await this.access.reachOverRecords({
         kind: 'person',
         userId: user.id,
         role: user.role,

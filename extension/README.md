@@ -15,21 +15,41 @@ site's cookies go to Ranch as a Playwright `storageState`.
 
 After pulling a new version, press the reload arrow on the extension's card.
 
+The extension is installed by hand, so it never updates itself. The build you
+have is on its card in `chrome://extensions` and at the bottom of the popup's
+⋯ menu. **Builds before 0.7.0 are out of date** (see "What changed in 0.7.0"
+below): take the current one — from the admin console's Sessions page where
+the installation serves it, or this folder of the repository — put it over the
+old folder and press the reload arrow.
+
 ## Connect
 
 Open your Ranch console in a tab — the app (`https://ranch.cleanslice.org`) or
 the admin console — and click the icon. The console advertises its API
-(`<meta name="ranch-api-url">`) and names itself (`<meta name="ranch-console">`),
-so the popup offers **Connect** in one click.
+(`<meta name="ranch-api-url">`), so the popup offers **Connect** in one click.
 
-The popup trusts a page's API address only when it is on the page's own site
-and over https (a local stack aside), and shows the API host it will connect
-to — any page could carry that meta.
+Any page could carry that tag, so the page only gets to name the API, and the
+card is offered only where the tab's address is exactly one of the two that
+API's own address derives: `api.<domain>` serves the app at `<domain>` and the
+admin console at `admin.<domain>`, over https. Those two derived addresses are
+what is saved, and which console the tab is comes from which of the two it
+is — never the page's own address as it stands, never what the page calls
+itself. A page on any other host of the same domain gets no card, whatever
+tags it carries. (A local stack has nothing to derive: there a local page
+names a local API, and each console is learnt from its tab.)
 
 On any other page the popup asks for the **Ranch address**: the console you
 sign in to. The API address is filled in for you (`api.` of the domain,
 `admin.` dropped). For a local stack open **API address** and type it — there
 the API has its own port, e.g. `http://localhost:3000`.
+
+An installation whose API is not at `api.<domain>`, or whose consoles are not
+at the two derived addresses, has no one-click card: the popup says so on its
+console and you type the addresses, once.
+
+When a Ranch you already connected does not answer, the popup shows the error
+with **Try again** and keeps the saved addresses. It does not offer to connect
+to the page that happens to be open.
 
 ## How it signs in
 
@@ -109,13 +129,44 @@ so a User's import would be the session any agent signs in with.
 ## What's not sent
 
 - **localStorage** — the runtime restores cookies only.
-- Ranch's own cookies: on a Ranch console tab the popup says so instead of
-  offering to send.
+- Ranch's own cookies, on any tab: every cookie of the API host, and every
+  cookie named like a Ranch session (`ranch_session_app`,
+  `ranch_session_admin`, `ranch_session`) wherever it sits. That sign-in is
+  yours, not a site's — alone it renews access as you — so it never goes to an
+  agent. They are left out before the count, so the count, the names on hover
+  and what is sent are one list; the hover says how many were left out. The API
+  leaves the same names out again, whatever build sent them. On a Ranch
+  console tab the popup says so instead of offering to send.
 - Cookies of other sites. The popup sends every cookie the browser would send
   to the open site's host on any path — parent domains included, where
   sign-ins like `.google.com` live, and cookies scoped to a path such as
   `/api/auth` — and those of the site's other subdomains. Hover the cookie
   count to see their names.
+
+## What changed in 0.7.0
+
+Two fixes that only a new build carries; an older one keeps the old behaviour
+until it is replaced.
+
+- **Your Ranch sign-in is never part of a hand-over.** Before, on a tab whose
+  host is a parent domain of the Ranch API's host (`example.com` with the API
+  at `api.example.com`), "the site's own subdomains" took the API host in, and
+  the session cookies with it. The API now drops them from any build's
+  hand-over, so nothing new is stored; the popup of an older build still
+  counts and sends them.
+- **Connect is offered by address, not by what a page says.** Before, any page
+  on the same parent domain as the API could carry the console's tags and be
+  saved as "your Ranch console" — the address the sign-in button opens. If you
+  connected with an older build, open the ⋯ menu and check that the App and
+  Admin addresses are your Ranch's; if one is not, **Disconnect** and connect
+  again.
+
+## Tests
+
+The rules — what is left out of a hand-over, which page gets the Connect card,
+how addresses are derived — are plain functions in `lib/ranch.js`, tested by
+`lib/ranch.test.ts`: `bun test ./extension` from the repository root, and
+part of `bun run test:scripts`, which CI runs.
 
 ## Look
 

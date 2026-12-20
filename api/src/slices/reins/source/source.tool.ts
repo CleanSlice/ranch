@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -10,6 +11,7 @@ import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   builtFromRefusal,
   callerIsOperator,
+  callerIsOwner,
   CONFIRM_SENTENCE,
   confirmed,
   err,
@@ -23,6 +25,10 @@ import { SourceService } from './domain/source.service';
 import { ISourceGateway } from './domain/source.gateway';
 import type { ISourceData, SourceSortTypes } from './domain/source.types';
 import { SOURCE_SORTS } from './domain/source.types';
+import {
+  FORCED_DELETE_OWNER_ONLY,
+  IDeleteKnowledgeOutcome,
+} from './domain/indexDeletion';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -453,7 +459,13 @@ export class SourceTool implements IConditionallyListedTool {
       'answering from it. Not reversible — a file source has to be ' +
       'uploaded again from the console. Takes the knowledge id and the ' +
       'source id — resolve names with list_knowledges and ' +
-      'list_knowledge_sources first. ' +
+      'list_knowledge_sources first. The source is deleted only when the ' +
+      'index confirmed that it holds nothing of it any more; otherwise the ' +
+      'answer is an error that says why, the source stays, and the same ' +
+      'call a few minutes later finishes it. Relay that sentence as it is. ' +
+      'force: true deletes without the index’s confirmation and is the ' +
+      'Owner’s alone, for an index that will never answer again: what the ' +
+      'index still holds stays findable. ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       knowledgeId: z
@@ -462,13 +474,25 @@ export class SourceTool implements IConditionallyListedTool {
       sourceId: z
         .string()
         .describe('Source id (list_knowledge_sources has them)'),
+      force: z
+        .boolean()
+        .optional()
+        .describe(
+          'Owner only. Set true only after this tool answered that the ' +
+            'index did not confirm, and the Owner decided to delete anyway.',
+        ),
       confirm: z
         .boolean()
         .describe('Set true only after the person confirmed in the chat.'),
     }),
   })
   async deleteKnowledgeSource(
-    args: { knowledgeId: string; sourceId: string; confirm?: boolean },
+    args: {
+      knowledgeId: string;
+      sourceId: string;
+      force?: boolean;
+      confirm?: boolean;
+    },
     _context: unknown,
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
@@ -485,27 +509,52 @@ export class SourceTool implements IConditionallyListedTool {
     const source = await this.resolve(knowledgeId, sourceId);
     if (!source) return SOURCE_NOT_FOUND(sourceId, knowledgeId);
 
+    // The forced delete is the Owner's (RANCH-79): refused before anybody
+    // is asked to confirm something that would be refused anyway. The
+    // service asks again.
+    const force = args.force === true;
+    const byOwner = callerIsOwner(httpRequest);
+    if (force && !byOwner) return err(FORCED_DELETE_OWNER_ONLY);
+
     const refusal = confirmed(
       args,
-      `delete the ${source.type} source «${source.name}» from knowledge base ${knowledgeId}`,
+      force
+        ? `delete the ${source.type} source «${source.name}» from knowledge base ${knowledgeId} without the index's confirmation: its row and its file go, and whatever the index still holds of it stays findable by agents`
+        : `delete the ${source.type} source «${source.name}» from knowledge base ${knowledgeId}`,
     );
     if (refusal) return refusal;
 
+    let outcome: IDeleteKnowledgeOutcome;
     try {
-      await this.service.delete(sourceId);
+      outcome = await this.service.delete(sourceId, { force, byOwner });
     } catch (e) {
       // Gone between the read above and the delete: the outcome the person
       // asked for, reported as such.
       if (e instanceof NotFoundException)
         return SOURCE_NOT_FOUND(sourceId, knowledgeId);
+      // The index did not confirm, so the source stays: the service's own
+      // sentence, as an error, and never the word "deleted" (RANCH-79).
+      if (e instanceof HttpException) return err(e.message);
       throw e;
     }
-    this.logger.log(`Source deleted through MCP: ${source.name} (${sourceId})`);
+    this.logger.log(
+      `Source deleted through MCP: ${source.name} (${sourceId})${outcome.indexConfirmed ? '' : ', forced without the index’s confirmation'}`,
+    );
     return ok({
       deleted: true,
       id: sourceId,
       name: source.name,
-      message: `Source «${source.name}» deleted from knowledge base ${knowledgeId}.`,
+      ...(outcome.indexConfirmed
+        ? {
+            message: `Source «${source.name}» deleted from knowledge base ${knowledgeId}.`,
+          }
+        : {
+            indexCleaned: false,
+            message:
+              `Source «${source.name}» deleted from knowledge base ${knowledgeId} without the index’s confirmation ` +
+              `(${outcome.reason ?? 'the index did not confirm'}). Its row and file are gone; ` +
+              'agents may still find its text until that index is cleaned or rebuilt.',
+          }),
     });
   }
 }

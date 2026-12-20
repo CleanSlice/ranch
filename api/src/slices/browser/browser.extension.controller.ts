@@ -33,6 +33,7 @@ import { JwtAuthGuard, Public, Roles } from '../user/auth/guards';
 import { UserRoleTypes } from '../user/user/domain/user.types';
 import { AgentScoped } from '../user/agentAccess/guards';
 import { AgentAccessService } from '../user/agentAccess/domain/agentAccess.service';
+import { withoutRanchSessionCookies } from '../user/session/domain/ranchSessionCookie';
 import {
   clientIdFromJwtPayload,
   clientIdOfAccount,
@@ -154,6 +155,15 @@ export class BrowserExtensionController {
       );
       throw new NotFoundException('Agent not found');
     }
+    // Ranch's own sign-in is not a site's: the file an agent's browser
+    // starts from never holds it (RANCH-79). The extension leaves it out
+    // since 0.7.0; a build from before still sends it.
+    const { kept, leftOut } = withoutRanchSessionCookies(dto.cookies);
+    if (leftOut > 0) {
+      this.logger.warn(
+        `Browser import for agent=${payload.agentId} carried ${leftOut} of Ranch's own session cookie(s); left out. sub=${payload.sub} runs an extension older than 0.7.0.`,
+      );
+    }
     const result = await this.gateway.importStorageState(
       payload.sub,
       payload.agentId,
@@ -161,7 +171,7 @@ export class BrowserExtensionController {
       // Admin minted before CLEAN-243 names `admin`, the Owner's file.
       clientIdOfAccount(account),
       dto.profile,
-      dto.cookies,
+      kept,
       dto.origins ?? [],
       dto.userAgent,
     );
@@ -172,7 +182,7 @@ export class BrowserExtensionController {
     // {success: true, data: <this>}. Pre-wrapping here would produce
     // {success, data: {success, data: …}} and break the extension's
     // single-level unwrap.
-    return { ok: true, path: result.path, cookies: result.cookies };
+    return { ok: true, path: result.path, cookies: result.cookies, leftOut };
   }
 
   private parseBearer(header: string | undefined): string {

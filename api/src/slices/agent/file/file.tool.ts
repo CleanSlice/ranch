@@ -13,8 +13,11 @@ import {
   callerHoldsManageTools,
   confirmed,
   manageCaller,
+  managesByGrantOnly,
   ok,
+  operatorOnly,
 } from '#/mcp/tooling';
+import type { ToolResult } from '#/mcp/tooling';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
@@ -36,8 +39,10 @@ import {
   WorkspaceFiles,
   buildFilesZip,
   expectedEtags,
+  isTranscriptPath,
   isZipSignature,
   joinFolder,
+  mayHoldTranscripts,
   normaliseTargetFolder,
   resolveSelectedFiles,
   toArchiveEntries,
@@ -62,6 +67,32 @@ function looksLikeZip(stored: StoredAttachment): boolean {
     stored.mimeType === 'application/zip' ||
     stored.mimeType === 'application/x-zip-compressed'
   );
+}
+
+/**
+ * Conversation transcripts and a person who manages the agent only because
+ * the assistant setting gave them a file ability (RANCH-79). The transcript
+ * folders hold what other people said to the agent, and such a person is not
+ * an operator (`managesByGrantOnly`): a listing leaves the folders out and
+ * says so, and a call that would read, change or remove one is refused with
+ * `operatorOnly`. The agent's creator and an operator are not asked.
+ */
+const TRANSCRIPTS_LEFT_OUT =
+  'Conversation transcripts (sessions/, data/sessions/) are for an Owner ' +
+  'or Admin and are not listed here.';
+
+/**
+ * The refusal a tool answers when the call touches a transcript, or null
+ * for a caller who may. Each tool builds its own with `operatorOnly`, so
+ * the sentence names what that tool would have done.
+ */
+type TranscriptGuard = () => ToolResult | null;
+
+/** Whether applying `row` would write a transcript. */
+function proposalTouchesTranscripts(row: IFileChangeProposal): boolean {
+  return row.kind === 'single'
+    ? isTranscriptPath(row.path ?? '')
+    : row.includeSessions === true;
 }
 
 const CONFIRM_BY_PROPOSAL =
@@ -129,7 +160,9 @@ export class FileTool implements IConditionallyListedTool {
       '`prefix` to narrow (for example `skills/`). Binary files can be listed ' +
       'and exported, not read. Files that hold stored secrets (the agent’s ' +
       'secrets, its channel settings, saved browser sessions) are write-only ' +
-      'and never listed. Resolve the agent id with list_agents first.',
+      'and never listed. Conversation transcripts are listed for an Owner, ' +
+      'an Admin and the agent’s creator only; anybody else gets `leftOut` ' +
+      'saying so. Resolve the agent id with list_agents first.',
     parameters: z.object({
       agentId: z.string(),
       prefix: z
@@ -150,8 +183,13 @@ export class FileTool implements IConditionallyListedTool {
         ? args.prefix
         : `${args.prefix}/`
       : '';
+    // Said whether or not there was one to leave out (RANCH-79): the answer
+    // must not tell an agent that has conversations from one that has none.
+    const withoutTranscripts = managesByGrantOnly(httpRequest, agent);
     const nodes = (await this.files.list(args.agentId)).filter(
-      (n) => !prefix || n.path.startsWith(prefix),
+      (n) =>
+        (!prefix || n.path.startsWith(prefix)) &&
+        !(withoutTranscripts && isTranscriptPath(n.path)),
     );
     return ok({
       agentId: args.agentId,
@@ -164,6 +202,7 @@ export class FileTool implements IConditionallyListedTool {
         editable: n.editable,
         updatedAt: n.updatedAt.toISOString(),
       })),
+      ...(withoutTranscripts ? { leftOut: TRANSCRIPTS_LEFT_OUT } : {}),
     });
   }
 
@@ -178,7 +217,9 @@ export class FileTool implements IConditionallyListedTool {
       '`nextOffset` when more remains — pass it as `offset` to continue. ' +
       'Binary files are refused: offer export_agent_files instead. A file ' +
       'that holds stored secrets is refused for everybody: secrets are ' +
-      'write-only, set them with the secret and channel tools.',
+      'write-only, set them with the secret and channel tools. A ' +
+      'conversation transcript (sessions/, data/sessions/) is read for an ' +
+      'Owner, an Admin and the agent’s creator only.',
     parameters: z.object({
       agentId: z.string(),
       path: z.string().describe('Relative path, e.g. agent.config.json'),
@@ -193,6 +234,10 @@ export class FileTool implements IConditionallyListedTool {
   ) {
     const agent = await this.manageable(httpRequest, args.agentId);
     if (!agent) return agentNotFound(httpRequest, args.agentId);
+    const closed = isTranscriptPath(args.path)
+      ? operatorOnly(httpRequest, agent, 'Reading a conversation transcript')
+      : null;
+    if (closed) return closed;
     try {
       const chunk = await this.files.readRange(
         args.agentId,
@@ -260,7 +305,11 @@ export class FileTool implements IConditionallyListedTool {
     _context: unknown,
     httpRequest: AuthedRequest,
   ) {
-    return this.proposeOrApply(args, 'write', httpRequest);
+    const agent = await this.manageable(httpRequest, args.agentId);
+    if (!agent) return agentNotFound(httpRequest, args.agentId);
+    return this.proposeOrApply(args, 'write', httpRequest, agent, () =>
+      operatorOnly(httpRequest, agent, 'Changing a conversation transcript'),
+    );
   }
 
   @Tool({
@@ -296,13 +345,24 @@ export class FileTool implements IConditionallyListedTool {
     _context: unknown,
     httpRequest: AuthedRequest,
   ) {
+    const agent = await this.manageable(httpRequest, args.agentId);
+    if (!agent) return agentNotFound(httpRequest, args.agentId);
     return this.proposeOrApply(
       { ...args, content: args.content ?? '' },
       'create',
       httpRequest,
+      agent,
+      () =>
+        operatorOnly(httpRequest, agent, 'Changing a conversation transcript'),
     );
   }
 
+  /**
+   * `transcripts` is asked twice (RANCH-79): before a proposal is made,
+   * because its card shows the file's present text beside the new one, and
+   * before one is applied, by what the proposal changes and not by the path
+   * this call happens to name.
+   */
   private async proposeOrApply(
     args: {
       agentId: string;
@@ -313,9 +373,9 @@ export class FileTool implements IConditionallyListedTool {
     },
     op: 'write' | 'create',
     httpRequest: AuthedRequest,
+    agent: { name: string },
+    transcripts: TranscriptGuard,
   ) {
-    const agent = await this.manageable(httpRequest, args.agentId);
-    if (!agent) return agentNotFound(httpRequest, args.agentId);
     const chatAgentId = callerAgentId(httpRequest) ?? 'operator';
 
     if (args.confirm) {
@@ -324,8 +384,11 @@ export class FileTool implements IConditionallyListedTool {
         args.proposalId,
         chatAgentId,
         undefined,
+        transcripts,
       );
     }
+    const closed = isTranscriptPath(args.path) ? transcripts() : null;
+    if (closed) return closed;
     if (Buffer.byteLength(args.content, 'utf-8') > MAX_EDIT_BYTES) {
       return err(
         `${args.path} is too large to write from the chat (limit ${MAX_EDIT_BYTES} bytes) — ask the person to use the Files tab.`,
@@ -431,6 +494,14 @@ export class FileTool implements IConditionallyListedTool {
     const agent = await this.manageable(httpRequest, args.agentId);
     if (!agent) return agentNotFound(httpRequest, args.agentId);
     const chatAgentId = callerAgentId(httpRequest) ?? 'operator';
+    // Without `includeSessions` an import skips the transcript folders by
+    // itself, in both directions; with it, it replaces them (RANCH-79).
+    const transcripts: TranscriptGuard = () =>
+      operatorOnly(
+        httpRequest,
+        agent,
+        'Importing conversation transcripts (includeSessions)',
+      );
 
     if (args.confirm) {
       return this.confirmProposal(
@@ -438,8 +509,11 @@ export class FileTool implements IConditionallyListedTool {
         args.proposalId,
         chatAgentId,
         args.confirmRemove,
+        transcripts,
       );
     }
+    const closed = args.includeSessions ? transcripts() : null;
+    if (closed) return closed;
 
     // Selected files (CLEAN-192): explicit ids, or one attachment that is
     // not a zip. Same rule as the Files-tab dialog, same services.
@@ -662,6 +736,7 @@ export class FileTool implements IConditionallyListedTool {
     proposalId: string | undefined,
     chatAgentId: string,
     confirmRemove: boolean | undefined,
+    transcripts: TranscriptGuard,
   ) {
     if (!proposalId) {
       return err(
@@ -677,6 +752,10 @@ export class FileTool implements IConditionallyListedTool {
     if (row.agentId !== agentId) {
       return err(`Proposal ${proposalId} belongs to another agent.`);
     }
+    // A proposal somebody else made is applied by whoever says yes: one
+    // that writes a transcript is not this caller's to accept (RANCH-79).
+    const closed = proposalTouchesTranscripts(row) ? transcripts() : null;
+    if (closed) return closed;
     if (row.status !== 'pending') {
       // The person may have pressed Apply on the card already — say so.
       return ok(this.finalResult(row));
@@ -827,6 +906,23 @@ export class FileTool implements IConditionallyListedTool {
     const agent = await this.manageable(httpRequest, args.agentId);
     if (!agent) return agentNotFound(httpRequest, args.agentId);
 
+    // Before the question (RANCH-79): a yes must not be asked for what
+    // will be refused. A folder is judged by what it could hold.
+    const closed = (
+      args.recursive
+        ? mayHoldTranscripts(args.path)
+        : isTranscriptPath(args.path)
+    )
+      ? operatorOnly(
+          httpRequest,
+          agent,
+          args.recursive
+            ? 'Deleting a folder that holds conversation transcripts'
+            : 'Deleting a conversation transcript',
+        )
+      : null;
+    if (closed) return closed;
+
     const what = args.recursive
       ? `delete the folder «${args.path}» and everything under it from the agent «${agent.name}»`
       : `delete «${args.path}» from the agent «${agent.name}»`;
@@ -902,13 +998,22 @@ export class FileTool implements IConditionallyListedTool {
         agent.lastSyncAt,
       );
       if (baseline && atRisk.length > 0) {
+        // A transcript at risk is counted, not named, for a person who is
+        // not listed them (RANCH-79): the sync still waits for their yes.
+        const withoutTranscripts = managesByGrantOnly(httpRequest, agent);
+        const named = atRisk.filter(
+          (n) => !(withoutTranscripts && isTranscriptPath(n.path)),
+        );
         return ok({
           requiresConfirmation: true,
           synced: false,
-          atRisk: atRisk.map((n) => ({
+          atRisk: named.map((n) => ({
             path: n.path,
             updatedAt: n.updatedAt.toISOString(),
           })),
+          ...(named.length < atRisk.length
+            ? { transcriptsAtRisk: atRisk.length - named.length }
+            : {}),
           baseline: baseline.toISOString(),
           notice:
             'Not synced. These S3 files changed after the pod last aligned ' +
@@ -960,7 +1065,12 @@ export class FileTool implements IConditionallyListedTool {
     const agent = await this.manageable(httpRequest, agentId);
     if (!agent) return agentNotFound(httpRequest, agentId);
 
-    const nodes = await this.files.list(agentId);
+    // The count is of what this caller is listed (RANCH-79). The download
+    // itself is a console route, which a granted ability does not open.
+    const withoutTranscripts = managesByGrantOnly(httpRequest, agent);
+    const nodes = (await this.files.list(agentId)).filter(
+      (n) => !(withoutTranscripts && isTranscriptPath(n.path)),
+    );
     return ok({
       agentId,
       agentName: agent.name,

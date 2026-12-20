@@ -1,6 +1,6 @@
 {
   "name": "ranch",
-  "version": "0.3.178",
+  "version": "0.3.180",
   "private": true,
   "license": "Apache-2.0",
   "packageManager": "bun@1.4.4",
@@ -23,7 +23,7 @@
     "i18n:check": "bun scripts/i18n-sync.ts --check",
     "locale:check": "bun scripts/locale-check.ts",
     "route:check": "bun scripts/route-check.ts",
-    "test:scripts": "bun test scripts",
+    "test:scripts": "bun test scripts ./extension",
     "release": "npm version --no-git-tag-version"
   },
   "devDependencies": {

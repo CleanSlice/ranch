@@ -11,6 +11,17 @@ import {
 } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { AssistantAccessController } from '#/user/assistantAccess/assistantAccess.controller';
+import { AssistantAccessTool } from '#/user/assistantAccess/assistantAccess.tool';
+import { AssistantAccessWiring } from '#/user/assistantAccess/assistantAccess.wiring';
+import { AssistantAccessService } from '#/user/assistantAccess/domain/assistantAccess.service';
+import {
+  ASSISTANT_ACCESS_REFUSALS,
+  AssistantAccessErrorCodes,
+  type AssistantRole,
+  type IAssistantAccountData,
+  type IAssistantSettingData,
+} from '#/user/assistantAccess/domain/assistantAccess.types';
 
 /**
  * RANCH-8, audit §1 (`user/user:limited-admin-creates-unlimited-account`) and
@@ -256,5 +267,169 @@ describe('disabling an account closes what it holds open (FR-009)', () => {
     );
     await controller.update(narrow.id, { status: 'active' }, bearer(owner));
     expect(closed).toEqual([narrow.id, wide.id]);
+  });
+});
+
+/**
+ * RANCH-79: the assistant setting of an account is the third door. The
+ * names check alone let a limited Admin end a User in a state wider than
+ * the Admin's own: by the switch, and by a reset onto the role's setting.
+ * The real lists and the real settings, introduced to each other as at
+ * start, asked as the console route and as the tool.
+ */
+describe('PUT and DELETE /users/:id/assistant-access by a limited Admin (RANCH-79)', () => {
+  const ownerEditor = {
+    kind: 'person' as const,
+    userId: owner.id,
+    role: UserRoleTypes.Owner,
+  };
+  const TOOLS = [
+    ['list_agents', 'reader', 'read'],
+    ['restart_agent', 'manage-agent', 'write'],
+  ] as const;
+
+  function withAssistant() {
+    const base = stack();
+    const roles = new Map<AssistantRole, IAssistantSettingData>();
+    const accounts = new Map<string, IAssistantAccountData>();
+    let tick = 0;
+    const stamp = () => new Date(Date.UTC(2026, 11, 1, 12, 0, tick++));
+    const settings = {
+      findRole: (role: AssistantRole) =>
+        Promise.resolve(roles.get(role) ?? null),
+      saveRole: (role: AssistantRole, data: IAssistantSettingData) => {
+        const row = { ...data, updatedAt: stamp() };
+        roles.set(role, row);
+        return Promise.resolve(row);
+      },
+      findAccount: (id: string) => Promise.resolve(accounts.get(id) ?? null),
+      listAccounts: () => Promise.resolve([...accounts.values()]),
+      saveAccount: (userId: string, data: IAssistantSettingData) => {
+        const row = { userId, ...data, updatedAt: stamp() };
+        accounts.set(userId, row);
+        return Promise.resolve(row);
+      },
+      deleteAccount: (id: string) => Promise.resolve(accounts.delete(id)),
+    };
+    const assistant = new AssistantAccessService(
+      settings as never,
+      base.users as never,
+      {
+        // The assistant is not one of A, B, C: the lists are not about it.
+        findAdmin: () => Promise.resolve({ id: 'ranch', name: 'Rancher' }),
+        findAll: () => Promise.resolve([]),
+      } as never,
+      {
+        getTools: () =>
+          TOOLS.map(([name, audience, effect]) => ({
+            metadata: {
+              name,
+              title: `Title of ${name}`,
+              topic: 'agents',
+              effect,
+            },
+            audience,
+          })),
+      } as never,
+    );
+    new AssistantAccessWiring(
+      base.access,
+      { addPolicy: jest.fn() } as never,
+      assistant,
+      {} as never,
+    ).onModuleInit();
+    return {
+      ...base,
+      assistant,
+      accounts,
+      routes: new AssistantAccessController(assistant),
+      tools: new AssistantAccessTool(assistant, base.access),
+    };
+  }
+
+  it('refuse to switch a User’s assistant on while the Admin’s own is off, and change nothing', async () => {
+    const { assistant, accounts, routes, tools } = withAssistant();
+    await assistant.setAccount(ownerEditor, lim.id, { enabled: false });
+    await assistant.setAccount(ownerEditor, narrow.id, {
+      enabled: false,
+      level: 'custom',
+      on: [],
+    });
+    const before = { ...accounts.get(narrow.id) };
+
+    await expect(
+      routes.setAccount(narrow.id, { enabled: true }, bearer(lim)),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: {
+        code: AssistantAccessErrorCodes.AboveYourOwn,
+        message: ASSISTANT_ACCESS_REFUSALS.aboveYourOwn,
+      },
+    });
+    const result = await tools.setUserAssistantAccess(
+      { userId: narrow.id, enabled: true },
+      null,
+      asking(lim),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(ASSISTANT_ACCESS_REFUSALS.aboveYourOwn);
+    expect(accounts.get(narrow.id)).toEqual(before);
+  });
+
+  it('refuse to reset a User who reaches beyond the Admin onto a role pick of agent abilities, and change nothing', async () => {
+    const { assistant, accounts, routes, tools } = withAssistant();
+    await assistant.setRole(ownerEditor, UserRoleTypes.User, {
+      level: 'custom',
+      on: ['restart_agent'],
+    });
+    for (const who of [wide, narrow]) {
+      await assistant.setAccount(ownerEditor, who.id, { enabled: false });
+    }
+    const before = { ...accounts.get(wide.id) };
+
+    await expect(
+      routes.resetAccount(wide.id, bearer(lim)),
+    ).rejects.toMatchObject({
+      status: 422,
+      response: {
+        code: AssistantAccessErrorCodes.AboveYourOwn,
+        message: ASSISTANT_ACCESS_REFUSALS.beyondYourAgents,
+      },
+    });
+    const result = await tools.resetUserAssistantAccess(
+      { userId: wide.id },
+      null,
+      asking(lim),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(ASSISTANT_ACCESS_REFUSALS.beyondYourAgents);
+    expect(accounts.get(wide.id)).toEqual(before);
+
+    // `narrow` reaches A alone, as the Admin does: the pick opens nothing
+    // the Admin does not have.
+    await expect(
+      routes.resetAccount(narrow.id, bearer(lim)),
+    ).resolves.toMatchObject({ source: 'role', level: 'custom' });
+    expect(accounts.has(narrow.id)).toBe(false);
+  });
+
+  it('the Owner and an Admin with no lists reset the wider User as before', async () => {
+    const { assistant, accounts, routes, tools } = withAssistant();
+    await assistant.setRole(ownerEditor, UserRoleTypes.User, {
+      level: 'custom',
+      on: ['restart_agent'],
+    });
+    await assistant.setAccount(ownerEditor, wide.id, { enabled: false });
+    await routes.resetAccount(wide.id, bearer(open));
+    expect(accounts.has(wide.id)).toBe(false);
+
+    await assistant.setAccount(ownerEditor, wide.id, { enabled: false });
+    const result = await tools.resetUserAssistantAccess(
+      { userId: wide.id },
+      null,
+      asking(owner),
+    );
+    expect(result.isError).toBeUndefined();
+    expect(accounts.has(wide.id)).toBe(false);
   });
 });

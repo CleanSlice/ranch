@@ -16,6 +16,7 @@ import {
   ISourceTextStatePatch,
   SourceTextStateTypes,
 } from './source.types';
+import { IIndexDeleteResult } from '../../lightrag/domain/lightrag.types';
 
 export abstract class ISourceGateway {
   abstract findByKnowledgeId(knowledgeId: string): Promise<ISourceData[]>;
@@ -52,7 +53,26 @@ export abstract class ISourceGateway {
   /** Bytes of a file or text source. Throws for url sources. */
   abstract readContent(source: ISourceData): Promise<ISourceContent>;
 
-  abstract indexSources(sources: ISourceData[]): Promise<ISourceIndexOutcome[]>;
+  /**
+   * `signal` stops the run: nothing more is uploaded, the wait for the
+   * index ends, and the rows it did not finish keep what they hold. A
+   * source that is held for removal, was deleted under the run, or was not
+   * reached before the stop has no outcome in the answer.
+   */
+  abstract indexSources(
+    sources: ISourceData[],
+    signal?: AbortSignal,
+  ): Promise<ISourceIndexOutcome[]>;
+  /**
+   * Keep this source out of the index until the returned function is
+   * called: nothing uploads it meanwhile (RANCH-79). A deletion holds the
+   * source from before it asks the index until the row is gone or the
+   * deletion was refused; `removeFromIndex` waits for an upload that was
+   * already in flight when the hold began.
+   */
+  abstract holdSourceForRemoval(sourceId: string): () => void;
+  /** `holdSourceForRemoval` for every source of a base. */
+  abstract holdBaseForRemoval(knowledgeId: string): () => void;
   /**
    * Sources handed to LightRAG that nothing has confirmed yet, across every
    * knowledge. These are what a reconcile pass has to look at.
@@ -101,10 +121,14 @@ export abstract class ISourceGateway {
     patch: ISourceTextStatePatch,
   ): Promise<void>;
   /** Rows in one text state across every knowledge - the boot-time requeue. */
-  abstract findByTextState(
-    state: SourceTextStateTypes,
-  ): Promise<ISourceData[]>;
-  abstract removeFromIndex(source: ISourceData): Promise<void>;
+  abstract findByTextState(state: SourceTextStateTypes): Promise<ISourceData[]>;
+  /**
+   * Ask the index to remove what it holds of this source, and say whether
+   * it is gone (RANCH-79). Confirmed at once for a source that was never
+   * handed over. Never throws for what the index did: the caller keeps the
+   * row unless this says confirmed.
+   */
+  abstract removeFromIndex(source: ISourceData): Promise<IIndexDeleteResult>;
   /**
    * Forget what the retrieval service holds for this source and put the row
    * back to queued, so the next index run sends it again. For when what
@@ -112,5 +136,15 @@ export abstract class ISourceGateway {
    * row that was indexed from the file).
    */
   abstract resetIndexClaim(source: ISourceData): Promise<void>;
-  abstract removeAllByKnowledge(knowledgeId: string): Promise<void>;
+  /**
+   * Put aside the handle the source holds now, as its handle in the shared
+   * pool, unless one is kept already. Called when its base begins to move to
+   * its own index, before the re-ingest overwrites the handle: it is what
+   * lets a deletion during the move name the shared copy (RANCH-79).
+   */
+  abstract keepSharedPoolHandle(sourceId: string): Promise<void>;
+  /** `removeFromIndex` for every source of a base, as one answer. */
+  abstract removeAllByKnowledge(
+    knowledgeId: string,
+  ): Promise<IIndexDeleteResult>;
 }

@@ -6,6 +6,7 @@ import {
   Body,
   Param,
   Query,
+  Req,
   Res,
   HttpCode,
   UploadedFile,
@@ -21,12 +22,15 @@ import {
   ApiResponse,
   ApiOkResponse,
   ApiProduces,
+  ApiQuery,
 } from '@nestjs/swagger';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { diskStorage } from 'multer';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
+import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
+import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { sendDownload, sendStoredContent } from '#/setup/browserContent';
 import { SourceService } from './domain/source.service';
 import { archiveMaxBytes } from './domain/archiveLimit';
@@ -344,17 +348,30 @@ export class SourceController {
   @Delete(':sourceId')
   @ChangesAssistantIngredient('knowledge', 'knowledgeId')
   @ApiOperation({
-    summary: 'Delete source',
+    summary:
+      'Delete source. The source is deleted only when the retrieval index confirmed that it holds nothing of it any more; otherwise 503 INDEX_DELETE_UNCONFIRMED with the reason, and the source stays (RANCH-79). `force=true` deletes without that confirmation and is the Owner’s alone: 403 FORCED_DELETE_OWNER_ONLY for anybody else.',
     operationId: 'deleteKnowledgeSource',
+  })
+  @ApiQuery({
+    name: 'force',
+    required: false,
+    type: Boolean,
+    description:
+      'Owner only. Delete the row and its file even when the index did not confirm; what the index still holds stays there.',
   })
   @HttpCode(204)
   async remove(
     @Param('knowledgeId') knowledgeId: string,
     @Param('sourceId') sourceId: string,
+    @Req() req: Request & { user?: IAuthTokenPayload },
+    @Query('force') force?: string,
   ) {
     // The base in the path is the one the rule above was asked about, so
     // the source has to be one of ITS sources: this route used to delete any
     // source by id, whatever base the path named (CLEAN-271).
-    await this.service.deleteIn(knowledgeId, sourceId);
+    await this.service.deleteIn(knowledgeId, sourceId, {
+      force: force === 'true',
+      byOwner: AssistantBuildService.isOwner(req.user),
+    });
   }
 }

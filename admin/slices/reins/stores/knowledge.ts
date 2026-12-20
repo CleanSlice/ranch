@@ -2,6 +2,7 @@ import { createServiceGetter } from '#common/composables/createServiceGetter';
 import { isViewableType } from '#bridle/utils/viewableTypes';
 import type {
   ICreateKnowledgeInput,
+  IDeleteOptions,
   IGraph,
   IImportJob,
   IKnowledge,
@@ -130,8 +131,10 @@ export const useKnowledgeStore = defineStore('reins-knowledge', () => {
     return updated;
   }
 
-  async function remove(id: string) {
-    await getService().remove(id);
+  // Rejects when the API did not delete it (RANCH-79): the base then stays
+  // in the list, and the caller shows the API's sentence.
+  async function remove(id: string, options?: IDeleteOptions) {
+    await getService().remove(id, options);
     items.value = items.value.filter((x) => x.id !== id);
   }
 
@@ -262,8 +265,12 @@ export const useKnowledgeStore = defineStore('reins-knowledge', () => {
     return getService().addSourcesFromSitemap(id, sitemapUrl, urlPrefix);
   }
 
-  function removeSource(id: string, sourceId: string) {
-    return getService().removeSource(id, sourceId);
+  function removeSource(
+    id: string,
+    sourceId: string,
+    options?: IDeleteOptions,
+  ) {
+    return getService().removeSource(id, sourceId, options);
   }
 
   function reindexSource(id: string, sourceId: string) {

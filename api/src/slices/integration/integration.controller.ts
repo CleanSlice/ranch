@@ -20,6 +20,7 @@ import { Request } from 'express';
 import { IAuthTokenPayload } from '../user/auth/domain/auth.types';
 import { JwtAuthGuard, Roles } from '../user/auth/guards';
 import { UserRoleTypes } from '../user/user/domain/user.types';
+import { withoutRanchSessionCookies } from '../user/session/domain/ranchSessionCookie';
 import { IntegrationService } from './domain/integration.service';
 import {
   CatalogueItemDto,
@@ -138,10 +139,13 @@ export class IntegrationController {
     @Body() dto: ImportCookiesDto,
     @Req() req: Request & { user: IAuthTokenPayload },
   ): Promise<IntegrationAccountDto> {
+    // Ranch's own sign-in is never part of a hand-over (RANCH-79); the
+    // service leaves it out again before the store.
+    const { kept } = withoutRanchSessionCookies(dto.cookies);
     return (await this.service.importCookies(
       req.user.sub,
       id,
-      dto.cookies,
+      kept,
       dto.origins as never,
       dto.userAgent,
     )) as IntegrationAccountDto;

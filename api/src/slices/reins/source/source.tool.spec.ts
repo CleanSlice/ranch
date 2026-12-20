@@ -2,6 +2,7 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { SourceTool } from './source.tool';
@@ -65,6 +66,8 @@ const request = (roles: UserRoleTypes[]): Request =>
 
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
+/** An operator who is not the Owner: sees the tools, has no forced delete. */
+const adminOperator = () => asTrustedAgent(request([UserRoleTypes.Admin]));
 
 interface Harness {
   tool: SourceTool;
@@ -106,7 +109,7 @@ function harness(): Harness {
     addFromSitemap: jest.fn().mockResolvedValue({ added: 3, discovered: 5 }),
     reindexSource: jest.fn().mockResolvedValue(undefined),
     reextractSource: jest.fn().mockResolvedValue(undefined),
-    delete: jest.fn().mockResolvedValue(undefined),
+    delete: jest.fn().mockResolvedValue({ indexConfirmed: true, reason: null }),
   } as unknown as Harness['service'];
 
   const gateway = {
@@ -439,7 +442,10 @@ describe('SourceTool — deleting', () => {
         operator(),
       ),
     );
-    expect(service.delete).toHaveBeenCalledWith('src-1');
+    expect(service.delete).toHaveBeenCalledWith('src-1', {
+      force: false,
+      byOwner: true,
+    });
     expect(text).toContain('"deleted": true');
     expect(text).toContain('Returns policy');
   });
@@ -471,5 +477,100 @@ describe('SourceTool — usage order (CLEAN-138)', () => {
       'kb-1',
       expect.objectContaining({ sort: 'dislikes', order: 'desc' }),
     );
+  });
+});
+
+/**
+ * A deletion the index did not confirm (RANCH-79). The tool used to say
+ * "deleted" whatever happened to the copy agents search; now it relays the
+ * service's sentence and never says the word.
+ */
+describe('SourceTool — a deletion the index did not confirm', () => {
+  const UNCONFIRMED =
+    'The source «Returns policy» was not deleted: the shared index is busy ' +
+    'and refused the deletion for now. It stays listed. Try again in a few minutes.';
+  const refusal = () =>
+    new ServiceUnavailableException({
+      code: 'INDEX_DELETE_UNCONFIRMED',
+      message: UNCONFIRMED,
+    });
+
+  it('relays the service’s sentence as an error and does not say deleted', async () => {
+    const { tool, service } = harness();
+    service.delete.mockRejectedValue(refusal());
+    const result = await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', confirm: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(UNCONFIRMED);
+    expect(textOf(result)).not.toContain('"deleted": true');
+  });
+
+  it('refuses the forced delete to an operator who is not the Owner, before asking anybody to confirm', async () => {
+    const { tool, service } = harness();
+    const result = await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', force: true },
+      null,
+      adminOperator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('Owner');
+    expect(textOf(result)).not.toContain('confirm: true');
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
+  it('asks the Owner to confirm a forced delete in words that say what stays behind', async () => {
+    const { tool, service } = harness();
+    const result = await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', force: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('confirm: true');
+    expect(textOf(result)).toContain('without the index');
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
+  it('forces for the Owner once confirmed, and says the index was not cleaned', async () => {
+    const { tool, service } = harness();
+    service.delete.mockResolvedValue({
+      indexConfirmed: false,
+      reason: 'the shared index is not available',
+    });
+    const text = textOf(
+      await tool.deleteKnowledgeSource(
+        { knowledgeId: 'kb-1', sourceId: 'src-1', force: true, confirm: true },
+        null,
+        operator(),
+      ),
+    );
+
+    expect(service.delete).toHaveBeenCalledWith('src-1', {
+      force: true,
+      byOwner: true,
+    });
+    expect(text).toContain('"deleted": true');
+    expect(text).toContain('"indexCleaned": false');
+    expect(text).toContain('the shared index is not available');
+  });
+
+  it('tells the service who is asking: an Admin is never passed as the Owner', async () => {
+    const { tool, service } = harness();
+    await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', confirm: true },
+      null,
+      adminOperator(),
+    );
+
+    expect(service.delete).toHaveBeenCalledWith('src-1', {
+      force: false,
+      byOwner: false,
+    });
   });
 });

@@ -153,17 +153,26 @@ describe('BrowserlessClient', () => {
         jwt,
       );
 
-      const vnc = client.buildVncUrl('alice', 'browser-abc-123');
+      const vnc = client.buildVncUrl(
+        'alice',
+        'browser-abc-123',
+        1_797_760_800_000,
+      );
 
       expect(jwt.sign).toHaveBeenCalledWith(
         {
           sub: 'alice',
           sid: 'browser-abc-123',
           scope: 'browser:vnc',
-          // RANCH-8: the job it is for; the proxy reads only `scope`.
+          // RANCH-8: the job it is for.
           typ: 'vnc',
+          // RANCH-79, A10: when the session took the display. The proxy
+          // honours the session with the latest one.
+          ord: 1_797_760_800_000,
         },
-        { expiresIn: '15m' },
+        // Fifteen minutes, in seconds: as long as the session holds the
+        // display for this link.
+        { expiresIn: 900 },
       );
       // The default template puts the session id and signed token into the
       // query string so the pool sidecar can verify before letting the VNC
@@ -184,7 +193,7 @@ describe('BrowserlessClient', () => {
         }),
         makeJwt(),
       );
-      const url = new URL(client.buildVncUrl('alice', 'sid-99'));
+      const url = new URL(client.buildVncUrl('alice', 'sid-99', 1));
       expect(url.pathname).toBe('/sessions/sid-99/live');
       expect(url.searchParams.get('t')).toBe('signed.jwt.value');
     });

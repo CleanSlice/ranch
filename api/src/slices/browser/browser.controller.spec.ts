@@ -4,6 +4,7 @@ import { BrowserInternalController } from './browser.internal.controller';
 import type { IBrowserGateway } from './domain';
 import { BrowserSessionStatusTypes } from './domain';
 import type { IAuthTokenPayload } from '#/user/auth/domain';
+import type { AgentServiceCheck } from '#/bridle/guards/agentService.check';
 
 /**
  * RANCH-79 (A11). An open and a reset are answered by the gateway with the
@@ -40,12 +41,21 @@ const world = () => {
     })),
   };
   const typed = gateway as unknown as IBrowserGateway;
+  // Whose session it is has its own spec (browser.internal.controller.spec);
+  // here the person is taken as named, the way a runtime on the hub key
+  // alone is answered.
+  const asNamed = {
+    personOfRequest: (_req: Request, stated: { claimed: string }) =>
+      Promise.resolve(stated.claimed),
+  } as unknown as AgentServiceCheck;
   return {
     gateway,
     console: new BrowserController(typed),
-    runtime: new BrowserInternalController(typed),
+    runtime: new BrowserInternalController(typed, asNamed),
   };
 };
+
+const runtimeCall = () => ({ headers: {} }) as unknown as Request;
 
 const person = () =>
   ({
@@ -99,17 +109,21 @@ describe('BrowserInternalController — the runtime’s door still hands it over
   // every agent's browser.
   it('POST browser/internal/sessions returns the control address', async () => {
     const { runtime } = world();
-    const answer = await runtime.open({
-      userId: 'user-1',
-      accountKey: 'instagram:miybot',
-    });
+    const answer = await runtime.open(
+      { userId: 'user-1', accountKey: 'instagram:miybot' },
+      runtimeCall(),
+    );
     expect(answer.cdpUrl).toBe(CONTROL_ADDRESS);
     expect(answer.vncUrl).toBe(VIEW_LINK);
   });
 
   it('POST browser/internal/sessions/:id/reset returns the control address', async () => {
     const { runtime } = world();
-    const answer = await runtime.reset('s', { userId: 'user-1' });
+    const answer = await runtime.reset(
+      's',
+      { userId: 'user-1' },
+      runtimeCall(),
+    );
     expect(answer.cdpUrl).toBe(CONTROL_ADDRESS);
   });
 });

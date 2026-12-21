@@ -1,9 +1,25 @@
+import 'reflect-metadata';
 import {
   BadGatewayException,
   BadRequestException,
+  ExecutionContext,
   ForbiddenException,
 } from '@nestjs/common';
-import type { Response } from 'express';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import type { ConfigService } from '@nestjs/config';
+import type { Request, Response } from 'express';
+import {
+  ACTING_TOKEN_HEADER,
+  AgentServiceCheck,
+} from '#/bridle/guards/agentService.check';
+import { AgentServiceGuard } from '#/bridle/guards/agentService.guard';
+import type { PrismaService } from '#/setup/prisma/prisma.service';
+import { StartReportService } from '#/setup/startChecks/startReport.service';
+import {
+  agentBearer,
+  makeActingParty,
+} from '#/user/auth/domain/__fixtures__/actingParty';
+import { UserRoleTypes } from '#/user/user/domain';
 import {
   OutsideAddressRefused,
   checkOutsideAddressShape,
@@ -38,7 +54,10 @@ function refusalOf(address: string): OutsideAddressRefused {
 }
 
 function page(handleCallback: jest.Mock) {
-  const controller = new McpOauthController({ handleCallback } as never);
+  const controller = new McpOauthController(
+    { handleCallback } as never,
+    {} as never,
+  );
   const status = jest.fn();
   const send = jest.fn();
   const res = { status, send, setHeader: jest.fn() } as unknown as Response;
@@ -170,5 +189,282 @@ describe('McpOauthController.callback — what the public page says (RANCH-79)',
     expect(html).toContain('Connected to Docs Helper');
     expect(html).toContain('https://console.example.com/agents/agent-1');
     expect(p.status).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79, A8, step A. `start` and `status` are the runtime's: the agent
+ * whose store receives the token, and the person whose token it will be,
+ * came from the request. With the agent's own token the agent is the
+ * token's, and a subject that is a person is the one its acting token
+ * proves; a channel sender (a messenger id, a share link's client id) is no
+ * account and passes as before. With the hub key alone the request is still
+ * believed, until the runtimes that are running have been replaced.
+ */
+const HUB_KEY = 'hub-key-of-this-installation';
+const OWNER = 'owner-account-id';
+const ADMIN = 'admin-account-id';
+
+function runtimeDoor() {
+  const acting = makeActingParty();
+  const prisma = {
+    agent: {
+      findUnique: ({ where }: { where: { id: string } }) =>
+        Promise.resolve({ id: where.id, name: 'Docs Helper' }),
+    },
+    user: {
+      findUnique: ({ where }: { where: { id: string } }) =>
+        Promise.resolve(acting.users.has(where.id) ? { id: where.id } : null),
+    },
+  };
+  const check = new AgentServiceCheck(
+    { get: () => HUB_KEY } as unknown as ConfigService,
+    acting.jwt,
+    prisma as unknown as PrismaService,
+    new StartReportService(),
+    acting.service,
+  );
+  const guard = new AgentServiceGuard(check);
+  const start = jest.fn((input: { subject?: string }) =>
+    Promise.resolve({
+      authorizationUrl: 'https://login.example.com/authorize',
+      subject: input.subject,
+    }),
+  );
+  const status = jest.fn(() =>
+    Promise.resolve({ connected: false, scope: null }),
+  );
+  const runtimeRefusal = jest.fn(() => Promise.resolve(null));
+  const controller = new McpOauthController(
+    { start, status, runtimeRefusal } as never,
+    check,
+  );
+
+  const owner = acting.signIn(OWNER, UserRoleTypes.Owner);
+  const admin = acting.signIn(ADMIN, UserRoleTypes.Admin);
+  const agentToken = (agentId = 'agent-a') =>
+    acting.jwt.sign(agentBearer(agentId, false), { expiresIn: '1h' });
+  const actingFor = (
+    who: { userId: string; sid: string },
+    agentId = 'agent-a',
+  ) => acting.service.mint({ ...who, agentId });
+
+  const guardsOf = (handler: unknown): string[] =>
+    (
+      (Reflect.getMetadata(GUARDS_METADATA, handler as object) as
+        | unknown[]
+        | undefined) ?? []
+    ).map((g) => (g as { name: string }).name);
+
+  /** A request that has passed the guard the route declares. */
+  const through = async (
+    handler: unknown,
+    named: { body?: object; query?: object },
+    credentials: { token?: string; acting?: string },
+  ): Promise<Request> => {
+    expect(guardsOf(handler)).toEqual(['AgentServiceGuard']);
+    const req = {
+      method: 'POST',
+      route: { path: '/mcp-servers/:serverId/oauth/start' },
+      headers: {
+        'x-bridle-api-key': HUB_KEY,
+        ...(credentials.token
+          ? { authorization: `Bearer ${credentials.token}` }
+          : {}),
+        ...(credentials.acting
+          ? { [ACTING_TOKEN_HEADER]: credentials.acting }
+          : {}),
+      },
+      params: { serverId: 'srv-1' },
+      body: named.body ?? {},
+      query: named.query ?? {},
+    } as unknown as Request;
+    await guard.canActivate({
+      switchToHttp: () => ({ getRequest: () => req }),
+    } as unknown as ExecutionContext);
+    return req;
+  };
+
+  const startAs = async (
+    dto: { agentId: string; subject?: string },
+    credentials: { token?: string; acting?: string },
+  ) => {
+    const handler = Object.getOwnPropertyDescriptor(
+      McpOauthController.prototype,
+      'start',
+    )?.value as unknown;
+    const req = await through(handler, { body: dto }, credentials);
+    return controller.start('srv-1', dto, req);
+  };
+  const statusAs = async (
+    query: { agentId: string; subject?: string },
+    credentials: { token?: string; acting?: string },
+  ) => {
+    const handler = Object.getOwnPropertyDescriptor(
+      McpOauthController.prototype,
+      'status',
+    )?.value as unknown;
+    const req = await through(handler, { query }, credentials);
+    return controller.status('srv-1', query.agentId, query.subject, req);
+  };
+
+  return {
+    start,
+    status,
+    runtimeRefusal,
+    owner,
+    admin,
+    agentToken,
+    actingFor,
+    startAs,
+    statusAs,
+  };
+}
+
+const refusalCode = async (call: Promise<unknown>): Promise<unknown> => {
+  try {
+    await call;
+  } catch (e) {
+    if (e instanceof ForbiddenException) {
+      return (e.getResponse() as { code?: string }).code;
+    }
+    throw e;
+  }
+  return 'let in';
+};
+
+describe('McpOauthController — whose sign-in a runtime starts (RANCH-79, A8)', () => {
+  it('refuses a start for another agent than the token’s', async () => {
+    const d = runtimeDoor();
+
+    expect(
+      await refusalCode(
+        d.startAs({ agentId: 'agent-b' }, { token: d.agentToken('agent-a') }),
+      ),
+    ).toBe('AGENT_NOT_YOURS');
+    expect(d.start).not.toHaveBeenCalled();
+  });
+
+  it('refuses a status of another agent than the token’s', async () => {
+    const d = runtimeDoor();
+
+    expect(
+      await refusalCode(
+        d.statusAs({ agentId: 'agent-b' }, { token: d.agentToken('agent-a') }),
+      ),
+    ).toBe('AGENT_NOT_YOURS');
+    expect(d.status).not.toHaveBeenCalled();
+  });
+
+  it('starts for the person the acting token proves, under either form of their id', async () => {
+    const d = runtimeDoor();
+    const credentials = {
+      token: d.agentToken(),
+      acting: await d.actingFor(d.owner),
+    };
+
+    await d.startAs({ agentId: 'agent-a', subject: OWNER }, credentials);
+    await d.startAs({ agentId: 'agent-a', subject: 'admin' }, credentials);
+
+    expect(d.start.mock.calls.map(([input]) => input.subject)).toEqual([
+      OWNER,
+      'admin',
+    ]);
+  });
+
+  it('refuses a subject that is another person than the acting token proves', async () => {
+    const d = runtimeDoor();
+    const credentials = {
+      token: d.agentToken(),
+      acting: await d.actingFor(d.admin),
+    };
+
+    for (const subject of [OWNER, 'admin']) {
+      expect(
+        await refusalCode(
+          d.startAs({ agentId: 'agent-a', subject }, credentials),
+        ),
+      ).toBe('PERSON_NOT_PROVEN');
+      expect(
+        await refusalCode(
+          d.statusAs({ agentId: 'agent-a', subject }, credentials),
+        ),
+      ).toBe('PERSON_NOT_PROVEN');
+    }
+    expect(d.start).not.toHaveBeenCalled();
+    expect(d.status).not.toHaveBeenCalled();
+    // The Ranch assistant's rule is asked about a person only once the
+    // person is proven.
+    expect(d.runtimeRefusal).not.toHaveBeenCalled();
+  });
+
+  it('refuses a person’s id that comes with no acting token', async () => {
+    const d = runtimeDoor();
+    const credentials = { token: d.agentToken() };
+
+    for (const subject of [ADMIN, 'admin']) {
+      expect(
+        await refusalCode(
+          d.startAs({ agentId: 'agent-a', subject }, credentials),
+        ),
+      ).toBe('PERSON_NOT_PROVEN');
+      expect(
+        await refusalCode(
+          d.statusAs({ agentId: 'agent-a', subject }, credentials),
+        ),
+      ).toBe('PERSON_NOT_PROVEN');
+    }
+    expect(d.start).not.toHaveBeenCalled();
+    expect(d.status).not.toHaveBeenCalled();
+  });
+
+  it('lets a channel sender and an agent-wide connection through with the agent’s token alone', async () => {
+    const d = runtimeDoor();
+    const credentials = { token: d.agentToken() };
+
+    await d.startAs(
+      { agentId: 'agent-a', subject: 'tg:10000001' },
+      credentials,
+    );
+    await d.startAs({ agentId: 'agent-a' }, credentials);
+    await d.statusAs(
+      { agentId: 'agent-a', subject: 'tg:10000001' },
+      credentials,
+    );
+    await d.statusAs({ agentId: 'agent-a' }, credentials);
+
+    expect(d.start.mock.calls.map(([input]) => input.subject)).toEqual([
+      'tg:10000001',
+      undefined,
+    ]);
+    expect(d.status.mock.calls).toEqual([
+      ['srv-1', 'agent-a', 'tg:10000001'],
+      ['srv-1', 'agent-a', undefined],
+    ]);
+  });
+
+  it('still believes a runtime that sends the hub key alone', async () => {
+    const d = runtimeDoor();
+
+    await d.startAs({ agentId: 'agent-b', subject: 'admin' }, {});
+    await d.statusAs({ agentId: 'agent-b', subject: OWNER }, {});
+
+    expect(d.start).toHaveBeenCalledTimes(1);
+    expect(d.status.mock.calls).toEqual([['srv-1', 'agent-b', OWNER]]);
+  });
+
+  it('keeps the Ranch assistant’s own rule after the person is proven', async () => {
+    const d = runtimeDoor();
+    d.runtimeRefusal.mockResolvedValueOnce(
+      'Ranch is the Ranch assistant. Only the Owner can connect a tool server on it.' as never,
+    );
+
+    await expect(
+      d.startAs(
+        { agentId: 'agent-a', subject: ADMIN },
+        { token: d.agentToken(), acting: await d.actingFor(d.admin) },
+      ),
+    ).rejects.toThrow('Only the Owner can connect a tool server on it.');
+    expect(d.start).not.toHaveBeenCalled();
   });
 });

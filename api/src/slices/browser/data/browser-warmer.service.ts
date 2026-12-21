@@ -1,4 +1,5 @@
 import { Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
+import { VIEW_LINK_TTL_MS } from '../domain/browserDisplay';
 
 /**
  * Holds a single CDP WebSocket open per pool session so that browserless
@@ -50,7 +51,7 @@ export class BrowserWarmerService implements OnModuleDestroy {
     sessionId: string,
     cdpUrl: string,
     launchUrl: string,
-    ttlMs = 15 * 60 * 1000,
+    ttlMs = VIEW_LINK_TTL_MS,
   ): Promise<{ ok: true } | { ok: false; error: string }> {
     // Replace any prior hold for this session — repeated openSession calls
     // for the same (userId, accountKey) shouldn't stack timers / sockets.

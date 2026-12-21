@@ -43,6 +43,7 @@ import { ApiKeyModule } from './slices/user/apiKey/apiKey.module';
 import { SessionModule } from './slices/user/session/session.module';
 import { SettingModule } from './slices/setting/setting.module';
 import { BridleModule } from './slices/bridle/bridle.module';
+import { AgentServiceModule } from './slices/bridle/agentService.module';
 import { LlmModule } from './slices/llm/llm.module';
 import { UsageModule } from './slices/usage/usage.module';
 import { ChatModule } from './slices/chat/chat.module';
@@ -115,6 +116,9 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     SessionModule,
     SettingModule,
     BridleModule,
+    // Who a runtime is, on every surface the hub key opens (RANCH-79);
+    // global.
+    AgentServiceModule,
     LlmModule,
     UsageModule,
     ChatModule,
@@ -169,8 +173,9 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     // is the only way back out; publicRoutes.spec.ts pins every use. The
     // guard short-circuits on that metadata before reading the header, and it
     // is the only guard that consults it: @Public() on a route that also
-    // carries ApiKeyGuard, BridleApiKeyGuard or a peer guard drops the JWT
-    // requirement alone; those guards still run and still reject.
+    // carries ApiKeyGuard, AgentServiceGuard, BridleApiKeyGuard or a peer
+    // guard drops the JWT requirement alone; those guards still run and
+    // still reject.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // A role on every route (CLEAN-232). JwtAuthGuard above says who is
     // calling; this says whether they may. Order matters: global guards run

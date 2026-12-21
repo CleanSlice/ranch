@@ -25,15 +25,17 @@ jest.mock('@kubernetes/client-node', () => ({
  * token carries Owner: it used to open every route, and an administrator can
  * print it with the runtime's `exec` tool.
  *
- * What a runtime calls with this token today is the MCP endpoints and
- * nothing else; its REST calls (usage, browser sessions, integrations, MCP
- * OAuth) authenticate with the shared bridle key and are `@Public()` routes
- * behind BridleApiKeyGuard. `GET /agents/:id/mcps` is kept for runtimes that
- * read their MCP list at boot; the handler lets an agent read only its own.
+ * What a runtime calls on these routes is the MCP endpoints and nothing
+ * else. Its service calls (usage, browser sessions, integrations, MCP OAuth)
+ * are not here: they are `@Public()` routes behind AgentServiceGuard, which
+ * asks for the hub key and reads this same token beside it to say which
+ * agent is calling (RANCH-79, A8; routeRoles.spec.ts pins that list).
+ * `GET /agents/:id/mcps` is kept for runtimes that read their MCP list at
+ * boot; the handler lets an agent read only its own.
  *
  * Adding a route here hands it to every agent on the Ranch, each of which
- * runs prompts written by other people. Say in the PR why the bridle key or
- * a tool will not do, and make the handler check that the agent asks about
+ * runs prompts written by other people. Say in the PR why a runtime's
+ * service route or a tool will not do, and make the handler check that the agent asks about
  * itself. Contract: specs/032-agent-user-access/contracts/acting-party.md,
  * section 6.
  */

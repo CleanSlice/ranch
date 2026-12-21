@@ -1,4 +1,5 @@
 import { ForbiddenException } from '@nestjs/common';
+import { BrowserDisplay } from './domain/browserDisplay';
 import type { Request } from 'express';
 import { BrowserTool } from './browser.tool';
 import { MCP_TOOL_METADATA_KEY, toolAudienceOf } from '#/mcp/decorators';
@@ -250,6 +251,60 @@ describe('BrowserTool — whose sessions (CLEAN-232)', () => {
         metadata.parameters as unknown as { shape: Record<string, unknown> }
       ).shape;
       expect(Object.keys(shape)).not.toContain('userId');
+    }
+  });
+});
+
+/**
+ * RANCH-79, A10 (interim). The pool shows one browser session at a time.
+ * The rule is the gateway's; a tool only has to hand its sentence on, and
+ * tell the model beforehand that waiting is an answer and not an error to
+ * retry.
+ */
+describe('BrowserTool — the display is held by one session at a time (RANCH-79)', () => {
+  /** The refusal the rule itself throws for a second person. */
+  const busy = (): Error => {
+    const display = new BrowserDisplay();
+    display.take('somebody-else', 'bakery:main', Date.now());
+    try {
+      display.take('u', 'instagram:miybot', Date.now());
+    } catch (e) {
+      return e as Error;
+    }
+    throw new Error('the rule let a second person in');
+  };
+
+  it('hands the waiting sentence on as it is, from the three tools that need the display', async () => {
+    const { tool, gateway } = harness();
+    const refusal = busy();
+    gateway.openSession.mockRejectedValue(refusal);
+    gateway.resetSession.mockRejectedValue(refusal);
+    gateway.mintVncUrl.mockRejectedValue(refusal);
+
+    for (const call of [
+      tool.open({ accountKey: 'instagram:miybot' }, null, forUser()),
+      tool.reset({ sessionId: 's', confirm: true }, null, forUser()),
+      tool.loginUrl({ sessionId: 's' }, null, forUser()),
+    ]) {
+      const error = await call.then(
+        () => null,
+        (e: Error) => e,
+      );
+      expect(error).toBe(refusal);
+      expect(error?.message).toContain('Another person is using');
+      expect(error?.message).toContain('UTC');
+    }
+  });
+
+  it('tells the model that a held display is waited for, not retried', () => {
+    const proto = BrowserTool.prototype as unknown as Record<string, object>;
+    for (const method of ['open', 'reset', 'loginUrl']) {
+      const metadata = Reflect.getMetadata(
+        MCP_TOOL_METADATA_KEY,
+        proto[method],
+      ) as ToolMetadata;
+      expect(metadata.description).toContain('one browser session at a time');
+      expect(metadata.description).toContain('do not call again before');
     }
   });
 });

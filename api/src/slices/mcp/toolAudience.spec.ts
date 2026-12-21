@@ -66,6 +66,7 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'bridle/attachment.tool.ts': 'everyone',
   'browser/browser.tool.ts': 'person',
   'chat/chat.tool.ts': 'admin',
+  'growth/growth.tool.ts': 'admin',
   'integration/integration.tool.ts': 'person',
   'llm/llm.tool.ts': 'admin',
   'log/log.tool.ts': 'manage-agent',

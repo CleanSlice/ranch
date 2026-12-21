@@ -1,0 +1,95 @@
+// Growth (RANCH-89, spec 051, data-model.md). A goal of new GitHub stars, the
+// plan and notes per week, the outreach logged against it, and the figures
+// collected each night from GitHub, the site's analytics and npm.
+//
+// Days are calendar dates written as `YYYY-MM-DD`, not instants: a day of
+// GitHub traffic is a UTC day, a day of site visitors is a day in the goal's
+// zone, and both are compared as dates, never converted.
+
+// One row, id 'current'. No row: the page asks for a goal.
+model GrowthGoal {
+  id          String   @id
+  startDate   String
+  endDate     String
+  target      Int
+  // IANA name. Weeks, "today" and days left are counted in it.
+  timeZone    String
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+// What a person enters for a week. Keyed by the week's Monday, so a goal
+// whose dates move keeps each plan and note on its calendar week.
+model GrowthWeek {
+  monday      String   @id
+  // Cumulative new stars planned by the week's end; null: none entered.
+  plan        Int?
+  note        String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+// One row per day and source; a day collected again replaces its row.
+// `source`: github_stars | github_traffic | site | npm.
+model GrowthDay {
+  date          String
+  source        String
+  stars         Int?
+  views         Int?
+  uniques       Int?
+  visitors      Int?
+  // { hero, header, closing, footer, menu }, each a count.
+  githubClicks  Json?
+  videoOpened   Int?
+  videoFinished Int?
+  demoQuestions Int?
+  installCopied Int?
+  // [{ name, visitors }], the day's top sources.
+  sources       Json?
+  downloads     Int?
+  collectedAt   DateTime @default(now())
+
+  @@id([date, source])
+  @@index([source, date])
+}
+
+// GitHub answers its referrers only as "the last 14 days", so each
+// collection day keeps the answer it got.
+model GrowthReferrers {
+  date        String   @id
+  // [{ referrer, count, uniques }]
+  rows        Json
+  collectedAt DateTime @default(now())
+}
+
+model GrowthActivity {
+  id          String   @id @default(cuid())
+  date        String
+  // hacker_news | reddit | product_hunt | telegram | newsletter | article |
+  // release | youtube | x_linkedin | other
+  channel     String
+  link        String?
+  note        String   @default("")
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([date])
+}
+
+// One row per source per collection. Kept 90 days: enough to read a month
+// of nightly failures; the page shows only the latest per source.
+model GrowthCollectRun {
+  id         String    @id @default(cuid())
+  source     String
+  // schedule | manual
+  trigger    String
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+  ok         Boolean?
+  // Plain words, never a token or a response body.
+  error      String?
+  retryAt    DateTime?
+
+  @@index([source, startedAt])
+}

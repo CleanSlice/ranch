@@ -89,7 +89,8 @@ export const EmbedTokenDtoSchema = {
     },
     expiresIn: {
       type: "string",
-      description: "Duration string (s/m/h/d). Defaults to 15m.",
+      description:
+        "Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than 7d: a longer request is given 7d, and `expiresAt` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).",
       example: "15m",
     },
   },
@@ -264,6 +265,45 @@ export const CreateApiKeyDtoSchema = {
     },
   },
   required: ["name", "scopes"],
+} as const;
+
+export const StartReportLineDtoSchema = {
+  type: "object",
+  properties: {
+    kind: {
+      type: "string",
+      description: "Which rule the line is about, as a stable key.",
+      example: "short_signing_secret",
+    },
+    name: {
+      type: "string",
+      description:
+        "Which thing the line is about: the name of a setting or of a row. Never a value.",
+      example: "JWT_SECRET",
+    },
+    text: {
+      type: "string",
+      description: "The sentence of the kind, for a person.",
+    },
+  },
+  required: ["kind", "name", "text"],
+} as const;
+
+export const StartReportDtoSchema = {
+  type: "object",
+  properties: {
+    startedAt: {
+      type: "string",
+      description: "When the running API started, ISO 8601.",
+    },
+    lines: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/StartReportLineDto",
+      },
+    },
+  },
+  required: ["startedAt", "lines"],
 } as const;
 
 export const LlmCredentialDtoSchema = {
@@ -3256,6 +3296,47 @@ export const ShareResolvedDtoSchema = {
   ],
 } as const;
 
+export const ShareVisitorRequestDtoSchema = {
+  type: "object",
+  properties: {
+    token: {
+      type: "string",
+      description:
+        "The share token from the link (`sl_` + 43 url-safe characters).",
+      pattern: "^sl_[A-Za-z0-9_-]{43}$",
+      example: "sl_mCV1jC5G3nre2dz7hEx7Y8PnbwfyZTVaTKJ8L2SAaDU",
+    },
+    proof: {
+      type: "string",
+      description:
+        "The visitor's proof: a random value the browser made and keeps, 22 to 64 url-safe characters. The same value is sent as `X-Share-Visitor` on the chat routes and as `shareVisitor` in the socket handshake. Only a hash of it is stored.",
+      pattern: "^[A-Za-z0-9_-]{22,64}$",
+      example: "q7ZrV0mJ4xw2Lk9sT1uYb3",
+    },
+    legacyId: {
+      type: "string",
+      description:
+        "The id this browser kept before visitors had a proof, when it has one. If it names a conversation of the agent, that conversation is given to the proof and the id opens nothing afterwards. Accepted for a limited number of days after the release that introduced the proof.",
+      pattern: "^[A-Za-z0-9_-]{1,64}$",
+      example: "Xk3nP8vQ2wLr5tYb7uZc9d",
+    },
+  },
+  required: ["token", "proof"],
+} as const;
+
+export const ShareVisitorDtoSchema = {
+  type: "object",
+  properties: {
+    conversation: {
+      type: "string",
+      description:
+        "The visible name of the visitor's conversation with the agent: the chat channel, as the chat list and the transcript routes name it. It is a name and not a key: presenting it opens nothing.",
+      example: "share-b0Xw5Jr2mT8qLz4nV6yKpA",
+    },
+  },
+  required: ["conversation"],
+} as const;
+
 export const AgentLimitSummaryDtoSchema = {
   type: "object",
   properties: {
@@ -3602,6 +3683,9 @@ export const CreateMcpServerDtoSchema = {
     },
     url: {
       type: "string",
+      example: "https://tools.example.com/mcp",
+      description:
+        "Address of the MCP endpoint: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.",
     },
     transport: {
       type: "string",
@@ -3632,6 +3716,8 @@ export const UpdateMcpServerDtoSchema = {
     },
     url: {
       type: "string",
+      description:
+        "A new address is held to the same rule as at registration (https, no credentials, public or an internal host the Owner listed): 400 OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is is not judged again.",
     },
     transport: {
       type: "string",
@@ -4066,6 +4152,11 @@ export const SourceDtoSchema = {
       type: "string",
       nullable: true,
     },
+    announcedBy: {
+      type: "string",
+      nullable: true,
+      description: `Who named the url: the address of the sitemap that listed it, "unknown" for a sitemap row older than this field, null for a url a person typed. A url a sitemap named is fetched without the Owner's internal host list, unless that sitemap is on a listed host and the page is on that same host.`,
+    },
     mimeType: {
       type: "string",
       nullable: true,
@@ -4267,6 +4358,9 @@ export const CreateSourceDtoSchema = {
     },
     url: {
       type: "string",
+      example: "https://docs.example.com/returns",
+      description:
+        "For type=url: the page address. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.",
     },
     content: {
       type: "string",
@@ -4311,11 +4405,13 @@ export const AddFromSitemapDtoSchema = {
   properties: {
     sitemapUrl: {
       type: "string",
-      example: "https://developer.paypal.com/sitemap.xml",
+      example: "https://docs.example.com/sitemap.xml",
+      description:
+        "Address of the sitemap. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.",
     },
     urlPrefix: {
       type: "string",
-      example: "https://developer.paypal.com/docs/checkout/",
+      example: "https://docs.example.com/guide/",
     },
   },
   required: ["sitemapUrl"],
@@ -4332,8 +4428,14 @@ export const AddFromSitemapResultDtoSchema = {
       type: "number",
       example: 51,
     },
+    skipped: {
+      type: "number",
+      example: 2,
+      description:
+        "Pages the sitemap lists that are not accepted as a source (not https, credentials in the address, a host inside this installation). They are not stored and not counted in discovered.",
+    },
   },
-  required: ["added", "discovered"],
+  required: ["added", "discovered", "skipped"],
 } as const;
 
 export const AddFromArchiveResultDtoSchema = {
@@ -4552,7 +4654,7 @@ export const ImportSkillUrlDtoSchema = {
     url: {
       type: "string",
       description:
-        "GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.",
+        "GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.",
       example:
         "https://github.com/supabase/agent-skills/tree/main/skills/supabase-postgres-best-practices",
     },
@@ -4574,7 +4676,8 @@ export const ImportSkillDtoSchema = {
     repo: {
       type: "string",
       example: "anthropics/skills",
-      description: "GitHub owner/repo as returned by /skills/search",
+      description:
+        "GitHub owner/name as returned by /skills/search: two parts, letters, digits, dots, hyphens and underscores.",
     },
     path: {
       type: "string",
@@ -5339,7 +5442,7 @@ export const InstallFromGitDtoSchema = {
     gitUrl: {
       type: "string",
       description:
-        "Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git",
+        "Address of the repository: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses (git@host:…, ssh://…) are accepted only by a run from source.",
       example: "https://github.com/CleanSlice/agent-templates.git",
     },
     gitRef: {

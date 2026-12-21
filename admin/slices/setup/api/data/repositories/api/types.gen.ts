@@ -38,7 +38,7 @@ export type EmbedTokenDto = {
    */
   roles?: Array<UserRoleTypes>;
   /**
-   * Duration string (s/m/h/d). Defaults to 15m.
+   * Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than 7d: a longer request is given 7d, and `expiresAt` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).
    */
   expiresIn?: string;
 };
@@ -119,6 +119,29 @@ export type CreateApiKeyDto = {
    * ISO date string. Omit for a non-expiring key.
    */
   expiresAt?: string;
+};
+
+export type StartReportLineDto = {
+  /**
+   * Which rule the line is about, as a stable key.
+   */
+  kind: string;
+  /**
+   * Which thing the line is about: the name of a setting or of a row. Never a value.
+   */
+  name: string;
+  /**
+   * The sentence of the kind, for a person.
+   */
+  text: string;
+};
+
+export type StartReportDto = {
+  /**
+   * When the running API started, ISO 8601.
+   */
+  startedAt: string;
+  lines: Array<StartReportLineDto>;
 };
 
 export type LlmCredentialDto = {
@@ -248,6 +271,9 @@ export type CreateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -272,6 +298,9 @@ export type UpdateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -702,6 +731,9 @@ export type CreateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -729,6 +761,9 @@ export type UpdateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -1124,6 +1159,37 @@ export type ProposalRemoveConflictDto = {
   remove: number;
 };
 
+export type IdentityFileDto = {
+  name: "SOUL.md" | "USER.md" | "HEARTBEAT.md";
+  /**
+   * The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.
+   */
+  content: string;
+  /**
+   * When the stored file last changed; null when there is none.
+   */
+  updatedAt: string | null;
+  /**
+   * Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.
+   */
+  limit: number | null;
+  /**
+   * Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).
+   */
+  reserved: number;
+};
+
+export type SaveIdentityFileDto = {
+  /**
+   * The person’s text, the whole of it.
+   */
+  content: string;
+  /**
+   * Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).
+   */
+  ifUnmodifiedSince?: string;
+};
+
 export type BridleTextPartDto = {
   type: "text" | "image" | "file";
   text: string;
@@ -1476,6 +1542,28 @@ export type ShareResolvedDto = {
   attachments: ShareAttachmentsDto;
 };
 
+export type ShareVisitorRequestDto = {
+  /**
+   * The share token from the link (`sl_` + 43 url-safe characters).
+   */
+  token: string;
+  /**
+   * The visitor's proof: a random value the browser made and keeps, 22 to 64 url-safe characters. The same value is sent as `X-Share-Visitor` on the chat routes and as `shareVisitor` in the socket handshake. Only a hash of it is stored.
+   */
+  proof: string;
+  /**
+   * The id this browser kept before visitors had a proof, when it has one. If it names a conversation of the agent, that conversation is given to the proof and the id opens nothing afterwards. Accepted for a limited number of days after the release that introduced the proof.
+   */
+  legacyId?: string;
+};
+
+export type ShareVisitorDto = {
+  /**
+   * The visible name of the visitor's conversation with the agent: the chat channel, as the chat list and the transcript routes name it. It is a name and not a key: presenting it opens nothing.
+   */
+  conversation: string;
+};
+
 export type AgentLimitSummaryDto = {
   agentId: string;
   /**
@@ -1625,6 +1713,9 @@ export type CreateMcpServerDto = {
   description?: {
     [key: string]: unknown;
   };
+  /**
+   * Address of the MCP endpoint: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.
+   */
   url: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
@@ -1639,6 +1730,9 @@ export type UpdateMcpServerDto = {
   description?: {
     [key: string]: unknown;
   };
+  /**
+   * A new address is held to the same rule as at registration (https, no credentials, public or an internal host the Owner listed): 400 OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is is not judged again.
+   */
   url?: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
@@ -1820,6 +1914,10 @@ export type SourceDto = {
   type: "file" | "url" | "text";
   name: string;
   url: string | null;
+  /**
+   * Who named the url: the address of the sitemap that listed it, "unknown" for a sitemap row older than this field, null for a url a person typed. A url a sitemap named is fetched without the Owner's internal host list, unless that sitemap is on a listed host and the page is on that same host.
+   */
+  announcedBy?: string | null;
   mimeType: string | null;
   content: string | null;
   sizeBytes: number | null;
@@ -1899,6 +1997,9 @@ export type ImportJobDto = {
 export type CreateSourceDto = {
   type: "file" | "url" | "text";
   name: string;
+  /**
+   * For type=url: the page address. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.
+   */
   url?: string;
   content?: string;
 };
@@ -1923,6 +2024,9 @@ export type AddFilesResultDto = {
 };
 
 export type AddFromSitemapDto = {
+  /**
+   * Address of the sitemap. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.
+   */
   sitemapUrl: string;
   urlPrefix?: string;
 };
@@ -1930,6 +2034,10 @@ export type AddFromSitemapDto = {
 export type AddFromSitemapResultDto = {
   added: number;
   discovered: number;
+  /**
+   * Pages the sitemap lists that are not accepted as a source (not https, credentials in the address, a host inside this installation). They are not stored and not counted in discovered.
+   */
+  skipped: number;
 };
 
 export type AddFromArchiveResultDto = {
@@ -2047,7 +2155,7 @@ export type NameAvailableDto = {
 
 export type ImportSkillUrlDto = {
   /**
-   * GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.
+   * GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.
    */
   url: string;
   name?: string;
@@ -2059,7 +2167,7 @@ export type ImportSkillUrlDto = {
 
 export type ImportSkillDto = {
   /**
-   * GitHub owner/repo as returned by /skills/search
+   * GitHub owner/name as returned by /skills/search: two parts, letters, digits, dots, hyphens and underscores.
    */
   repo: string;
   /**
@@ -2418,7 +2526,7 @@ export type InstallResultDto = {
 
 export type InstallFromGitDto = {
   /**
-   * Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git
+   * Address of the repository: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses (git@host:…, ssh://…) are accepted only by a run from source.
    */
   gitUrl: string;
   /**
@@ -4997,6 +5105,20 @@ export type ApiKeyControllerRemoveResponses = {
 export type ApiKeyControllerRemoveResponse =
   ApiKeyControllerRemoveResponses[keyof ApiKeyControllerRemoveResponses];
 
+export type StartReportControllerReadData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/start-report";
+};
+
+export type StartReportControllerReadResponses = {
+  200: StartReportDto;
+};
+
+export type StartReportControllerReadResponse =
+  StartReportControllerReadResponses[keyof StartReportControllerReadResponses];
+
 export type LlmControllerFindAllData = {
   body?: never;
   path?: never;
@@ -6074,6 +6196,39 @@ export type SkipAgentFileProposalResponses = {
 export type SkipAgentFileProposalResponse =
   SkipAgentFileProposalResponses[keyof SkipAgentFileProposalResponses];
 
+export type IdentityControllerListData = {
+  body?: never;
+  path: {
+    agentId: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity";
+};
+
+export type IdentityControllerListResponses = {
+  200: Array<IdentityFileDto>;
+};
+
+export type IdentityControllerListResponse =
+  IdentityControllerListResponses[keyof IdentityControllerListResponses];
+
+export type IdentityControllerSaveData = {
+  body: SaveIdentityFileDto;
+  path: {
+    agentId: string;
+    name: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity/{name}";
+};
+
+export type IdentityControllerSaveResponses = {
+  200: IdentityFileDto;
+};
+
+export type IdentityControllerSaveResponse =
+  IdentityControllerSaveResponses[keyof IdentityControllerSaveResponses];
+
 export type SendBridleMessageData = {
   body: SendMessageDto;
   headers?: {
@@ -6082,7 +6237,7 @@ export type SendBridleMessageData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6103,7 +6258,7 @@ export type SendBridleMessageErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6123,7 +6278,7 @@ export type SendBridleMessageSyncData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6144,7 +6299,7 @@ export type SendBridleMessageSyncErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6166,7 +6321,7 @@ export type UploadBridleAttachmentData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6187,7 +6342,7 @@ export type UploadBridleAttachmentErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6207,7 +6362,7 @@ export type GetBridleAttachmentData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6225,7 +6380,7 @@ export type GetBridleAttachmentErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6249,7 +6404,7 @@ export type OpenBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6269,7 +6424,7 @@ export type OpenBridleCitedSourceData = {
 
 export type OpenBridleCitedSourceErrors = {
   /**
-   * The knowledge base does not let readers open its documents (`READER_ACCESS_CLOSED`), or Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * The knowledge base does not let readers open its documents (`READER_ACCESS_CLOSED`), or Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6290,7 +6445,7 @@ export type UnrateBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6318,7 +6473,7 @@ export type RateBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6400,7 +6555,7 @@ export type ResetBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6418,7 +6573,7 @@ export type ResetBridleTranscriptData = {
 
 export type ResetBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6441,7 +6596,7 @@ export type GetBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6467,7 +6622,7 @@ export type GetBridleTranscriptData = {
 
 export type GetBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6487,7 +6642,7 @@ export type ArchiveBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6505,7 +6660,7 @@ export type ArchiveBridleTranscriptData = {
 
 export type ArchiveBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page loaded before visitors had a proof sends the id it kept instead: once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6683,6 +6838,35 @@ export type ResolveShareLinkResponses = {
 
 export type ResolveShareLinkResponse =
   ResolveShareLinkResponses[keyof ResolveShareLinkResponses];
+
+export type EnterShareConversationData = {
+  body: ShareVisitorRequestDto;
+  path?: never;
+  query?: never;
+  url: "/share/visitor";
+};
+
+export type EnterShareConversationErrors = {
+  /**
+   * The token, the proof or the old id does not have its shape; rejected by validation before any lookup happens.
+   */
+  400: unknown;
+  /**
+   * The old id can no longer be exchanged. `{ code: 'SHARE_VISITOR_REPLACED', message }`: it was exchanged already, and the conversation opens to the browser that did it. `{ code: 'SHARE_VISITOR_EXPIRED', message }`: the 30 days have passed, or the conversation had no message for 30 days; the answer does not say which. In both cases the same call without `legacyId` starts a new conversation. Never 401: a share visitor has no account to sign in to.
+   */
+  403: unknown;
+  /**
+   * No usable link behind this token. The same body as `resolve` answers (`{ code: 'SHARE_LINK_NOT_FOUND' }`).
+   */
+  404: unknown;
+};
+
+export type EnterShareConversationResponses = {
+  200: ShareVisitorDto;
+};
+
+export type EnterShareConversationResponse =
+  EnterShareConversationResponses[keyof EnterShareConversationResponses];
 
 export type ListAgentLimitsData = {
   body?: never;

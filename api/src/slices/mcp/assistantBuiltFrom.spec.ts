@@ -1513,6 +1513,57 @@ describe('becoming the assistant: the Owner is shown what the agent is built fro
       () => world.state.secrets.set(ALPHA, ['HELPDESK_TOKEN', 'ANOTHER']),
     ],
     ['its channels', () => world.state.channels.set(ALPHA, [])],
+    // Row fields that change what the agent is without being a line of the
+    // list (RANCH-79 review): folded into the fingerprint.
+    [
+      'the manifest of its template',
+      () =>
+        world.templates.update(OF_ALPHA.template, {
+          manifestJson: { permissions: ['everything'] },
+        }),
+    ],
+    [
+      'the model credential of its template',
+      () =>
+        world.templates.update(OF_ALPHA.template, {
+          llmCredentialId: OF_RANCH.llmCredential,
+        }),
+    ],
+    [
+      'the resources of its template',
+      () =>
+        world.templates.update(OF_ALPHA.template, {
+          defaultResources: { cpu: '8000m', memory: '32Gi' },
+        }),
+    ],
+    [
+      'its own resources',
+      () =>
+        world.agents.update(ALPHA, {
+          resources: { cpu: '8000m', memory: '32Gi' },
+        }),
+    ],
+    [
+      'the groups its Telegram bot answers in',
+      () =>
+        world.state.workspaces
+          .get(ALPHA)!
+          .set('data/channels/telegram.json', '{"groups":{"-1001":{}}}'),
+    ],
+    [
+      'an agent it is connected to',
+      () =>
+        world.state.peers.set(ALPHA, [
+          {
+            id: 'peer-1',
+            peerAgentId: RANCH,
+            origin: 'internal',
+            cardUrl: 'https://api.example.com/a2a/agent-ranch',
+            openToVisitors: true,
+            ownerUserId: null,
+          },
+        ]),
+    ],
   ])('%s changed: another fingerprint', async (_what, change) => {
     const before = (await look()).fingerprint;
     await change();

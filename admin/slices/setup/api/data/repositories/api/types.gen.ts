@@ -892,7 +892,7 @@ export type AgentBuiltFromDto = {
   name: string;
   isAssistant: boolean;
   /**
-   * One string for the whole build, more than is listed here included (the contents of the skills, every file of the template, every kept file). Sent back with the promotion.
+   * One string for the whole build, more than is listed here included: the contents of the skills, every file of the template, every kept file, and row fields that are not lines of the list (the template’s manifest, its own model credential and default resources, the agent’s resources, its channel files with the groups a bot answers in, and the agents it is connected to). Not included: the contents of its knowledge bases, the files the pod itself wrote, and who has been given access to the agent. Sent back with the promotion.
    */
   fingerprint: string;
   template: BuiltFromTemplateDto;

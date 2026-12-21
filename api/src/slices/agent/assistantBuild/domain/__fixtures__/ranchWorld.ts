@@ -1,6 +1,7 @@
 import { createHash } from 'crypto';
 import { NotFoundException } from '@nestjs/common';
 import { IAgentChannelGateway } from '#/agent/agentChannel/domain';
+import { IPeerGateway } from '#/agent/peer/domain/peer.gateway';
 import { IFileGateway } from '#/agent/file/domain/file.gateway';
 import { ISecretGateway } from '#/agent/secret/domain/secret.gateway';
 import { ITemplateFileGateway as TemplateFiles } from '#/agent/templateFile/domain';
@@ -228,6 +229,8 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     workspaces: new Map<string, Map<string, string>>(),
     /** The files written through Ranch's file routes, not by the pod. */
     stamped: new Map<string, string[]>(),
+    /** The agents each agent is connected to, as `IPeerGateway` lists them. */
+    peers: new Map<string, object[]>(),
     /** The names of each agent's secrets; a value is never part of this. */
     secrets: new Map<string, string[]>(),
     channels: new Map<
@@ -375,6 +378,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       ],
     ]);
     state.stamped = new Map();
+    state.peers = new Map();
     state.secrets = new Map([[ALPHA, ['HELPDESK_TOKEN']]]);
     state.channels = new Map([
       [
@@ -1083,6 +1087,13 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       [TemplateFiles, templateFiles],
       [ISecretGateway, secretNames],
       [IAgentChannelGateway, channelRows],
+      [
+        IPeerGateway,
+        {
+          listByAgent: (agentId: string) =>
+            Promise.resolve(state.peers.get(agentId) ?? []),
+        },
+      ],
     ]);
     return new AssistantPromotionService(agents, templates, build, {
       get: (token: unknown) => {

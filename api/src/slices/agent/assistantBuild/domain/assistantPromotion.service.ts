@@ -15,6 +15,7 @@ import type {
 } from '#/agent/agent/domain/agent.types';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
 import { IAgentChannelGateway } from '#/agent/agentChannel/domain';
+import { IPeerGateway } from '#/agent/peer/domain/peer.gateway';
 import { IFileGateway } from '#/agent/file/domain/file.gateway';
 import { isSecretStorePath } from '#/agent/file/domain/secretStorePaths';
 import { workspaceOwnership } from '#/agent/file/domain/workspaceOwnership';
@@ -50,6 +51,9 @@ interface IDescribed {
   list: IAgentBuiltFrom;
   ingredients: string;
 }
+
+/** Where an agent's channel configuration is stored, new layout and old. */
+const CHANNEL_FILES = ['data/channels/telegram.json', 'data/channels.json'];
 
 /** How many kept files a list names; the count says how many there are. */
 export const KEPT_FILES_SHOWN = 100;
@@ -101,6 +105,7 @@ type Subject = IBuildSubject &
   Pick<IAgentData, 'name' | 'config' | 'isPublic' | 'allowedOrigins'> & {
     id: string | null;
     isAdmin: boolean;
+    resources: IAgentData['resources'] | null;
   };
 
 const subjectOf = (agent: IAgentData): Subject => ({
@@ -113,6 +118,7 @@ const subjectOf = (agent: IAgentData): Subject => ({
   config: agent.config,
   isPublic: agent.isPublic,
   allowedOrigins: agent.allowedOrigins,
+  resources: agent.resources ?? null,
 });
 
 const draftOf = (input: ICreateAgentData): Subject => ({
@@ -125,6 +131,7 @@ const draftOf = (input: ICreateAgentData): Subject => ({
   config: input.config ?? {},
   isPublic: input.isPublic ?? false,
   allowedOrigins: input.allowedOrigins ?? [],
+  resources: input.resources ?? null,
 });
 
 const sha256 = (text: string) =>
@@ -446,7 +453,15 @@ export class AssistantPromotionService {
           subject.id,
           new Set(templateFiles.map((file) => file.path)),
         )
-      : { kept: [], written: [], state: [], secrets: [], channels: [] };
+      : {
+          kept: [],
+          written: [],
+          state: [],
+          secrets: [],
+          channels: [],
+          channelFiles: [],
+          peers: [],
+        };
 
     const byId = <T extends { id: string }>(rows: readonly T[]) =>
       [...rows].sort((a, b) => a.id.localeCompare(b.id));
@@ -497,6 +512,10 @@ export class AssistantPromotionService {
               skillIds: template.skillIds,
               mcpServerIds: template.mcpServerIds,
               defaultKnowledgeIds: template.defaultKnowledgeIds,
+              // Not lines of the list: what its pods are allowed and given.
+              manifest: sha256(JSON.stringify(template.manifestJson ?? null)),
+              llmCredentialId: template.llmCredentialId ?? null,
+              defaultResources: template.defaultResources ?? null,
               files: [...templateFiles]
                 .sort((a, b) => a.path.localeCompare(b.path))
                 .map((file) => [
@@ -537,7 +556,12 @@ export class AssistantPromotionService {
           config: subject.config,
           isPublic: subject.isPublic,
           allowedOrigins: subject.allowedOrigins,
+          resources: subject.resources,
         },
+        // Not lines of the list either: the channel files whole (the groups
+        // a bot answers in live there), and the agents it is connected to.
+        channelFiles: stored.channelFiles,
+        peers: stored.peers,
         secrets: stored.secrets,
         channels: stored.channels.map((channel) => [
           channel.type,
@@ -592,7 +616,7 @@ export class AssistantPromotionService {
 
   /** What the agent holds in storage: its files, secret names, channels. */
   private async storedFor(agentId: string, templatePaths: ReadonlySet<string>) {
-    const [entries, secrets, channels] = await Promise.all([
+    const [entries, secrets, channels, peers] = await Promise.all([
       this.part('its files', () =>
         this.lookup(IFileGateway).listWithEtags(agentId),
       ),
@@ -601,6 +625,9 @@ export class AssistantPromotionService {
       ),
       this.part('its channels', () =>
         this.lookup(IAgentChannelGateway).getForAgent(agentId),
+      ),
+      this.part('the agents it is connected to', () =>
+        this.lookup(IPeerGateway).listByAgent(agentId),
       ),
     ]);
     const owned = workspaceOwnership(
@@ -639,6 +666,22 @@ export class AssistantPromotionService {
       kept: owned.kept,
       state: owned.state,
       written,
+      // By etag, never by content: the file holds the bot's token. The live
+      // status file beside them is the runtime's and changes as it works.
+      channelFiles: entries
+        .filter((entry) => CHANNEL_FILES.includes(entry.path))
+        .map((entry) => [entry.path, entry.etag])
+        .sort(),
+      peers: peers
+        .map((peer) => [
+          peer.id,
+          peer.peerAgentId,
+          peer.origin,
+          peer.cardUrl,
+          peer.openToVisitors,
+          peer.ownerUserId,
+        ])
+        .sort(),
       secrets: secrets.secrets.map((secret) => secret.name).sort(),
       channels: [...channels].sort((a, b) => a.type.localeCompare(b.type)),
     };

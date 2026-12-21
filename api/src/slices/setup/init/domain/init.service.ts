@@ -2,7 +2,7 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import type { SessionSurface } from '#/user/session/domain/session.types';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { UserMapper } from '#/user/user/data/user.mapper';
-import { UserRoleTypes } from '#/user/user/domain';
+import { UserOriginTypes, UserRoleTypes } from '#/user/user/domain';
 import { AuthService } from '#/user/auth/domain';
 import type { IAuthSessionResult } from '#/user/auth/domain/auth.service';
 import { hashPassword } from '#/user/auth/domain/passwordHash';
@@ -72,6 +72,7 @@ export class InitService {
           password: hashed,
           role: UserRoleTypes.Owner,
           status: 'active',
+          origin: UserOriginTypes.Setup,
         },
       });
     });

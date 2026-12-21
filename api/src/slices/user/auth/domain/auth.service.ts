@@ -15,7 +15,7 @@ import { SessionService } from '#/user/session/domain/session.service';
 import type { SessionSurface } from '#/user/session/domain/session.types';
 import { isReservedClientId } from '#/bridle/domain/chatIdentity';
 import { UserMapper } from '../../user/data/user.mapper';
-import { IUserData, UserRoleTypes } from '../../user/domain';
+import { IUserData, UserOriginTypes, UserRoleTypes } from '../../user/domain';
 import {
   AuthErrorCodes,
   EMBED_MAX_TTL,
@@ -217,6 +217,8 @@ export class AuthService {
           role: UserRoleTypes.User,
         }),
         status: 'active',
+        // Signed up by themselves (RANCH-86): no creator.
+        origin: UserOriginTypes.Self,
       },
     });
 

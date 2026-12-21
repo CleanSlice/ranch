@@ -746,6 +746,11 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
     expect(userTable(prisma).create.mock.calls[0][0].data.password).toBe(
       stored,
     );
+    // Signed up by themselves, with no creator (RANCH-86).
+    expect(userTable(prisma).create.mock.calls[0][0].data.origin).toBe('self');
+    expect(
+      userTable(prisma).create.mock.calls[0][0].data.createdById,
+    ).toBeUndefined();
     const signedIn = await service.login(
       'grace@example.com',
       'correct horse',

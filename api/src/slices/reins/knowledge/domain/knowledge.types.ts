@@ -148,9 +148,11 @@ export interface IKnowledgeQueryResult {
   /**
    * Why `answer` is null: the base holds nothing relevant, or the retrieval
    * model declined in its own words and that must not pass as the base's
-   * answer (CLEAN-184).
+   * answer (CLEAN-184); or the base still shares its index with other bases
+   * and the answer could not be tied to this base's documents alone
+   * (RANCH-79).
    */
-  reason?: 'no_relevant_content' | 'partial_refusal';
+  reason?: 'no_relevant_content' | 'partial_refusal' | 'shared_pool';
   knowledgeId: string;
   /** false while the base's content is still being re-processed into its
    * own area (FR-036). */

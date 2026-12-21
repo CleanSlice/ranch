@@ -359,8 +359,14 @@ describe('instance isolation opt-in gate', () => {
       createdAt: new Date(0),
       updatedAt: new Date(0),
     };
+    // The answer names the row's document: on the shared pool an answer is
+    // shown only when every document it names is this base's (RANCH-79), and
+    // a row answers for its document whatever its stamp says.
     const searchKnowledge = jest.fn(() =>
-      Promise.resolve({ answer: 'from the shared pool', references: [] }),
+      Promise.resolve({
+        answer: 'from the shared pool',
+        references: [{ referenceId: '1', filePath: 'src-1' }],
+      }),
     );
     const gateway = {
       findById: jest.fn(() => Promise.resolve(base)),

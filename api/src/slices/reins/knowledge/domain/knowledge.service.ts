@@ -133,6 +133,8 @@ export function isPartialRefusal(answer: string): boolean {
   return PARTIAL_REFUSAL_MARKERS.some((marker) => marker.test(answer));
 }
 
+export const KNOWLEDGE_SHARED_POOL_GRAPH_CODE = 'KNOWLEDGE_SHARED_POOL_GRAPH';
+
 /**
  * References resolve to Source rows through file_source: new ingests carry
  * the source id, older content carries the name (text) or the URL. An
@@ -703,6 +705,23 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
         );
       }
     }
+    // A base on the shared pool (RANCH-79): the answer was written from
+    // whatever the pool matched, of any base on it, and a written sentence
+    // cannot be filtered afterwards. It is shown only when every document
+    // it names is this base's own; one that names another base's document,
+    // one no row answers for, or none at all, is not.
+    if (
+      !complete &&
+      (references.length === 0 || references.some((r) => r.sourceId === null))
+    ) {
+      return {
+        answer: null,
+        reason: 'shared_pool',
+        knowledgeId,
+        complete,
+        references: [],
+      };
+    }
     return {
       answer: raw.answer,
       knowledgeId,
@@ -806,7 +825,7 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
     }
     const byPath = new Map(references.map((r) => [r.filePath, r]));
 
-    const resolved = chunks.map((c) => {
+    const everyChunk = chunks.map((c) => {
       const ref = byPath.get(c.filePath);
       return {
         text: c.text,
@@ -815,6 +834,17 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
         sourceName: ref?.sourceName ?? null,
       };
     });
+    // A base on the shared pool (RANCH-79): the pool was asked with no base
+    // named, and answered with passages of every base on it. Only the ones a
+    // Source row of THIS base answers for are this base's; the rest are
+    // another base's, or nobody's, and are dropped. A passage of this base
+    // always resolves, by its row's id, name or address, so nothing of the
+    // base that was asked is hidden. A base on its own instance is left as
+    // it was: what its instance holds is its own, resolved or not.
+    const resolved = complete
+      ? everyChunk
+      : everyChunk.filter((p) => p.sourceId !== null);
+    if (!complete) references = references.filter((r) => r.sourceId !== null);
     // Belt and braces for the filter: a retrieval service that ignored
     // `ids` must not pass another document's rows off as the named one's.
     const onlyIds = only ? new Set(only.map((s) => s.id)) : null;
@@ -878,7 +908,10 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
         }
       }
     }
-    const facts = raw.relations.slice(0, MAX_FACTS).map((r) => {
+    // A relation carries no document it could be checked against, so the
+    // shared pool's are any base's: none is passed on (RANCH-79).
+    const relations = complete ? raw.relations : [];
+    const facts = relations.slice(0, MAX_FACTS).map((r) => {
       const line = `${r.source} — ${r.target}: ${r.description}`.trim();
       return line.length > MAX_FACT_CHARS
         ? `${line.slice(0, MAX_FACT_CHARS - 1)}…`
@@ -904,6 +937,7 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
   ): Promise<IGraphLabelsResult> {
     const k = await this.get(knowledgeId);
     this.requireReadable(k);
+    this.requireOwnGraph(k);
     const all = await this.gateway.getGraphLabels(knowledgeId);
     const search = params.search?.trim().toLowerCase();
     const matched = search
@@ -926,7 +960,28 @@ export class KnowledgeService implements OnModuleInit, OnApplicationBootstrap {
   ): Promise<IGraphData> {
     const k = await this.get(knowledgeId);
     this.requireReadable(k);
+    this.requireOwnGraph(k);
     return this.gateway.getGraph(knowledgeId, params);
+  }
+
+  /**
+   * The graph of a base on the shared pool is the graph of every base on
+   * it, and an entity or a relation names no document it could be filtered
+   * by. So it is not read at all until the base has its own index
+   * (RANCH-79).
+   */
+  private requireOwnGraph(k: IKnowledgeData): void {
+    if (k.migrationState === 'done') return;
+    throw new ConflictException({
+      statusCode: 409,
+      error: 'Conflict',
+      code: KNOWLEDGE_SHARED_POOL_GRAPH_CODE,
+      message:
+        `The knowledge base ${k.name} still shares its search index with other ` +
+        'knowledge bases, so its graph cannot be told apart from theirs and is ' +
+        'not shown. It is shown once the base has moved to its own index; ' +
+        'its documents and searches are not affected.',
+    });
   }
 
   /**

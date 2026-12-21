@@ -185,7 +185,9 @@ export class KnowledgeAdminTool implements IConditionallyListedTool {
       'The entity labels the index extracted from a knowledge base, with a ' +
       'case-insensitive filter and a cap. `total` counts every match and ' +
       '`truncated` says whether the cap cut the list. Empty labels on a ' +
-      'base with sources usually means it has not been indexed yet.',
+      'base with sources usually means it has not been indexed yet. A base ' +
+      'that still shares its search index with other bases has no graph of ' +
+      'its own yet, and the answer says so.',
     parameters: z.object({
       id: z.string().describe('Knowledge base id (list_knowledges has them)'),
       search: z

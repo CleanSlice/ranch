@@ -148,6 +148,18 @@ not sign, and it renews its access token from it on the next request.
 
 Do it in a quiet hour, and restart the agents right after the API is up.
 
+## The key that seals stored secrets
+
+`RANCH_SECRETS_KEY` is optional (RANCH-79). Where it is set, the secrets
+this page tells you to rotate are sealed in the database, and rotating one
+of them is unchanged: enter the new value where it is set, and it is stored
+sealed. The key itself is another matter. The API does not start on a
+sealed database without it, so it is never changed by editing the secret
+and restarting: stop the API, open the stored secrets with the old key
+(`bun dist/scripts/unsealSecrets.js --write`), put the new key in place,
+start. The steps, and the way back to an unsealed database, are in
+`sealed-secrets.md`.
+
 ## The browser pool token
 
 `BROWSER_POOL_TOKEN` is the one credential in front of the browser pool's

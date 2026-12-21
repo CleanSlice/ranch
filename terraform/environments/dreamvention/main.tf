@@ -100,6 +100,7 @@ module "apps" {
 
   database_url       = var.database_url
   jwt_secret         = var.jwt_secret
+  secrets_key        = var.secrets_key
   bridle_api_key     = var.bridle_api_key
   browser_pool_token = var.browser_pool_token
   ghcr_username      = var.ghcr_username

@@ -2,7 +2,15 @@
 // the (loosely-typed `unknown`) API responses onto these and converts domain
 // input payloads to the wire DTOs.
 
+import type { AgentBuiltFromDto } from '#api/data';
 import type { IAgentLimits } from './agentLimit.types';
+
+/**
+ * What an agent is built from, as the Owner reads it before promoting it
+ * (RANCH-79). The API's own shape: the dialog shows it and sends its
+ * `fingerprint` back.
+ */
+export type IAgentBuiltFrom = AgentBuiltFromDto;
 
 export type AgentStatusTypes =
   | 'pending'

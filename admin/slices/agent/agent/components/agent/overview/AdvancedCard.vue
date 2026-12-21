@@ -54,40 +54,40 @@ const creator = computed(() =>
 // ── Promote / demote ─────────────────────────────────────────────────
 const promoting = ref(false)
 const promoteError = ref<string | null>(null)
+// Promotion has its own dialog (RANCH-79): the Owner is shown what the agent
+// is built from and says yes to that list. Demotion keeps the plain question.
+const promoteOpen = ref(false)
+
+// Both restart the agent; show it until the refetch confirms. No rollback:
+// the change itself has already succeeded.
+async function afterAdminChange(id: string) {
+  agentStore.patch(id, { status: 'deploying' })
+  await agentStore.fetchById(id)
+}
 
 async function onAdminAction() {
   const current = agent.value
   if (!current || promoting.value) return
-  const demote = current.isAdmin
-  const confirmed = await confirmStore.ask(
-    demote
-      ? {
-          title: 'Demote from Ranch admin',
-          description: `Remove the ranch_* tools from “${current.name}” and redeploy it without RANCH_ADMIN. No agent will have the admin tools until one is promoted.`,
-          confirmLabel: 'Demote',
-          variant: 'default',
-        }
-      : {
-          title: 'Promote to Ranch admin',
-          description: `Grant ranch_* tools to “${current.name}” and redeploy with RANCH_ADMIN=true. The flag is cleared from any other admin agent and that agent is also redeployed.`,
-          confirmLabel: 'Promote',
-          variant: 'default',
-        },
-  )
+  if (!current.isAdmin) {
+    promoteError.value = null
+    promoteOpen.value = true
+    return
+  }
+  const confirmed = await confirmStore.ask({
+    title: 'Demote from Ranch admin',
+    description: `“${current.name}” becomes an ordinary agent and is restarted as one. Ranch has no assistant until an agent is promoted.`,
+    confirmLabel: 'Demote',
+    variant: 'default',
+  })
   if (!confirmed) return
 
   promoting.value = true
   promoteError.value = null
   try {
-    if (demote) await agentStore.demoteAdmin(current.id)
-    else await agentStore.promoteAdmin(current.id)
-    // Both redeploy the agent; show it until the refetch confirms. No
-    // rollback — the change itself has already succeeded.
-    agentStore.patch(current.id, { status: 'deploying' })
-    await agentStore.fetchById(current.id)
+    await agentStore.demoteAdmin(current.id)
+    await afterAdminChange(current.id)
   } catch (err) {
-    promoteError.value =
-      (err as Error).message || (demote ? 'Demote failed' : 'Promote failed')
+    promoteError.value = (err as Error).message || 'Demote failed'
   } finally {
     promoting.value = false
   }
@@ -193,10 +193,9 @@ const CALM_SWITCH =
                 drops those tools and redeploys.
               </template>
               <template v-else>
-                Promote this agent to grant <span class="font-mono">ranch_*</span>
-                admin tools and redeploy with
-                <span class="font-mono">RANCH_ADMIN=true</span>. The flag is
-                cleared from any other admin agent.
+                Promote this agent to make it the Ranch assistant, which acts
+                with your standing. You are shown what it is built from
+                first. The current assistant becomes an ordinary agent.
               </template>
               Acts at once after you confirm; it is not part of the save bar.
             </p>
@@ -214,6 +213,13 @@ const CALM_SWITCH =
             <p v-if="promoteError" class="text-xs text-destructive" role="alert">
               {{ promoteError }}
             </p>
+            <AgentOverviewPromoteDialog
+              v-if="canChangeAdmin && !agent.isAdmin"
+              v-model:open="promoteOpen"
+              :agent-id="agent.id"
+              :agent-name="agent.name"
+              @promoted="afterAdminChange(agent.id)"
+            />
           </AgentOverviewRow>
 
           <AgentOverviewRow label="Identifiers">

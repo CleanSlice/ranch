@@ -38,7 +38,7 @@ export type EmbedTokenDto = {
    */
   roles?: Array<UserRoleTypes>;
   /**
-   * Duration string (s/m/h/d). Defaults to 15m.
+   * Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than 7d: a longer request is given 7d, and `expiresAt` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).
    */
   expiresIn?: string;
 };
@@ -119,6 +119,29 @@ export type CreateApiKeyDto = {
    * ISO date string. Omit for a non-expiring key.
    */
   expiresAt?: string;
+};
+
+export type StartReportLineDto = {
+  /**
+   * Which rule the line is about, as a stable key.
+   */
+  kind: string;
+  /**
+   * Which thing the line is about: the name of a setting or of a row. Never a value.
+   */
+  name: string;
+  /**
+   * The sentence of the kind, for a person.
+   */
+  text: string;
+};
+
+export type StartReportDto = {
+  /**
+   * When the running API started, ISO 8601.
+   */
+  startedAt: string;
+  lines: Array<StartReportLineDto>;
 };
 
 export type LlmCredentialDto = {
@@ -248,6 +271,9 @@ export type CreateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -272,6 +298,9 @@ export type UpdateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -702,6 +731,9 @@ export type CreateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -717,9 +749,13 @@ export type CreateAgentDto = {
   limits?: SetAgentLimitsDto | null;
   knowledgeIds?: Array<string>;
   /**
-   * When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.
+   * When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.
    */
   isAdmin?: boolean;
+  /**
+   * With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).
+   */
+  builtFromFingerprint?: string;
 };
 
 export type UpdateAgentDto = {
@@ -729,6 +765,9 @@ export type UpdateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -744,9 +783,13 @@ export type UpdateAgentDto = {
   limits?: SetAgentLimitsDto | null;
   knowledgeIds?: Array<string>;
   /**
-   * When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.
+   * When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.
    */
   isAdmin?: boolean;
+  /**
+   * With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).
+   */
+  builtFromFingerprint?: string;
   /**
    * Enable debug mode — emits the prompt-debug event stream and verbose pod logs (LOG_LEVEL=debug). The verbose-log half applies on the next agent restart; the prompt-debug stream flips live.
    */
@@ -755,6 +798,129 @@ export type UpdateAgentDto = {
    * true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).
    */
   isFeatured?: boolean;
+};
+
+export type BuiltFromTemplateDto = {
+  id: string;
+  /**
+   * Null when the template is gone.
+   */
+  name: string | null;
+  image: string | null;
+  version: string | null;
+  /**
+   * Files the template copies into the agent at each restart.
+   */
+  files: number;
+};
+
+export type BuiltFromSkillDto = {
+  id: string;
+  name: string;
+  title: string;
+};
+
+export type BuiltFromToolServerDto = {
+  id: string;
+  name: string;
+  url: string;
+  transport: string;
+  authType: string;
+  /**
+   * Whether a credential is stored for it. Never the credential.
+   */
+  hasCredential: boolean;
+  enabled: boolean;
+  builtIn: boolean;
+};
+
+export type BuiltFromModelDto = {
+  id: string;
+  label: string | null;
+  provider: string | null;
+  model: string | null;
+};
+
+export type BuiltFromKnowledgeDto = {
+  id: string;
+  name: string;
+};
+
+export type BuiltFromChannelDto = {
+  type: string;
+  name: string | null;
+};
+
+export type BuiltFromFileDto = {
+  path: string;
+  size: number;
+};
+
+export type BuiltFromStateDto = {
+  folder: string;
+  files: number;
+};
+
+export type BuiltFromWorkspaceDto = {
+  /**
+   * Files a restart keeps as they are: identity files of its own, skills that are not its template’s, and what its template does not bring. The first hundred by path.
+   */
+  kept: Array<BuiltFromFileDto>;
+  /**
+   * How many such files there are in all.
+   */
+  keptTotal: number;
+  /**
+   * Files in the folders the runtime writes to (data, memory, sessions, workspace) that somebody wrote through Ranch instead: the console, a tool or an import. Part of the fingerprint. The first hundred by path.
+   */
+  written: Array<BuiltFromFileDto>;
+  /**
+   * How many such files there are in all.
+   */
+  writtenTotal: number;
+  /**
+   * What those folders hold, counted by folder. What the pod itself wrote there is not part of the fingerprint.
+   */
+  state: Array<BuiltFromStateDto>;
+};
+
+export type AgentBuiltFromDto = {
+  /**
+   * Null for an agent that is not created yet.
+   */
+  agentId: string | null;
+  name: string;
+  isAssistant: boolean;
+  /**
+   * One string for the whole build, more than is listed here included (the contents of the skills, every file of the template, every kept file). Sent back with the promotion.
+   */
+  fingerprint: string;
+  template: BuiltFromTemplateDto;
+  skills: Array<BuiltFromSkillDto>;
+  toolServers: Array<BuiltFromToolServerDto>;
+  model: BuiltFromModelDto | null;
+  knowledge: Array<BuiltFromKnowledgeDto>;
+  /**
+   * Names of its secrets.
+   */
+  secrets: Array<string>;
+  channels: Array<BuiltFromChannelDto>;
+  workspace: BuiltFromWorkspaceDto;
+};
+
+export type PromoteAdminDto = {
+  /**
+   * The fingerprint of GET /agents/:id/built-from as the Owner read it. Without it, or with one that is not the build as it is now, the answer is a 409 that carries the list again.
+   */
+  fingerprint?: string;
+};
+
+export type AssistantBuildRefusalDto = {
+  statusCode: number;
+  error: string;
+  code: "ASSISTANT_BUILD_UNSEEN" | "ASSISTANT_BUILD_CHANGED";
+  message: string;
+  builtFrom: AgentBuiltFromDto;
 };
 
 export type FileNodeDto = {
@@ -1122,6 +1288,37 @@ export type ProposalRemoveConflictDto = {
    * Files replace mode would delete.
    */
   remove: number;
+};
+
+export type IdentityFileDto = {
+  name: "SOUL.md" | "USER.md" | "HEARTBEAT.md";
+  /**
+   * The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.
+   */
+  content: string;
+  /**
+   * When the stored file last changed; null when there is none.
+   */
+  updatedAt: string | null;
+  /**
+   * Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.
+   */
+  limit: number | null;
+  /**
+   * Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).
+   */
+  reserved: number;
+};
+
+export type SaveIdentityFileDto = {
+  /**
+   * The person’s text, the whole of it.
+   */
+  content: string;
+  /**
+   * Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).
+   */
+  ifUnmodifiedSince?: string;
 };
 
 export type BridleTextPartDto = {
@@ -1625,6 +1822,9 @@ export type CreateMcpServerDto = {
   description?: {
     [key: string]: unknown;
   };
+  /**
+   * Address of the MCP endpoint: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.
+   */
   url: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
@@ -1639,6 +1839,9 @@ export type UpdateMcpServerDto = {
   description?: {
     [key: string]: unknown;
   };
+  /**
+   * A new address is held to the same rule as at registration (https, no credentials, public or an internal host the Owner listed): 400 OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is is not judged again.
+   */
   url?: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
@@ -1820,6 +2023,10 @@ export type SourceDto = {
   type: "file" | "url" | "text";
   name: string;
   url: string | null;
+  /**
+   * Who named the url: the address of the sitemap that listed it, "unknown" for a sitemap row older than this field, null for a url a person typed. A url a sitemap named is fetched without the Owner's internal host list, unless that sitemap is on a listed host and the page is on that same host.
+   */
+  announcedBy?: string | null;
   mimeType: string | null;
   content: string | null;
   sizeBytes: number | null;
@@ -1899,6 +2106,9 @@ export type ImportJobDto = {
 export type CreateSourceDto = {
   type: "file" | "url" | "text";
   name: string;
+  /**
+   * For type=url: the page address. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.
+   */
   url?: string;
   content?: string;
 };
@@ -1923,6 +2133,9 @@ export type AddFilesResultDto = {
 };
 
 export type AddFromSitemapDto = {
+  /**
+   * Address of the sitemap. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.
+   */
   sitemapUrl: string;
   urlPrefix?: string;
 };
@@ -1930,6 +2143,10 @@ export type AddFromSitemapDto = {
 export type AddFromSitemapResultDto = {
   added: number;
   discovered: number;
+  /**
+   * Pages the sitemap lists that are not accepted as a source (not https, credentials in the address, a host inside this installation). They are not stored and not counted in discovered.
+   */
+  skipped: number;
 };
 
 export type AddFromArchiveResultDto = {
@@ -2047,7 +2264,7 @@ export type NameAvailableDto = {
 
 export type ImportSkillUrlDto = {
   /**
-   * GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.
+   * GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.
    */
   url: string;
   name?: string;
@@ -2059,7 +2276,7 @@ export type ImportSkillUrlDto = {
 
 export type ImportSkillDto = {
   /**
-   * GitHub owner/repo as returned by /skills/search
+   * GitHub owner/name as returned by /skills/search: two parts, letters, digits, dots, hyphens and underscores.
    */
   repo: string;
   /**
@@ -2418,7 +2635,7 @@ export type InstallResultDto = {
 
 export type InstallFromGitDto = {
   /**
-   * Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git
+   * Address of the repository: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses (git@host:…, ssh://…) are accepted only by a run from source.
    */
   gitUrl: string;
   /**
@@ -4997,6 +5214,20 @@ export type ApiKeyControllerRemoveResponses = {
 export type ApiKeyControllerRemoveResponse =
   ApiKeyControllerRemoveResponses[keyof ApiKeyControllerRemoveResponses];
 
+export type StartReportControllerReadData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/start-report";
+};
+
+export type StartReportControllerReadResponses = {
+  200: StartReportDto;
+};
+
+export type StartReportControllerReadResponse =
+  StartReportControllerReadResponses[keyof StartReportControllerReadResponses];
+
 export type LlmControllerFindAllData = {
   body?: never;
   path?: never;
@@ -5539,6 +5770,22 @@ export type AgentControllerFindAdminResponses = {
   200: unknown;
 };
 
+export type AgentControllerBuiltFromData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/agents/{id}/built-from";
+};
+
+export type AgentControllerBuiltFromResponses = {
+  200: AgentBuiltFromDto;
+};
+
+export type AgentControllerBuiltFromResponse =
+  AgentControllerBuiltFromResponses[keyof AgentControllerBuiltFromResponses];
+
 export type AgentControllerDemoteAdminData = {
   body?: never;
   path: {
@@ -5553,7 +5800,7 @@ export type AgentControllerDemoteAdminResponses = {
 };
 
 export type AgentControllerPromoteAdminData = {
-  body?: never;
+  body: PromoteAdminDto;
   path: {
     id: string;
   };
@@ -5561,9 +5808,19 @@ export type AgentControllerPromoteAdminData = {
   url: "/agents/{id}/promote-admin";
 };
 
-export type AgentControllerPromoteAdminResponses = {
-  201: unknown;
+export type AgentControllerPromoteAdminErrors = {
+  409: AssistantBuildRefusalDto;
 };
+
+export type AgentControllerPromoteAdminError =
+  AgentControllerPromoteAdminErrors[keyof AgentControllerPromoteAdminErrors];
+
+export type AgentControllerPromoteAdminResponses = {
+  200: AgentDto;
+};
+
+export type AgentControllerPromoteAdminResponse =
+  AgentControllerPromoteAdminResponses[keyof AgentControllerPromoteAdminResponses];
 
 export type AgentControllerRestartData = {
   body?: never;
@@ -6073,6 +6330,39 @@ export type SkipAgentFileProposalResponses = {
 
 export type SkipAgentFileProposalResponse =
   SkipAgentFileProposalResponses[keyof SkipAgentFileProposalResponses];
+
+export type IdentityControllerListData = {
+  body?: never;
+  path: {
+    agentId: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity";
+};
+
+export type IdentityControllerListResponses = {
+  200: Array<IdentityFileDto>;
+};
+
+export type IdentityControllerListResponse =
+  IdentityControllerListResponses[keyof IdentityControllerListResponses];
+
+export type IdentityControllerSaveData = {
+  body: SaveIdentityFileDto;
+  path: {
+    agentId: string;
+    name: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity/{name}";
+};
+
+export type IdentityControllerSaveResponses = {
+  200: IdentityFileDto;
+};
+
+export type IdentityControllerSaveResponse =
+  IdentityControllerSaveResponses[keyof IdentityControllerSaveResponses];
 
 export type SendBridleMessageData = {
   body: SendMessageDto;

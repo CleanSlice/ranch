@@ -33,6 +33,8 @@ import type {
   ApiKeyControllerCreateData,
   ApiKeyControllerRemoveData,
   ApiKeyControllerRemoveResponse,
+  StartReportControllerReadData,
+  StartReportControllerReadResponse,
   LlmControllerFindAllData,
   LlmControllerFindAllResponse,
   LlmControllerCreateData,
@@ -92,8 +94,12 @@ import type {
   GetAgentMcpStatusData,
   GetAgentMcpStatusResponse,
   AgentControllerFindAdminData,
+  AgentControllerBuiltFromData,
+  AgentControllerBuiltFromResponse,
   AgentControllerDemoteAdminData,
   AgentControllerPromoteAdminData,
+  AgentControllerPromoteAdminResponse,
+  AgentControllerPromoteAdminError,
   AgentControllerRestartData,
   AgentControllerStopData,
   AgentControllerStartData,
@@ -140,6 +146,10 @@ import type {
   ApplyAgentFileProposalError,
   SkipAgentFileProposalData,
   SkipAgentFileProposalResponse,
+  IdentityControllerListData,
+  IdentityControllerListResponse,
+  IdentityControllerSaveData,
+  IdentityControllerSaveResponse,
   SendBridleMessageData,
   SendBridleMessageSyncData,
   UploadBridleAttachmentData,
@@ -643,7 +653,7 @@ export class AuthService {
   }
 
   /**
-   * Mint a short-lived browser embed JWT for the bridle widget. Auth: API key with embed:mint scope. Owner/Admin roles are stripped from the result unless the key also carries embed:mint-admin — then they are kept and the TTL is capped at 7d.
+   * Mint a short-lived browser embed JWT for the bridle widget. Auth: API key with embed:mint scope. No token lives longer than 7d: a longer `expiresIn` is given 7d, and `expiresAt` says what the token got. Owner/Admin roles are stripped from the result unless the key also carries embed:mint-admin — then they are kept, and a longer `expiresIn` is refused (400).
    */
   public static authControllerEmbedToken<ThrowOnError extends boolean = false>(
     options: Options<AuthControllerEmbedTokenData, ThrowOnError>,
@@ -830,6 +840,24 @@ export class ApiKeysService {
       ThrowOnError
     >({
       url: "/api-keys/{id}",
+      ...options,
+    });
+  }
+}
+
+export class StartReportService {
+  /**
+   * What the running API found at its start that the Owner should know and that did not stop it. Owner only. Each line is a kind and a name, never a value.
+   */
+  public static startReportControllerRead<ThrowOnError extends boolean = false>(
+    options?: Options<StartReportControllerReadData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      StartReportControllerReadResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/start-report",
       ...options,
     });
   }
@@ -1247,7 +1275,7 @@ export class UsersService {
   }
 
   /**
-   * Remove user. Owner only.
+   * Remove user. Owner only. Every session of the account ends.
    */
   public static userControllerRemove<ThrowOnError extends boolean = false>(
     options: Options<UserControllerRemoveData, ThrowOnError>,
@@ -1279,7 +1307,7 @@ export class UsersService {
   }
 
   /**
-   * Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403).
+   * Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403). A new password ends every session of the account, except the one it was changed in when the person changed their own; disabling the account ends all of them.
    */
   public static userControllerUpdate<ThrowOnError extends boolean = false>(
     options: Options<UserControllerUpdateData, ThrowOnError>,
@@ -1299,7 +1327,7 @@ export class UsersService {
   }
 
   /**
-   * Set the user's role. Owner only.
+   * Set the user's role. Owner only. A role that differs from the one the account has ends every session of the account: it signs in again and holds the new role from then on.
    */
   public static userControllerUpdateRole<ThrowOnError extends boolean = false>(
     options: Options<UserControllerUpdateRoleData, ThrowOnError>,
@@ -1581,7 +1609,7 @@ export class AgentsService {
   }
 
   /**
-   * Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner.
+   * Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner, or a User who created it (which frees a place in their quota).
    */
   public static agentControllerRemove<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerRemoveData, ThrowOnError>,
@@ -1729,7 +1757,23 @@ export class AgentsService {
   }
 
   /**
-   * Demote this agent from Ranch admin. Owner only. Redeploys without RANCH_ADMIN.
+   * What this agent is built from, with a fingerprint of it: its template, skills, tool servers (address, and whether a credential is stored), model credential, knowledge bases, the names of its secrets, its channels and the files a restart keeps. Owner only: it is what the Owner reads before making the agent the Ranch assistant, and what POST :id/promote-admin takes back.
+   */
+  public static agentControllerBuiltFrom<ThrowOnError extends boolean = false>(
+    options: Options<AgentControllerBuiltFromData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      AgentControllerBuiltFromResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{id}/built-from",
+      ...options,
+    });
+  }
+
+  /**
+   * Make the Ranch assistant an ordinary agent again. Owner only. Restarts it as one; the installation has no assistant afterwards.
    */
   public static agentControllerDemoteAdmin<
     ThrowOnError extends boolean = false,
@@ -1745,23 +1789,27 @@ export class AgentsService {
   }
 
   /**
-   * Mark this agent as the Ranch admin. Owner only: the Ranch admin agent holds Owner power, so who it is is the Owner’s decision. Clears the flag from any other agent (single-admin invariant) and redeploys with RANCH_ADMIN=true + a service token. Any previous admin is redeployed without the flag.
+   * Make this agent the Ranch assistant. Owner only: the assistant acts with the Owner’s standing, so who it is is the Owner’s decision, made on what the agent is built from. The body carries the fingerprint of GET :id/built-from; without it, or when the build changed since, the answer is a 409 with the list as it is now and nothing changes. Then the flag moves (one assistant at a time), the previous assistant is restarted as an ordinary agent and this one through the full restart path.
    */
   public static agentControllerPromoteAdmin<
     ThrowOnError extends boolean = false,
   >(options: Options<AgentControllerPromoteAdminData, ThrowOnError>) {
     return (options.client ?? _heyApiClient).post<
-      unknown,
-      unknown,
+      AgentControllerPromoteAdminResponse,
+      AgentControllerPromoteAdminError,
       ThrowOnError
     >({
       url: "/agents/{id}/promote-admin",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 
   /**
-   * Restart an agent. Admin or Owner.
+   * Restart an agent. Admin or Owner, or a User who created it.
    */
   public static agentControllerRestart<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerRestartData, ThrowOnError>,
@@ -1777,7 +1825,7 @@ export class AgentsService {
   }
 
   /**
-   * Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner.
+   * Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner, or a User who created it.
    */
   public static agentControllerStop<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerStopData, ThrowOnError>,
@@ -1793,7 +1841,7 @@ export class AgentsService {
   }
 
   /**
-   * Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner.
+   * Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner, or a User who created it.
    */
   public static agentControllerStart<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerStartData, ThrowOnError>,
@@ -2337,6 +2385,42 @@ export class FilesService {
     >({
       url: "/agents/{agentId}/files/proposals/{proposalId}/skip",
       ...options,
+    });
+  }
+
+  /**
+   * An agent’s SOUL.md, USER.md and HEARTBEAT.md as the person may see them: without their administrators’ blocks. Owner, Admin, or a User who created the agent.
+   */
+  public static identityControllerList<ThrowOnError extends boolean = false>(
+    options: Options<IdentityControllerListData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      IdentityControllerListResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{agentId}/identity",
+      ...options,
+    });
+  }
+
+  /**
+   * Save one of SOUL.md, USER.md, HEARTBEAT.md from the person’s text. Its administrators’ blocks are kept, first; a text with an admin-only marker is refused (400). Applied on the agent’s next start. 412 when the file changed after `ifUnmodifiedSince`; 400 over the file’s limit.
+   */
+  public static identityControllerSave<ThrowOnError extends boolean = false>(
+    options: Options<IdentityControllerSaveData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      IdentityControllerSaveResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{agentId}/identity/{name}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 }

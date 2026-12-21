@@ -89,7 +89,8 @@ export const EmbedTokenDtoSchema = {
     },
     expiresIn: {
       type: "string",
-      description: "Duration string (s/m/h/d). Defaults to 15m.",
+      description:
+        "Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than 7d: a longer request is given 7d, and `expiresAt` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).",
       example: "15m",
     },
   },
@@ -264,6 +265,45 @@ export const CreateApiKeyDtoSchema = {
     },
   },
   required: ["name", "scopes"],
+} as const;
+
+export const StartReportLineDtoSchema = {
+  type: "object",
+  properties: {
+    kind: {
+      type: "string",
+      description: "Which rule the line is about, as a stable key.",
+      example: "short_signing_secret",
+    },
+    name: {
+      type: "string",
+      description:
+        "Which thing the line is about: the name of a setting or of a row. Never a value.",
+      example: "JWT_SECRET",
+    },
+    text: {
+      type: "string",
+      description: "The sentence of the kind, for a person.",
+    },
+  },
+  required: ["kind", "name", "text"],
+} as const;
+
+export const StartReportDtoSchema = {
+  type: "object",
+  properties: {
+    startedAt: {
+      type: "string",
+      description: "When the running API started, ISO 8601.",
+    },
+    lines: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/StartReportLineDto",
+      },
+    },
+  },
+  required: ["startedAt", "lines"],
 } as const;
 
 export const LlmCredentialDtoSchema = {
@@ -592,6 +632,8 @@ export const CreateTemplateDtoSchema = {
     },
     defaultResources: {
       type: "object",
+      description:
+        "CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.",
     },
     paddockConfig: {
       type: "object",
@@ -636,6 +678,8 @@ export const UpdateTemplateDtoSchema = {
     },
     defaultResources: {
       type: "object",
+      description:
+        "CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.",
     },
     paddockConfig: {
       type: "object",
@@ -1527,7 +1571,13 @@ export const CreateAgentDtoSchema = {
       type: "object",
     },
     resources: {
-      $ref: "#/components/schemas/AgentResourcesDto",
+      description:
+        "The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentResourcesDto",
+        },
+      ],
     },
     isPublic: {
       type: "boolean",
@@ -1562,7 +1612,12 @@ export const CreateAgentDtoSchema = {
     isAdmin: {
       type: "boolean",
       description:
-        "When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.",
+        "When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.",
+    },
+    builtFromFingerprint: {
+      type: "string",
+      description:
+        "With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).",
     },
   },
   required: ["name", "templateId"],
@@ -1584,7 +1639,13 @@ export const UpdateAgentDtoSchema = {
       type: "object",
     },
     resources: {
-      $ref: "#/components/schemas/AgentResourcesDto",
+      description:
+        "The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentResourcesDto",
+        },
+      ],
     },
     isPublic: {
       type: "boolean",
@@ -1619,7 +1680,12 @@ export const UpdateAgentDtoSchema = {
     isAdmin: {
       type: "boolean",
       description:
-        "When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.",
+        "When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.",
+    },
+    builtFromFingerprint: {
+      type: "string",
+      description:
+        "With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).",
     },
     debugEnabled: {
       type: "boolean",
@@ -1632,6 +1698,322 @@ export const UpdateAgentDtoSchema = {
         "true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).",
     },
   },
+} as const;
+
+export const BuiltFromTemplateDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+      description: "Null when the template is gone.",
+    },
+    image: {
+      type: "string",
+      nullable: true,
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+    files: {
+      type: "number",
+      description: "Files the template copies into the agent at each restart.",
+    },
+  },
+  required: ["id", "name", "image", "version", "files"],
+} as const;
+
+export const BuiltFromSkillDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    title: {
+      type: "string",
+    },
+  },
+  required: ["id", "name", "title"],
+} as const;
+
+export const BuiltFromToolServerDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    url: {
+      type: "string",
+    },
+    transport: {
+      type: "string",
+    },
+    authType: {
+      type: "string",
+    },
+    hasCredential: {
+      type: "boolean",
+      description:
+        "Whether a credential is stored for it. Never the credential.",
+    },
+    enabled: {
+      type: "boolean",
+    },
+    builtIn: {
+      type: "boolean",
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "url",
+    "transport",
+    "authType",
+    "hasCredential",
+    "enabled",
+    "builtIn",
+  ],
+} as const;
+
+export const BuiltFromModelDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    label: {
+      type: "string",
+      nullable: true,
+    },
+    provider: {
+      type: "string",
+      nullable: true,
+    },
+    model: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["id", "label", "provider", "model"],
+} as const;
+
+export const BuiltFromKnowledgeDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+  },
+  required: ["id", "name"],
+} as const;
+
+export const BuiltFromChannelDtoSchema = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["type", "name"],
+} as const;
+
+export const BuiltFromFileDtoSchema = {
+  type: "object",
+  properties: {
+    path: {
+      type: "string",
+    },
+    size: {
+      type: "number",
+    },
+  },
+  required: ["path", "size"],
+} as const;
+
+export const BuiltFromStateDtoSchema = {
+  type: "object",
+  properties: {
+    folder: {
+      type: "string",
+    },
+    files: {
+      type: "number",
+    },
+  },
+  required: ["folder", "files"],
+} as const;
+
+export const BuiltFromWorkspaceDtoSchema = {
+  type: "object",
+  properties: {
+    kept: {
+      description:
+        "Files a restart keeps as they are: identity files of its own, skills that are not its template’s, and what its template does not bring. The first hundred by path.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromFileDto",
+      },
+    },
+    keptTotal: {
+      type: "number",
+      description: "How many such files there are in all.",
+    },
+    written: {
+      description:
+        "Files in the folders the runtime writes to (data, memory, sessions, workspace) that somebody wrote through Ranch instead: the console, a tool or an import. Part of the fingerprint. The first hundred by path.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromFileDto",
+      },
+    },
+    writtenTotal: {
+      type: "number",
+      description: "How many such files there are in all.",
+    },
+    state: {
+      description:
+        "What those folders hold, counted by folder. What the pod itself wrote there is not part of the fingerprint.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromStateDto",
+      },
+    },
+  },
+  required: ["kept", "keptTotal", "written", "writtenTotal", "state"],
+} as const;
+
+export const AgentBuiltFromDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      nullable: true,
+      description: "Null for an agent that is not created yet.",
+    },
+    name: {
+      type: "string",
+    },
+    isAssistant: {
+      type: "boolean",
+    },
+    fingerprint: {
+      type: "string",
+      description:
+        "One string for the whole build, more than is listed here included (the contents of the skills, every file of the template, every kept file). Sent back with the promotion.",
+    },
+    template: {
+      $ref: "#/components/schemas/BuiltFromTemplateDto",
+    },
+    skills: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromSkillDto",
+      },
+    },
+    toolServers: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromToolServerDto",
+      },
+    },
+    model: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/BuiltFromModelDto",
+        },
+      ],
+    },
+    knowledge: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromKnowledgeDto",
+      },
+    },
+    secrets: {
+      description: "Names of its secrets.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    channels: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromChannelDto",
+      },
+    },
+    workspace: {
+      $ref: "#/components/schemas/BuiltFromWorkspaceDto",
+    },
+  },
+  required: [
+    "agentId",
+    "name",
+    "isAssistant",
+    "fingerprint",
+    "template",
+    "skills",
+    "toolServers",
+    "model",
+    "knowledge",
+    "secrets",
+    "channels",
+    "workspace",
+  ],
+} as const;
+
+export const PromoteAdminDtoSchema = {
+  type: "object",
+  properties: {
+    fingerprint: {
+      type: "string",
+      description:
+        "The fingerprint of GET /agents/:id/built-from as the Owner read it. Without it, or with one that is not the build as it is now, the answer is a 409 that carries the list again.",
+    },
+  },
+} as const;
+
+export const AssistantBuildRefusalDtoSchema = {
+  type: "object",
+  properties: {
+    statusCode: {
+      type: "number",
+      example: 409,
+    },
+    error: {
+      type: "string",
+      example: "Conflict",
+    },
+    code: {
+      type: "string",
+      enum: ["ASSISTANT_BUILD_UNSEEN", "ASSISTANT_BUILD_CHANGED"],
+    },
+    message: {
+      type: "string",
+    },
+    builtFrom: {
+      $ref: "#/components/schemas/AgentBuiltFromDto",
+    },
+  },
+  required: ["statusCode", "error", "code", "message", "builtFrom"],
 } as const;
 
 export const FileNodeDtoSchema = {
@@ -2539,6 +2921,57 @@ export const ProposalRemoveConflictDtoSchema = {
     },
   },
   required: ["requiresConfirmation", "remove"],
+} as const;
+
+export const IdentityFileDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      enum: ["SOUL.md", "USER.md", "HEARTBEAT.md"],
+    },
+    content: {
+      type: "string",
+      description:
+        "The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.",
+    },
+    updatedAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description:
+        "When the stored file last changed; null when there is none.",
+    },
+    limit: {
+      type: "number",
+      nullable: true,
+      description:
+        "Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.",
+    },
+    reserved: {
+      type: "number",
+      description:
+        "Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).",
+    },
+  },
+  required: ["name", "content", "updatedAt", "limit", "reserved"],
+} as const;
+
+export const SaveIdentityFileDtoSchema = {
+  type: "object",
+  properties: {
+    content: {
+      type: "string",
+      description: "The person’s text, the whole of it.",
+    },
+    ifUnmodifiedSince: {
+      type: "string",
+      format: "date-time",
+      description:
+        "Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).",
+    },
+  },
+  required: ["content"],
 } as const;
 
 export const BridleTextPartDtoSchema = {
@@ -3535,6 +3968,9 @@ export const CreateMcpServerDtoSchema = {
     },
     url: {
       type: "string",
+      example: "https://tools.example.com/mcp",
+      description:
+        "Address of the MCP endpoint: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.",
     },
     transport: {
       type: "string",
@@ -3565,6 +4001,8 @@ export const UpdateMcpServerDtoSchema = {
     },
     url: {
       type: "string",
+      description:
+        "A new address is held to the same rule as at registration (https, no credentials, public or an internal host the Owner listed): 400 OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is is not judged again.",
     },
     transport: {
       type: "string",
@@ -3999,6 +4437,11 @@ export const SourceDtoSchema = {
       type: "string",
       nullable: true,
     },
+    announcedBy: {
+      type: "string",
+      nullable: true,
+      description: `Who named the url: the address of the sitemap that listed it, "unknown" for a sitemap row older than this field, null for a url a person typed. A url a sitemap named is fetched without the Owner's internal host list, unless that sitemap is on a listed host and the page is on that same host.`,
+    },
     mimeType: {
       type: "string",
       nullable: true,
@@ -4200,6 +4643,9 @@ export const CreateSourceDtoSchema = {
     },
     url: {
       type: "string",
+      example: "https://docs.example.com/returns",
+      description:
+        "For type=url: the page address. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.",
     },
     content: {
       type: "string",
@@ -4244,11 +4690,13 @@ export const AddFromSitemapDtoSchema = {
   properties: {
     sitemapUrl: {
       type: "string",
-      example: "https://developer.paypal.com/sitemap.xml",
+      example: "https://docs.example.com/sitemap.xml",
+      description:
+        "Address of the sitemap. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.",
     },
     urlPrefix: {
       type: "string",
-      example: "https://developer.paypal.com/docs/checkout/",
+      example: "https://docs.example.com/guide/",
     },
   },
   required: ["sitemapUrl"],
@@ -4265,8 +4713,14 @@ export const AddFromSitemapResultDtoSchema = {
       type: "number",
       example: 51,
     },
+    skipped: {
+      type: "number",
+      example: 2,
+      description:
+        "Pages the sitemap lists that are not accepted as a source (not https, credentials in the address, a host inside this installation). They are not stored and not counted in discovered.",
+    },
   },
-  required: ["added", "discovered"],
+  required: ["added", "discovered", "skipped"],
 } as const;
 
 export const AddFromArchiveResultDtoSchema = {
@@ -4485,7 +4939,7 @@ export const ImportSkillUrlDtoSchema = {
     url: {
       type: "string",
       description:
-        "GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.",
+        "GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.",
       example:
         "https://github.com/supabase/agent-skills/tree/main/skills/supabase-postgres-best-practices",
     },
@@ -4507,7 +4961,8 @@ export const ImportSkillDtoSchema = {
     repo: {
       type: "string",
       example: "anthropics/skills",
-      description: "GitHub owner/repo as returned by /skills/search",
+      description:
+        "GitHub owner/name as returned by /skills/search: two parts, letters, digits, dots, hyphens and underscores.",
     },
     path: {
       type: "string",
@@ -5272,7 +5727,7 @@ export const InstallFromGitDtoSchema = {
     gitUrl: {
       type: "string",
       description:
-        "Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git",
+        "Address of the repository: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses (git@host:…, ssh://…) are accepted only by a run from source.",
       example: "https://github.com/CleanSlice/agent-templates.git",
     },
     gitRef: {

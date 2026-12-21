@@ -611,6 +611,9 @@ export class AssistantPromotionService {
     // the pod's are not, or an agent at work would fail every promotion. A
     // stamped file the pod rewrites loses the stamp and leaves this list,
     // which is one more refusal that says to look again, and then it is gone.
+    // No stamp is not proof the pod wrote a file: an agent seeded before
+    // templates stopped seeding these folders holds unstamped copies, so a
+    // path its template also has is listed whatever its stamp says.
     // shortcut: one HEAD per file there; batch by prefix listing with
     // metadata if an agent with tens of thousands of files makes this slow.
     const files = this.lookup(IFileGateway);
@@ -622,7 +625,11 @@ export class AssistantPromotionService {
           batch.map((file) => files.wasWrittenByRanch(agentId, file.path)),
         ),
       );
-      written.push(...batch.filter((_, index) => stamped[index]));
+      written.push(
+        ...batch.filter(
+          (file, index) => stamped[index] || templatePaths.has(file.path),
+        ),
+      );
     }
     return {
       kept: owned.kept,

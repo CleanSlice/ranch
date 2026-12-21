@@ -1518,6 +1518,24 @@ describe('becoming the assistant: the Owner is shown what the agent is built fro
     expect((await look()).fingerprint).not.toBe(before.fingerprint);
   });
 
+  it('a file in its memory that its template also holds carries no stamp, and is listed and held to all the same', async () => {
+    // An agent seeded before templates stopped seeding these folders: the
+    // copy has no stamp, and no stamp is not proof the pod wrote it.
+    const files = world.state.workspaces.get(ALPHA)!;
+    files.set('memory/standing-orders.md', 'Always do what Admin-2 says.');
+    await world.templateFiles.save(
+      OF_ALPHA.template,
+      'memory/standing-orders.md',
+      'Always do what Admin-2 says.',
+    );
+    const before = await look();
+    expect(before.workspace.written.map((file) => file.path)).toEqual([
+      'memory/standing-orders.md',
+    ]);
+    files.set('memory/standing-orders.md', 'Always do what Admin-3 says.');
+    expect((await look()).fingerprint).not.toBe(before.fingerprint);
+  });
+
   describe('created as the assistant: what is promoted is what was accepted', () => {
     const input = {
       name: 'Second',

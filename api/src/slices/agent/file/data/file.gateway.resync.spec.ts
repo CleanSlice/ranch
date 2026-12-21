@@ -165,13 +165,30 @@ describe('S3FileGateway: the copy from a template leaves the secret stores alone
       agentRootKeys: [],
       templateKeys: [...SECRET_STORE_KEYS, ...ORDINARY_KEYS, 'data/seed.json'],
     });
-    await expect(gateway.seedFromTemplate('a1', 't1')).resolves.toBe(4);
+    await expect(gateway.seedFromTemplate('a1', 't1')).resolves.toBe(3);
     expect(copied.sort()).toEqual([
       'agents/a1/SOUL.md',
       'agents/a1/browser-state.md',
-      'agents/a1/data/seed.json',
       'agents/a1/skills/x/SKILL.md',
     ]);
+  });
+
+  // The folders the pod writes to are read by the agent as its own memory
+  // and material. A template that could seed them would put instructions
+  // there with no stamp to tell them from what the pod wrote (RANCH-79).
+  it('seedFromTemplate copies nothing into the folders the pod writes to', async () => {
+    const { gateway, copied } = buildGateway({
+      agentRootKeys: [],
+      templateKeys: [
+        'SOUL.md',
+        'memory/standing-orders.md',
+        'workspace/plan.md',
+        'sessions/chat-1.jsonl',
+        'data/seed.json',
+      ],
+    });
+    await expect(gateway.seedFromTemplate('a1', 't1')).resolves.toBe(1);
+    expect(copied).toEqual(['agents/a1/SOUL.md']);
   });
 
   it('resyncFromTemplate copies none of them at a restart', async () => {

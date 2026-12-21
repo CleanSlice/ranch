@@ -588,6 +588,10 @@ export class S3FileGateway extends IFileGateway {
         if (!obj.Key) continue;
         const rel = obj.Key.slice(srcPrefix.length);
         if (!rel) continue;
+        // The folders the pod writes to are the agent's own from its first
+        // start, as at every restart: a seeded copy would carry no stamp,
+        // and read as something the pod wrote itself (RANCH-79).
+        if (AGENT_OWNED_PREFIXES.some((p) => rel.startsWith(p))) continue;
         // Skip legacy `.agent/*` keys from old template installs — they
         // map to `.agent/.agent/*` on the pod and runtime ignores them.
         if (rel.startsWith('.agent/')) continue;

@@ -44,6 +44,21 @@ export function projectIdOf(raw: string | null): string | null {
   return /^\d+$/.test(raw) ? raw : null;
 }
 
+/**
+ * The analytics server: the scheme and host of whatever address was pasted,
+ * so a dashboard link works too (RANCH-100).
+ * shortcut: drops any path, so a server published under a sub-path is not
+ * supported; keep the path if one ever is.
+ */
+export function analyticsOriginOf(raw: string | null): string | null {
+  if (!raw || !/^https?:\/\//i.test(raw)) return null;
+  try {
+    return new URL(raw).origin;
+  } catch {
+    return null;
+  }
+}
+
 /** The site's host as the analytics keeps it in `$host`: no scheme, no path. */
 export function siteHostOf(raw: string | null): string | null {
   if (!raw) return null;
@@ -62,7 +77,7 @@ export function connectionsOf(
   const repo = text(growth.github_repo);
   const validRepo = repo && REPO.test(repo) ? repo : null;
   const token = text(growth.github_token) ?? text(githubPat);
-  const host = text(growth.posthog_host);
+  const host = analyticsOriginOf(text(growth.posthog_host));
   const projectId = projectIdOf(text(growth.posthog_project_id));
   const apiKey = text(growth.posthog_api_key);
   const siteHost = siteHostOf(text(growth.site_host));
@@ -71,8 +86,8 @@ export function connectionsOf(
   return {
     github: validRepo ? { repo: validRepo, token } : null,
     site:
-      host && projectId && apiKey && siteHost && /^https?:\/\//.test(host)
-        ? { host: host.replace(/\/+$/, ''), projectId, apiKey, siteHost }
+      host && projectId && apiKey && siteHost
+        ? { host, projectId, apiKey, siteHost }
         : null,
     npm: pkg ? { pkg } : null,
     runAt: runAt && CLOCK.test(runAt) ? runAt : DEFAULT_RUN_AT,

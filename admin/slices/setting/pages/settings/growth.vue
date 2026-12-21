@@ -21,7 +21,13 @@ const github = [
 ];
 
 const site = [
-  { group: 'growth', name: 'posthog_host', label: 'Analytics host', placeholder: 'https://analytics.example.com' },
+  {
+    group: 'growth',
+    name: 'posthog_host',
+    label: 'Analytics host',
+    placeholder: 'https://analytics.example.com',
+    description: 'The analytics server. Pasting any page address of it works too: only the server is kept.',
+  },
   {
     group: 'growth',
     name: 'posthog_project_id',
@@ -35,7 +41,7 @@ const site = [
     label: 'Personal API key',
     type: 'password' as const,
     placeholder: 'phx_…',
-    description: 'A personal key with query:read on that project.',
+    description: 'A personal API key (phx_…) with Query: read on that project, from Personal settings. Not the project token (phc_…).',
   },
   {
     group: 'growth',

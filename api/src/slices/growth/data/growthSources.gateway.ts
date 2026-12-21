@@ -163,6 +163,8 @@ export class GrowthSourcesGateway extends IGrowthSourceGateway {
     query: string,
     values: Record<string, string>,
   ): Promise<unknown[][]> {
+    // The project token can only send events; say so before the service refuses it (RANCH-100).
+    if (q.apiKey.startsWith('phc_')) throw new GrowthSourceError('project_key');
     const res = await this.call(
       `${q.host}/api/projects/${encodeURIComponent(q.projectId)}/query/`,
       {

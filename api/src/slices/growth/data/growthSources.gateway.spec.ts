@@ -160,6 +160,20 @@ describe('GrowthSourcesGateway', () => {
     ).toBe('Bearer personal-key');
   });
 
+  it('says a project token cannot read, without sending it anywhere (RANCH-100)', async () => {
+    const { gateway, calls } = gatewayWith([]);
+    const error = await gateway
+      .siteDays(
+        { ...SITE, apiKey: 'phc_example_project_token' },
+        '2026-12-22',
+        '2026-12-23',
+      )
+      .catch((e) => e);
+    expect(error).toMatchObject({ kind: 'project_key' });
+    expect(error.message).toMatch(/phx_/);
+    expect(calls).toEqual([]);
+  });
+
   it('names a missing analytics project, not a refused key (RANCH-99)', async () => {
     const { gateway } = gatewayWith([
       json({ detail: 'Project not found.' }, { status: 404 }),

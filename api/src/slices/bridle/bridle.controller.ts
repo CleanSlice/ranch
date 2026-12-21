@@ -227,11 +227,14 @@ const BEARER_UNAUTHORIZED_DESCRIPTION =
 const SHARE_FORBIDDEN_DESCRIPTION =
   'Share headers were offered but rejected — revoked, unknown or ' +
   'foreign-agent token, or a missing or malformed proof. Body is `{ code: ' +
-  "'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. A page " +
-  'loaded before visitors had a proof sends the id it kept instead: once ' +
-  'that id was exchanged for a proof it is `{ code: ' +
-  "'SHARE_VISITOR_REPLACED', message }`, and after the days it is taken " +
-  "for, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share " +
+  "'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the " +
+  'second also answers a value that is the name of a conversation, which ' +
+  'is never taken as a proof. A page loaded before visitors had a proof ' +
+  'sends the id it kept instead, and is served for 24 hours after the ' +
+  "release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` " +
+  'until it is reloaded. Once that id was exchanged for a proof it is ' +
+  "`{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no " +
+  "longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share " +
   'visitor has no account to log in to.';
 
 /**

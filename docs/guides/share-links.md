@@ -16,9 +16,16 @@ with that agent and nothing else — no login, no navigation, no console pages.
   drops its own `Authorization` header on them so an owner previewing their
   link is treated as a visitor. The API re-validates the pair against the agent
   in the path on **every** request.
-- Each visitor gets their own conversation, stored on the channel
-  `share-<visitorId>`, so share traffic shows up in the agent's chat history for
-  console users and is recognisable by that prefix. Attachments are own-only: a
+- Each visitor gets their own conversation, stored on a channel the API names
+  (`share-` and a random suffix, unrelated to the visitor's secret), so share
+  traffic shows up in the agent's chat history for console users and is
+  recognisable by that prefix. The name opens nothing: a value that is, or
+  was, the name of a conversation is refused as a visitor's secret. A
+  conversation from before visitors had a secret keeps its old name; the
+  browser that kept the old id exchanges it once for a secret, within 30 days
+  of the update and only if the conversation had a message in the last 30
+  days. A tab left open across the update keeps working for 24 hours and is
+  then asked to reload. Attachments are own-only: a
   visitor can read back the files they uploaded to their own chat, nothing else.
 - A token grants exactly that one chat — only the agent name and status, no other agents,
   no console routes.

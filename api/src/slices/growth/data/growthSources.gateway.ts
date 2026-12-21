@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { OutsideAddressService } from '#/setup/outsideAddress';
 import { isTimeZone } from '../domain/weeks';
 import {
   GITHUB_CLICK_PLACES,
@@ -29,6 +30,18 @@ const NPM_NAME = /^(@[a-z0-9-~][a-z0-9-._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
 
 type Fetch = typeof fetch;
 
+/**
+ * A visit's source is typed by whoever sends the visit (`utm_source`), and it
+ * reaches the agent's tool answer and the CSV: anything past a short name of
+ * letters, digits and plain punctuation is counted as «(other)».
+ */
+const SOURCE_NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._()-]{0,63}$/u;
+
+export function sourceName(raw: unknown): string {
+  const name = String(raw).trim();
+  return SOURCE_NAME.test(name) || name === '(direct)' ? name : '(other)';
+}
+
 function retryAtOf(res: Response): Date | null {
   const reset = Number(res.headers.get('x-ratelimit-reset'));
   if (Number.isFinite(reset) && reset > 0) return new Date(reset * 1000);
@@ -45,8 +58,16 @@ function nextLink(res: Response): string | null {
 
 @Injectable()
 export class GrowthSourcesGateway extends IGrowthSourceGateway {
-  /** The platform's `fetch`; a field, not a constructor argument, so the spec can stub it. */
-  http: Fetch = (input, init) => fetch(input, init);
+  /**
+   * `fetch` under the outside-address rule: the analytics host is typed in
+   * a setting, and the analytics key goes to it. A field, so the spec can stub it.
+   */
+  http: Fetch;
+
+  constructor(outside: OutsideAddressService) {
+    super();
+    this.http = outside.asFetch();
+  }
 
   private async call(
     url: string,
@@ -236,7 +257,10 @@ export class GrowthSourcesGateway extends IGrowthSourceGateway {
     for (const row of sources) {
       const target = byDay.get(String(row[0]).slice(0, 10));
       if (target?.sources && target.sources.length < TOP_SOURCES) {
-        target.sources.push({ name: String(row[1]), visitors: Number(row[2]) });
+        target.sources.push({
+          name: sourceName(row[1]),
+          visitors: Number(row[2]),
+        });
       }
     }
     return [...byDay.values()];

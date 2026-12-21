@@ -33,6 +33,11 @@ Settings → Growth, all optional:
   Settings → GitHub.
 - **Analytics host**, **project id**, a **personal API key** with `query:read`,
   and the **site host** whose page views count. Test accounts are filtered out.
+  The analytics host is where the key goes, so only the Owner changes it, and
+  it is called under the outside-address rule: a host inside the cluster
+  network has to be listed in `security.internal_hosts` first. A visit source
+  that is not a short plain name (letters, digits, `. _ ( ) -`) is counted as
+  "(other)", since anyone can type one into a link.
 - **npm package**.
 - **Nightly run**, `HH:MM` in the goal's time zone (default 00:40).
 

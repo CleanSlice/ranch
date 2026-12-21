@@ -44,5 +44,8 @@ describe('growthCsv', () => {
     expect(csvCell('=1+1')).toBe("'=1+1");
     expect(csvCell('@SUM(A1)')).toBe("'@SUM(A1)");
     expect(csvCell(-3)).toBe('-3');
+    expect(csvCell(' =1+1')).toBe("' =1+1");
+    expect(csvCell('\t=1')).toBe("'\t=1");
+    expect(csvCell('\r=1')).toBe('"\'\r=1"');
   });
 });

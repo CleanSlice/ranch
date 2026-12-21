@@ -403,6 +403,35 @@ describe('secretColumnsExtension, with a key', () => {
     );
   });
 
+  // `agent.findUnique(…).peers()` is a query of Agent whose answer is
+  // already the peers: the client takes the relation out of the row below
+  // the extension (seen on a real database, README of this folder).
+  it('opens what the fluent form of a relation answers with', async () => {
+    const key = newKey();
+    const h = harness(key);
+    h.stores([
+      {
+        id: 'p1',
+        token: seal(TOKEN_PLAIN, key, 'AgentPeer.token'),
+        outboundToken: null,
+      },
+    ]);
+
+    const peers = await h.client.agent
+      .findUnique({ where: { id: 'a1' } })
+      .peers();
+
+    expect(h.last().model).toBe('Agent');
+    expect(peers?.[0].token).toBe(TOKEN_PLAIN);
+
+    // To one row, and to a model that holds nothing sealed.
+    h.stores({ id: 'a1', name: 'Docs Helper' });
+    const agent = await h.client.agentPeer
+      .findUnique({ where: { id: 'p1' } })
+      .agent();
+    expect(agent?.name).toBe('Docs Helper');
+  });
+
   it('writes the hash of a pair credential with it, and clears it with it', async () => {
     const key = newKey();
     const h = harness(key);
@@ -594,22 +623,20 @@ describe('secretColumnsExtension, with no key', () => {
     expect(h.last().args.data.tokenHash).toBe(sha(TOKEN_PLAIN));
   });
 
-  it('refuses to read a sealed value, and names the setting that is missing', async () => {
+  // A process without a key only ever runs on a database that was never
+  // sealed (the start check refuses the other one, by its record), so text
+  // of that form is a stored value like any other: what somebody saved
+  // must not make its row unreadable.
+  it('reads a stored value that only looks sealed exactly as it is stored', async () => {
     const h = harness(null);
-    const sealed = seal(KEY_PLAIN, newKey(), 'LlmCredential.apiKey');
-    h.stores({ id: 'c1', apiKey: sealed });
+    const lookalike = seal(KEY_PLAIN, newKey(), 'LlmCredential.apiKey');
+    h.stores({ id: 'c1', apiKey: lookalike });
 
-    const failure = await h.client.llmCredential
-      .findUnique({ where: { id: 'c1' } })
-      .then(
-        () => null,
-        (err: Error) => err,
-      );
+    const row = await h.client.llmCredential.findUnique({
+      where: { id: 'c1' },
+    });
 
-    expect(failure).toBeInstanceOf(SealedValueRefusal);
-    expect(failure?.message).toContain('RANCH_SECRETS_KEY');
-    expect(failure?.message).toContain('LlmCredential.apiKey');
-    expect(failure?.message).not.toContain(sealed);
+    expect(row?.apiKey).toBe(lookalike);
   });
 });
 
@@ -776,6 +803,30 @@ describe('secretColumnsExtension, what a caller gives it', () => {
     expect(failure?.message).toContain('enc:v');
     expect(failure?.message).not.toContain(sealed);
     expect(h.calls).toHaveLength(0);
+  });
+
+  it('with no key, refuses any text that begins with the sealed prefix, whatever follows it', async () => {
+    const h = harness(null);
+
+    for (const value of ['enc:v1:hello', 'enc:v', 'enc:v9999:']) {
+      const failure = await h.client.llmCredential
+        .update({ where: { id: 'c1' }, data: { apiKey: value } })
+        .then(
+          () => null,
+          (err: Error) => err,
+        );
+      expect(failure).toBeInstanceOf(HttpException);
+      expect((failure as HttpException).getStatus()).toBe(400);
+    }
+    expect(h.calls).toHaveLength(0);
+
+    // The prefix elsewhere in a value is nothing special.
+    h.stores(null);
+    await h.client.llmCredential.update({
+      where: { id: 'c1' },
+      data: { apiKey: 'my enc:v1:hello' },
+    });
+    expect(h.last().args.data.apiKey).toBe('my enc:v1:hello');
   });
 });
 

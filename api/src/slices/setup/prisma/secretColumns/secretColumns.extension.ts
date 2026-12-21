@@ -15,7 +15,6 @@ import {
   seal,
   type ISecretsKey,
 } from './secretEnvelope';
-import { SECRETS_KEY_SETTING } from './secretsKey';
 
 /**
  * The one place a stored secret is sealed and opened (RANCH-79, K3): a
@@ -56,12 +55,14 @@ import { SECRETS_KEY_SETTING } from './secretsKey';
  * (`_min`, `_max`, `groupBy`) answer the stored form too; nothing asks one.
  *
  * With no key the installation is not sealed, and the extension changes one
- * thing only: the hash column. Values go in and come out byte for byte. Two
- * refusals keep that state honest: text in the sealed form is not stored
- * (it cannot be sealed, and kept as it is the next start with a key would
- * take it for a sealed value), and a sealed value met on a read is refused
- * with the name of the missing setting instead of being handed to a
- * provider as if it were the secret.
+ * thing only: the hash column. Values go in and come out byte for byte. One
+ * refusal keeps that state plain to read: text that begins with the sealed
+ * prefix is not stored (400), so nothing saved from now on can be mistaken
+ * for a sealed value. Nothing is refused on a read: whether a database is
+ * sealed is decided at start by a record the sealing pass wrote
+ * (`startChecks/sealedState.service.ts`), never by what a value looks like,
+ * so a process without a key only runs where nothing is sealed, and text of
+ * that form saved earlier is a value like any other.
  */
 export interface ISecretColumnsOptions {
   /** Null: no key is set. */
@@ -322,9 +323,9 @@ class SecretColumns {
     if (typeof value === 'string') {
       const name = secretColumnName(column);
       if (!this.key) {
-        if (isSealed(value)) {
+        if (value.startsWith(SEALED_PREFIX)) {
           throw new BadRequestException(
-            `A value cannot begin with "${SEALED_PREFIX}" followed by a number and a colon: stored values of that form are sealed values (${name}). Change the first characters of the value.`,
+            `A value cannot begin with "${SEALED_PREFIX}": stored values that begin so are sealed values (${name}). Change the first characters of the value.`,
           );
         }
         return { value, hash: secretValueHash(value) };
@@ -414,9 +415,24 @@ class SecretColumns {
   // ── On the way out ───────────────────────────────────────────
 
   /** Opens every listed column found in an answer, in place. */
-  resultOut(model: string, operation: string, result: unknown): unknown {
+  resultOut(
+    model: string,
+    operation: string,
+    result: unknown,
+    fluent: readonly string[] = [],
+  ): unknown {
     if (!ANSWERS_ROWS.has(operation)) return result;
-    for (const row of each(result)) this.rowOut(model, row);
+    // `agent.findUnique(…).peers()`: the answer is already the rows of the
+    // relation, taken out of the row below this extension. The path is
+    // `['select', 'peers', …]`; follow its relation names to the model.
+    let holder = model;
+    for (let i = 1; i < fluent.length; i += 2) {
+      const relation = this.plan.get(holder)?.relations.get(fluent[i]);
+      // Not a relation that reaches a listed column: nothing to open.
+      if (!relation) return result;
+      holder = relation.model;
+    }
+    for (const row of each(result)) this.rowOut(holder, row);
     return result;
   }
 
@@ -425,13 +441,11 @@ class SecretColumns {
     if (!plan || !isRow(row)) return;
     for (const [name, column] of plan.sealed) {
       const value = row[name];
-      if (!isSealed(value)) continue;
+      // Without a key nothing is opened: the start check lets such a
+      // process run only on a database that was never sealed, where text
+      // of the sealed form is a stored value like any other.
+      if (!this.key || !isSealed(value)) continue;
       const columnName = secretColumnName(column);
-      if (!this.key) {
-        throw new SealedValueRefusal(
-          `${columnName} holds a sealed value, and this process has no ${SECRETS_KEY_SETTING}. Set it to the key this database was sealed with.`,
-        );
-      }
       const binding = secretBinding(column, row);
       if (!binding) {
         throw new SealedValueRefusal(
@@ -476,11 +490,17 @@ export function secretColumnsExtension(options: ISecretColumnsOptions) {
     name: 'secretColumns',
     query: {
       $allModels: {
-        async $allOperations({ model, operation, args, query }) {
+        async $allOperations(params) {
+          const { model, operation, args, query } = params;
           const answer: unknown = await query(
             columns.argsIn(model, operation, args) as typeof args,
           );
-          return columns.resultOut(model, operation, answer);
+          // Not in the public type. Pinned by the fluent case of the spec:
+          // if a Prisma upgrade drops it, that case fails.
+          const fluent = (
+            params as { __internalParams?: { dataPath?: string[] } }
+          ).__internalParams?.dataPath;
+          return columns.resultOut(model, operation, answer, fluent);
         },
       },
     },

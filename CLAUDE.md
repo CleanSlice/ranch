@@ -91,7 +91,15 @@ ticket or a PR.
 counting anything new. A new event is one line in the closed catalogue
 `app/slices/analytics/domain/events.ts`, sent with `trackEvent()` from the
 store action that owns it, with no free-text property; no analytics host or
-key is ever committed (`bun run test:scripts` fails on one).
+key is ever committed (`bun run test:scripts` fails on one). An agent is not a
+visitor: UI checks run on a local console, where analytics is off; whether
+production is up is checked with `curl` or an HTTP check, which runs no script;
+when production must be opened in a browser, the first address is
+`/?analytics=off`, which keeps that browser out of the numbers for good; and
+nobody signs up or creates test data on production. The Playwright browser
+reports itself as an ordinary Chrome, so the analytics service's own bot filter
+does not catch it (`docs/operations/analytics.md`, *Keeping agents and the team
+out*).
 
 **Agent tools (`api`):** read `docs/agent-tools.md` before adding or changing
 any admin-console capability. The console is a window, the chat is the hands:

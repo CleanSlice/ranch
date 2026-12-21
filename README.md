@@ -188,6 +188,10 @@ The remaining steps (snapshots, platform services, DNS, secrets) are in [`docs/g
 | [Events and notifications](docs/guides/events.md) | Failure reports and Slack |
 | [Deploy](docs/guides/deploy.md) | Hetzner step by step, forking, cluster management, GitOps flow |
 
+## Contributing
+
+Bug reports, docs fixes and code are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers how to start, report a bug and send a change. Small, self-contained tasks carry the [`good first issue`](https://github.com/CleanSlice/ranch/labels/good%20first%20issue) label.
+
 ## License
 
 Ranch is open core. The core is licensed under the [Apache License 2.0](LICENSE): you may run it on your own infrastructure, change it and redistribute it, for any purpose, under the terms of that licence. Copyright 2026 CleanSlice; see [`NOTICE`](NOTICE).

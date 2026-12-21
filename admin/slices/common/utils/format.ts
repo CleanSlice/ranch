@@ -208,6 +208,9 @@ export function formatCalendarDay(ymd: string | null | undefined): string {
   return Number.isNaN(date.getTime()) ? '' : calendarDayFormat.format(date);
 }
 
+/** The browser's own time zone (a form's default zone), `UTC` when it names none. */
+export const localTimeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
 // ------------------------------------------------------------------- order
 
 const collator = new Intl.Collator(ADMIN_LOCALE);

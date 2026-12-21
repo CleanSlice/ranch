@@ -5,7 +5,8 @@ import { Button } from '#theme/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '#theme/components/ui/card';
 import { Input } from '#theme/components/ui/input';
 import { Label } from '#theme/components/ui/label';
-import { browserTimeZone, goalProblems, timeZoneOptions, type IGoalForm } from '#growth/utils/goal';
+import { goalProblems, timeZoneOptions, type IGoalForm } from '#growth/utils/goal';
+import { localTimeZone } from '#common/utils/format';
 
 const props = defineProps<{ goal?: GrowthGoalViewDto | null; bare?: boolean }>();
 const emit = defineEmits<{ saved: [] }>();
@@ -16,7 +17,7 @@ const form = reactive<IGoalForm>({
   startDate: props.goal?.startDate ?? '',
   endDate: props.goal?.endDate ?? '',
   target: props.goal?.target ?? null,
-  timeZone: props.goal?.timeZone ?? browserTimeZone(),
+  timeZone: props.goal?.timeZone ?? localTimeZone(),
 });
 const tried = ref(false);
 const saving = ref(false);

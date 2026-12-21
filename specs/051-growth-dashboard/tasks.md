@@ -169,8 +169,8 @@ description: "Tasks: Growth dashboard in the admin console (RANCH-89)"
 - [X] T058 Responsive pass in `admin/slices/growth/pages/growth.vue` and its components at 390 px: cards stack, charts keep proportion, the tracker scrolls inside its card
 - [X] T059 Visual check with Playwright on the local admin console, `/growth`, at 1440 and 390 px: no console errors, no failed requests, compared with the design artboard; differences listed in a RANCH-89 comment; screenshots in the scratchpad only. The app landing at 1440 px for the event calls (analytics off locally)
 - [X] T060 Run `specs/051-growth-dashboard/quickstart.md` end to end
-- [ ] T061 Version bump in the root `package.json` (`bun run release minor`), in this PR
-- [ ] T062 Full gate, once, before the PR: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest`, `cd admin && bun test slices`, `cd app && bun test slices`, `bun run test:scripts`, `cd admin && npx nuxt typecheck`, `cd app && bun run locale:check && bun run route:check`
+- [X] T061 Version bump in the root `package.json` (`bun run release patch`: 0.3.190, the project stays on patch bumps), in this PR
+- [X] T062 Full gate, once, before the PR: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest`, `cd admin && bun test slices`, `cd app && bun test slices`, `bun run test:scripts`, `cd admin && npx nuxt typecheck`, `cd app && bun run locale:check && bun run route:check`
 
 ---
 

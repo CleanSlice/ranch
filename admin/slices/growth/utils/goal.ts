@@ -23,8 +23,3 @@ export function timeZoneOptions(): string[] {
   const all = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [];
   return ['UTC', ...all.filter((zone) => zone !== 'UTC')];
 }
-
-/** The browser's own zone, the form's default. */
-export function browserTimeZone(): string {
-  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-}

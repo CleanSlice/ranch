@@ -30,7 +30,7 @@ import { ApiProperty } from '@nestjs/swagger';
 class OpenInternalSessionDto extends OpenSessionDto {
   @ApiProperty({
     description:
-      'Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came. With the hub key alone it is taken on the runtime’s word.',
+      'Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came.',
   })
   @IsString()
   @IsNotEmpty()
@@ -57,7 +57,7 @@ const RUNTIME_HEADER_DECORATORS = [
     name: 'Authorization',
     required: false,
     description:
-      'Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.',
+      'Bearer and the agent’s own token (RANCH_API_TOKEN of its pod), required: the hub key alone is refused. The session of an account is opened only for the person the acting token proves.',
   }),
   ApiHeader({
     name: ACTING_TOKEN_HEADER,
@@ -84,10 +84,8 @@ const RuntimeHeaders = () => applyDecorators(...RUNTIME_HEADER_DECORATORS);
  * session under the name it came with, and an account's id, or the Owner's,
  * is refused there (RANCH-91).
  *
- * A runtime from before the change sends the key alone and `ctx.from` as
- * `userId`. It is still believed, as before, and named in the start report:
- * with the key alone anyone holding the key can claim any userId. That door
- * closes with step B (`AgentServiceCheck`).
+ * A runtime that sends the key alone is refused (RANCH-91), and named in
+ * the start report.
  *
  * `cleanup` is called by the cluster's cron job, which is no agent. It names
  * no agent and no person, and is the one route the key alone guards.

@@ -92,7 +92,7 @@ class RequestLoginBodyDto {
  *
  * Behind the agent service guard (RANCH-79, A8): the hub key, and beside it
  * the agent's own token, which says which agent asked. A runtime that sends
- * the key alone is still answered, and named in the start report.
+ * the key alone is refused, and named in the start report.
  */
 @ApiTags('integrations-internal')
 // Machine surface: called by an agent's runtime, never with a person's

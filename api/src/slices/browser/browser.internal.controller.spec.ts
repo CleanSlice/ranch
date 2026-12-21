@@ -182,31 +182,12 @@ describe('BrowserInternalController — whose session a runtime opens', () => {
   });
 
   describe('a runtime on the hub key alone', () => {
-    it('opens the session of whoever the body names, as before', async () => {
+    it('is refused at the guard, and named in the start report by the route', async () => {
       const d = makeDoor();
-      const req = await d.through(routes().open, {});
 
-      const answer = await d.controller.open(
-        { userId: 'telegram-55212224', accountKey: 'bakery:main' },
-        req,
-      );
-
-      expect(d.gateway.openSession).toHaveBeenCalledWith(
-        'telegram-55212224',
-        'bakery:main',
-        undefined,
-      );
-      // And still gets the address it drives the browser with.
-      expect(answer.cdpUrl).toBe('ws://pool.internal:3000/chromium');
-    });
-
-    it('is named in the start report by the route, having named no agent', async () => {
-      const d = makeDoor();
-      const req = await d.through(routes().open, {});
-      await d.controller.open(
-        { userId: 'admin', accountKey: 'bakery:main' },
-        req,
-      );
+      await expect(d.through(routes().open, {})).rejects.toMatchObject({
+        response: { code: 'AGENT_TOKEN_REQUIRED' },
+      });
       await new Promise((resolve) => setImmediate(resolve));
 
       expect(d.startReport.read().lines.map((l) => l.name)).toEqual([

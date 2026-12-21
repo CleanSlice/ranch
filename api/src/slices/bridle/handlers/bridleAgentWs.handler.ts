@@ -140,9 +140,7 @@ export class BridleAgentWsHandler
     client.data.send = send;
 
     this.hub.registerAgent(agentId, client.id, send);
-    this.logger.log(
-      `Agent connected: agentId=${agentId} (${caller.proof === 'token' ? 'its own token' : 'the hub key alone'})`,
-    );
+    this.logger.log(`Agent connected: agentId=${agentId}`);
 
     // The half of the check that reads the database: a token outlives its
     // agent, and the socket of an agent that is gone comes off the hub.

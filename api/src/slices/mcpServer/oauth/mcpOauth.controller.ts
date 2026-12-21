@@ -68,8 +68,7 @@ const RuntimeHeaders = () =>
  * and a `subject` that is a person (an account id, or `admin`) is the one
  * the acting token proves. A subject that is no account (a messenger sender,
  * a share link's client id) has nobody to prove and passes as before. A
- * runtime from before the change sends the key alone and is still believed,
- * and named in the start report, until step B (`AgentServiceCheck`).
+ * runtime that sends the key alone is refused (`AgentServiceCheck`).
  */
 @ApiTags('mcp-oauth')
 @Controller('mcp-servers/:serverId/oauth')
@@ -111,9 +110,8 @@ export class McpOauthController {
     @Req() req: Request,
   ): Promise<StartMcpOauthResultDto> {
     const subject = await this.subjectOf(req, dto.subject);
-    // A runtime on the hub key alone cannot say who asked (one key for
-    // all): on the Ranch assistant only the Owner's own identity is let
-    // through (RANCH-8, C11). Asked after the person is proven, so that
+    // On the Ranch assistant only the Owner's own identity is let through
+    // (RANCH-8, C11). Asked after the person is proven, so that
     // with the agent's token it is asked about nobody else.
     const refusal = await this.service.runtimeRefusal(dto.agentId, subject);
     if (refusal) throw new ForbiddenException(refusal);

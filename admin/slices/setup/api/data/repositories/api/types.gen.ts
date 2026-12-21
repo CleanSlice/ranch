@@ -5060,7 +5060,7 @@ export type OpenInternalSessionDto = {
    */
   loginUrl?: string;
   /**
-   * Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came. With the hub key alone it is taken on the runtime’s word.
+   * Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came.
    */
   userId: string;
 };
@@ -10617,7 +10617,7 @@ export type OpenBrowserSessionInternalData = {
   headers: {
     "x-bridle-api-key": string;
     /**
-     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod), required: the hub key alone is refused. The session of an account is opened only for the person the acting token proves.
      */
     Authorization?: string;
     /**
@@ -10639,7 +10639,7 @@ export type SetBrowserSessionStatusInternalData = {
   headers: {
     "x-bridle-api-key": string;
     /**
-     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod), required: the hub key alone is refused. The session of an account is opened only for the person the acting token proves.
      */
     Authorization?: string;
     /**
@@ -10663,7 +10663,7 @@ export type ResetBrowserSessionInternalData = {
   headers: {
     "x-bridle-api-key": string;
     /**
-     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod), required: the hub key alone is refused. The session of an account is opened only for the person the acting token proves.
      */
     Authorization?: string;
     /**
@@ -10687,7 +10687,7 @@ export type HarvestBrowserSessionInternalData = {
   headers: {
     "x-bridle-api-key": string;
     /**
-     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod), required: the hub key alone is refused. The session of an account is opened only for the person the acting token proves.
      */
     Authorization?: string;
     /**

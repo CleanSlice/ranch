@@ -284,14 +284,17 @@ describe('UsageController.report — who may report for which agent', () => {
     expect(report).not.toHaveBeenCalled();
   });
 
-  it('with the hub key alone, still takes the report, and the agent is named in the start report', async () => {
+  it('with the hub key alone, refuses the report, and the agent is named in the start report', async () => {
     const { post, report, lines } = makeRoute({ a1: 'Support Bot' });
 
-    await post('a1', { key: HUB_KEY });
-    await post('a1', { key: HUB_KEY });
+    await expect(post('a1', { key: HUB_KEY })).rejects.toMatchObject({
+      response: { code: 'AGENT_TOKEN_REQUIRED' },
+    });
+    await expect(post('a1', { key: HUB_KEY })).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
 
-    expect(report).toHaveBeenCalledTimes(2);
-    expect(report).toHaveBeenCalledWith('a1', dto, 'Support Bot');
+    expect(report).not.toHaveBeenCalled();
     // Once, however many reports the agent sends.
     expect(await lines()).toEqual(['hub_key_alone: agent a1, "Support Bot"']);
   });

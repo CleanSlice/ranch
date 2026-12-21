@@ -10412,7 +10412,7 @@ export const OpenInternalSessionDtoSchema = {
     userId: {
       type: "string",
       description:
-        "Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came. With the hub key alone it is taken on the runtime’s word.",
+        "Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came.",
     },
   },
   required: ["accountKey", "userId"],

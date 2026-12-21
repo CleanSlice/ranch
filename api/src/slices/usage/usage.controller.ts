@@ -63,8 +63,8 @@ export class UsageController {
   // Posted by the agent's runtime, never with a person's token: the hub key,
   // and beside it the agent's own token, which then says whose report this
   // is. A report for another agent than the token's is refused by the guard
-  // (RANCH-79, A8). A runtime that sends the key alone is still believed
-  // about the agent in the path, and named in the start report.
+  // (RANCH-79, A8). A runtime that sends the key alone is refused, and
+  // named in the start report.
   @Public()
   @Post('agents/:agentId/usage')
   @HttpCode(204)

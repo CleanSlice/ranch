@@ -273,12 +273,14 @@ key and, beside it, takes the agent from that token: a call that names
 another agent is refused, and a browser session or a person's sign-in is
 opened only for the person whose message the runtime is answering.
 
-A runtime built before this sends the hub key alone. It keeps working, and
-which agent it is, and for whom it acts, is still taken on its word. The
-start report names each such agent once per run of the API (`hub_key_alone`).
-A later release refuses the key alone; its release notes say so. Before upgrading to it,
-deploy the agents the report names again on a runtime that sends the token,
-and wait for a start report without those lines.
+A runtime built before this (older than 0.43.0) sends the hub key alone,
+and is refused since Ranch 0.3.198: the key says neither which agent is
+calling nor for whom. Runtime 0.44.0 is the minimum, because it also sends
+the token on turns nobody signed in for. The start report names each agent
+that is stopped, once per run of the API (`hub_key_alone`). Before
+upgrading from an older Ranch, upgrade to 0.3.197 first, deploy every agent
+again on runtime 0.44.0 or later, and wait for a start report without those
+lines.
 
 A runtime that does send a token is judged by it: one that has expired, was
 signed with another signing secret or is not an agent's own token is refused

@@ -9,7 +9,7 @@ import {
   CardHeader,
   CardTitle,
 } from '#theme/components/ui/card';
-import { formatClockSeconds } from '#common/utils/format';
+import { compareText, formatClockSeconds } from '#common/utils/format';
 import { createFormSeed } from '#common/utils/formSeed';
 import {
   OWNER_ONLY_REGISTRATION_TEXT,
@@ -77,7 +77,7 @@ const agentStore = useAgentStore();
 const { agents } = storeToRefs(agentStore);
 useAsyncData('admin-settings-auth-agents', () => agentStore.fetchAll(), { lazy: true });
 const agentChoices = computed(() =>
-  [...agents.value].sort((a, b) => a.name.localeCompare(b.name)),
+  [...agents.value].sort((a, b) => compareText(a.name, b.name)),
 );
 // A listed agent that was removed since is not shown, and not saved again.
 const listedMissing = computed(

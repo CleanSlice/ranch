@@ -2,9 +2,19 @@
 
 # Ranch
 
+[![GitHub stars](https://img.shields.io/github/stars/CleanSlice/ranch?style=flat)](https://github.com/CleanSlice/ranch/stargazers) [![License: Apache-2.0](https://img.shields.io/github/license/CleanSlice/ranch)](LICENSE) [![Latest release](https://img.shields.io/github/v/release/CleanSlice/ranch)](https://github.com/CleanSlice/ranch/releases/latest)
+
 Ranch runs AI agents as pods on Kubernetes. You describe an agent once as a template, start as many as you need, and talk to them from one console. Each agent keeps its own tools, files, secrets and knowledge.
 
+**Who it is for**
+
+- **Product teams** that want an AI agent in their product, on their own servers, with their own keys and data.
+- **Operators** who need to see what every agent does, what it costs, and who may talk to it.
+- **Developers** who would rather run agents on Kubernetes they already know than on a hosted platform.
+
 [Live demo](https://ranch.cleanslice.org) · [Video](#the-60-second-tour) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
+
+⭐ **Star the repo to follow releases.**
 
 ### The 60-second tour
 
@@ -30,16 +40,22 @@ Templates and deploying an agent, skills and tools, the admin panel, who may do 
 
 ## Quick start
 
-You need [Bun](https://bun.sh), [Docker](https://docs.docker.com/get-docker/) and [k3d](https://k3d.io), the local Kubernetes cluster the agents run in.
+**Look around first.** With only [Bun](https://bun.sh) and [Docker](https://docs.docker.com/get-docker/) installed:
 
 ```bash
 bun add -g @cleanslice/ranch   # or: npm install -g @cleanslice/ranch
+ranch dev --no-k3d
+```
+
+The first run offers to clone this repository. Then it starts the API, both web apps and PostgreSQL, and leaves out the cluster and the knowledge stack, so it comes up quickly. You can open the admin panel and the console and set things up, but agents start only once the cluster runs.
+
+**Run agents.** Add [k3d](https://k3d.io), the local Kubernetes cluster the agents run in, and start without the flag:
+
+```bash
 ranch dev
 ```
 
-The first run offers to clone this repository. Then it starts the API, both web apps, PostgreSQL and a local k3d cluster, so agents run as real pods on your machine. The first start is slow, because it pulls every image, the knowledge stack included: Ollama, LightRAG and its own PostgreSQL.
-
-The two Ollama models that stack uses are fetched on first use rather than at startup; `make lightrag-up` pulls them up front instead, about 3 GB. To leave the cluster and the knowledge stack out, run `ranch dev --no-k3d`, or name a single app: `ranch dev admin`.
+Now agents run as real pods on your machine. This first start is slow, because it pulls every image, the knowledge stack included: Ollama, LightRAG and its own PostgreSQL. The two Ollama models that stack uses are fetched on first use rather than at startup; `make lightrag-up` pulls them up front instead, about 3 GB. To start a single app, name it: `ranch dev admin`.
 
 | Open | To |
 |---|---|

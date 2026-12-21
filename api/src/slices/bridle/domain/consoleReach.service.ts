@@ -6,6 +6,7 @@ import { accessSubject } from '#/user/agentAccess/domain/agentAccess.types';
 import { SessionService } from '#/user/session/domain/session.service';
 import type { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { IConsoleSession } from './chatIdentity';
+import { originAllowed } from '#/agent/agent/domain/origin';
 
 /** What the chat surface answers a console person for an agent they cannot use. */
 export const CHAT_AGENT_NOT_FOUND = 'Agent not found';
@@ -138,6 +139,28 @@ export class ConsoleReachService {
     if (!subject) return true;
     if (!(await this.access.reaches(subject, agentId))) return false;
     return (await this.agents.findById(agentId)) !== null;
+  }
+
+  /**
+   * `admits`, from the address the browser is on (RANCH-85). When the lists
+   * leave the agent out, a public agent asked from one of its allowed
+   * addresses still admits a live session: its chat is open to anyone there,
+   * and the same person signed out would be let in as an anonymous visitor.
+   * It is how the landing's demo stays open to a person who signed up and
+   * reaches no agent. An ended session or a removed account never is.
+   */
+  async admitsFrom(
+    session: IConsoleSession | null | undefined,
+    agentId: string,
+    origin: unknown,
+  ): Promise<boolean> {
+    if (await this.admits(session, agentId)) return true;
+    if (!session || typeof origin !== 'string' || !origin) return false;
+    if (!(await this.live(session))) return false;
+    const agent = await this.agents.findById(agentId);
+    return !!(
+      agent?.isPublic && originAllowed(agent.allowedOrigins ?? [], origin)
+    );
   }
 
   /** The ids of a list this session reaches; everything for a non-subject. */

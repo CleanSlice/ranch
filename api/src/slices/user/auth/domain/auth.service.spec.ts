@@ -27,7 +27,9 @@ interface IUserRow {
   updatedAt: Date;
 }
 
-function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
+function makeDeps(
+  opts: { users?: IUserRow[]; jwtExpiresIn?: string; access?: unknown } = {},
+) {
   const users = new Map((opts.users ?? []).map((u) => [u.id, u]));
   const prisma = {
     user: {
@@ -82,6 +84,10 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
       }),
     },
   } as unknown as PrismaService;
+  // One transaction for an account and what it reaches (RANCH-85).
+  (prisma as unknown as Record<string, unknown>).$transaction = jest.fn(
+    (run: (tx: unknown) => Promise<unknown>) => run(prisma),
+  );
 
   const signed: Array<Record<string, unknown>> = [];
   /** The options each token was signed with, in the order of `signed`. */
@@ -147,6 +153,7 @@ function makeDeps(opts: { users?: IUserRow[]; jwtExpiresIn?: string } = {}) {
     settings,
     sessions,
     config,
+    opts.access as never,
   );
   return {
     service,
@@ -728,6 +735,33 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
     } finally {
       warn.mockRestore();
     }
+  });
+
+  it('writes what a sign-up reaches with the account, from the stored setting (RANCH-85)', async () => {
+    const seedSignup = jest.fn(async () => true);
+    const { service, settings } = makeDeps({ access: { seedSignup } });
+    const stored = { mode: 'only', agentIds: ['agent-1'] };
+    (settings.findByKey as jest.Mock).mockImplementation(
+      async (_group: string, name: string) =>
+        name === 'registration_enabled'
+          ? { value: true }
+          : name === 'signup_agent_access'
+            ? { value: stored }
+            : null,
+    );
+
+    const registered = await service.register(
+      'Grace',
+      'grace@example.com',
+      'correct horse',
+      'app',
+    );
+
+    expect(seedSignup).toHaveBeenCalledWith(
+      expect.anything(),
+      registered.user.id,
+      stored,
+    );
   });
 
   it('stores a registered password in the current form, and signs it in', async () => {

@@ -1,4 +1,5 @@
 export * from './agentAccess.types';
+export * from './signupAccess';
 export { IAgentAccessGateway } from './agentAccess.gateway';
 export type { IAgentAccessTx, IAgentAccessWrite } from './agentAccess.gateway';
 export {

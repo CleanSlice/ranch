@@ -18,6 +18,7 @@ export const OWNER_ONLY_SETTING_GROUPS: readonly string[] = ['rancher'];
 export const OWNER_ONLY_SETTING_KEYS: readonly string[] = [
   'agent_defaults.image',
   'auth.registration_enabled',
+  'auth.signup_agent_access',
   'infrastructure.argo_url',
   'infrastructure.api_public_url',
   'infrastructure.agents_namespace',

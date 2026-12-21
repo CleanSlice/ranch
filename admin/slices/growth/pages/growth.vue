@@ -29,7 +29,7 @@ async function setPeriod(period: GrowthPeriod) {
 </script>
 
 <template>
-  <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6" data-growth-page>
+  <div class="flex min-w-0 flex-col gap-4" data-growth-page>
     <GrowthHeader
       :page="page"
       :period="store.period"

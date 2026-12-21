@@ -25,6 +25,7 @@ analytics at all.
 | A page view: the route's pattern (`/agents/:id`), the language (`locale`), the referrer, campaign tags (`utm_source`, `utm_medium`, `utm_campaign`, `utm_term`, `utm_content`) | The real address: ids, chat ids, share tokens, any other query parameter |
 | `signup_viewed`, `signup_submitted`, `signup_completed`, `login_completed` | What was typed in a form: name, email, password |
 | `chat_started`, `agent_created`, `agent_shared`, `agent_pinned` | Message text, agent names and instructions, template names, files, knowledge |
+| On the landing page, for the admin Growth page (RANCH-89): `github_clicked` with `place` (`hero`, `header`, `menu`, `footer` or `closing`), `video_opened` (first play), `video_finished`, `demo_question_sent` (a question to the demo agent), `install_prompt_copied` | Where the visitor went on GitHub, what they asked the demo agent, the copied text |
 | After consent and sign-in: the account's id and its role | Email, name, any other person property |
 
 There is no session recording, no automatic click capture, no heatmap, no
@@ -140,9 +141,9 @@ production: every page it opens there is counted.
 
 A new event is one line in `app/slices/analytics/domain/events.ts`, the closed
 catalogue; a name that is not there does not compile at a call site and is
-dropped in the browser if sent anyway. An event takes no properties today; a
-property added later is a boolean or a union of fixed strings, never free
-text. Call `trackEvent('<name>')` from the store action that owns the action,
+dropped in the browser if sent anyway. Only `github_clicked` takes a property,
+`place`, a union of fixed strings; any property added later is a boolean or
+such a union, never free text. Call `trackEvent('<name>')` from the store action that owns the action,
 not from a button, so it is counted once.
 
 If what is collected changes in a way a visitor should be asked about again,

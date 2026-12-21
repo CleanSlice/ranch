@@ -1,87 +1,93 @@
-const VISITOR_KEY = 'bridle:share:visitor';
+// What a share-link visitor's browser keeps (RANCH-79).
+//
+// A visitor is whoever holds the link and a PROOF: a random value this
+// browser made and keeps, of which the API stores only a hash. It is sent
+// with every chat request (`X-Share-Visitor`, `shareVisitor` on the socket)
+// and nowhere else: never in an address, never in a log line.
+//
+// Before the proof there was an id, kept under `LEGACY_KEY`, which the API
+// turned into the conversation's visible name (`share-<id>`): the name was a
+// key. This build never writes that key. It reads it once, hands it to the
+// API beside the proof so the conversation it named moves to the proof, and
+// forgets it when the API says it opens nothing any more.
 
-/**
- * The same rule the API applies (`sanitizeAnonId`): anything else is rejected
- * with 403, so a value that fails this never leaves the browser.
- */
-const VISITOR_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+const PROOF_KEY = 'bridle:share:proof';
+const LEGACY_KEY = 'bridle:share:visitor';
 
-/** 22 chars × 6 bits = 132 bits — comfortably unguessable, still short. */
-const VISITOR_LENGTH = 22;
+/** The API's own shape for a proof (`SHARE_PROOF_RE`). */
+const PROOF_PATTERN = /^[A-Za-z0-9_-]{22,64}$/;
+/** What the old id looked like (`sanitizeAnonId`). */
+const LEGACY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
+
+/** 22 chars × 6 bits = 132 bits. */
+const PROOF_LENGTH = 22;
 
 /** base64url alphabet; 64 symbols, so a byte maps onto it without bias. */
 const BASE64URL =
   'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 
 /**
- * Survives a browser that refuses storage: the id is minted once per page load
- * and reused from here, so a private-mode visitor keeps one conversation for as
- * long as the tab lives instead of starting a new one on every send.
+ * Survives a browser that refuses storage: the proof is made once per page
+ * load and reused from here, so a private-mode visitor keeps one conversation
+ * for as long as the tab lives.
  */
 let cached: string | null = null;
 
-function mint(): string {
-  const bytes = new Uint8Array(VISITOR_LENGTH);
+/** Null without WebCrypto: a proof somebody could guess is not one. */
+function mint(): string | null {
   const webCrypto = globalThis.crypto;
-  if (webCrypto?.getRandomValues) {
-    webCrypto.getRandomValues(bytes);
-  } else {
-    // No WebCrypto (ancient browser, exotic embedding): a weaker id still keeps
-    // the conversation working, and the id is not a credential — the share
-    // token is.
-    for (let i = 0; i < VISITOR_LENGTH; i += 1) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
+  if (!webCrypto?.getRandomValues) return null;
+  const bytes = new Uint8Array(PROOF_LENGTH);
+  webCrypto.getRandomValues(bytes);
   let out = '';
-  for (let i = 0; i < VISITOR_LENGTH; i += 1) {
+  for (let i = 0; i < PROOF_LENGTH; i += 1) {
     out += BASE64URL[(bytes[i] ?? 0) % 64];
   }
   return out;
 }
 
-function read(): string | null {
+function read(key: string, pattern: RegExp): string | null {
   if (typeof window === 'undefined') return null;
   try {
-    const stored = window.localStorage.getItem(VISITOR_KEY);
-    // A hand-edited or truncated value would be refused by the API, so treat
-    // anything off-pattern as absent and mint a fresh id over it.
-    return stored && VISITOR_PATTERN.test(stored) ? stored : null;
+    const stored = window.localStorage.getItem(key);
+    // A hand-edited or truncated value would be refused by the API.
+    return stored && pattern.test(stored) ? stored : null;
   } catch {
     return null;
   }
 }
 
-function write(id: string): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(VISITOR_KEY, id);
-  } catch {
-    // Quota or private mode — the in-memory cache carries the id for this tab;
-    // the visitor loses their history on reload, nothing else.
+/**
+ * This browser's proof, made on the first visit to any share link and reused
+ * for every link (the API hashes it together with the agent, so one value
+ * gives unrelated conversations on two agents). Null only where the browser
+ * has no random source to make one from.
+ */
+export function useShareProof(): string | null {
+  if (cached) return cached;
+  cached = read(PROOF_KEY, PROOF_PATTERN) ?? mint();
+  if (cached && typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(PROOF_KEY, cached);
+    } catch {
+      // Quota or private mode: the proof lives for this tab, and the visitor
+      // loses their history on reload, nothing else.
+    }
   }
+  return cached;
 }
 
-/**
- * The stable per-browser identity of a share-link visitor.
- *
- * Minted on the first visit to any share link and reused for every link in that
- * browser, which is what makes a visitor's conversation survive a reload
- * (FR-011). The server turns it into `clientId = share-<visitorId>`; losing
- * browser storage loses the conversation on the visitor's side only.
- *
- * Always returns a string matching `/^[A-Za-z0-9_-]{1,64}$/`, including when
- * `localStorage` throws.
- */
-export function useShareVisitorId(): string {
-  if (cached) return cached;
-  const stored = read();
-  if (stored) {
-    cached = stored;
-    return cached;
+/** The id this browser kept from before proofs, when it has one. */
+export function shareLegacyId(): string | null {
+  return read(LEGACY_KEY, LEGACY_PATTERN);
+}
+
+/** The API said the old id opens nothing any more: it is not sent again. */
+export function dropShareLegacyId(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(LEGACY_KEY);
+  } catch {
+    // Nothing to forget where nothing is stored.
   }
-  const minted = mint();
-  write(minted);
-  cached = minted;
-  return cached;
 }

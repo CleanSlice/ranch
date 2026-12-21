@@ -4,11 +4,13 @@
 
 Ranch runs AI agents as pods on Kubernetes. You describe an agent once as a template, start as many as you need, and talk to them from one console. Each agent keeps its own tools, files, secrets and knowledge.
 
-[Live demo](https://ranch.cleanslice.org) · [Video](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
+[Live demo](https://ranch.cleanslice.org) · [Video](#the-60-second-tour) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
 
-<a href="https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4"><img src="docs/readme/demo.webp" alt="Ranch in motion: every agent on one console, and an agent answering a question live" width="100%"></a>
+### The 60-second tour
 
-**[▶ Watch the 60-second tour with sound](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4)** (MP4, 1080p, 21 MB, [subtitles](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo.srt)): templates and deploying an agent, skills and tools, the admin panel, who may do what, and how it runs on Kubernetes.
+https://github.com/user-attachments/assets/f25dd40b-1314-4658-901f-5483c273e642
+
+Templates and deploying an agent, skills and tools, the admin panel, who may do what, and how it runs on Kubernetes. Turn the sound on. [Download in 1080p](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4) · [subtitles](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo.srt)
 
 **Three ways to run it on your machine:**
 

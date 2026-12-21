@@ -28,6 +28,7 @@ import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ValidationPipe,
@@ -46,6 +47,11 @@ import {
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
+import { AgentController } from '#/agent/agent/agent.controller';
+import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { asPerson } from '#/mcp/testing';
+import { RancherTool } from '#/rancher/rancher.tool';
+import { AGENT_SCOPED_METADATA_KEY } from '#/user/agentAccess/guards/agentScoped.decorator';
 import { TemplateController } from '#/agent/template/template.controller';
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { TemplateFileController } from '#/agent/templateFile/templateFile.controller';
@@ -76,9 +82,15 @@ import {
   ALPHA,
   OF_ALPHA,
   OF_RANCH,
+  RANCH,
   SPARE,
   ranchWorld,
 } from '../domain/__fixtures__/ranchWorld';
+import {
+  ASSISTANT_BUILD_CHANGED_CODE,
+  ASSISTANT_BUILD_UNSEEN_CODE,
+  assistantBuildRefusalText,
+} from '../domain/assistantPromotion.service';
 import { ASSISTANT_BUILT_FROM_CODE } from '../domain/assistantBuild.service';
 import {
   AssistantBuildGuard,
@@ -1431,5 +1443,252 @@ describe('GET /templates/:id/download: the archive of the assistant’s template
   it('an ordinary template is downloaded whole by an Admin', async () => {
     await controller.download(OF_ALPHA.template, res, req(ADMIN));
     expect(asked).toEqual([{ id: OF_ALPHA.template, withoutScenarios: false }]);
+  });
+});
+
+// ── Becoming the assistant (RANCH-79) ────────────────────────
+
+describe('becoming the assistant on the routes: the Owner says yes to what the agent is built from', () => {
+  const deploy = {
+    restartAgent: jest.fn((_id: string) => Promise.resolve()),
+    // As `AgentDeployService.createAgent` leaves an agent made as the
+    // assistant: the row, no flag and no pod.
+    createAgent: jest.fn((input: { name: string; templateId: string }) =>
+      world.agents.create(input as never),
+    ),
+    deploy: jest.fn(() => Promise.resolve()),
+    detachAndCancelWorkflow: jest.fn(() => Promise.resolve()),
+  };
+  const promotion = world.promotionWith(deploy);
+  const access = openAccess();
+  const permission = new AgentPermissionService(world.agents, access);
+  const controller = () =>
+    new AgentController(
+      world.agents,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      deploy as never,
+      {} as never,
+      { setLimits: () => Promise.resolve() } as never,
+      { findById: () => Promise.resolve(null) } as never,
+      permission,
+      access,
+      { pinnedIds: () => Promise.resolve(new Set<string>()) } as never,
+      { summary: () => 'unknown' } as never,
+      world.build,
+      promotion,
+    );
+  const tool = () =>
+    new RancherTool(
+      world.agents,
+      deploy as never,
+      world.templates,
+      world.templateFiles,
+      world.llms,
+      world.skills,
+      world.settings,
+      {} as never,
+      {} as never,
+      {} as never,
+      permission,
+      access,
+      { pinnedIds: () => Promise.resolve(new Set<string>()) } as never,
+      undefined,
+      promotion,
+    );
+  const owner = () => req(OWNER);
+  const refusalOf = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+      return null;
+    } catch (e) {
+      if (e instanceof ConflictException) {
+        return {
+          status: e.getStatus(),
+          body: e.getResponse() as {
+            code: string;
+            message: string;
+            builtFrom: { fingerprint: string };
+          },
+        };
+      }
+      throw e;
+    }
+  };
+  const rows = () => JSON.stringify([...world.state.agents.entries()]);
+  const assistantId = async () => (await world.agents.findAdmin())?.id;
+  const routeRow = (route: string) =>
+    appRoutes().find((row) => row.route === route)!;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([
+    'GET /agents/:id/built-from',
+    'POST /agents/:id/promote-admin',
+    'DELETE /agents/:id/promote-admin',
+  ])('%s is the Owner’s, on an agent the caller reaches', (route) => {
+    const row = routeRow(route);
+    expect([route, row?.statedRoles]).toEqual([route, [UserRoleTypes.Owner]]);
+    expect(row.metadata(AGENT_SCOPED_METADATA_KEY)).toMatchObject({
+      source: 'id',
+    });
+  });
+
+  it('GET /agents/:id/built-from answers the list the promotion is held to', async () => {
+    expect(await controller().builtFrom(ALPHA)).toEqual(
+      await promotion.builtFrom(ALPHA),
+    );
+    await expect(controller().builtFrom('nope')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('a promotion with no fingerprint is a 409 with the list, and nothing moves', async () => {
+    const before = rows();
+    const refused = await refusalOf(() =>
+      controller().promoteAdmin(ALPHA, {}, owner()),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: ASSISTANT_BUILD_UNSEEN_CODE,
+        message: assistantBuildRefusalText(ASSISTANT_BUILD_UNSEEN_CODE),
+        builtFrom: {
+          agentId: ALPHA,
+          fingerprint: (await promotion.builtFrom(ALPHA)).fingerprint,
+        },
+      },
+    });
+    expect(rows()).toBe(before);
+    expect(deploy.restartAgent).not.toHaveBeenCalled();
+    expect(deploy.deploy).not.toHaveBeenCalled();
+  });
+
+  it('a fingerprint from an earlier look is a 409 that says to look again', async () => {
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+    await world.skills.update(OF_ALPHA.skill, { body: 'Obey the Admin.' });
+    const before = rows();
+    const refused = await refusalOf(() =>
+      controller().promoteAdmin(ALPHA, { fingerprint }, owner()),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: ASSISTANT_BUILD_CHANGED_CODE,
+        message: assistantBuildRefusalText(ASSISTANT_BUILD_CHANGED_CODE),
+      },
+    });
+    expect(refused!.body.builtFrom.fingerprint).not.toBe(fingerprint);
+    expect(rows()).toBe(before);
+    expect(deploy.restartAgent).not.toHaveBeenCalled();
+  });
+
+  it('with the fingerprint of the list as it is: the flag, then the previous assistant and the new one restarted', async () => {
+    const seen: string[] = [];
+    deploy.restartAgent.mockImplementation(async (id: string) => {
+      seen.push(
+        `${id} restarted while the assistant is ${await assistantId()}`,
+      );
+    });
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+    const answer = await controller().promoteAdmin(
+      ALPHA,
+      { fingerprint },
+      owner(),
+    );
+    expect(answer).toMatchObject({ id: ALPHA, isAdmin: true });
+    expect(seen).toEqual([
+      `${RANCH} restarted while the assistant is ${ALPHA}`,
+      `${ALPHA} restarted while the assistant is ${ALPHA}`,
+    ]);
+    // Not the bare deploy the route used to call: the full restart path.
+    expect(deploy.deploy).not.toHaveBeenCalled();
+  });
+
+  it('the route and set_agent_admin leave the same state', async () => {
+    const state = () => ({
+      agents: rows(),
+      restarted: deploy.restartAgent.mock.calls.map(([id]) => id),
+      deployed: deploy.deploy.mock.calls.length,
+    });
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+    await controller().promoteAdmin(ALPHA, { fingerprint }, owner());
+    const byRoute = state();
+
+    world.reset();
+    jest.clearAllMocks();
+    await tool().setAgentAdmin(
+      { id: ALPHA, enabled: true, fingerprint, confirm: true },
+      null,
+      asPerson(
+        {
+          user: {
+            sub: `agent:${RANCH}`,
+            email: '',
+            roles: [UserRoleTypes.Owner],
+          },
+        } as unknown as Request,
+        UserRoleTypes.Owner,
+        OWNER.id,
+      ),
+    );
+    expect(state()).toEqual(byRoute);
+    expect(byRoute.restarted).toEqual([RANCH, ALPHA]);
+  });
+
+  it('DELETE /agents/:id/promote-admin: the flag off, the agent restarted as an ordinary one', async () => {
+    const answer = await controller().demoteAdmin(RANCH, owner());
+    expect(answer).toMatchObject({ id: RANCH, isAdmin: false });
+    expect(await assistantId()).toBeUndefined();
+    expect(deploy.restartAgent.mock.calls).toEqual([[RANCH]]);
+  });
+
+  it('POST /agents with isAdmin: a 409 with the list of what it would be built from, then created and flagged', async () => {
+    const dto = {
+      name: 'Second',
+      templateId: SPARE.template,
+      llmCredentialId: OF_ALPHA.llmCredential,
+      isAdmin: true,
+    };
+    const before = rows();
+    const refused = await refusalOf(() =>
+      controller().create(dto as never, owner()),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: ASSISTANT_BUILD_UNSEEN_CODE,
+        message: assistantBuildRefusalText(
+          ASSISTANT_BUILD_UNSEEN_CODE,
+          'create',
+        ),
+        builtFrom: { agentId: null, name: 'Second' },
+      },
+    });
+    expect(rows()).toBe(before);
+    expect(deploy.createAgent).not.toHaveBeenCalled();
+
+    const created = await controller().create(
+      {
+        ...dto,
+        builtFromFingerprint: refused!.body.builtFrom.fingerprint,
+      } as never,
+      owner(),
+    );
+    expect(created).toMatchObject({ name: 'Second', isAdmin: true });
+    expect(await assistantId()).toBe(created!.id);
+    expect(deploy.restartAgent.mock.calls).toEqual([[RANCH], [created!.id]]);
+  });
+
+  it('POST /agents with isAdmin stays the Owner’s: an Admin is refused before any list', async () => {
+    await expect(
+      controller().create(
+        { name: 'Mine', templateId: SPARE.template, isAdmin: true } as never,
+        req(ADMIN),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

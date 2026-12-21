@@ -86,6 +86,8 @@ const SCOPED: Record<string, string> = {
   'GET /agents/:id/tools': 'id',
   // Owner only; the Owner is never restricted, the marker is for the day
   // the role changes.
+  // What the Owner reads before a promotion, and sends back with it (RANCH-79).
+  'GET /agents/:id/built-from': 'id',
   'POST /agents/:id/promote-admin': 'id',
   'DELETE /agents/:id/promote-admin': 'id',
   // Personal pins.

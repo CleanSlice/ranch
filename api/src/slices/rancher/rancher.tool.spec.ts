@@ -102,10 +102,22 @@ function harness(access: AgentAccessService = openAccess()) {
     createAgent: jest.fn(
       (
         data: { name: string; createdById?: string | null },
-        _opts: { isAdmin?: boolean },
+        _opts?: { asAssistant?: boolean },
       ) => Promise.resolve({ id: 'agent-new', ...data }),
     ),
     restartAgent: jest.fn(() => Promise.resolve()),
+  };
+  // The one way an agent becomes the assistant (RANCH-79); its own rules are
+  // held in mcp/assistantBuiltFrom.spec.ts, over real stores.
+  const change = (id: string, isAdmin: boolean) =>
+    Promise.resolve({ agent: { id, isAdmin }, previousId: null, notice: null });
+  const promotion = {
+    promote: jest.fn((id: string, _fingerprint?: string) => change(id, true)),
+    demote: jest.fn((id: string) => change(id, false)),
+    createAsAssistant: jest.fn(
+      (_input: object, _acceptance: { fingerprint?: string }) =>
+        change('agent-new', true),
+    ),
   };
   const templates = {
     findById: jest.fn(() => Promise.resolve({ id: 'tpl-1' })),
@@ -131,8 +143,10 @@ function harness(access: AgentAccessService = openAccess()) {
     permissionOver(agents),
     access,
     pins as unknown as IAgentPinGateway,
+    undefined,
+    promotion as never,
   );
-  return { tool, agents, agentDeploy, templates, pins };
+  return { tool, agents, agentDeploy, templates, pins, promotion };
 }
 
 const textOf = (result: { content: { text: string }[] }) =>
@@ -164,7 +178,6 @@ describe('create_agent — who created the agent', () => {
 
     expect(agentDeploy.createAgent).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'Knox', createdById: 'user-a' }),
-      { isAdmin: undefined },
     );
   });
 
@@ -175,7 +188,6 @@ describe('create_agent — who created the agent', () => {
 
     expect(agentDeploy.createAgent).toHaveBeenCalledWith(
       expect.objectContaining({ createdById: null }),
-      { isAdmin: undefined },
     );
   });
 
@@ -204,6 +216,9 @@ describe('create_agent — who created the agent', () => {
 
   it('takes no creator from the arguments', () => {
     expect(argumentsOf('createAgent')).toEqual([
+      // With isAdmin only: the Owner's yes to what it is built from.
+      'confirm',
+      'fingerprint',
       'isAdmin',
       'knowledgeIds',
       'llmCredentialId',
@@ -230,20 +245,29 @@ describe('the Ranch admin agent is the Owner’s decision', () => {
     expect(templates.findById).not.toHaveBeenCalled();
   });
 
-  it('and carried out for the Owner, and for the agent acting for itself', async () => {
-    const { tool, agentDeploy } = harness();
+  it('and carried out for the Owner, and for the agent acting for itself, through the promotion with the fingerprint sent', async () => {
+    const { tool, agentDeploy, promotion } = harness();
+    const asked = { ...NEW_AGENT, isAdmin: true, fingerprint: 'as-shown' };
 
-    await tool.createAgent({ ...NEW_AGENT, isAdmin: true }, null, forOwner());
-    await tool.createAgent({ ...NEW_AGENT, isAdmin: true }, null, forItself());
+    // A fingerprint without a yes: nothing is asked of the promotion.
+    expect(textOf(await tool.createAgent(asked, null, forOwner()))).toContain(
+      'call again with confirm: true',
+    );
+    expect(promotion.createAsAssistant).not.toHaveBeenCalled();
 
-    expect(agentDeploy.createAgent.mock.calls.map(([, opts]) => opts)).toEqual([
-      { isAdmin: true },
-      { isAdmin: true },
-    ]);
+    await tool.createAgent({ ...asked, confirm: true }, null, forOwner());
+    await tool.createAgent({ ...asked, confirm: true }, null, forItself());
+
+    expect(
+      promotion.createAsAssistant.mock.calls.map(
+        ([, acceptance]) => acceptance,
+      ),
+    ).toEqual([{ fingerprint: 'as-shown' }, { fingerprint: 'as-shown' }]);
+    expect(agentDeploy.createAgent).not.toHaveBeenCalled();
   });
 
   it('set_agent_admin is an owner tool: refused for an Admin', async () => {
-    const { tool, agents } = harness();
+    const { tool, agents, promotion } = harness();
     const audience = audienceOf('setAgentAdmin');
 
     expect(audience).toBe('owner');
@@ -252,14 +276,16 @@ describe('the Ranch admin agent is the Owner’s decision', () => {
     await expect(
       tool.setAgentAdmin({ id: 'agent-1', enabled: true }, null, forAdmin()),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(agents.setAdmin).not.toHaveBeenCalled();
+    expect(promotion.promote).not.toHaveBeenCalled();
 
     await tool.setAgentAdmin(
-      { id: 'agent-1', enabled: true },
+      { id: 'agent-1', enabled: true, fingerprint: 'as-shown', confirm: true },
       null,
       forOwner(),
     );
-    expect(agents.setAdmin).toHaveBeenCalledWith('agent-1', true);
+    expect(promotion.promote).toHaveBeenCalledWith('agent-1', 'as-shown');
+    // The flag is the promotion's to write, never the tool's.
+    expect(agents.setAdmin).not.toHaveBeenCalled();
   });
 });
 

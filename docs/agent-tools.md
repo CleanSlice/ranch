@@ -410,6 +410,26 @@ a scheduled turn that runs as a trusted party. Making an agent the Ranch
 admin agent is an `owner` tool for the same reason (`set_agent_admin`, and
 `isAdmin` on `create_agent`).
 
+**Becoming the assistant is a yes to a list (RANCH-79).** An agent is built
+from things an Admin may have written while it was an ordinary one, so the
+Owner is shown them first. `get_agent_built_from` (`owner`, a read; the route
+is `GET /agents/:id/built-from`) answers the template, skills, tool servers
+(address, and whether a credential is stored), model credential, knowledge
+bases, secret names, channels and the files a restart keeps, with a
+`fingerprint`. `set_agent_admin` takes that fingerprint and `confirm`; a call
+without the fingerprint, or with one that is not the build as it is now,
+answers `ASSISTANT_BUILD_UNSEEN` or `ASSISTANT_BUILD_CHANGED` with the list as
+it is now and changes nothing. `create_agent` with `isAdmin` works the same
+way on what the new agent would be built from. The route and the tool call one
+method (`AssistantPromotionService`): the flag, then the build is read once
+more now that only the Owner can change it, then the previous assistant is
+restarted as an ordinary agent and the new one through the full restart path.
+A restart that does not start leaves the flag set and is said in `notice`;
+restarting the agent is the repair. The fingerprint holds no secret, so a
+credential or a secret replaced under the same name does not change it, and it
+leaves out what the runtime writes while it works (`data/`, `memory/`,
+`sessions/`, `workspace/`), which is counted in the list instead.
+
 ```ts
 @ToolAudience('manage-agent')   // on the class when every tool names one agent,
 @Tool({ name: 'stop_agent', … }) // on the method when the class also has fleet tools

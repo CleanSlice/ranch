@@ -38,6 +38,10 @@ import type { IAgentData } from '#/agent/agent/domain/agent.types';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
+import {
+  AssistantBuildRefusal,
+  AssistantPromotionService,
+} from '#/agent/assistantBuild/domain/assistantPromotion.service';
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { agentResourceProblems } from '#/agent/pod/domain';
 import {
@@ -127,7 +131,14 @@ export class RancherTool {
     // Who sees and who changes a template (RANCH-61). Optional only so the
     // specs that build this tool by hand keep compiling; Nest injects it.
     private readonly templateVisibility?: TemplateVisibilityService,
+    // Which agent is the assistant (RANCH-79). Optional for the same reason.
+    private readonly promotion?: AssistantPromotionService,
   ) {}
+
+  private promotionService(): AssistantPromotionService {
+    if (!this.promotion) throw new Error('AssistantPromotionService missing');
+    return this.promotion;
+  }
 
   /** A template for this call's party, or the refusal to return (RANCH-61). */
   private templateFor(
@@ -387,7 +398,19 @@ export class RancherTool {
         .boolean()
         .optional()
         .describe(
-          'Promote to Ranch admin (single-admin invariant: demotes the current one)',
+          'Create it as the Ranch assistant (Owner only; the current one becomes an ordinary agent). The first call answers what it would be built from, with a fingerprint: show that to the Owner, then call again with fingerprint and confirm: true.',
+        ),
+      fingerprint: z
+        .string()
+        .optional()
+        .describe(
+          'With isAdmin: the fingerprint of the list the Owner was shown',
+        ),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe(
+          'With isAdmin: true only after the Owner agreed in the chat.',
         ),
     }),
   })
@@ -398,12 +421,16 @@ export class RancherTool {
       llmCredentialId,
       knowledgeIds,
       isAdmin,
+      fingerprint,
+      confirm,
     }: {
       name: string;
       templateId: string;
       llmCredentialId?: string;
       knowledgeIds?: string[];
       isAdmin?: boolean;
+      fingerprint?: string;
+      confirm?: boolean;
     },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },
@@ -436,16 +463,39 @@ export class RancherTool {
     // The creator is the person this call is made for, as the acting token
     // proved them; a trusted party (the agent on its own schedule) leaves
     // none. Written once, here: update_agent cannot change it.
-    const created = await this.agentDeploy.createAgent(
-      {
-        name,
-        templateId,
-        llmCredentialId,
-        knowledgeIds,
-        createdById: callerPerson(httpRequest)?.userId ?? null,
-      },
-      { isAdmin },
-    );
+    const input = {
+      name,
+      templateId,
+      llmCredentialId,
+      knowledgeIds,
+      createdById: callerPerson(httpRequest)?.userId ?? null,
+    };
+    if (isAdmin === true) {
+      // The same acceptance and the same steps as set_agent_admin (RANCH-79).
+      if (fingerprint) {
+        const unconfirmed = confirmed(
+          { confirm },
+          `create «${name}» as the Ranch assistant, with the standing of the Owner; the current assistant becomes an ordinary agent and is restarted`,
+        );
+        if (unconfirmed) return unconfirmed;
+      }
+      try {
+        const change = await this.promotionService().createAsAssistant(input, {
+          fingerprint,
+        });
+        return ok({
+          ok: true,
+          agent: change.agent,
+          previousId: change.previousId,
+          ...(change.notice && { notice: change.notice }),
+          message:
+            'Agent created as the Ranch assistant; its first start began.',
+        });
+      } catch (e) {
+        return buildRefusal(e);
+      }
+    }
+    const created = await this.agentDeploy.createAgent(input);
     return ok({
       ok: true,
       agent: created,
@@ -567,26 +617,90 @@ export class RancherTool {
 
   @ToolAudience('owner')
   @Tool({
+    name: 'get_agent_built_from',
+    topic: ToolTopics.Agents,
+    effect: 'read',
+    title: 'See what an agent is built from',
+    template: 'Show what «name» is built from',
+    description:
+      'What an agent is built from, with a fingerprint of it: its template, skills, tool servers (address, and whether a credential is stored), model credential, knowledge bases, the names of its secrets, its channels and the files a restart keeps. Owner only. Show it to the Owner before set_agent_admin, which takes the fingerprint back. Never holds a secret.',
+    parameters: z.object({
+      id: z.string().describe('Agent id'),
+    }),
+  })
+  async getAgentBuiltFrom(
+    { id }: { id: string },
+    _context: unknown,
+    httpRequest: Request & { user?: IAuthTokenPayload },
+  ) {
+    requireOwner(httpRequest);
+    return ok(await this.promotionService().builtFrom(id));
+  }
+
+  @ToolAudience('owner')
+  @Tool({
     name: 'set_agent_admin',
     topic: ToolTopics.Agents,
     effect: 'write',
     title: 'Make an agent the Ranch admin',
     template: 'Make «name» the Ranch admin agent',
+    destructive: true,
     description:
-      'Promote or demote an agent to/from Ranch admin. Owner only: the Ranch admin agent holds Owner power. Single-admin invariant: enabling clears the flag from any other agent.',
+      'Make an agent the Ranch assistant (enabled: true) or an ordinary agent again (enabled: false). Owner only: the assistant acts with the standing of the Owner. One assistant at a time: the previous one becomes an ordinary agent, and both are restarted. Promotion needs the fingerprint of get_agent_built_from as the Owner was shown it; without it, or when the build changed since, the answer carries the list as it is now and nothing changes. ' +
+      CONFIRM_SENTENCE,
     parameters: z.object({
       id: z.string(),
       enabled: z.boolean(),
+      fingerprint: z
+        .string()
+        .optional()
+        .describe(
+          'With enabled: true, the fingerprint of the list the Owner was shown',
+        ),
+      confirm: z
+        .boolean()
+        .describe('Set true only after the person confirmed in the chat.'),
     }),
   })
   async setAgentAdmin(
-    { id, enabled }: { id: string; enabled: boolean },
+    args: {
+      id: string;
+      enabled: boolean;
+      fingerprint?: string;
+      confirm?: boolean;
+    },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOwner(httpRequest);
-    const updated = await this.agents.setAdmin(id, enabled);
-    return ok(updated);
+    const { id, enabled, fingerprint } = args;
+    const promotion = this.promotionService();
+    const agent = await this.agents.findById(id);
+    if (!agent) return ok({ error: `Agent ${id} not found` });
+    // The same method as the console routes, so both leave the same state
+    // (RANCH-79). A promotion that names no fingerprint is answered with the
+    // list before any confirmation: there is nothing to say yes to yet.
+    if (!enabled || fingerprint) {
+      const unconfirmed = confirmed(
+        args,
+        enabled
+          ? `make «${agent.name}» the Ranch assistant, with the standing of the Owner, and restart it; the current assistant becomes an ordinary agent and is restarted too`
+          : `make «${agent.name}» an ordinary agent again and restart it; Ranch has no assistant until another agent is promoted`,
+      );
+      if (unconfirmed) return unconfirmed;
+    }
+    try {
+      const change = enabled
+        ? await promotion.promote(id, fingerprint)
+        : await promotion.demote(id);
+      return ok({
+        agent: change.agent,
+        previousId: change.previousId,
+        ...(change.notice && { notice: change.notice }),
+      });
+    } catch (e) {
+      return buildRefusal(e);
+    }
   }
 
   // ─── Templates ───────────────────────────────────────────────────────
@@ -1248,4 +1362,18 @@ export class RancherTool {
         : `«${group}.${name}» is not a key the platform reads; it is saved but nothing uses it.`,
     });
   }
+}
+
+/**
+ * A promotion refused for its fingerprint, as a tool answers it: the
+ * sentence, the code, and the list as it is now (RANCH-79). The tools that
+ * call this are the Owner's. Anything else is thrown on.
+ */
+function buildRefusal(e: unknown) {
+  if (!(e instanceof AssistantBuildRefusal)) throw e;
+  return ok({
+    error: (e.getResponse() as { message: string }).message,
+    code: e.code,
+    builtFrom: e.builtFrom,
+  });
 }

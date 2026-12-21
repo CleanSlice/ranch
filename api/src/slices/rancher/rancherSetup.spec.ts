@@ -113,8 +113,13 @@ function harness(over: Partial<IWorld> = {}) {
     delete: () => Promise.resolve(),
   };
   const scenarioService = { seedFromDir: () => Promise.resolve() };
-  const agentDeploy = {
-    createAgent: async (input: Record<string, unknown>, opts: unknown) => {
+  // The one way an agent becomes the assistant (RANCH-79); `opts` is the
+  // acceptance, which for the setup is `{ setup: true }`.
+  const promotion = {
+    createAsAssistant: async (
+      input: Record<string, unknown>,
+      opts: unknown,
+    ) => {
       calls.createAgent.push({ input, opts });
       if (world.createDelayMs) {
         await new Promise((resolve) =>
@@ -129,7 +134,7 @@ function harness(over: Partial<IWorld> = {}) {
         isAdmin: true,
         createdById: input.createdById,
       } as unknown as IAgentData;
-      return world.admin;
+      return { agent: world.admin, previousId: null, notice: null };
     },
   };
 
@@ -142,7 +147,7 @@ function harness(over: Partial<IWorld> = {}) {
     mcpServerGateway as never,
     scenarioGateway as never,
     scenarioService as never,
-    agentDeploy as never,
+    promotion as never,
   );
   return { world, calls, service };
 }
@@ -322,7 +327,7 @@ describe('RancherService.ensureAgent', () => {
           llmCredentialId: 'early',
           createdById: 'owner-1',
         },
-        opts: { isAdmin: true },
+        opts: { setup: true },
       },
     ]);
   });

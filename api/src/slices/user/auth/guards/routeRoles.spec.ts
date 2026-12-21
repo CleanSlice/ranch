@@ -148,6 +148,8 @@ describe('every route asks for a role', () => {
         'DELETE /agent-events/destination',
         'POST /agent-events/destination/test',
         // Which agent holds Owner power (CLEAN-232).
+        // What the Owner accepts with a promotion (RANCH-79).
+        'GET /agents/:id/built-from',
         'POST /agents/:id/promote-admin',
         'DELETE /agents/:id/promote-admin',
         // What a whole role gets from the assistant, and who differs from

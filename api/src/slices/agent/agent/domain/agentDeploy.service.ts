@@ -97,19 +97,22 @@ export class AgentDeployService {
 
   // Full creation sequence, shared by the REST controller and the rancher
   // create_agent tool: DB row → template file seed (best-effort) → skills
-  // sync → optional admin promotion → first deploy. Promotion happens BEFORE
-  // the first deploy so the workflow boots the pod with RANCH_ADMIN=true on
-  // the first try — avoids the "create deploys non-admin → promote cancels +
-  // redeploys" race where the cancel sometimes doesn't replace the running
-  // pod fast enough.
+  // sync → first deploy.
+  //
+  // `asAssistant` stops before the deploy: the agent is about to become the
+  // Ranch assistant, and `AssistantPromotionService` sets the flag and starts
+  // it (RANCH-79). The flag comes BEFORE the first pod, as it always did, so
+  // the pod boots as the assistant on the first try and there is no "create
+  // deploys an ordinary agent → promote cancels and redeploys" race, where
+  // the cancel sometimes did not replace the running pod fast enough.
   async createAgent(
     input: ICreateAgentData,
-    opts: { isAdmin?: boolean } = {},
+    opts: { asAssistant?: boolean } = {},
   ): Promise<IAgentData | null> {
     const agent = await this.agentGateway.create(input);
     // An agent created AS the assistant is seeded where the assistant will
     // be deployed from: the approved settings, not the live ones.
-    await servingAssistant(opts.isAdmin === true, async () => {
+    await servingAssistant(opts.asAssistant === true, async () => {
       try {
         const copied = await this.fileGateway.seedFromTemplate(
           agent.id,
@@ -131,15 +134,7 @@ export class AgentDeployService {
         agent.createdById,
       );
     });
-    if (opts.isAdmin === true) {
-      const previous = await this.agentGateway.findAdmin();
-      if (previous && previous.id !== agent.id) {
-        await this.agentGateway.setAdmin(previous.id, false);
-        await this.detachAndCancelWorkflow(previous.id, previous.workflowId);
-        await this.deploy(previous.id);
-      }
-      await this.agentGateway.setAdmin(agent.id, true);
-    }
+    if (opts.asAssistant === true) return this.agentGateway.findById(agent.id);
     await this.deploy(agent.id);
     return this.agentGateway.findById(agent.id);
   }

@@ -81,6 +81,11 @@ const COUNT = 'a count of tokens, not a token';
 const REF = 'the id of a credential row, not its key';
 
 const DTO_FILED: Record<string, DtoFiling> = {
+  // What an agent is built from, as the Owner reads it (RANCH-79).
+  'BuiltFromToolServerDto.hasCredential': flag,
+  'AgentBuiltFromDto.secrets': notSecret(
+    'the names of the agent’s secrets, as the Secrets tab lists them; never a value',
+  ),
   // Inputs: a value goes in and is never read back.
   'CreateLlmCredentialDto.apiKey': input,
   'UpdateLlmCredentialDto.apiKey': input,

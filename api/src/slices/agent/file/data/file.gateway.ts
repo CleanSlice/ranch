@@ -40,6 +40,11 @@ import {
 import { IImportStageMeta } from '../domain/import.types';
 import { isSecretStorePath } from '../domain/secretStorePaths';
 import {
+  AGENT_OWNED_PREFIXES,
+  AGENT_OWNED_ROOT_FILES,
+  MANAGED_SKILL_MARKER,
+} from '../domain/workspaceOwnership';
+import {
   FileKind,
   SNIFF_BYTES,
   extensionOf,
@@ -128,23 +133,10 @@ export function sliceChunk(
   };
 }
 
-// Prefixes the runtime writes to at runtime (state that must survive restarts).
-// resyncFromTemplate refuses to overwrite anything under these — only template-
-// owned files (skills, instructions, etc.) get pushed on every restart.
-const AGENT_OWNED_PREFIXES = ['data/', 'memory/', 'sessions/', 'workspace/'];
-
-// Root-level identity files operators customize per agent (CLEAN-56: a
-// template resync on restart used to clobber an edited SOUL.md — the exact
-// "save + restart and my edit is gone" report). The template only PROVIDES
-// these to agents that don't have them yet; once present, the agent copy is
-// authoritative. Other root files (e.g. agent.config.json) keep template-wins
-// semantics so template updates still propagate on restart.
-const AGENT_OWNED_ROOT_FILES = new Set([
-  'SOUL.md',
-  'USER.md',
-  'HEARTBEAT.md',
-  'MEMORY.md',
-]);
+// Which files are the agent's own and which a restart brings from its
+// template: `AGENT_OWNED_PREFIXES`, `AGENT_OWNED_ROOT_FILES` and the marker
+// of a template-managed skill live in domain/workspaceOwnership.ts, where
+// "what is this agent built from" reads the same rules (RANCH-79).
 
 // Object metadata stamped on every write Ranch makes into an agent prefix
 // (CLEAN-115). The pod's S3 watcher uploads its own changes with no metadata
@@ -163,7 +155,7 @@ export class S3FileGateway extends IFileGateway {
   // Sentinel file written into every template-managed skill dir. syncSkills
   // wipes only dirs carrying it — agent-created skills (skill_write) never
   // get one and survive restarts.
-  static readonly MANAGED_MARKER = '.ranch-managed';
+  static readonly MANAGED_MARKER = MANAGED_SKILL_MARKER;
 
   constructor(private settings: ISettingGateway) {
     super();

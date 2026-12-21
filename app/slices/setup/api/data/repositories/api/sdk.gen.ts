@@ -5317,7 +5317,7 @@ export class BrowserService {
   }
 
   /**
-   * Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call. With the agent’s own token: 403 PERSON_NOT_PROVEN unless the acting token proves the user named.
+   * Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call. With the agent’s own token: 403 PERSON_NOT_PROVEN when the user named is an account, or the Owner, and no acting token proves them.
    */
   public static openBrowserSessionInternal<
     ThrowOnError extends boolean = false,

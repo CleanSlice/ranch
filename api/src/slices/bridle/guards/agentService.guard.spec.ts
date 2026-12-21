@@ -566,12 +566,11 @@ describe('AgentServiceCheck', () => {
       const { check, keyCaller } = withPeople();
 
       await expect(
-        check.personFor(keyCaller(), { claimed: 'admin', required: true }),
+        check.personFor(keyCaller(), { claimed: 'admin' }),
       ).resolves.toBe('admin');
       await expect(
         check.personFor(keyCaller(), {
           claimed: 'telegram-55212224',
-          required: true,
         }),
       ).resolves.toBe('telegram-55212224');
     });
@@ -583,7 +582,6 @@ describe('AgentServiceCheck', () => {
         check.personFor(tokenCaller(), {
           claimed: ADMIN,
           actingToken: await actingFor(admin, 'agent-a'),
-          required: true,
         }),
       ).resolves.toBe(ADMIN);
     });
@@ -599,14 +597,12 @@ describe('AgentServiceCheck', () => {
         check.personFor(tokenCaller(), {
           claimed: 'admin',
           actingToken,
-          required: true,
         }),
       ).resolves.toBe('admin');
       await expect(
         check.personFor(tokenCaller(), {
           claimed: OWNER,
           actingToken,
-          required: true,
         }),
       ).resolves.toBe(OWNER);
     });
@@ -618,7 +614,6 @@ describe('AgentServiceCheck', () => {
         check.personFor(tokenCaller(), {
           claimed: 'admin',
           actingToken: await actingFor(admin, 'agent-a'),
-          required: true,
         }),
       );
 
@@ -633,7 +628,6 @@ describe('AgentServiceCheck', () => {
         check.personFor(tokenCaller(), {
           claimed: OWNER,
           actingToken: await actingFor(admin, 'agent-a'),
-          required: true,
         }),
       );
 
@@ -650,7 +644,6 @@ describe('AgentServiceCheck', () => {
         check.personFor(tokenCaller('agent-a'), {
           claimed: ADMIN,
           actingToken: await actingFor(admin, 'agent-b'),
-          required: true,
         }),
       );
 
@@ -669,43 +662,41 @@ describe('AgentServiceCheck', () => {
         check.personFor(tokenCaller(), {
           claimed: ADMIN,
           actingToken,
-          required: true,
         }),
       );
 
       expect(refused.code).toBe(AGENT_SERVICE_CODES.PersonNotProven);
     });
 
-    it('where a person is required, refuses a call that carries no acting token', async () => {
+    it('refuses a call that names a person and carries no acting token', async () => {
       const { check, tokenCaller } = withPeople();
 
-      for (const claimed of ['admin', ADMIN, 'telegram-55212224']) {
+      for (const claimed of ['admin', ADMIN]) {
         const refused = await asyncRefusalOf(() =>
-          check.personFor(tokenCaller(), { claimed, required: true }),
+          check.personFor(tokenCaller(), { claimed }),
         );
         expect(refused.error).toBeInstanceOf(ForbiddenException);
         expect(refused.code).toBe(AGENT_SERVICE_CODES.PersonNotProven);
         expect(refused.message).toBe(
-          'This call is made for a person and carries no proof of them. A runtime sends the acting token it was given with the person’s message; a turn nobody signed in for has none, and cannot do this.',
+          'This call names a person of this installation and carries no proof of them. A runtime sends the acting token it was given with the person’s message.',
         );
       }
     });
 
-    it('where a channel name will do, lets one through and refuses the id of an account', async () => {
+    it('lets a channel name through without an acting token and refuses the id of an account', async () => {
       const { check, tokenCaller } = withPeople();
 
       // A share visitor or a messenger sender: a name, as before.
       await expect(
         check.personFor(tokenCaller(), {
           claimed: 'share-7f3a',
-          required: false,
         }),
       ).resolves.toBe('share-7f3a');
 
       // The Owner's chat id and anybody's account id are people.
       for (const claimed of ['admin', ADMIN, OWNER]) {
         const refused = await asyncRefusalOf(() =>
-          check.personFor(tokenCaller(), { claimed, required: false }),
+          check.personFor(tokenCaller(), { claimed }),
         );
         expect(refused.code).toBe(AGENT_SERVICE_CODES.PersonNotProven);
       }

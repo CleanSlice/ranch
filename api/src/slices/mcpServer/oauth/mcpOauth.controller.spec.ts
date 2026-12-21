@@ -443,14 +443,18 @@ describe('McpOauthController — whose sign-in a runtime starts (RANCH-79, A8)',
     ]);
   });
 
-  it('still believes a runtime that sends the hub key alone', async () => {
+  it('refuses a runtime that sends the hub key alone', async () => {
     const d = runtimeDoor();
 
-    await d.startAs({ agentId: 'agent-b', subject: 'admin' }, {});
-    await d.statusAs({ agentId: 'agent-b', subject: OWNER }, {});
+    await expect(
+      d.startAs({ agentId: 'agent-b', subject: 'admin' }, {}),
+    ).rejects.toMatchObject({ response: { code: 'AGENT_TOKEN_REQUIRED' } });
+    await expect(
+      d.statusAs({ agentId: 'agent-b', subject: OWNER }, {}),
+    ).rejects.toMatchObject({ response: { code: 'AGENT_TOKEN_REQUIRED' } });
 
-    expect(d.start).toHaveBeenCalledTimes(1);
-    expect(d.status.mock.calls).toEqual([['srv-1', 'agent-b', OWNER]]);
+    expect(d.start).not.toHaveBeenCalled();
+    expect(d.status).not.toHaveBeenCalled();
   });
 
   it('keeps the Ranch assistant’s own rule after the person is proven', async () => {

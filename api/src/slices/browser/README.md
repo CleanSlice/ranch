@@ -203,10 +203,8 @@ let them decide whether to log in again or reset the session.
   messenger sender, a share visitor) carries no acting token and keeps its
   session under the name it came with; an account's id without an acting
   token is refused.
-- A runtime from before that change sends the hub key alone and forwards
-  `ctx.from` as `userId`. It still works, and anyone holding the hub key
-  can claim any userId on that path. Each such agent is named once in the
-  start report (`hub_key_alone`); a later release refuses the key alone.
+- A runtime that sends the hub key alone (older than 0.43.0) is refused,
+  and named once in the start report (`hub_key_alone`).
 - `/browser/internal/sessions/cleanup` is called by the pool's cron job.
   It names no agent and no person, and stays behind the hub key alone
   (`BridleApiKeyGuard`).

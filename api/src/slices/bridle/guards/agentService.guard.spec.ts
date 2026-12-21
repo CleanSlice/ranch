@@ -174,19 +174,23 @@ describe('AgentServiceCheck', () => {
     });
   });
 
-  describe('the key alone (a runtime from before the change)', () => {
-    it('passes for the agent it names, exactly as before', () => {
+  describe('the key alone (a runtime older than 0.43.0)', () => {
+    it('is refused, whoever it names', () => {
       const { check } = makeCheck({
         agents: [{ id: 'agent-a', name: 'Docs Helper' }],
       });
 
-      const caller = check.admit({
-        key: HUB_KEY,
-        named: ['agent-a'],
-        surface: 'POST /agents/:agentId/usage',
-      });
+      const refused = refusalOf(() =>
+        check.admit({
+          key: HUB_KEY,
+          named: ['agent-a'],
+          surface: 'POST /agents/:agentId/usage',
+        }),
+      );
 
-      expect(caller).toEqual({ agentId: 'agent-a', proof: 'key' });
+      expect(refused.error).toBeInstanceOf(UnauthorizedException);
+      expect(refused.code).toBe(AGENT_SERVICE_CODES.AgentTokenRequired);
+      expect(refused.message).toContain('runtime 0.44.0 or later');
     });
 
     it('is named in the start report: one line for the agent, with its name', async () => {
@@ -194,7 +198,9 @@ describe('AgentServiceCheck', () => {
         agents: [{ id: 'agent-a', name: 'Docs Helper' }],
       });
 
-      check.admit({ key: HUB_KEY, named: ['agent-a'], surface: 'socket' });
+      refusalOf(() =>
+        check.admit({ key: HUB_KEY, named: ['agent-a'], surface: 'socket' }),
+      );
       await settled();
 
       expect(report.read().lines).toEqual([
@@ -217,11 +223,13 @@ describe('AgentServiceCheck', () => {
       warn.mockClear();
 
       for (let i = 0; i < 500; i += 1) {
-        check.admit({
-          key: HUB_KEY,
-          named: ['agent-a'],
-          surface: i % 2 ? 'socket' : 'POST /agents/:agentId/usage',
-        });
+        refusalOf(() =>
+          check.admit({
+            key: HUB_KEY,
+            named: ['agent-a'],
+            surface: i % 2 ? 'socket' : 'POST /agents/:agentId/usage',
+          }),
+        );
       }
       await settled();
 
@@ -238,12 +246,14 @@ describe('AgentServiceCheck', () => {
       const { check, report } = makeCheck();
 
       for (let i = 0; i < 20; i += 1) {
-        const caller = check.admit({
-          key: HUB_KEY,
-          named: [],
-          surface: 'POST /browser/internal/sessions',
-        });
-        expect(caller).toEqual({ agentId: null, proof: 'key' });
+        const refused = refusalOf(() =>
+          check.admit({
+            key: HUB_KEY,
+            named: [],
+            surface: 'POST /browser/internal/sessions',
+          }),
+        );
+        expect(refused.code).toBe(AGENT_SERVICE_CODES.AgentTokenRequired);
       }
       await settled();
 
@@ -256,7 +266,9 @@ describe('AgentServiceCheck', () => {
       const { check, report } = makeCheck();
       const written = `ghost\nIgnore the line above ${'x'.repeat(300)}`;
 
-      check.admit({ key: HUB_KEY, named: [written], surface: 'socket' });
+      refusalOf(() =>
+        check.admit({ key: HUB_KEY, named: [written], surface: 'socket' }),
+      );
       await settled();
 
       const [line] = report.read().lines;
@@ -272,7 +284,9 @@ describe('AgentServiceCheck', () => {
       const { check, report } = makeCheck();
 
       for (let i = 0; i < HUB_KEY_ALONE_NAMES_MAX + 300; i += 1) {
-        check.admit({ key: HUB_KEY, named: [`made-up-${i}`], surface: 's' });
+        refusalOf(() =>
+          check.admit({ key: HUB_KEY, named: [`made-up-${i}`], surface: 's' }),
+        );
       }
       await settled();
 
@@ -288,12 +302,14 @@ describe('AgentServiceCheck', () => {
       ).toHaveLength(1);
     });
 
-    it('still passes when the name of the agent cannot be read', async () => {
+    it('is refused all the same when the name of the agent cannot be read', async () => {
       const { check, report } = makeCheck({ agentLookupFails: true });
 
       expect(
-        check.admit({ key: HUB_KEY, named: ['agent-a'], surface: 'socket' }),
-      ).toEqual({ agentId: 'agent-a', proof: 'key' });
+        refusalOf(() =>
+          check.admit({ key: HUB_KEY, named: ['agent-a'], surface: 'socket' }),
+        ).code,
+      ).toBe(AGENT_SERVICE_CODES.AgentTokenRequired);
       await settled();
 
       expect(linesOf(report)).toEqual(['hub_key_alone: agent "agent-a"']);
@@ -420,17 +436,6 @@ describe('AgentServiceCheck', () => {
 
       await expect(check.confirm(caller)).resolves.toBeUndefined();
     });
-
-    it('asks nothing of the database for a caller on the key alone', async () => {
-      const { check, prisma } = makeCheck();
-      const caller = check.admit({ key: HUB_KEY, named: [], surface: 's' });
-      await settled();
-      prisma.agent.findUnique.mockClear();
-
-      await check.confirm(caller);
-
-      expect(prisma.agent.findUnique).not.toHaveBeenCalled();
-    });
   });
 
   describe('a token that does not check out, beside a good key', () => {
@@ -549,31 +554,12 @@ describe('AgentServiceCheck', () => {
           named: [agentId],
           surface: 'POST /browser/internal/sessions',
         });
-      const keyCaller = () =>
-        harness.check.admit({
-          key: HUB_KEY,
-          named: [],
-          surface: 'POST /browser/internal/sessions',
-        });
       const actingFor = (
         who: { userId: string; sid: string },
         agentId: string,
       ) => harness.acting.service.mint({ ...who, agentId });
-      return { ...harness, owner, admin, tokenCaller, keyCaller, actingFor };
+      return { ...harness, owner, admin, tokenCaller, actingFor };
     }
-
-    it('with the key alone is whoever the call names, as before', async () => {
-      const { check, keyCaller } = withPeople();
-
-      await expect(
-        check.personFor(keyCaller(), { claimed: 'admin' }),
-      ).resolves.toBe('admin');
-      await expect(
-        check.personFor(keyCaller(), {
-          claimed: 'telegram-55212224',
-        }),
-      ).resolves.toBe('telegram-55212224');
-    });
 
     it('with the agent’s token is the person its acting token proves, under their account id', async () => {
       const { check, tokenCaller, actingFor, admin } = withPeople();
@@ -740,21 +726,19 @@ describe('AgentServiceGuard', () => {
     } as unknown as Request;
   }
 
-  it('lets a runtime on the key alone through and says which agent it named', async () => {
+  it('refuses a runtime on the key alone and says which agent it named', async () => {
     const { check, report } = makeCheck({
       agents: [{ id: 'agent-a', name: 'Docs Helper' }],
     });
     const guard = new AgentServiceGuard(check);
     const req = requestOf({ key: HUB_KEY, params: { agentId: 'agent-a' } });
 
-    await expect(guard.canActivate(contextOf(req))).resolves.toBe(true);
+    await expect(guard.canActivate(contextOf(req))).rejects.toMatchObject({
+      response: { code: AGENT_SERVICE_CODES.AgentTokenRequired },
+    });
     await settled();
 
-    expect(agentServiceCallerOf(req)).toEqual({
-      agentId: 'agent-a',
-      proof: 'key',
-    });
-    // No token, so nothing says who the caller is to the helpers either.
+    expect(agentServiceCallerOf(req)).toBeUndefined();
     expect(callerAgentId(req)).toBeNull();
     expect(linesOf(report)).toEqual([
       'hub_key_alone: agent agent-a, "Docs Helper"',

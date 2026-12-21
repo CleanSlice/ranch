@@ -95,35 +95,16 @@ describe('agent socket — the handshake', () => {
     jest.restoreAllMocks();
   });
 
-  describe('a runtime from before the change: the key and the id', () => {
-    it('is on the hub as the agent it names, at once, as before', () => {
+  describe('a runtime older than 0.43.0: the key and the id', () => {
+    it('is refused, under either name of the field', () => {
       const h = makeHandler([{ id: 'agent-a', name: 'Docs Helper' }]);
 
-      const { client, disconnect } = h.connect({
-        apiKey: HUB_KEY,
-        agentId: 'agent-a',
-      });
+      const named = h.connect({ apiKey: HUB_KEY, agentId: 'agent-a' });
+      const oldName = h.connect({ apiKey: HUB_KEY, botId: 'agent-a' });
 
-      // Before anything else can arrive on the socket: no waiting.
-      expect(h.registerAgent).toHaveBeenCalledWith(
-        'agent-a',
-        'socket-1',
-        expect.any(Function),
-      );
-      expect(client.data.agentId).toBe('agent-a');
-      expect(disconnect).not.toHaveBeenCalled();
-    });
-
-    it('still connects under the old name of the field', () => {
-      const h = makeHandler([{ id: 'agent-a', name: 'Docs Helper' }]);
-
-      h.connect({ apiKey: HUB_KEY, botId: 'agent-a' });
-
-      expect(h.registerAgent).toHaveBeenCalledWith(
-        'agent-a',
-        'socket-1',
-        expect.any(Function),
-      );
+      expect(named.disconnect).toHaveBeenCalled();
+      expect(oldName.disconnect).toHaveBeenCalled();
+      expect(h.registerAgent).not.toHaveBeenCalled();
     });
 
     it('is named in the start report, once for all its reconnects', async () => {

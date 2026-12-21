@@ -32,24 +32,15 @@ import { OWNER_CLIENT_ID, clientIdOfAccount } from '../domain/chatIdentity';
  *
  * One check, called by the REST guard beside this file and by the
  * `/ws/agent` handshake, so the rule is the same on a route and on the
- * socket. It lands in two steps, with a release of the runtime between
- * them:
- *
- * **Step A (this code).** The key is still asked of every caller. Beside
- * it:
- *  - the agent's own token, when it is there and checks out, decides who
- *    the agent is. A path, body, query or handshake that names another
- *    agent is refused, and so is the token of an agent that is gone;
- *  - the key alone still passes for the agent the call names, as before,
- *    because that is all the runtimes running today send. Each such agent
- *    is one line in the start report and one line in the log, so that
- *    somebody can see who step B will stop;
+ * socket. The key is still asked of every caller, and beside it:
+ *  - the agent's own token decides who the agent is. A path, body, query
+ *    or handshake that names another agent is refused, and so is the token
+ *    of an agent that is gone;
+ *  - the key alone establishes no agent and no person, and is refused
+ *    (RANCH-91). A runtime older than 0.43.0 sends nothing else; each
+ *    agent that is stopped this way is one line in the start report;
  *  - a token that does not check out (expired, another secret, not an
- *    agent's) proves nothing and decides nothing: the call is let in on the
- *    key alone, as before, and reported under its own kind.
- *
- * **Step B (a later pull request).** The key alone establishes no agent and
- * no person. It is switched on in exactly one place: `onKeyAlone` below.
+ *    agent's) is refused too.
  *
  * A person is another matter, and never comes from the key: see
  * `personFor`.
@@ -70,6 +61,7 @@ export const AGENT_SERVICE_CODES = {
   AgentNotYours: 'AGENT_NOT_YOURS',
   AgentGone: 'AGENT_GONE',
   AgentTokenRefused: 'AGENT_TOKEN_REFUSED',
+  AgentTokenRequired: 'AGENT_TOKEN_REQUIRED',
   PersonNotProven: 'PERSON_NOT_PROVEN',
 } as const;
 
@@ -78,6 +70,8 @@ const AGENT_NOT_YOURS =
 const AGENT_GONE = 'This token belongs to an agent that no longer exists.';
 const AGENT_TOKEN_REFUSED =
   'The agent token sent with this call did not check out: it has expired, was signed with another signing secret, or is not an agent’s own token. Deploy the agent again from Ranch, which issues it a new token.';
+const AGENT_TOKEN_REQUIRED =
+  'This installation takes nothing on the hub key alone: a runtime sends its agent’s own token beside it. Deploy the agent again from Ranch on runtime 0.44.0 or later.';
 const PERSON_WITHOUT_PROOF =
   'This call names a person of this installation and carries no proof of them. A runtime sends the acting token it was given with the person’s message.';
 const ACTING_TOKEN_REFUSED =
@@ -94,20 +88,16 @@ const PERSON_NOT_THE_PROVEN_ONE =
  */
 export const HUB_KEY_ALONE_NAMES_MAX = 500;
 
-export type AgentServiceProofTypes = 'token' | 'key';
+export type AgentServiceProofTypes = 'token';
 
 /** What the check found out about the caller of one request or socket. */
 export interface IAgentServiceCaller {
-  /**
-   * The agent the call is made by. With the agent's own token: the token's
-   * subject. With the key alone: what the call named, on its word, and null
-   * when it named none.
-   */
-  agentId: string | null;
+  /** The agent the call is made by: the subject of its own token. */
+  agentId: string;
   /** What says so. */
   proof: AgentServiceProofTypes;
-  /** The agent's own token, checked. Absent with the key alone. */
-  bearer?: IAuthTokenPayload;
+  /** The agent's own token, checked. */
+  bearer: IAuthTokenPayload;
 }
 
 export interface IAgentServicePresented {
@@ -185,8 +175,8 @@ export class AgentServiceCheck {
   ) {}
 
   /**
-   * Who is calling. Throws 401 without the hub key, 403 when the agent's own
-   * token is there and the call names another agent. No waiting in it: the
+   * Who is calling. Throws 401 without the hub key or without the agent's
+   * own token, 403 when the call names another agent than the token's. No waiting in it: the
    * handshake of a socket registers the agent before anything else can
    * arrive on that socket. `confirm` is the half that reads the database.
    */
@@ -217,8 +207,7 @@ export class AgentServiceCheck {
 
     // A caller that presents a token is judged by it. One that does not
     // check out is refused, never let in on the key instead: that would be
-    // a way down, open to whoever holds the key and adds any string. No
-    // released runtime sends a token here, so nothing running meets this.
+    // a way down, open to whoever holds the key and adds any string.
     if (
       presented.token !== undefined &&
       presented.token !== null &&
@@ -243,38 +232,31 @@ export class AgentServiceCheck {
   }
 
   /**
-   * The key and nothing else that checks out.
-   *
-   * STEP B IS SWITCHED ON HERE, and nowhere else (RANCH-79, A8; task T178):
-   * replace the body with a 401 that says the runtime must send its agent's
-   * own token, and the key alone establishes no agent and no person on any
-   * route behind `AgentServiceGuard` or on the agent socket. `personFor`
-   * then never sees a caller on the key alone, and its first branch goes
-   * with this one. The cleanup route keeps `BridleApiKeyGuard`: it names no
-   * agent and no person, and is all the key still opens.
-   *
-   * Not before the lines this writes have been silent on the installations
-   * that are running: they name every agent that would stop.
+   * The key and nothing else: refused (RANCH-91). The key establishes no
+   * agent and no person on any route behind `AgentServiceGuard` or on the
+   * agent socket. The cleanup route keeps `BridleApiKeyGuard`: it names no
+   * agent and no person, and is all the key still opens. The start report
+   * names who was stopped, once each.
    */
-  private onKeyAlone(
-    named: string | null,
-    surface: string,
-  ): IAgentServiceCaller {
+  private onKeyAlone(named: string | null, surface: string): never {
     this.report('hub_key_alone', named, surface);
-    return { agentId: named, proof: 'key' };
+    throw new UnauthorizedException({
+      statusCode: 401,
+      error: 'Unauthorized',
+      code: AGENT_SERVICE_CODES.AgentTokenRequired,
+      message: AGENT_TOKEN_REQUIRED,
+    });
   }
 
   /**
    * That the agent of a checked token is still there (the token outlives
    * its agent by up to a year, and cannot be taken back). Throws 401 when
-   * it is gone. Nothing to ask for a caller on the key alone.
+   * it is gone.
    *
-   * When the row cannot be read the call is let in: the key was presented,
-   * and that alone still passes in step A, so a database that stumbles
-   * must not make this stricter than the door beside it.
+   * When the row cannot be read the call is let in: the token checked out,
+   * and a database that stumbles must not stop every runtime at once.
    */
   async confirm(caller: IAgentServiceCaller): Promise<void> {
-    if (caller.proof !== 'token' || !caller.agentId) return;
     let found: { id: string } | null;
     try {
       found = await this.prisma.agent.findUnique({
@@ -321,16 +303,11 @@ export class AgentServiceCheck {
    *    or the Owner's chat id, is refused: it says "this person", and
    *    nothing proves it. A name is held to nothing but the agent's word,
    *    so one agent can name another agent's visitor (RANCH-91).
-   *
-   * With the key alone: `claimed`, on the caller's word, as before. That
-   * goes with step B (`onKeyAlone`).
    */
   async personFor(
     caller: IAgentServiceCaller,
     stated: { claimed: string; actingToken?: string },
   ): Promise<string> {
-    if (caller.proof !== 'token' || !caller.bearer) return stated.claimed;
-
     if (stated.actingToken) {
       const party = await this.acting.resolve(caller.bearer, {
         kind: 'person',
@@ -367,7 +344,7 @@ export class AgentServiceCheck {
    * one the guard left on the request, the acting token is read from its
    * header. A request the guard never saw has no caller and is refused:
    * a route that asks this without the guard in front of it is a mistake,
-   * and must not pass for one on the key alone.
+   * and must not pass.
    */
   personOfRequest(req: Request, stated: { claimed: string }): Promise<string> {
     const caller = agentServiceCallerOf(req);

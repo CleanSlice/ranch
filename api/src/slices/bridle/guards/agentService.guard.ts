@@ -22,13 +22,12 @@ import {
  *
  * What it leaves behind:
  *  - `agentServiceCallerOf(req)`: the agent and what says so;
- *  - with the agent's own token, `req.user`, as `JwtAuthGuard` would have
- *    set it, so `callerAgentId(req)` answers here as it does in a tool.
- *    With the key alone there is no `req.user`: nothing proved an agent.
+ *  - `req.user`, as `JwtAuthGuard` would have set it, so
+ *    `callerAgentId(req)` answers here as it does in a tool.
  *
  * These routes are `@Public()`: the global JWT guard steps aside for them,
- * because a runtime from before the change sends no token at all. So this
- * guard checks the token itself, and admits no other kind.
+ * and this guard checks the token itself, admitting no other kind than an
+ * agent's own. The hub key alone is refused (RANCH-91).
  */
 @Injectable()
 export class AgentServiceGuard implements CanActivate {
@@ -48,9 +47,7 @@ export class AgentServiceGuard implements CanActivate {
       surface: surfaceOf(req),
     });
     await this.check.confirm(caller);
-    if (caller.bearer) {
-      (req as Request & { user?: unknown }).user = caller.bearer;
-    }
+    (req as Request & { user?: unknown }).user = caller.bearer;
     setAgentServiceCaller(req, caller);
     return true;
   }

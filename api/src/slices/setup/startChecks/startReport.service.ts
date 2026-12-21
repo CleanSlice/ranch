@@ -20,7 +20,7 @@ export const START_REPORT_KINDS = {
   cluster_certificate_switch_not_honoured:
     'KUBE_INSECURE is set, and a released build does not honour it: the certificate of the cluster API is checked. A cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS, which the deploy recipes point at the service account’s ca.crt. Take the variable out of the API’s environment',
   hub_key_alone:
-    'A runtime calls the API with the hub key alone, without its agent’s own token: which agent it is, and for whom it acts, is taken on its word. It keeps working as before, and a later release refuses it. Before upgrading to that release, deploy the agent named here again on a runtime that sends its own token; the release notes name the version. A line that names a route and no agent is a route that asks for none, called the same way',
+    'A runtime calls the API with the hub key alone, without its agent’s own token: the key says neither which agent it is nor for whom it acts. It is refused. Deploy the agent named here again from Ranch, on runtime 0.44.0 or later, which sends the token. A line that names a route and no agent is a route that asks for none, called the same way',
   integration_owner_not_operator:
     'A connected integration account is not used by any agent: the account that connected it is gone, disabled or below Admin. An Owner or Admin connects the service again; the Owner removes this one, with its stored credential, through delete_integration_account and the id named here',
   peer_address_refused:

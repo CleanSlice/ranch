@@ -61,6 +61,14 @@ a display per session, the rule is (RANCH-79, A10):
   in the gateway all of them call (`domain/browserDisplay.ts`).
 - **The same person may move on.** Their next session takes the display from
   their earlier one, whose browser the API lets go.
+- **A turn has a longest length once somebody waits.** A person nobody is
+  waiting behind may keep the display by asking for new links. Once another
+  person has asked, the turn ends 45 minutes after it began
+  (`LONGEST_HOLD_MS`, three links): a further open, reset or link request
+  answers `409` `BROWSER_DISPLAY_TURN_ENDED`, the link already out works
+  until it expires, and the display is the next person's. The one whose
+  turn ended is let back when the other has had theirs, or a link's time
+  after the display came free with nobody taking it.
 - **Closing a session does not free the display early.** Its link is still
   out and can be opened until it expires.
 - **A view ends with its link.** The proxy closes the picture when the link

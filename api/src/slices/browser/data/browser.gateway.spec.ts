@@ -6,6 +6,8 @@ import { BrowserWarmerService } from './browser-warmer.service';
 import { BrowserSessionStatusTypes } from '../domain';
 import {
   BROWSER_DISPLAY_BUSY,
+  BROWSER_DISPLAY_TURN_ENDED,
+  LONGEST_HOLD_MS,
   VIEW_LINK_TTL_MS,
 } from '../domain/browserDisplay';
 
@@ -557,6 +559,106 @@ describe('BrowserGateway', () => {
       const second = await gateway.openSession('alice', 'paypal');
 
       expect(ordOf(second.vncUrl)).toBeGreaterThan(ordOf(first.vncUrl));
+    });
+
+    /**
+     * A hold is renewed by every new link, so without a limit one person
+     * keeps the display for as long as they keep asking. The limit counts
+     * from when the person took the display and bites only when somebody
+     * else has asked for it meanwhile.
+     */
+    describe('the longest hold', () => {
+      const MIN = 60_000;
+
+      it('is 45 minutes: three links', () => {
+        expect(LONGEST_HOLD_MS).toBe(3 * VIEW_LINK_TTL_MS);
+      });
+
+      it('does not stop a holder nobody is waiting behind', async () => {
+        const alices = await gateway.openSession('alice', 'instagram');
+        for (let i = 0; i < 9; i += 1) {
+          later(10 * MIN);
+          await gateway.mintVncUrl('alice', alices.session.id);
+        }
+        expect(await gateway.mintVncUrl('alice', alices.session.id)).toContain(
+          alices.session.id,
+        );
+      });
+
+      it('refuses a renewal after it when somebody waits, and the display passes to them', async () => {
+        const alices = await gateway.openSession('alice', 'instagram');
+        later(5 * MIN);
+        const waiting = await busy(gateway.openSession('bob', 'instagram'));
+        // The one who waits is told the latest it can take: 45 minutes
+        // and the last link, from 10:00.
+        expect(waiting.message).toContain('11:00 UTC');
+
+        // 10:10 … 10:40: still inside the 45 minutes, links are given.
+        later(5 * MIN);
+        for (let i = 0; i < 4; i += 1) {
+          await gateway.mintVncUrl('alice', alices.session.id);
+          later(10 * MIN);
+        }
+        // 10:50. The last link, of 10:40, runs to 10:55.
+        const ended = await busy(
+          gateway.mintVncUrl('alice', alices.session.id),
+        );
+        expect(ended.code).toBe(BROWSER_DISPLAY_TURN_ENDED);
+        expect(ended.message).toContain('10:55 UTC');
+        await busy(gateway.openSession('alice', 'instagram'));
+        await busy(gateway.resetSession('alice', alices.session.id));
+
+        // 10:55 and a moment: the display is free, and it is bob's turn,
+        // not alice's again.
+        later(5 * MIN + 1);
+        expect(
+          (await busy(gateway.openSession('alice', 'instagram'))).code,
+        ).toBe(BROWSER_DISPLAY_TURN_ENDED);
+        const bobs = await gateway.openSession('bob', 'instagram');
+        expect(bobs.session.userId).toBe('bob');
+        expect(
+          (await busy(gateway.openSession('alice', 'instagram'))).code,
+        ).toBe(BROWSER_DISPLAY_BUSY);
+      });
+
+      it('counts from when the person took the display, not from their latest session', async () => {
+        await gateway.openSession('alice', 'instagram');
+        later(5 * MIN);
+        await busy(gateway.openSession('bob', 'instagram'));
+        later(5 * MIN);
+        // 10:10: another session of alice's takes the display over.
+        const second = await gateway.openSession('alice', 'paypal');
+        for (let i = 0; i < 3; i += 1) {
+          later(10 * MIN);
+          await gateway.mintVncUrl('alice', second.session.id);
+        }
+        later(5 * MIN); // 10:45, 45 minutes after instagram was opened
+
+        const ended = await busy(
+          gateway.mintVncUrl('alice', second.session.id),
+        );
+        expect(ended.code).toBe(BROWSER_DISPLAY_TURN_ENDED);
+      });
+
+      it('lets the one whose turn ended back in when nobody took the display for a link’s time', async () => {
+        const alices = await gateway.openSession('alice', 'instagram');
+        await busy(gateway.openSession('bob', 'instagram'));
+        for (let i = 0; i < 4; i += 1) {
+          later(10 * MIN);
+          await gateway.mintVncUrl('alice', alices.session.id);
+        }
+        later(10 * MIN); // 10:50; the last link, of 10:40, runs to 10:55
+        const ended = await busy(
+          gateway.mintVncUrl('alice', alices.session.id),
+        );
+        expect(ended.retryAt).toBe('2026-12-20T11:10:00.000Z');
+        expect(ended.message).toContain('11:10 UTC');
+
+        later(10 * MIN); // 11:00: free since 10:55, bob never came
+        await busy(gateway.openSession('alice', 'instagram'));
+        later(10 * MIN + 1); // a link's time after 10:55
+        await gateway.openSession('alice', 'instagram');
+      });
     });
 
     it('gives the display back when the open that took it fails', async () => {

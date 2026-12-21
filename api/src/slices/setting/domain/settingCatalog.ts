@@ -86,6 +86,19 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     restartRequired: false,
     secret: false,
   },
+  {
+    group: 'auth',
+    name: 'signup_agent_access',
+    valueType: 'json',
+    description:
+      'Which agents an account that signed itself up reaches: ' +
+      '{"mode":"none"} (no agents; also when unset), ' +
+      '{"mode":"only","agentIds":["agent-…"]} or {"mode":"all"}. ' +
+      'Read when the account is made; changing it later changes nobody. ' +
+      'Accounts an Owner or Admin creates are not affected.',
+    restartRequired: false,
+    secret: false,
+  },
 
   // ─── GitHub ──────────────────────────────────────────────────────────
   {

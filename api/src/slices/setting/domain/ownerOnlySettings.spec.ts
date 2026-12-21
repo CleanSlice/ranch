@@ -36,6 +36,8 @@ import {
  * the table has to fail this spec.
  */
 const SELF_REGISTRATION = 'auth.registration_enabled';
+// What a sign-up reaches (RANCH-85): the same door as opening sign-up.
+const SIGNUP_ACCESS = 'auth.signup_agent_access';
 
 const DESTINATIONS = [
   'infrastructure.argo_url',
@@ -247,6 +249,7 @@ describe('the settings only the Owner writes', () => {
       [
         'agent_defaults.image',
         SELF_REGISTRATION,
+        SIGNUP_ACCESS,
         ...DESTINATIONS,
         INTERNAL_HOSTS,
       ].sort(),

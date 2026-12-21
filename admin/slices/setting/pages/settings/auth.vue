@@ -15,6 +15,14 @@ import {
   OWNER_ONLY_REGISTRATION_TEXT,
   settingLockedFor,
 } from '#setting/utils/ownerOnlySettings';
+import {
+  SIGNUP_ACCESS_KEY,
+  SIGNUP_ACCESS_OPTIONS,
+  signupAccessFrom,
+  signupAccessValue,
+  type ISignupAccess,
+  type SignupAccessMode,
+} from '#setting/utils/signupAccess';
 
 const settingStore = useSettingStore();
 // Not waited for (RANCH-40): the page is on screen at once, and the switch
@@ -45,6 +53,36 @@ function loadInitial(): boolean {
 }
 
 const registrationEnabled = ref<boolean>(loadInitial());
+
+// What a stranger who signs up reaches (RANCH-85). Unset is no agents.
+function loadSignupAccess(): ISignupAccess {
+  return signupAccessFrom(settingStore.get(SIGNUP_ACCESS_KEY.group, SIGNUP_ACCESS_KEY.name)?.value);
+}
+const signupAccess = ref<ISignupAccess>(loadSignupAccess());
+const drawnSignup = JSON.stringify(signupAccess.value);
+function setSignupMode(value: unknown) {
+  if (value !== 'none' && value !== 'only' && value !== 'all') return;
+  signupAccess.value = { ...signupAccess.value, mode: value as SignupAccessMode };
+}
+function toggleSignupAgent(agentId: string, on: boolean) {
+  const ids = signupAccess.value.agentIds.filter((id) => id !== agentId);
+  signupAccess.value = { ...signupAccess.value, agentIds: on ? [...ids, agentId] : ids };
+}
+const signupLocked = computed(() =>
+  settingLockedFor(authStore.user?.role, SIGNUP_ACCESS_KEY.group, SIGNUP_ACCESS_KEY.name),
+);
+
+// The agents to tick, by name. Read only for this list; the store keeps them.
+const agentStore = useAgentStore();
+const { agents } = storeToRefs(agentStore);
+useAsyncData('admin-settings-auth-agents', () => agentStore.fetchAll(), { lazy: true });
+const agentChoices = computed(() =>
+  [...agents.value].sort((a, b) => a.name.localeCompare(b.name)),
+);
+// A listed agent that was removed since is not shown, and not saved again.
+const listedMissing = computed(
+  () => signupAccess.value.agentIds.filter((id) => !agents.value.some((a) => a.id === id)).length,
+);
 // The switch is drawn from what the store holds now, which may be nothing
 // yet. When the answer arrives it takes the saved value, once, unless the
 // operator has already moved it.
@@ -55,6 +93,7 @@ watch(
   (now) => {
     if (now !== 'success' || !seed.shouldSeed('auth')) return;
     if (registrationEnabled.value === drawn) registrationEnabled.value = loadInitial();
+    if (JSON.stringify(signupAccess.value) === drawnSignup) signupAccess.value = loadSignupAccess();
     seed.markSeeded('auth');
   },
   { immediate: true },
@@ -73,6 +112,16 @@ async function onSave() {
       SETTING_KEY,
       registrationEnabled.value ? 'true' : 'false',
       'string',
+    );
+    const known = new Set(agents.value.map((a) => a.id));
+    await settingStore.upsert(
+      SIGNUP_ACCESS_KEY.group,
+      SIGNUP_ACCESS_KEY.name,
+      signupAccessValue({
+        ...signupAccess.value,
+        agentIds: signupAccess.value.agentIds.filter((id) => known.has(id)),
+      }),
+      'json',
     );
     savedAt.value = formatClockSeconds(new Date());
   } catch (err: unknown) {
@@ -114,6 +163,67 @@ async function onSave() {
             <p class="text-xs text-muted-foreground/70">auth/registration_enabled</p>
           </div>
         </label>
+      </CardContent>
+    </Card>
+
+    <Card data-signup-access>
+      <CardHeader>
+        <CardTitle>What a new sign-up reaches</CardTitle>
+        <CardDescription>
+          Agents an account that signed itself up can chat with. Accounts you
+          create in Users follow your own access instead. Changing this later
+          changes nobody who already signed up. The landing page's demo agent
+          stays open to everyone.
+        </CardDescription>
+      </CardHeader>
+      <CardContent class="grid max-w-xl gap-4">
+        <RadioGroup
+          :model-value="signupAccess.mode"
+          :disabled="signupLocked"
+          class="grid gap-3"
+          @update:model-value="setSignupMode"
+        >
+          <label
+            v-for="option in SIGNUP_ACCESS_OPTIONS"
+            :key="option.value"
+            :for="`signup-access-${option.value}`"
+            class="flex cursor-pointer items-start gap-3"
+            :data-signup-access-option="option.value"
+          >
+            <RadioGroupItem :id="`signup-access-${option.value}`" :value="option.value" class="mt-0.5" />
+            <span class="grid gap-1">
+              <span class="text-sm font-medium">{{ option.label }}</span>
+              <span class="text-xs text-muted-foreground">{{ option.hint }}</span>
+            </span>
+          </label>
+        </RadioGroup>
+
+        <div
+          v-if="signupAccess.mode === 'only'"
+          class="grid max-h-72 gap-2 overflow-y-auto rounded-md border p-3"
+          data-signup-access-agents
+        >
+          <p v-if="!agentChoices.length" class="text-xs text-muted-foreground">No agents yet.</p>
+          <label
+            v-for="agent in agentChoices"
+            :key="agent.id"
+            :for="`signup-agent-${agent.id}`"
+            class="flex cursor-pointer items-center gap-2 text-sm"
+          >
+            <Checkbox
+              :id="`signup-agent-${agent.id}`"
+              :model-value="signupAccess.agentIds.includes(agent.id)"
+              :disabled="signupLocked"
+              @update:model-value="(v: boolean | 'indeterminate') => toggleSignupAgent(agent.id, v === true)"
+            />
+            <span class="truncate">{{ agent.name }}</span>
+          </label>
+          <p v-if="listedMissing" class="text-xs text-muted-foreground">
+            {{ listedMissing === 1 ? 'One listed agent no longer exists' : `${listedMissing} listed agents no longer exist` }}
+            and will be dropped on save.
+          </p>
+        </div>
+        <p class="text-xs text-muted-foreground/70">auth/signup_agent_access</p>
       </CardContent>
     </Card>
 

@@ -5,8 +5,11 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import { SIGNUP_ACCESS_SETTING } from '#/user/agentAccess/domain/signupAccess';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '#/setup/prisma/prisma.service';
@@ -69,6 +72,8 @@ export class AuthService {
     private settings: ISettingGateway,
     private sessions: SessionService,
     private config: ConfigService,
+    // What a sign-up reaches is written with the account (RANCH-85).
+    @Optional() private access?: AgentAccessService,
   ) {}
 
   async login(
@@ -208,18 +213,28 @@ export class AuthService {
     }
 
     const hashed = await hashPassword(password);
-    const created = await this.prisma.user.create({
-      data: {
-        ...this.mapper.toCreate({
-          name,
-          email: normalizedEmail,
-          password: hashed,
-          role: UserRoleTypes.User,
-        }),
-        status: 'active',
-        // Signed up by themselves (RANCH-86): no creator.
-        origin: UserOriginTypes.Self,
-      },
+    // Read before the transaction, written inside it: the account never
+    // exists, not even between two statements, without what it reaches.
+    const signupAccess = await this.settings.findByKey(
+      SIGNUP_ACCESS_SETTING.group,
+      SIGNUP_ACCESS_SETTING.name,
+    );
+    const created = await this.prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({
+        data: {
+          ...this.mapper.toCreate({
+            name,
+            email: normalizedEmail,
+            password: hashed,
+            role: UserRoleTypes.User,
+          }),
+          status: 'active',
+          // Signed up by themselves (RANCH-86): no creator.
+          origin: UserOriginTypes.Self,
+        },
+      });
+      await this.access?.seedSignup(tx, user.id, signupAccess?.value);
+      return user;
     });
 
     return this.issueSession(this.mapper.toEntity(created), surface, userAgent);

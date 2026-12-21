@@ -2216,8 +2216,15 @@ describe('ChatGateway: what a person has seen (CLEAN-285)', () => {
   });
 });
 
-describe('ChatGateway: the open conversation under a name (RANCH-79)', () => {
-  function build(found: { createdAt: Date; lastMessageAt: Date } | null) {
+describe('ChatGateway: the conversation under a name (RANCH-79)', () => {
+  function build(
+    found: {
+      id: string;
+      archived: boolean;
+      createdAt: Date;
+      lastMessageAt: Date;
+    } | null,
+  ) {
     const findFirst = jest.fn().mockResolvedValue(found);
     const gateway = new ChatGateway(
       { chatSession: { findFirst } } as never,
@@ -2226,36 +2233,42 @@ describe('ChatGateway: the open conversation under a name (RANCH-79)', () => {
     return { gateway, findFirst };
   }
 
-  it('asks for the open conversation of this agent under this bridle client id, and reads two times of it', async () => {
+  it('asks for the conversation of this agent under this bridle client id, the open one first, and reads nothing that was said', async () => {
     const times = {
+      id: 'c1',
+      archived: false,
       createdAt: new Date('2026-11-02T09:00:00.000Z'),
       lastMessageAt: new Date('2026-12-19T16:30:00.000Z'),
     };
     const { gateway, findFirst } = build(times);
 
     expect(
-      await gateway.liveBridleConversation('agent-1', 'share-abc'),
+      await gateway.bridleConversationNamed('agent-1', 'share-abc'),
     ).toEqual(times);
 
     expect(findFirst).toHaveBeenCalledWith({
-      // A conversation closed with New chat keeps the client id on an
-      // archived row: its name reopens nothing.
+      // No `archived` in the filter: a conversation closed with New chat
+      // keeps the client id, and its name is still a name.
       where: {
         agentId: 'agent-1',
         channel: 'bridle',
         externalUserId: 'share-abc',
-        archived: false,
       },
-      // Nothing of what was said.
-      select: { createdAt: true, lastMessageAt: true },
+      orderBy: { archived: 'asc' },
+      select: {
+        id: true,
+        archived: true,
+        createdAt: true,
+        lastMessageAt: true,
+      },
     });
   });
 
-  it('answers nothing when the index has no open one', async () => {
+  it('answers nothing when the index has none', async () => {
     const { gateway } = build(null);
 
     expect(
-      await gateway.liveBridleConversation('agent-1', 'share-abc'),
+      await gateway.bridleConversationNamed('agent-1', 'share-abc'),
     ).toBeNull();
   });
 });

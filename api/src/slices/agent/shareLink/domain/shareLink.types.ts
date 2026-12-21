@@ -69,6 +69,22 @@ export const SHARE_LEGACY_DOOR_DAYS = 30;
  */
 export const SHARE_LEGACY_RECENT_DAYS = 30;
 
+/**
+ * How many hours, counted from the release, the old id is still taken when
+ * it is presented alone, with no proof beside it (RANCH-79).
+ *
+ * Only one thing presents it that way honestly: a tab that was open when the
+ * release landed and has not been reloaded. It runs the old page, which
+ * cannot make or keep a proof. Everybody else who presents the bare id read
+ * it off a screen or a log, and through this path it would open the
+ * conversation any number of times with nothing stored. A day covers a tab
+ * left open over a working day and a night; after it the tab is told to
+ * reload, and the reloaded page exchanges the id for a proof, for which the
+ * thirty days above still stand. Every admission in these hours is one log
+ * line.
+ */
+export const SHARE_LEGACY_TAB_HOURS = 24;
+
 /** One visitor as the table holds them, without the hash of their proof:
  *  nothing above the data layer has a use for it. */
 export interface IShareVisitorData {
@@ -101,11 +117,13 @@ export interface IShareLegacyExchange {
 }
 
 /**
- * What a share link reads of a conversation to decide whether its old id is
- * still taken: when it began and when it last had a message. Nothing of
- * what was said.
+ * What a share link reads of the conversation under a name: its row id (what
+ * a log line may say instead of the name), whether it was closed, when it
+ * began and when it last had a message. Nothing of what was said.
  */
 export interface IShareConversationTimes {
+  id: string;
+  archived: boolean;
   createdAt: Date;
   lastMessageAt: Date;
 }
@@ -205,6 +223,9 @@ export const ShareLinkErrorCodes = {
    *  too long (`SHARE_LEGACY_RECENT_DAYS`). One code and one sentence for
    *  both, so the answer does not say which. */
   VisitorExpired: 'SHARE_VISITOR_EXPIRED',
+  /** The old id presented alone, by a page loaded before the release, after
+   *  `SHARE_LEGACY_TAB_HOURS`: the page has to be loaded again. */
+  PageOutdated: 'SHARE_PAGE_OUTDATED',
   NotFound: 'SHARE_LINK_NOT_FOUND',
 } as const;
 
@@ -215,7 +236,9 @@ export const ShareLinkErrorCodes = {
  */
 export const ShareVisitorRefusals = {
   [ShareLinkErrorCodes.VisitorInvalid]:
-    'The key this browser presented for the conversation is too short to be one. Reload the page to get a new key.',
+    'The key this browser presented for the conversation cannot be one: it is too short, or it is the name of a conversation. Reload the page to get a new key.',
+  [ShareLinkErrorCodes.PageOutdated]:
+    'This page was loaded before an update and has to be loaded again. Reload the page: your conversation opens as it was.',
   [ShareLinkErrorCodes.VisitorReplaced]:
     'This conversation was reopened from a browser and now has a new key, kept by that browser. Reload the page: it opens the conversation if this is that browser, and starts a new one if it is not. If it was not you who reopened it, tell the person who gave you the link.',
   [ShareLinkErrorCodes.VisitorExpired]: `A conversation started before the last update can be reopened for ${SHARE_LEGACY_DOOR_DAYS} days after the update, and only if it had a message in the last ${SHARE_LEGACY_RECENT_DAYS} days. This one can no longer be reopened. Reload the page to start a new conversation.`,

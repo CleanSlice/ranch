@@ -11,6 +11,7 @@ import {
   IShareVisitorData,
   SHARE_LEGACY_DOOR_DAYS,
   SHARE_LEGACY_RECENT_DAYS,
+  SHARE_LEGACY_TAB_HOURS,
   ShareLinkErrorCodes,
 } from './shareLink.types';
 import { IAgentData, IAgentGateway } from '#/agent/agent/domain';
@@ -231,15 +232,17 @@ interface IConversed {
   archived?: boolean;
 }
 
-// The chat index, as far as a share link asks it: the live conversation an
-// agent has under a name, when it began and when it last had a message.
+// The chat index, as far as a share link asks it: the conversation an agent
+// has under a name, open or closed, with its row id and two times.
 function makeConversationStub() {
-  const named = new Map<string, IConversed>();
+  const named = new Map<string, IConversed & { id: string }>();
   const spies = {
-    liveBridleConversation: jest.fn(async (agentId: string, name: string) => {
+    bridleConversationNamed: jest.fn(async (agentId: string, name: string) => {
       const found = named.get(`${agentId}/${name}`);
-      if (!found || found.archived) return null;
+      if (!found) return null;
       return {
+        id: found.id,
+        archived: found.archived === true,
         createdAt: found.createdAt ?? new Date(Date.now() - 90 * DAY_MS),
         lastMessageAt:
           found.lastMessageAt ?? new Date(Date.now() - 60 * 60 * 1000),
@@ -250,7 +253,10 @@ function makeConversationStub() {
     conversations: spies as unknown as IShareConversations,
     /** A conversation of that name exists for the agent. */
     converse: (agentId: string, name: string, facts: IConversed = {}) =>
-      void named.set(`${agentId}/${name}`, facts),
+      void named.set(`${agentId}/${name}`, {
+        ...facts,
+        id: `conversation-${named.size + 1}`,
+      }),
     conversationSpies: spies,
   };
 }
@@ -763,17 +769,31 @@ describe('ShareLinkService: the name of a conversation proves nobody', () => {
     expect(visitorRows[0].proofHash).not.toBe(visitorRows[1].proofHash);
   });
 
-  it('opens a new empty conversation, not the listed one, for the name read off the chat list', async () => {
-    const { service, token, converse } = await shared();
+  it('refuses the name read off the chat list: a name is never taken as a proof', async () => {
+    const { service, token, converse, visitorRows } = await shared();
     const listed = await service.authorizeChat(token, 'agent-1', PROOF);
-    converse('agent-1', listed);
-
-    // Somebody else presents what the console shows after `share-`.
     const shown = listed.slice('share-'.length);
-    const theirs = await service.authorizeChat(token, 'agent-1', shown);
 
-    expect(theirs).not.toBe(listed);
-    expect(theirs).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
+    // Somebody else presents what the console shows after `share-`: before
+    // the conversation has a message, and after.
+    const early = await forbidden(
+      service.authorizeChat(token, 'agent-1', shown),
+    );
+    converse('agent-1', listed);
+    const late = await forbidden(
+      service.authorizeChat(token, 'agent-1', shown),
+    );
+    // And as a "proof" of their own, with something else as the old id.
+    const beside = await forbidden(
+      service.enterAsVisitor(token, shown, LEGACY_ID),
+    );
+
+    for (const body of [early, late, beside]) {
+      expect(body.code).toBe(ShareLinkErrorCodes.VisitorInvalid);
+      expect(body.message).toMatch(/Reload the page/);
+      expect(body.message).not.toContain(shown);
+    }
+    expect(visitorRows).toHaveLength(1);
     // The visitor still has their own.
     expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(listed);
   });
@@ -869,16 +889,56 @@ describe('ShareLinkService: the name of a conversation proves nobody', () => {
       ).resolves.toEqual({ agentId: 'agent-1', channel: `share-${LEGACY_ID}` });
     });
 
-    it('is still served by a page loaded before the release, until the exchange', async () => {
-      const { service, token, converse, visitorRows } = await shared();
+    it(`is served on the old id alone for ${SHARE_LEGACY_TAB_HOURS} hours after the release, each time written down`, async () => {
+      const log = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      const lastHour = new Date(
+        Date.now() - (SHARE_LEGACY_TAB_HOURS * 60 - 1) * 60_000,
+      );
+      const { service, token, converse, visitorRows } = await shared(lastHour);
       converse('agent-1', `share-${LEGACY_ID}`);
 
-      // The old page presents the id alone and cannot keep a proof.
+      // A tab loaded before the release presents the id alone and cannot
+      // keep a proof.
       expect(await service.authorizeChat(token, 'agent-1', LEGACY_ID)).toBe(
         `share-${LEGACY_ID}`,
       );
+      await service.authorizeChat(token, 'agent-1', LEGACY_ID);
+
       // Nothing is stored for it: the name is never written down as a proof.
       expect(visitorRows).toHaveLength(0);
+      const written = log.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.includes('conversationId='));
+      expect(written).toHaveLength(2);
+      for (const line of written) {
+        expect(line).toMatch(
+          /linkId=\S+ conversationId=conversation-1 at=\d{4}-/,
+        );
+        expect(line).not.toContain(LEGACY_ID);
+        expect(line).not.toContain(token);
+      }
+      jest.restoreAllMocks();
+    });
+
+    it(`is refused on the old id alone after those ${SHARE_LEGACY_TAB_HOURS} hours, and told to reload; the reloaded page still exchanges it`, async () => {
+      const over = new Date(
+        Date.now() - (SHARE_LEGACY_TAB_HOURS * 60 + 1) * 60_000,
+      );
+      const { service, token, converse, visitorRows } = await shared(over);
+      converse('agent-1', `share-${LEGACY_ID}`);
+
+      const body = await forbidden(
+        service.authorizeChat(token, 'agent-1', LEGACY_ID),
+      );
+
+      expect(body.code).toBe(ShareLinkErrorCodes.PageOutdated);
+      expect(body.message).toMatch(/Reload the page/);
+      expect(body.message).not.toContain(LEGACY_ID);
+      expect(visitorRows).toHaveLength(0);
+      // The page after the reload presents a proof beside the id.
+      await expect(
+        service.enterAsVisitor(token, PROOF, LEGACY_ID),
+      ).resolves.toEqual({ agentId: 'agent-1', channel: `share-${LEGACY_ID}` });
     });
 
     it(`is refused once ${SHARE_LEGACY_DOOR_DAYS} days have passed since the release`, async () => {
@@ -1053,20 +1113,23 @@ describe('ShareLinkService: the name of a conversation proves nobody', () => {
       ).resolves.toEqual({ agentId: 'agent-1', channel: `share-${LEGACY_ID}` });
     });
 
-    it('is shut for a conversation that was closed: its name opens a new one', async () => {
+    it('is shut for a conversation that was closed: its name alone is refused, and the reloaded page starts a new one', async () => {
       const { service, token, converse, visitorRows } = await shared();
       converse('agent-1', `share-${LEGACY_ID}`, { archived: true });
 
-      const alone = await service.authorizeChat(token, 'agent-1', LEGACY_ID);
+      const alone = await forbidden(
+        service.authorizeChat(token, 'agent-1', LEGACY_ID),
+      );
       const entry = await service.enterAsVisitor(token, PROOF, LEGACY_ID);
 
-      // The old page's value was taken as a proof of a new conversation, and
-      // the new page's proof takes that row over: nothing opens the closed one.
-      expect(alone).not.toBe(`share-${LEGACY_ID}`);
-      expect(alone).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
-      expect(entry.channel).toBe(alone);
+      // The name is on display: it is never stored as a proof.
+      expect(alone.code).toBe(ShareLinkErrorCodes.VisitorInvalid);
+      expect(entry.channel).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
+      expect(entry.channel).not.toBe(`share-${LEGACY_ID}`);
       expect(visitorRows).toHaveLength(1);
       expect(visitorRows[0].legacy).toBe(false);
+      // Still refused afterwards.
+      await forbidden(service.authorizeChat(token, 'agent-1', LEGACY_ID));
     });
 
     it('is shut for a conversation that began after the change and lost its holder', async () => {
@@ -1077,12 +1140,15 @@ describe('ShareLinkService: the name of a conversation proves nobody', () => {
         createdAt: new Date(Date.now() - 60 * 60 * 1000),
       });
 
-      const alone = await service.authorizeChat(token, 'agent-1', LEGACY_ID);
+      const alone = await forbidden(
+        service.authorizeChat(token, 'agent-1', LEGACY_ID),
+      );
       const entry = await service.enterAsVisitor(token, OTHER_PROOF, LEGACY_ID);
 
-      expect(alone).not.toBe(`share-${LEGACY_ID}`);
+      expect(alone.code).toBe(ShareLinkErrorCodes.VisitorInvalid);
       expect(entry.channel).not.toBe(`share-${LEGACY_ID}`);
-      expect(visitorRows.every((row) => !row.legacy)).toBe(true);
+      expect(visitorRows).toHaveLength(1);
+      expect(visitorRows[0].legacy).toBe(false);
     });
 
     it('writes one line for an exchange: the link, the row and the time, never the id or the proof', async () => {

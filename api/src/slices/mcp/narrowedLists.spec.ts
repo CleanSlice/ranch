@@ -503,7 +503,7 @@ const shareLinks = new ShareLinkService(
   { findByIds: () => Promise.resolve([]) } as never,
   { getLimits: () => null } as never,
   shareVisitors as never,
-  { liveBridleConversation: () => Promise.resolve(null) } as never,
+  { bridleConversationNamed: () => Promise.resolve(null) } as never,
 );
 
 const oauth = {

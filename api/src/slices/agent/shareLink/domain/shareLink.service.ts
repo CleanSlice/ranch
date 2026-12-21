@@ -21,6 +21,7 @@ import {
   SHARE_CLIENT_PREFIX,
   SHARE_LEGACY_DOOR_DAYS,
   SHARE_LEGACY_RECENT_DAYS,
+  SHARE_LEGACY_TAB_HOURS,
   SHARE_PROOF_MIN_LENGTH,
   SHARE_PROOF_RE,
   SHARE_TOKEN_BYTES,
@@ -310,16 +311,20 @@ export class ShareLinkService {
    *       - presented beside a proof: the proof becomes the conversation's
    *         holder, in one write that two exchanges cannot both win, and
    *         one log line says so;
-   *       - presented alone, by a page loaded before the release, which
-   *         cannot keep a proof: the conversation opens as it did, and
-   *         nothing is stored. This is the exposure the numbers above
-   *         bound, no wider than before the change: the visitor's next
-   *         load of the page exchanges the id, and from then on it is the
-   *         first case of this list.
+   *       - presented alone: only a tab that was open when the release
+   *         landed does that honestly, so it is taken for
+   *         `SHARE_LEGACY_TAB_HOURS` after the release and no longer, with
+   *         nothing stored and one log line per admission. After those
+   *         hours it is refused (`SHARE_PAGE_OUTDATED`): the tab reloads,
+   *         and the reloaded page exchanges the id as above.
    *  4. **Anything else is a new visitor**: a row for the hash, and a name
-   *     the server makes up, unrelated to the proof. So the suffix of a
-   *     name read off the console, presented by somebody else, opens an
-   *     empty conversation of their own and not the one that was read.
+   *     the server makes up, unrelated to the proof.
+   *     **Except a value that is a name.** What is, or was, the suffix of
+   *     the name of a conversation of this agent (open, closed with New
+   *     chat, begun after the change, or held by another visitor) is on
+   *     display, and is never stored as a proof: refused
+   *     (`SHARE_VISITOR_INVALID`). So the suffix of a name read off the
+   *     console opens nothing, for as long as the name exists.
    *  5. **A known proof with an old id beside it** is the first case,
    *     unless the door for that id is open: then the browser takes the old
    *     conversation and leaves the one it had. That is a visitor who was
@@ -362,11 +367,28 @@ export class ShareLinkService {
       throw this.refuseVisitor(ShareLinkErrorCodes.VisitorExpired);
     }
     if (door.state === 'open') {
-      if (legacyId === undefined) return oldChannel;
-      return this.exchange(link, legacyId, proofHash, oldChannel);
+      if (legacyId !== undefined) {
+        return this.exchange(link, legacyId, proofHash, oldChannel);
+      }
+      if (!(await this.legacyTabOpen())) {
+        throw this.refuseVisitor(ShareLinkErrorCodes.PageOutdated);
+      }
+      // The row of the conversation, not its name: the name is the id.
+      this.logger.log(
+        `Share conversation opened on its old id alone, by a page from before the change: linkId=${link.id} conversationId=${door.conversationId} at=${new Date().toISOString()}`,
+      );
+      return oldChannel;
     }
 
-    if (presented.length < SHARE_PROOF_MIN_LENGTH) {
+    // What is about to be stored as a proof must not be a name: the old id
+    // presented alone that names a closed or later conversation, or a
+    // "proof" that somebody read off a screen.
+    const proofIsName =
+      legacyId === undefined
+        ? door.state === 'named'
+        : (await this.legacyDoorFor(link, `${SHARE_CLIENT_PREFIX}${presented}`))
+            .state !== 'none';
+    if (proofIsName || presented.length < SHARE_PROOF_MIN_LENGTH) {
       throw this.refuseVisitor(ShareLinkErrorCodes.VisitorInvalid);
     }
     return this.begin(link, proofHash);
@@ -378,10 +400,11 @@ export class ShareLinkService {
    *
    *  - `held`: the conversation has a holder made by an exchange. The id
    *    was used;
-   *  - `none`: it is no such conversation. There is none open under that
-   *    name, or it began after the change (its name was made up by the
-   *    server and was never anybody's id, whether or not it still has its
-   *    holder);
+   *  - `none`: nothing has that name;
+   *  - `named`: something has that name and it is no such conversation: it
+   *    was closed, or it began after the change (its name was made up by
+   *    the server and was never anybody's id, whether or not it still has
+   *    its holder, and whether or not it has a message yet);
    *  - `shut`: it is one, and too old: the days since the release are
    *    over, or it has been silent for too long;
    *  - `open`.
@@ -390,26 +413,31 @@ export class ShareLinkService {
     link: IShareLinkData,
     channel: string,
   ): Promise<
-    { state: 'held'; holderId: string } | { state: 'none' | 'shut' | 'open' }
+    | { state: 'held'; holderId: string }
+    | { state: 'open'; conversationId: string }
+    | { state: 'none' | 'named' | 'shut' }
   > {
     const holder = await this.visitors.findByChannel(link.id, channel);
     if (holder) {
       return holder.legacy
         ? { state: 'held', holderId: holder.id }
-        : { state: 'none' };
+        : { state: 'named' };
     }
-    const live = await this.conversations.liveBridleConversation(
+    const found = await this.conversations.bridleConversationNamed(
       link.agentId,
       channel,
     );
-    if (!live) return { state: 'none' };
+    if (!found) return { state: 'none' };
+    if (found.archived) return { state: 'named' };
     const since = await this.proofsBegan();
-    if (live.createdAt.getTime() >= since.getTime()) return { state: 'none' };
+    if (found.createdAt.getTime() >= since.getTime()) return { state: 'named' };
     const now = Date.now();
     const open =
       now < since.getTime() + SHARE_LEGACY_DOOR_DAYS * DAY_MS &&
-      now - live.lastMessageAt.getTime() < SHARE_LEGACY_RECENT_DAYS * DAY_MS;
-    return { state: open ? 'open' : 'shut' };
+      now - found.lastMessageAt.getTime() < SHARE_LEGACY_RECENT_DAYS * DAY_MS;
+    return open
+      ? { state: 'open', conversationId: found.id }
+      : { state: 'shut' };
   }
 
   /** A new visitor: a row for the hash and a name the server makes up. */
@@ -570,6 +598,15 @@ export class ShareLinkService {
       this.proofsSince = undefined;
       throw err;
     }
+  }
+
+  /** Whether a tab from before the release may still present the old id
+   *  alone (`SHARE_LEGACY_TAB_HOURS`). */
+  private async legacyTabOpen(): Promise<boolean> {
+    const since = await this.proofsBegan();
+    return (
+      Date.now() < since.getTime() + SHARE_LEGACY_TAB_HOURS * 60 * 60 * 1000
+    );
   }
 
   /** Whether the days since the release are not over yet. The conversation

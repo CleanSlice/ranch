@@ -54,17 +54,17 @@ export abstract class IShareVisitorGateway {
 }
 
 /**
- * The one question a share link asks of the chat index: the open
- * conversation an agent has under this bridle client id, as two times. It
- * is how an id from before the change is told from a value nobody has used
- * (the old id is the suffix of a name that exists), and how far the door for
- * it opens: only a conversation that is still open, began before the change
- * and had a message lately. A closed (archived) or deleted one is no answer.
+ * The one question a share link asks of the chat index: the conversation an
+ * agent has under this bridle client id, the open one when there is one and
+ * a closed (archived) one otherwise. It is how a value is told to be a name:
+ * a name is on display, so it is never taken as a proof; and how far the
+ * door for an id from before the change opens: only for a conversation that
+ * is still open, began before the change and had a message lately.
  * Structural on purpose: the chat slice's gateway answers it, and this slice
  * does not import that one's types.
  */
 export abstract class IShareConversations {
-  abstract liveBridleConversation(
+  abstract bridleConversationNamed(
     agentId: string,
     externalUserId: string,
   ): Promise<IShareConversationTimes | null>;

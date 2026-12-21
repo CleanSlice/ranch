@@ -96,7 +96,7 @@ Then the console at http://localhost:3000 talks to that agent.
 
 ## Contributing
 
-Changes come as a pull request into `main`, following the engineering rules in
+Changes come as a pull request into `main`, following [`CONTRIBUTING.md`](CONTRIBUTING.md) and the engineering rules in
 `CLAUDE.md`. This repository is public, history included: never write a
 customer's name, an internal address or a key into it.
 

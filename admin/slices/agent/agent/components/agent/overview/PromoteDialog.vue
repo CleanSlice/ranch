@@ -202,8 +202,10 @@ const stateText = computed(() =>
                 and {{ built.workspace.writtenTotal - built.workspace.written.length }} more. Read them in Files.
               </p>
               <p v-if="stateText" class="mt-1" data-promote-state>
-                What the agent wrote there itself comes along as it is
-                ({{ stateText }}).
+                Not shown: the files the agent wrote there itself while it
+                was an ordinary agent ({{ stateText }}). Anyone who could
+                talk to it could have shaped them, and they come along as
+                they are.
               </p>
             </dd>
           </div>

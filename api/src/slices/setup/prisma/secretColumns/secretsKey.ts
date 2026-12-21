@@ -22,8 +22,9 @@ export const SECRETS_KEY_SETTING = 'RANCH_SECRETS_KEY';
  * Compared by the bytes, so every spelling of a value is the same value.
  * When a recipe, a doc or a test puts a literal where the key goes, the
  * literal is added here in the same change (`secretsKey.spec.ts` reads the
- * recipes and docs and fails on one that is not; terraform carries a copy,
- * held by `scripts/secrets-key-twin.test.ts`).
+ * recipes and docs and fails on one that is not). No recipe prints one
+ * today, which is why terraform checks the form of its `secrets_key` and
+ * carries no copy of this list.
  */
 export const PRINTED_SECRETS_KEYS: ReadonlyArray<{
   value: string;
@@ -39,7 +40,7 @@ export const PRINTED_SECRETS_KEYS: ReadonlyArray<{
     value: 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=',
     where:
       'the characters 0123456789abcdef twice: the made-up key of ' +
-      'scripts/unsealSecrets.spec.ts and of worked examples',
+      'scripts/unsealSecrets/run.spec.ts and of worked examples',
   },
 ];
 

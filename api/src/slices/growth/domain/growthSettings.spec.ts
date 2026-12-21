@@ -1,4 +1,45 @@
-import { connectionsOf } from './growthSettings';
+import { connectionsOf, projectIdOf, siteHostOf } from './growthSettings';
+
+describe('the analytics settings as people paste them (RANCH-99)', () => {
+  it('reads the project out of any address of it, not the dashboard', () => {
+    expect(
+      projectIdOf('https://analytics.example.com/project/1/dashboard/9'),
+    ).toBe('1');
+    expect(projectIdOf('https://analytics.example.com/project/12')).toBe('12');
+    expect(projectIdOf('7')).toBe('7');
+    expect(projectIdOf('dashboard 9')).toBeNull();
+    expect(projectIdOf(null)).toBeNull();
+  });
+
+  it('keeps only the host of a site address', () => {
+    expect(siteHostOf('https://Example.com/')).toBe('example.com');
+    expect(siteHostOf('example.com')).toBe('example.com');
+    expect(siteHostOf('http://example.com:8080/a?b#c')).toBe(
+      'example.com:8080',
+    );
+    expect(siteHostOf('https://')).toBeNull();
+  });
+
+  it('connects the site with the cleaned values', () => {
+    const c = connectionsOf(
+      {
+        posthog_host: 'https://analytics.example.com/',
+        posthog_project_id:
+          'https://analytics.example.com/project/1/dashboard/9',
+        posthog_api_key: 'phx_key',
+        site_host: 'https://example.com/',
+      },
+      null,
+    );
+    expect(c.site).toEqual({
+      host: 'https://analytics.example.com',
+      projectId: '1',
+      apiKey: 'phx_key',
+      siteHost: 'example.com',
+    });
+    expect(c.label.siteHost).toBe('example.com');
+  });
+});
 
 describe('connectionsOf: the repository whose stars are counted', () => {
   it('connects no repository until one is set', () => {

@@ -226,16 +226,12 @@ export class BridleClientWsHandler
    * an anonymous visitor anyway. An ended session or a removed account is
    * never let in.
    */
-  private async reachesHere(
+  private reachesHere(
     session: IConsoleSocketAuth,
     agentId: string,
     origin: string | string[] | undefined,
   ): Promise<boolean> {
-    if (await this.reach.admits(session, agentId)) return true;
-    if (typeof origin !== 'string' || !origin) return false;
-    if (!(await this.reach.live(session))) return false;
-    const agent = await this.agentGateway.findById(agentId);
-    return !!(agent?.isPublic && originAllowed(agent.allowedOrigins, origin));
+    return this.reach.admitsFrom(session, agentId, origin);
   }
 
   /**

@@ -43,20 +43,26 @@ type Admits = (session: unknown, agentId: string) => Promise<boolean>;
 
 const admitEveryone: Admits = () => Promise.resolve(true);
 
+/** Stands in for `ConsoleReachService.admitsFrom` (RANCH-85). */
+type AdmitsFrom = (
+  session: unknown,
+  agentId: string,
+  origin: unknown,
+) => Promise<boolean>;
+
 /** `ended`: the console sessions that were ended (RANCH-79); none by default. */
 const reachOf = (
   admits: Admits,
   ended: (session: { sid: string } | null) => Promise<boolean> = () =>
     Promise.resolve(false),
   knownEnded: (session: { sid: string }) => boolean = () => false,
-  live: (session: { sid: string }) => Promise<boolean> = () =>
-    Promise.resolve(true),
+  admitsFrom: AdmitsFrom = (session, agentId) => admits(session, agentId),
 ) =>
   ({
     admits,
+    admitsFrom: jest.fn(admitsFrom),
     ended,
     knownEnded,
-    live,
     onSessionsEnded: jest.fn().mockReturnValue(() => undefined),
     reached: jest.fn((_s: unknown, items: unknown[]) => Promise.resolve(items)),
     subjectOf: jest.fn().mockReturnValue(null),
@@ -307,8 +313,8 @@ interface IConnectOptions {
   ended?: (session: { sid: string } | null) => Promise<boolean>;
   /** Stands in for `ConsoleReachService.knownEnded`; the default: none. */
   knownEnded?: (session: { sid: string }) => boolean;
-  /** Stands in for `ConsoleReachService.live`; the default: live. */
-  live?: (session: { sid: string }) => Promise<boolean>;
+  /** Stands in for `ConsoleReachService.admitsFrom`; the default asks `admits`. */
+  admitsFrom?: AdmitsFrom;
 }
 
 function makeConnection(options: IConnectOptions) {
@@ -366,7 +372,7 @@ function makeConnection(options: IConnectOptions) {
     agentGateway as never,
     shareLinks as never,
     {} as never,
-    reachOf(admits, options.ended, options.knownEnded, options.live),
+    reachOf(admits, options.ended, options.knownEnded, options.admitsFrom),
   );
 
   const emitted: Array<{ event: string; payload: unknown }> = [];
@@ -870,60 +876,43 @@ describe('BridleClientWsHandler — access lists (CLEAN-231)', () => {
   });
 
   describe('a public agent stays open to a person its lists leave out (RANCH-85)', () => {
-    it('admits them from one of its allowed addresses', async () => {
+    it('asks the reach with the address the browser is on', async () => {
+      const seen: unknown[] = [];
       const { handler, client, registered, disconnected } = makeConnection({
         auth: { agentId: 'agent-1', token: 'signed' },
         verify: consoleToken,
         admits: () => Promise.resolve(false),
+        admitsFrom: (_s, _a, origin) => {
+          seen.push(origin);
+          return Promise.resolve(origin === 'https://embed.test');
+        },
         agent: PUBLIC_AGENT,
         origin: 'https://embed.test',
       });
 
       await handler.handleConnection(client);
 
+      expect(seen).toEqual(['https://embed.test']);
       expect(registered).toHaveLength(1);
       expect(disconnected()).toBe(0);
     });
 
-    it('turns them away from any other address, or from a private agent', async () => {
-      for (const [agent, origin] of [
-        [PUBLIC_AGENT, 'https://elsewhere.test'],
-        [
-          { isPublic: false, allowedOrigins: ['https://embed.test'] },
-          'https://embed.test',
-        ],
-      ] as const) {
-        const { handler, client, registered, emitted } = makeConnection({
-          auth: { agentId: 'agent-1', token: 'signed' },
-          verify: consoleToken,
-          admits: () => Promise.resolve(false),
-          agent: { ...agent, allowedOrigins: [...agent.allowedOrigins] },
-          origin,
-        });
-
-        await handler.handleConnection(client);
-
-        expect(registered).toEqual([]);
-        expect(emitted[0]?.payload).toMatchObject({
-          code: 'AGENT_NOT_FOUND',
-          agentId: 'agent-1',
-        });
-      }
-    });
-
-    it('never lets in a session that was ended', async () => {
-      const { handler, client, registered } = makeConnection({
+    it('turns them away when the reach says no', async () => {
+      const { handler, client, registered, emitted } = makeConnection({
         auth: { agentId: 'agent-1', token: 'signed' },
         verify: consoleToken,
         admits: () => Promise.resolve(false),
-        live: () => Promise.resolve(false),
         agent: PUBLIC_AGENT,
-        origin: 'https://embed.test',
+        origin: 'https://elsewhere.test',
       });
 
       await handler.handleConnection(client);
 
       expect(registered).toEqual([]);
+      expect(emitted[0]?.payload).toMatchObject({
+        code: 'AGENT_NOT_FOUND',
+        agentId: 'agent-1',
+      });
     });
   });
 

@@ -296,6 +296,9 @@ function makeController(stubs: IStubs = {}) {
     // filtered unless a test says otherwise.
     {
       admits,
+      // The lists' answer; the public-agent rule has its own spec (RANCH-85).
+      admitsFrom: (session: unknown, agentId: string) =>
+        admits(session, agentId),
       manages,
       ended: (session: { sid: string } | null) =>
         Promise.resolve(!!session && (stubs.ended ?? []).includes(session.sid)),

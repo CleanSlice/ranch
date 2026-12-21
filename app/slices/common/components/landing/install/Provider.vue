@@ -8,6 +8,8 @@ import {
 const addresses = localAddresses();
 const adminUrl = addresses.find((a) => a.key === 'admin')!.url;
 const consoleUrl = addresses.find((a) => a.key === 'console')!.url;
+/** A tool's name, the same in every language: `ranch dev` stops without it. */
+const K3D = 'k3d';
 
 /**
  * The admin panel's "New agent" page, template and model key chosen. The admin
@@ -41,8 +43,10 @@ const ADMIN_SHOT = {
         <ul class="land-inst__needs land-enter" style="--enter-delay: 200ms" :aria-label="$t('install.needs_label')">
           <li><Icon name="package" :size="14" />Bun</li>
           <li><Icon name="container" :size="14" />Docker</li>
+          <li><Icon name="boxes" :size="14" />{{ K3D }}</li>
           <li><Icon name="hard-drive-download" :size="14" />{{ $t('install.needs_models') }}</li>
         </ul>
+        <LandingInstallAgent class="land-enter" style="--enter-delay: 250ms" />
         <div class="land-enter" style="--enter-delay: 300ms">
           <a :href="REPO_URL" target="_blank" rel="noopener" class="land-btn land-btn--ghost">
             <Icon name="github" :size="16" />{{ $t('install.cta_repo') }}

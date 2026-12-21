@@ -95,9 +95,11 @@ export class BridleChatAuthGuard implements CanActivate {
         // one that does not exist (CLEAN-231). Embed tokens have no session
         // and are not asked.
         const params = req.params as Record<string, string> | undefined;
-        const admitted = await this.reach.admits(
+        // A public agent stays open from its own addresses (RANCH-85).
+        const admitted = await this.reach.admitsFrom(
           session,
           params?.agentId ?? '',
+          (req.headers as Record<string, unknown> | undefined)?.origin,
         );
         if (!admitted) throw new NotFoundException(CHAT_AGENT_NOT_FOUND);
         req.user = verified.payload as unknown as IAuthTokenPayload;

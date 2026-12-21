@@ -51,6 +51,32 @@ function makeGateway() {
   };
 }
 
+describe('UserGateway — how an account came to be (RANCH-86)', () => {
+  it('stores a new account as created by an admin, with its creator', async () => {
+    const { gateway, created } = makeGateway();
+
+    await gateway.create(
+      { name: 'Ada', email: 'ada@example.com', password: 'correct horse' },
+      { createdById: 'user-owner' },
+    );
+
+    expect(created[0].data.origin).toBe('admin');
+    expect(created[0].data.createdById).toBe('user-owner');
+  });
+
+  it('stores no creator when none is given', async () => {
+    const { gateway, created } = makeGateway();
+
+    await gateway.create({
+      name: 'Ada',
+      email: 'ada@example.com',
+      password: 'correct horse',
+    });
+
+    expect(created[0].data.createdById).toBeNull();
+  });
+});
+
 describe('UserGateway — the stored form of a password (RANCH-79)', () => {
   it('stores the password of a new account as argon2id, never as given', async () => {
     const { gateway, created } = makeGateway();

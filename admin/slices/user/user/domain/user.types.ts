@@ -25,6 +25,25 @@ export enum UserStatusTypes {
   Disabled = 'disabled',
 }
 
+/**
+ * How an account came to be (RANCH-86). Accounts older than the field read
+ * as `admin`, and the Owner among them as `setup`.
+ */
+export enum UserOriginTypes {
+  /** Signed up through the app's register page. */
+  Self = 'self',
+  /** Created by an Owner or Admin, here or through the Ranch agent. */
+  Admin = 'admin',
+  /** The Owner, made by first-run setup. */
+  Setup = 'setup',
+}
+
+/** The person who created an account. */
+export interface IUserCreator {
+  id: string;
+  name: string;
+}
+
 /** What an account's agent access lists come to (CLEAN-231). */
 export enum AgentAccessKindTypes {
   All = 'all',
@@ -49,6 +68,11 @@ export interface IUserData {
   initials: string;
   role: UserRoleTypes;
   status: UserStatusTypes;
+  // From `UserDto.origin` (RANCH-86). Null when the response did not say.
+  origin: UserOriginTypes | null;
+  // Who created it; null for a sign-up, the setup Owner, an older account
+  // or a removed creator.
+  createdBy: IUserCreator | null;
   createdAt: string;
   // From `UserDto.agentAccess`, which only the /users routes carry. Null when
   // the response did not say: nothing is marked, and nothing is assumed.

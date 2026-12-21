@@ -129,6 +129,13 @@ export class UserController {
     // agent, and the Admin would manage them all through it.
     const user = await this.userGateway.create(dto, {
       within: (tx, created) => this.access.seedCreated(tx, editor, created),
+      // Kept as the account's creator (RANCH-86).
+      createdById:
+        editor.kind === 'person' &&
+        editor.role !== UserRoleTypes.Agent &&
+        editor.userId
+          ? editor.userId
+          : null,
     });
     return this.presentOne(user);
   }

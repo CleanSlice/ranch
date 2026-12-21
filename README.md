@@ -4,7 +4,13 @@
 
 Ranch runs AI agents as pods on Kubernetes. You describe an agent once as a template, start as many as you need, and talk to them from one console. Each agent keeps its own tools, files, secrets and knowledge.
 
-[Live demo](https://ranch.cleanslice.org) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
+[Live demo](https://ranch.cleanslice.org) · [Video](#the-60-second-tour) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
+
+### The 60-second tour
+
+https://github.com/user-attachments/assets/f25dd40b-1314-4658-901f-5483c273e642
+
+Templates and deploying an agent, skills and tools, the admin panel, who may do what, and how it runs on Kubernetes. Turn the sound on. [Download in 1080p](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4) · [subtitles](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo.srt)
 
 **Three ways to run it on your machine:**
 
@@ -181,6 +187,10 @@ The remaining steps (snapshots, platform services, DNS, secrets) are in [`docs/g
 | [Sources in answers](docs/guides/chat-sources.md) | Citations, reader access to documents |
 | [Events and notifications](docs/guides/events.md) | Failure reports and Slack |
 | [Deploy](docs/guides/deploy.md) | Hetzner step by step, forking, cluster management, GitOps flow |
+
+## Contributing
+
+Bug reports, docs fixes and code are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers how to start, report a bug and send a change. Small, self-contained tasks carry the [`good first issue`](https://github.com/CleanSlice/ranch/labels/good%20first%20issue) label.
 
 ## License
 

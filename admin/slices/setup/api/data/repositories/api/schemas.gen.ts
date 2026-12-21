@@ -767,6 +767,26 @@ export const SetTemplateToolsDtoSchema = {
   required: ["toolNames"],
 } as const;
 
+export const UserOriginTypesSchema = {
+  type: "string",
+  enum: ["self", "admin", "setup"],
+  description:
+    "How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.",
+} as const;
+
+export const UserCreatorDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+  },
+  required: ["id", "name"],
+} as const;
+
 export const AgentAccessOutcomeKindsSchema = {
   type: "string",
   enum: ["all", "all_except", "only", "none"],
@@ -814,6 +834,26 @@ export const UserDtoSchema = {
     status: {
       type: "string",
     },
+    origin: {
+      example: "self",
+      description:
+        "How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/UserOriginTypes",
+        },
+      ],
+    },
+    createdBy: {
+      nullable: true,
+      description:
+        "The person who created the account. Null for a sign-up, the setup Owner, an account older than the field, a creation by a trusted party, or when the creator was removed.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/UserCreatorDto",
+        },
+      ],
+    },
     createdAt: {
       format: "date-time",
       type: "string",
@@ -832,7 +872,17 @@ export const UserDtoSchema = {
       ],
     },
   },
-  required: ["id", "name", "email", "role", "status", "createdAt", "updatedAt"],
+  required: [
+    "id",
+    "name",
+    "email",
+    "role",
+    "status",
+    "origin",
+    "createdBy",
+    "createdAt",
+    "updatedAt",
+  ],
 } as const;
 
 export const AssignableUserRoleTypesSchema = {
@@ -9347,6 +9397,813 @@ export const InstallationStatsDtoSchema = {
   ],
 } as const;
 
+export const GrowthHeaderDtoSchema = {
+  type: "object",
+  properties: {
+    repo: {
+      type: "string",
+      nullable: true,
+      description: "The repository collected, owner/name.",
+    },
+    siteHost: {
+      type: "string",
+      nullable: true,
+      description: "The public site's host.",
+    },
+  },
+  required: ["repo", "siteHost"],
+} as const;
+
+export const GrowthGoalViewDtoSchema = {
+  type: "object",
+  properties: {
+    startDate: {
+      type: "string",
+      description: "First day counted.",
+      example: "2026-12-01",
+    },
+    endDate: {
+      type: "string",
+      description: "Last day of the goal.",
+      example: "2027-02-28",
+    },
+    target: {
+      type: "number",
+      description: "New stars to reach.",
+    },
+    timeZone: {
+      type: "string",
+      description: "IANA name; weeks and today follow it.",
+      example: "Europe/Kyiv",
+    },
+    today: {
+      type: "string",
+      description: "Today in the goal's zone.",
+    },
+    daysLeft: {
+      type: "number",
+      description: "Days from today to the end; the end day is not counted.",
+    },
+    weeks: {
+      type: "number",
+      description: "Weeks in the goal, Monday to Sunday.",
+    },
+  },
+  required: [
+    "startDate",
+    "endDate",
+    "target",
+    "timeZone",
+    "today",
+    "daysLeft",
+    "weeks",
+  ],
+} as const;
+
+export const GrowthHeadlineDtoSchema = {
+  type: "object",
+  properties: {
+    newStars: {
+      type: "number",
+      description: "Stars gained since the start date.",
+    },
+    starsBefore: {
+      type: "number",
+      description: "Stars before the start date.",
+    },
+    totalStars: {
+      type: "number",
+      description: "All stars today.",
+    },
+    planToDate: {
+      type: "number",
+      description: "The current week's cumulative plan.",
+    },
+    gap: {
+      type: "number",
+      description: "New stars minus the plan to date; negative is behind.",
+    },
+    neededPerWeek: {
+      type: "number",
+      nullable: true,
+      description:
+        "Stars a week needed to reach the target; null once it is reached or over.",
+    },
+  },
+  required: [
+    "newStars",
+    "starsBefore",
+    "totalStars",
+    "planToDate",
+    "gap",
+    "neededPerWeek",
+  ],
+} as const;
+
+export const GrowthThisWeekDtoSchema = {
+  type: "object",
+  properties: {
+    week: {
+      type: "string",
+      description: "Week label.",
+      example: "W4",
+    },
+    day: {
+      type: "number",
+      description: "Day of the week, 1 Monday … 7 Sunday.",
+    },
+    stars: {
+      type: "number",
+      description: "Stars gained this week so far.",
+    },
+    plan: {
+      type: "number",
+      description:
+        "This week's own plan: its cumulative plan minus last week's.",
+    },
+    diff: {
+      type: "number",
+      description: "Stars minus plan.",
+    },
+  },
+  required: ["week", "day", "stars", "plan", "diff"],
+} as const;
+
+export const GrowthGithubWeekDtoSchema = {
+  type: "object",
+  properties: {
+    uniques: {
+      type: "number",
+      nullable: true,
+      description: "Sum of daily unique visitors GitHub reports this week.",
+    },
+    conversion: {
+      type: "number",
+      nullable: true,
+      description:
+        "This week's new stars divided by those visitors, a fraction.",
+    },
+    lastWeekConversion: {
+      type: "number",
+      nullable: true,
+      description: "Last week's conversion.",
+    },
+  },
+  required: ["uniques", "conversion", "lastWeekConversion"],
+} as const;
+
+export const GrowthFigureDtoSchema = {
+  type: "object",
+  properties: {
+    value: {
+      type: "number",
+      nullable: true,
+      description: "Over the selected period.",
+    },
+    lastWeek: {
+      type: "number",
+      nullable: true,
+      description: "Over last week, Monday to Sunday.",
+    },
+  },
+  required: ["value", "lastWeek"],
+} as const;
+
+export const GrowthFiguresDtoSchema = {
+  type: "object",
+  properties: {
+    siteVisitors: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    githubClicks: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    npmDownloads: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    installCopied: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    demoQuestions: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+  },
+  required: [
+    "siteVisitors",
+    "githubClicks",
+    "npmDownloads",
+    "installCopied",
+    "demoQuestions",
+  ],
+} as const;
+
+export const GrowthStarsWeekDtoSchema = {
+  type: "object",
+  properties: {
+    week: {
+      type: "string",
+      description: "Week label.",
+      example: "W1",
+    },
+    monday: {
+      type: "string",
+      description: "The week's Monday.",
+    },
+    plan: {
+      type: "number",
+      description: "Cumulative plan; a week without one carries the last.",
+    },
+    actual: {
+      type: "number",
+      nullable: true,
+      description:
+        "Cumulative new stars by the week's end, or by today; null before it starts.",
+    },
+  },
+  required: ["week", "monday", "plan", "actual"],
+} as const;
+
+export const GrowthChannelSchema = {
+  type: "string",
+  enum: [
+    "hacker_news",
+    "reddit",
+    "product_hunt",
+    "telegram",
+    "newsletter",
+    "article",
+    "release",
+    "youtube",
+    "x_linkedin",
+    "other",
+  ],
+} as const;
+
+export const GrowthActivityViewDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    date: {
+      type: "string",
+      description: "Calendar date.",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      description: "An http(s) address.",
+    },
+    note: {
+      type: "string",
+    },
+    planned: {
+      type: "boolean",
+      description: "Dated after today in the goal zone.",
+    },
+  },
+  required: ["id", "date", "channel", "link", "note", "planned"],
+} as const;
+
+export const GrowthDayDtoSchema = {
+  type: "object",
+  properties: {
+    date: {
+      type: "string",
+      description: "UTC date.",
+    },
+    uniques: {
+      type: "number",
+      nullable: true,
+      description: "Unique visitors GitHub reports that day.",
+    },
+    stars: {
+      type: "number",
+      nullable: true,
+      description: "New stars that day.",
+    },
+  },
+  required: ["date", "uniques", "stars"],
+} as const;
+
+export const GrowthClicksDtoSchema = {
+  type: "object",
+  properties: {
+    hero: {
+      type: "number",
+    },
+    header: {
+      type: "number",
+    },
+    closing: {
+      type: "number",
+    },
+    footer: {
+      type: "number",
+    },
+    menu: {
+      type: "number",
+    },
+  },
+  required: ["hero", "header", "closing", "footer", "menu"],
+} as const;
+
+export const GrowthFunnelDtoSchema = {
+  type: "object",
+  properties: {
+    visitors: {
+      type: "number",
+      nullable: true,
+    },
+    clicks: {
+      nullable: true,
+      description:
+        "Clicks on a GitHub link by place: hero, header, closing, footer, menu.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthClicksDto",
+        },
+      ],
+    },
+    newStars: {
+      type: "number",
+      description: "New stars from all sources in the period.",
+    },
+    videoOpened: {
+      type: "number",
+      nullable: true,
+    },
+    videoFinished: {
+      type: "number",
+      nullable: true,
+    },
+    demoQuestions: {
+      type: "number",
+      nullable: true,
+    },
+    installCopied: {
+      type: "number",
+      nullable: true,
+    },
+  },
+  required: [
+    "visitors",
+    "clicks",
+    "newStars",
+    "videoOpened",
+    "videoFinished",
+    "demoQuestions",
+    "installCopied",
+  ],
+} as const;
+
+export const GrowthReferrerDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+    },
+    uniques: {
+      type: "number",
+    },
+  },
+  required: ["name", "uniques"],
+} as const;
+
+export const GrowthReferrersDtoSchema = {
+  type: "object",
+  properties: {
+    asOf: {
+      type: "string",
+      nullable: true,
+      description: "UTC date GitHub answered the last 14 days on.",
+    },
+    rows: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthReferrerDto",
+      },
+    },
+  },
+  required: ["asOf", "rows"],
+} as const;
+
+export const GrowthSiteSourceDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+    },
+    visitors: {
+      type: "number",
+    },
+  },
+  required: ["name", "visitors"],
+} as const;
+
+export const GrowthWeekStatusSchema = {
+  type: "string",
+  enum: ["on_track", "behind", "in_progress"],
+} as const;
+
+export const GrowthTrackerRowDtoSchema = {
+  type: "object",
+  properties: {
+    week: {
+      type: "string",
+      description: "Week label.",
+      example: "W4",
+    },
+    monday: {
+      type: "string",
+    },
+    sunday: {
+      type: "string",
+    },
+    plan: {
+      type: "number",
+      nullable: true,
+      description:
+        "The week's own cumulative plan; null when none was entered.",
+    },
+    actual: {
+      type: "number",
+      nullable: true,
+    },
+    gained: {
+      type: "number",
+      nullable: true,
+      description: "Stars gained in the week.",
+    },
+    status: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthWeekStatus",
+        },
+      ],
+    },
+    ghUniques: {
+      type: "number",
+      nullable: true,
+    },
+    conversion: {
+      type: "number",
+      nullable: true,
+      description: "A fraction.",
+    },
+    siteVisitors: {
+      type: "number",
+      nullable: true,
+    },
+    clicks: {
+      type: "number",
+      nullable: true,
+    },
+    topSource: {
+      type: "string",
+      nullable: true,
+    },
+    npm: {
+      type: "number",
+      nullable: true,
+    },
+    note: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: [
+    "week",
+    "monday",
+    "sunday",
+    "plan",
+    "actual",
+    "gained",
+    "status",
+    "ghUniques",
+    "conversion",
+    "siteVisitors",
+    "clicks",
+    "topSource",
+    "npm",
+    "note",
+  ],
+} as const;
+
+export const GrowthSourceSchema = {
+  type: "string",
+  enum: ["github_stars", "github_traffic", "site", "npm"],
+} as const;
+
+export const GrowthSourceStateDtoSchema = {
+  type: "object",
+  properties: {
+    source: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthSource",
+        },
+      ],
+    },
+    connected: {
+      type: "boolean",
+    },
+    lastOkAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description: "End of the last successful collection.",
+    },
+    failed: {
+      type: "boolean",
+      description: "The last collection failed.",
+    },
+    error: {
+      type: "string",
+      nullable: true,
+      description: "Why, in plain words.",
+    },
+    retryAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description: "When a rate limit lifts.",
+    },
+  },
+  required: ["source", "connected", "lastOkAt", "failed", "error", "retryAt"],
+} as const;
+
+export const GrowthPageDtoSchema = {
+  type: "object",
+  properties: {
+    header: {
+      $ref: "#/components/schemas/GrowthHeaderDto",
+    },
+    goal: {
+      nullable: true,
+      description: "Null: no goal yet.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthGoalViewDto",
+        },
+      ],
+    },
+    headline: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthHeadlineDto",
+        },
+      ],
+    },
+    thisWeek: {
+      nullable: true,
+      description: "Null outside the goal.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthThisWeekDto",
+        },
+      ],
+    },
+    githubWeek: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthGithubWeekDto",
+        },
+      ],
+    },
+    figures: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthFiguresDto",
+        },
+      ],
+    },
+    stars: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthStarsWeekDto",
+      },
+    },
+    activities: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthActivityViewDto",
+      },
+    },
+    days: {
+      description: "The last 14 UTC days, oldest first.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthDayDto",
+      },
+    },
+    funnel: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthFunnelDto",
+        },
+      ],
+    },
+    githubReferrers: {
+      $ref: "#/components/schemas/GrowthReferrersDto",
+    },
+    siteSources: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthSiteSourceDto",
+      },
+    },
+    tracker: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthTrackerRowDto",
+      },
+    },
+    sources: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthSourceStateDto",
+      },
+    },
+    nextRunAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description: "Next scheduled collection; null when nothing is connected.",
+    },
+    collecting: {
+      type: "boolean",
+      description: "A collection is running.",
+    },
+  },
+  required: [
+    "header",
+    "goal",
+    "headline",
+    "thisWeek",
+    "githubWeek",
+    "figures",
+    "stars",
+    "activities",
+    "days",
+    "funnel",
+    "githubReferrers",
+    "siteSources",
+    "tracker",
+    "sources",
+    "nextRunAt",
+    "collecting",
+  ],
+} as const;
+
+export const GrowthGoalDtoSchema = {
+  type: "object",
+  properties: {
+    startDate: {
+      type: "string",
+      example: "2026-12-01",
+    },
+    endDate: {
+      type: "string",
+      example: "2027-02-28",
+    },
+    target: {
+      type: "number",
+      minimum: 1,
+      example: 1000,
+    },
+    timeZone: {
+      type: "string",
+      example: "Europe/Kyiv",
+    },
+  },
+  required: ["startDate", "endDate", "target", "timeZone"],
+} as const;
+
+export const GrowthWeekPatchDtoSchema = {
+  type: "object",
+  properties: {
+    plan: {
+      type: "number",
+      nullable: true,
+      minimum: 0,
+      description: "Cumulative; null clears it.",
+    },
+    note: {
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    },
+  },
+} as const;
+
+export const GrowthActivityInputDtoSchema = {
+  type: "object",
+  properties: {
+    date: {
+      type: "string",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    },
+    note: {
+      type: "string",
+      maxLength: 300,
+    },
+  },
+  required: ["date", "channel"],
+} as const;
+
+export const GrowthActivityDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    date: {
+      type: "string",
+      description: "Calendar date.",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      description: "An http(s) address.",
+    },
+    note: {
+      type: "string",
+    },
+  },
+  required: ["id", "date", "channel", "link", "note"],
+} as const;
+
+export const GrowthActivityPatchDtoSchema = {
+  type: "object",
+  properties: {
+    date: {
+      type: "string",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    },
+    note: {
+      type: "string",
+      maxLength: 300,
+    },
+  },
+} as const;
+
+export const GrowthCollectDtoSchema = {
+  type: "object",
+  properties: {
+    collecting: {
+      type: "boolean",
+      description: "A collection is running now.",
+    },
+  },
+  required: ["collecting"],
+} as const;
+
 export const StartMcpOauthDtoSchema = {
   type: "object",
   properties: {
@@ -9555,7 +10412,7 @@ export const OpenInternalSessionDtoSchema = {
     userId: {
       type: "string",
       description:
-        "Owning user. Trusted only because the bridle key gates this endpoint — the runtime forwards ctx.from from the authenticated chat session.",
+        "Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token it must be the person the acting token proves (their account id, or `admin` for the Owner). With the hub key alone it is taken on the runtime’s word.",
     },
   },
   required: ["accountKey", "userId"],
@@ -9583,6 +10440,19 @@ export const InternalSessionRefDtoSchema = {
     },
   },
   required: ["userId"],
+} as const;
+
+export const CleanupSessionsDtoSchema = {
+  type: "object",
+  properties: {
+    idleMinutes: {
+      type: "number",
+      description:
+        "Sessions untouched for longer than this many minutes are marked expired. Default 30.",
+      minimum: 1,
+      maximum: 1440,
+    },
+  },
 } as const;
 
 export const IssueExtensionTokenDtoSchema = {

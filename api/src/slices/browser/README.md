@@ -59,6 +59,13 @@ a display per session, the rule is (RANCH-79, A10):
   started or changed for them. The same sentence comes back on the console
   routes, on the runtime's routes and from the tools, because the rule sits
   in the gateway all of them call (`domain/browserDisplay.ts`).
+- **An open of a session that already exists is not refused.** While the
+  display is not its person's, it answers with the session, `vncUrl: null`
+  and, on the runtime's route, an empty `cdpUrl`; it takes and starts
+  nothing. A runtime says "the person is done" by opening the session and
+  then reading its cookies, and the cookies need no display. A person with
+  no such session gets the `409`. A harvest whose browser is gone while
+  the display is somebody else's answers the same `409`.
 - **The same person may move on.** Their next session takes the display from
   their earlier one, whose browser the API lets go.
 - **A turn has a longest length once somebody waits.** A person nobody is
@@ -87,10 +94,9 @@ What this does not do, stated plainly:
   pool pod, which is how the recipes deploy. After an API restart a link
   handed out before it can still be opened until it expires; the current
   pool image turns it away as soon as a later session's link is used.
-- A person is the id their sessions are stored under. The Owner's sessions
-  opened from the chat are under `admin` and the ones opened from the
-  console under the account id, so the Owner can be told to wait for
-  themselves when mixing the two.
+- The Owner's sessions are stored under two ids (`admin` from the chat,
+  the account id from the console). The display treats both as one holder;
+  the session rows themselves stay apart.
 - A runtime that holds the pool's control address can keep a browser on the
   display past its link. The control address goes to runtimes only.
 - A display per session (the real fix) is a redesign of the pool image, with

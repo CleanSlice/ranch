@@ -29,7 +29,7 @@ const statusEnum = z.nativeEnum(BrowserSessionStatusTypes);
  * advance, so that the refusal is passed on and not retried in a loop.
  */
 const ONE_SESSION_AT_A_TIME =
-  ' The pool shows one browser session at a time: while another person is using it, this call is refused and says until when. Tell the person that time, and do not call again before it.';
+  ' The pool shows one browser session at a time: while another person is using it, this call is refused and says until when. Tell the person that time, and do not call again before it. An open of a session that already exists answers with the session and no vncUrl instead: there is no link to give until then.';
 
 /**
  * MCP tools the runtime calls before/after `browser_play` to mediate access

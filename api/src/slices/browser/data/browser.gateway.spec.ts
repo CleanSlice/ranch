@@ -25,7 +25,29 @@ function makePrismaStub() {
 
   return {
     rows,
+    // Accounts the gateway asks the role of: only the Owner matters to it.
+    user: {
+      findUnique: jest.fn(({ where }: { where: { id: string } }) =>
+        Promise.resolve(
+          where.id === 'owner-account-id' ? { role: 'Owner' } : null,
+        ),
+      ),
+    },
     browserSession: {
+      findUnique: jest.fn(
+        ({
+          where,
+        }: {
+          where: { userId_accountKey: { userId: string; accountKey: string } };
+        }) =>
+          Promise.resolve(
+            Object.values(rows).find(
+              (r) =>
+                r.userId === where.userId_accountKey.userId &&
+                r.accountKey === where.userId_accountKey.accountKey,
+            ) ?? null,
+          ),
+      ),
       upsert: jest.fn(async ({ where, create, update }) => {
         const existing = Object.values(rows).find(
           (r) =>
@@ -122,14 +144,20 @@ function makePool(): BrowserlessClient {
 function makeWarmer(): BrowserWarmerService & {
   warm: jest.Mock;
   release: jest.Mock;
+  harvestCookies: jest.Mock;
 } {
   return {
     warm: jest.fn(async () => ({ ok: true })),
     release: jest.fn(),
+    harvestCookies: jest.fn(async () => ({
+      ok: false,
+      error: 'No warm hold',
+    })),
     onModuleDestroy: jest.fn(),
   } as unknown as BrowserWarmerService & {
     warm: jest.Mock;
     release: jest.Mock;
+    harvestCookies: jest.Mock;
   };
 }
 
@@ -605,19 +633,18 @@ describe('BrowserGateway', () => {
         );
         expect(ended.code).toBe(BROWSER_DISPLAY_TURN_ENDED);
         expect(ended.message).toContain('10:55 UTC');
-        await busy(gateway.openSession('alice', 'instagram'));
         await busy(gateway.resetSession('alice', alices.session.id));
 
         // 10:55 and a moment: the display is free, and it is bob's turn,
         // not alice's again.
         later(5 * MIN + 1);
         expect(
-          (await busy(gateway.openSession('alice', 'instagram'))).code,
+          (await busy(gateway.mintVncUrl('alice', alices.session.id))).code,
         ).toBe(BROWSER_DISPLAY_TURN_ENDED);
         const bobs = await gateway.openSession('bob', 'instagram');
         expect(bobs.session.userId).toBe('bob');
         expect(
-          (await busy(gateway.openSession('alice', 'instagram'))).code,
+          (await busy(gateway.mintVncUrl('alice', alices.session.id))).code,
         ).toBe(BROWSER_DISPLAY_BUSY);
       });
 
@@ -655,9 +682,120 @@ describe('BrowserGateway', () => {
         expect(ended.message).toContain('11:10 UTC');
 
         later(10 * MIN); // 11:00: free since 10:55, bob never came
-        await busy(gateway.openSession('alice', 'instagram'));
+        await busy(gateway.mintVncUrl('alice', alices.session.id));
         later(10 * MIN + 1); // a link's time after 10:55
         await gateway.openSession('alice', 'instagram');
+      });
+    });
+
+    /**
+     * A runtime says "the person is done" by opening the session again and
+     * then asking for its cookies. The cookies need no display. So an open
+     * for a session that already exists is not answered "wait" when the
+     * display is somebody else's: it is answered with the session and no
+     * link, takes nothing and starts nothing, and the harvest goes on.
+     */
+    describe('a session that already exists, while the display is not its person’s', () => {
+      it('is answered with the session and no link, and takes nothing', async () => {
+        const alices = await gateway.openSession('alice', 'instagram');
+        linkExpires();
+        await gateway.openSession('bob', 'paypal'); // 10:15, to 10:30
+        later(60_000);
+        warmer.warm.mockClear();
+        warmer.release.mockClear();
+        const minted = (pool.buildVncUrl as jest.Mock).mock.calls.length;
+        const before = { ...prisma.rows[alices.session.id] };
+
+        const answer = await gateway.openSession('alice', 'instagram');
+
+        expect(answer.session.id).toBe(alices.session.id);
+        expect(answer.vncUrl).toBeNull();
+        // No control address either: connecting to it would start alice's
+        // browser on the display bob is looking at.
+        expect(answer.cdpUrl).toBe('');
+        expect(warmer.warm).not.toHaveBeenCalled();
+        expect(warmer.release).not.toHaveBeenCalled();
+        expect((pool.buildVncUrl as jest.Mock).mock.calls).toHaveLength(minted);
+        expect(prisma.rows[alices.session.id]).toEqual(before);
+        // Bob's hold is neither taken nor made longer.
+        const told = await busy(gateway.openSession('carol', 'instagram'));
+        expect(told.retryAt).toBe('2026-12-20T10:30:00.001Z');
+      });
+
+      it('still makes a person with no such session wait', async () => {
+        await gateway.openSession('alice', 'instagram');
+        linkExpires();
+        await gateway.openSession('bob', 'paypal');
+
+        const told = await busy(gateway.openSession('alice', 'github'));
+        expect(told.code).toBe(BROWSER_DISPLAY_BUSY);
+      });
+
+      it('lets the cookies of a browser that is still open be read after the person’s turn ended', async () => {
+        const alices = await gateway.openSession('alice', 'instagram');
+        await busy(gateway.openSession('bob', 'paypal'));
+        for (let i = 0; i < 4; i += 1) {
+          later(10 * 60_000);
+          await gateway.mintVncUrl('alice', alices.session.id);
+        }
+        later(10 * 60_000); // 10:50: the turn has ended, the browser is still open
+        warmer.warm.mockClear();
+        warmer.harvestCookies.mockResolvedValue({ ok: true, cookies: [] });
+
+        const answer = await gateway.openSession('alice', 'instagram');
+        const state = await gateway.harvestStorageState(
+          'alice',
+          answer.session.id,
+        );
+
+        expect(answer.vncUrl).toBeNull();
+        // Not started again: that would close the browser being read.
+        expect(warmer.warm).not.toHaveBeenCalled();
+        expect(state).toEqual({ cookies: [], origins: [] });
+      });
+
+      it('says when to come back, not “no warm hold”, when the browser is gone and the display is somebody else’s', async () => {
+        const alices = await gateway.openSession('alice', 'instagram');
+        linkExpires();
+        await gateway.openSession('bob', 'paypal');
+
+        const told = await busy(
+          gateway.harvestStorageState('alice', alices.session.id),
+        );
+
+        expect(told.code).toBe(BROWSER_DISPLAY_BUSY);
+        expect(told.message).toContain('10:30 UTC');
+      });
+    });
+
+    /**
+     * The Owner's sessions are stored under two ids: `admin` when a
+     * runtime opens them from the chat, the account id when the console
+     * does. They are one person, and one holder of the display.
+     */
+    describe('the Owner, under either id', () => {
+      it('is not told to wait for themselves', async () => {
+        const fromChat = await gateway.openSession('admin', 'instagram');
+        later(60_000);
+
+        const fromConsole = await gateway.openSession(
+          'owner-account-id',
+          'paypal',
+        );
+        const link = await gateway.mintVncUrl('admin', fromChat.session.id);
+
+        expect(fromConsole.vncUrl).toContain(fromConsole.session.id);
+        expect(link).toContain(fromChat.session.id);
+        // The rows stay under the id each door used.
+        expect(fromConsole.session.userId).toBe('owner-account-id');
+      });
+
+      it('holds it against anybody else under either id', async () => {
+        await gateway.openSession('owner-account-id', 'instagram');
+
+        await busy(gateway.openSession('bob', 'instagram'));
+        // An account that is not the Owner's is nobody's `admin`.
+        await busy(gateway.openSession('admin-account-id', 'instagram'));
       });
     });
 

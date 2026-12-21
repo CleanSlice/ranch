@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -21,6 +22,10 @@ import {
   legacyBrowserStatePath,
 } from '../domain/browserStatePath';
 import { BrowserDisplay, IBrowserDisplayTaken } from '../domain/browserDisplay';
+import {
+  OWNER_CLIENT_ID,
+  clientIdOfAccount,
+} from '#/bridle/domain/chatIdentity';
 
 @Injectable()
 export class BrowserGateway extends IBrowserGateway {
@@ -55,13 +60,74 @@ export class BrowserGateway extends IBrowserGateway {
     // The display first, before a row is written or a browser started:
     // while another person's session holds it this throws, and nothing of
     // theirs is put on a display somebody else is looking at.
-    const taken = this.display.take(userId, accountKey, Date.now());
+    const holder = await this.holderOf(userId);
+    let taken: IBrowserDisplayTaken;
+    try {
+      taken = this.display.take(holder, accountKey, Date.now());
+    } catch (refusal) {
+      const existing = await this.existingWhileNotOnDisplay(
+        refusal,
+        userId,
+        accountKey,
+      );
+      if (existing) return existing;
+      throw refusal;
+    }
     try {
       return await this.openOnDisplay(taken, userId, accountKey, loginUrl);
     } catch (err) {
       // No link went out, so nothing holds the display for this session.
       taken.giveBack();
       throw err;
+    }
+  }
+
+  /**
+   * The display is not this person's to take, and the session is already
+   * there: the answer is the session as it is, with no link and no control
+   * address. Nothing is taken, started or written.
+   *
+   * Why not the refusal: a runtime says "the person is done signing in" by
+   * opening the session again and then asking for its cookies
+   * (`harvestStorageState`), which needs no display. Refusing the open
+   * lost a sign-in that was finished. The control address is left out
+   * because connecting to it starts this person's browser on the display
+   * somebody else is looking at. A person with no such session has nothing
+   * to read, and waits.
+   */
+  private async existingWhileNotOnDisplay(
+    refusal: unknown,
+    userId: string,
+    accountKey: string,
+  ): Promise<IBrowserSessionConnection | null> {
+    if (!(refusal instanceof ConflictException)) return null;
+    const row = await this.prisma.browserSession.findUnique({
+      where: { userId_accountKey: { userId, accountKey } },
+    });
+    if (!row) return null;
+    return { session: this.mapper.toEntity(row), cdpUrl: '', vncUrl: null };
+  }
+
+  /**
+   * Who holds the display, for a session stored under `userId`. The
+   * Owner's sessions are under two ids: `admin` when a runtime opened
+   * them from the chat, the account id when the console did. Both are one
+   * holder, or the Owner would be told to wait for themselves. Everybody
+   * else is their id. An account that cannot be read is its id too: the
+   * stricter answer.
+   */
+  private async holderOf(userId: string): Promise<string> {
+    if (userId === OWNER_CLIENT_ID) return userId;
+    try {
+      const account = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: { role: true },
+      });
+      return account
+        ? clientIdOfAccount({ id: userId, role: account.role })
+        : userId;
+    } catch {
+      return userId;
     }
   }
 
@@ -146,7 +212,7 @@ export class BrowserGateway extends IBrowserGateway {
     const session = await this.requireOwned(userId, sessionId);
     // Asked before the session is touched: a reset that has to wait leaves
     // the session as it was. openSession() below takes the display.
-    this.display.refuseIfBusy(userId, Date.now());
+    this.display.refuseIfBusy(await this.holderOf(userId), Date.now());
     // Drop the warm hold so the current Chrome dies; openSession() below
     // re-warms on the same profile path. Flip status in between so the
     // admin UI shows "idle" instead of a stale "stuck" state.
@@ -213,7 +279,11 @@ export class BrowserGateway extends IBrowserGateway {
     // before, whether or not the display is in use.
     if (!session) return null;
     // A link is the display, so asking for one takes it (or waits).
-    const taken = this.display.take(userId, session.accountKey, Date.now());
+    const taken = this.display.take(
+      await this.holderOf(userId),
+      session.accountKey,
+      Date.now(),
+    );
     this.onDisplay(taken, session.id);
     return this.pool.buildVncUrl(userId, sessionId, taken.hold.since);
   }
@@ -222,6 +292,9 @@ export class BrowserGateway extends IBrowserGateway {
     await this.requireOwned(userId, sessionId);
     const res = await this.warmer.harvestCookies(sessionId);
     if (!res.ok) {
+      // The browser is gone and cannot be started while the display is
+      // somebody else's: say when to come back, not what failed inside.
+      this.display.refuseIfBusy(await this.holderOf(userId), Date.now());
       // 500 is the right semantic here — the session exists, the user is
       // authorised, but the pool didn't cough up the cookies. Caller can
       // retry after re-opening the session.

@@ -9,6 +9,31 @@ export enum UserRoleTypes {
 
 export type UserStatusTypes = 'active' | 'invited' | 'disabled';
 
+/**
+ * How an account came to be (RANCH-86). Accounts older than the field are
+ * `admin`, and the Owner among them `setup`.
+ */
+export enum UserOriginTypes {
+  /** Signed up through the app's register page. */
+  Self = 'self',
+  /** Created by an Owner or Admin, in the console or through the Ranch agent. */
+  Admin = 'admin',
+  /** The Owner, made by first-run setup. */
+  Setup = 'setup',
+}
+
+export const ALL_USER_ORIGINS: UserOriginTypes[] = [
+  UserOriginTypes.Self,
+  UserOriginTypes.Admin,
+  UserOriginTypes.Setup,
+];
+
+/** The person who created an account: enough to name them. */
+export interface IUserCreator {
+  id: string;
+  name: string;
+}
+
 export const ALL_USER_ROLES: UserRoleTypes[] = [
   UserRoleTypes.Owner,
   UserRoleTypes.Admin,
@@ -52,6 +77,9 @@ export interface IUserData {
   email: string;
   role: UserRoleTypes;
   status: UserStatusTypes;
+  origin: UserOriginTypes;
+  /** Who created it; null for a sign-up, the setup Owner, an older account or a removed creator. */
+  createdBy: IUserCreator | null;
   createdAt: Date;
   updatedAt: Date;
 }

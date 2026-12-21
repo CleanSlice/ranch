@@ -3,6 +3,7 @@ import { Check, Copy } from 'lucide-vue-next';
 import { UserStatusTypes, UserRoleTypes } from '#user/domain/user.types';
 import { formatDate } from '#common/utils/format';
 import { partState } from '#common/utils/partState';
+import { originLine } from '#user/utils/origin';
 
 const props = defineProps<{ id: string }>();
 const userStore = useUserStore();
@@ -127,6 +128,10 @@ onBeforeUnmount(() => {
           <div>
             <dt class="text-xs text-muted-foreground">Joined</dt>
             <dd class="mt-1.5 text-[15px] font-medium">{{ formatDate(user.createdAt) }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-muted-foreground">Account</dt>
+            <dd class="mt-1.5 text-[15px] font-medium" data-user-origin-line>{{ originLine(user) }}</dd>
           </div>
           <div class="min-w-0">
             <dt class="text-xs text-muted-foreground">ID</dt>

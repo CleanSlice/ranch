@@ -67,7 +67,7 @@ const weekLabel = (i: number) => {
       </div>
     </CardHeader>
     <CardContent class="relative overflow-x-auto">
-      <svg :viewBox="`0 0 ${W} ${H}`" class="h-auto w-full min-w-[520px]" role="group" aria-label="New stars by week against the plan">
+      <svg :viewBox="`0 0 ${W} ${H}`" class="h-auto w-full min-w-[520px] md:min-w-0" role="group" aria-label="New stars by week against the plan">
         <rect :x="todayX" :y="PAD.top" :width="Math.max(0, W - PAD.right - todayX)" :height="innerH" class="fill-muted/60" />
         <g v-for="t in ticks(top)" :key="t">
           <line :x1="PAD.left" :x2="W - PAD.right" :y1="y(t)" :y2="y(t)" class="stroke-border" stroke-width="0.5" />

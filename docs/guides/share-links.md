@@ -10,8 +10,9 @@ with that agent and nothing else — no login, no navigation, no console pages.
   the link stays on, the old URL stops working. **Revoke** turns the link off
   entirely. Nothing else ends a token's life: links never expire on their own,
   and an open visitor page notices it was cut off within 30 seconds.
-- Visitor requests carry `X-Share-Token` (the secret) and `X-Share-Visitor` (an
-  opaque per-browser id) instead of a bearer token, and the console explicitly
+- Visitor requests carry `X-Share-Token` (the secret) and `X-Share-Visitor` (a
+  secret this browser made for itself; the API keeps only its hash, so a visitor
+  id seen elsewhere opens nobody's conversation) instead of a bearer token, and the console explicitly
   drops its own `Authorization` header on them so an owner previewing their
   link is treated as a visitor. The API re-validates the pair against the agent
   in the path on **every** request.

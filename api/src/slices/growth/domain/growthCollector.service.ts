@@ -183,8 +183,9 @@ export class GrowthCollectorService implements OnModuleInit, OnModuleDestroy {
               this.sources.trafficViews(repo, token),
               this.sources.referrers(repo, token),
             ]);
+            const utcToday = todayIn('UTC', now);
             await this.gateway.upsertDays(
-              views.map((v) => ({
+              withQuietDays(views, utcToday).map((v) => ({
                 date: v.date,
                 source: 'github_traffic',
                 views: v.views,
@@ -192,7 +193,7 @@ export class GrowthCollectorService implements OnModuleInit, OnModuleDestroy {
               })),
             );
             await this.gateway.putReferrers({
-              date: todayIn('UTC', now),
+              date: utcToday,
               rows: referrers,
             });
           },
@@ -267,4 +268,26 @@ export class GrowthCollectorService implements OnModuleInit, OnModuleDestroy {
       }
     }
   }
+}
+
+/** GitHub's traffic answer covers the last 14 days, in UTC. */
+const TRAFFIC_DAYS = 14;
+
+/**
+ * GitHub leaves out the days nobody visited. Inside its window such a day is
+ * a 0, not a gap, or a quiet week reads as "not connected" (RANCH-98).
+ */
+type TrafficDay = { date: string; views: number; uniques: number };
+
+export function withQuietDays(
+  views: TrafficDay[],
+  utcToday: string,
+): TrafficDay[] {
+  const seen = new Set(views.map((v) => v.date));
+  const quiet: TrafficDay[] = [];
+  for (let i = 0; i < TRAFFIC_DAYS; i++) {
+    const date = addDays(utcToday, -i);
+    if (!seen.has(date)) quiet.push({ date, views: 0, uniques: 0 });
+  }
+  return [...views, ...quiet];
 }

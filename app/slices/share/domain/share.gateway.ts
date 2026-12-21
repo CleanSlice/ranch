@@ -1,4 +1,8 @@
-import type { IShareLinkState, IShareResolved } from './share.types';
+import type {
+  IShareLinkState,
+  IShareResolved,
+  ShareEnterOutcome,
+} from './share.types';
 
 /**
  * A 200 whose body could not be read as a resolved agent.
@@ -40,4 +44,18 @@ export abstract class IShareGateway {
    * link is dead, and the store must not render them as if it were.
    */
   abstract resolve(token: string): Promise<IShareResolved | null>;
+  /**
+   * Ask which conversation this browser's proof opens behind a link
+   * (RANCH-79). `legacyId` is the id the browser kept from before proofs,
+   * sent beside the proof so the conversation it named moves to the proof.
+   *
+   * Answers `entered`, `invalid` (404) or `refused` (403 with a code);
+   * everything else rejects, like `resolve`: it says nothing about the link
+   * or the conversation. The proof goes in the body, never in the address.
+   */
+  abstract enter(
+    token: string,
+    proof: string,
+    legacyId?: string,
+  ): Promise<Exclude<ShareEnterOutcome, { kind: 'unavailable' }>>;
 }

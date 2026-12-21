@@ -3622,6 +3622,47 @@ export const ShareResolvedDtoSchema = {
   ],
 } as const;
 
+export const ShareVisitorRequestDtoSchema = {
+  type: "object",
+  properties: {
+    token: {
+      type: "string",
+      description:
+        "The share token from the link (`sl_` + 43 url-safe characters).",
+      pattern: "^sl_[A-Za-z0-9_-]{43}$",
+      example: "sl_mCV1jC5G3nre2dz7hEx7Y8PnbwfyZTVaTKJ8L2SAaDU",
+    },
+    proof: {
+      type: "string",
+      description:
+        "The visitor's proof: a random value the browser made and keeps, 22 to 64 url-safe characters. The same value is sent as `X-Share-Visitor` on the chat routes and as `shareVisitor` in the socket handshake. Only a hash of it is stored.",
+      pattern: "^[A-Za-z0-9_-]{22,64}$",
+      example: "q7ZrV0mJ4xw2Lk9sT1uYb3",
+    },
+    legacyId: {
+      type: "string",
+      description:
+        "The id this browser kept before visitors had a proof, when it has one. If it names a conversation of the agent, that conversation is given to the proof and the id opens nothing afterwards. Accepted for a limited number of days after the release that introduced the proof.",
+      pattern: "^[A-Za-z0-9_-]{1,64}$",
+      example: "Xk3nP8vQ2wLr5tYb7uZc9d",
+    },
+  },
+  required: ["token", "proof"],
+} as const;
+
+export const ShareVisitorDtoSchema = {
+  type: "object",
+  properties: {
+    conversation: {
+      type: "string",
+      description:
+        "The visible name of the visitor's conversation with the agent: the chat channel, as the chat list and the transcript routes name it. It is a name and not a key: presenting it opens nothing.",
+      example: "share-b0Xw5Jr2mT8qLz4nV6yKpA",
+    },
+  },
+  required: ["conversation"],
+} as const;
+
 export const AgentLimitSummaryDtoSchema = {
   type: "object",
   properties: {

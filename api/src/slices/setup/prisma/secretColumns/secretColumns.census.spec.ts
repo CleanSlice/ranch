@@ -99,6 +99,7 @@ const A_NAME = 'a name the installation gave a thing, shown in the consoles';
 const NOT_A_SECRET: Record<string, string> = {
   'ApiKey.keyHash': ONE_WAY,
   'Session.secretHash': ONE_WAY,
+  'ShareVisitor.proofHash': ONE_WAY,
   'User.password':
     'a password hash (argon2id, or bcrypt until the next sign-in): one-way, see docs/operations/password-storage.md',
   'AgentPeer.tokenHash':

@@ -203,9 +203,12 @@ const ApiShareHeaders = () =>
       name: 'X-Share-Visitor',
       required: false,
       description:
-        'Opaque per-browser visitor id minted by the share page. Required ' +
-        "whenever `X-Share-Token` is sent; it selects the visitor's own " +
-        '`share-<visitorId>` chat channel and owns their attachments.',
+        "The visitor's proof: a random value the share page made and the " +
+        'browser keeps (22 to 64 url-safe characters). Required whenever ' +
+        '`X-Share-Token` is sent. It opens the conversation it was first ' +
+        'presented for and owns its attachments; only a hash of it is ' +
+        'stored, and the name of the conversation is not built from it, so ' +
+        'a name read off the console opens nothing.',
     }),
   );
 
@@ -223,9 +226,16 @@ const BEARER_UNAUTHORIZED_DESCRIPTION =
 /** 403 body shared by every share-link rejection. */
 const SHARE_FORBIDDEN_DESCRIPTION =
   'Share headers were offered but rejected — revoked, unknown or ' +
-  'foreign-agent token, or a malformed visitor id. Body is `{ code: ' +
-  "'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never " +
-  '401: a share visitor has no account to log in to.';
+  'foreign-agent token, or a missing or malformed proof. Body is `{ code: ' +
+  "'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the " +
+  'second also answers a value that is the name of a conversation, which ' +
+  'is never taken as a proof. A page loaded before visitors had a proof ' +
+  'sends the id it kept instead, and is served for 24 hours after the ' +
+  "release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` " +
+  'until it is reloaded. Once that id was exchanged for a proof it is ' +
+  "`{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no " +
+  "longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share " +
+  'visitor has no account to log in to.';
 
 /**
  * Channel namespaces the hub mints for visitors with no credential: `anon-`
@@ -380,6 +390,9 @@ export class BridleController {
    * A share-link visitor is identified instead by the `X-Share-Token` +
    * `X-Share-Visitor` pair, re-validated against this `agentId` on every single
    * request so a revoked link stops the very next message (research.md R4).
+   * The second header is the visitor's proof, and the identity is the
+   * conversation it opens as `ShareLinkService` answers it, never a name
+   * built from the header (RANCH-79).
    * That branch never degrades to the anonymous fallback: once a share token is
    * offered at all — an empty header counts — a bad one is a 403 `{ code }`
    * from `authorizeChat` rather than a silent demotion to a throwaway id; the
@@ -489,7 +502,8 @@ export class BridleController {
    * `channel` is caller-chosen and the controller is public, so the name
    * alone must never open a conversation. Three namespaces, three rules:
    *
-   *   - `share-<visitorId>`: that very visitor (share headers), or a console
+   *   - `share-…`: that very visitor (share headers: the link's token and
+   *     the proof whose conversation this is, RANCH-79), or a console
    *     session of a person who manages the agent; everyone else gets
    *     `SHARE_LINK_INVALID`, the same 403 whether or not the channel
    *     exists. It used to be the visitor or any verified token, which let

@@ -1673,6 +1673,28 @@ export type ShareResolvedDto = {
   attachments: ShareAttachmentsDto;
 };
 
+export type ShareVisitorRequestDto = {
+  /**
+   * The share token from the link (`sl_` + 43 url-safe characters).
+   */
+  token: string;
+  /**
+   * The visitor's proof: a random value the browser made and keeps, 22 to 64 url-safe characters. The same value is sent as `X-Share-Visitor` on the chat routes and as `shareVisitor` in the socket handshake. Only a hash of it is stored.
+   */
+  proof: string;
+  /**
+   * The id this browser kept before visitors had a proof, when it has one. If it names a conversation of the agent, that conversation is given to the proof and the id opens nothing afterwards. Accepted for a limited number of days after the release that introduced the proof.
+   */
+  legacyId?: string;
+};
+
+export type ShareVisitorDto = {
+  /**
+   * The visible name of the visitor's conversation with the agent: the chat channel, as the chat list and the transcript routes name it. It is a name and not a key: presenting it opens nothing.
+   */
+  conversation: string;
+};
+
 export type AgentLimitSummaryDto = {
   agentId: string;
   /**
@@ -6372,7 +6394,7 @@ export type SendBridleMessageData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6393,7 +6415,7 @@ export type SendBridleMessageErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6413,7 +6435,7 @@ export type SendBridleMessageSyncData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6434,7 +6456,7 @@ export type SendBridleMessageSyncErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6456,7 +6478,7 @@ export type UploadBridleAttachmentData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6477,7 +6499,7 @@ export type UploadBridleAttachmentErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6497,7 +6519,7 @@ export type GetBridleAttachmentData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6515,7 +6537,7 @@ export type GetBridleAttachmentErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6539,7 +6561,7 @@ export type OpenBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6559,7 +6581,7 @@ export type OpenBridleCitedSourceData = {
 
 export type OpenBridleCitedSourceErrors = {
   /**
-   * The knowledge base does not let readers open its documents (`READER_ACCESS_CLOSED`), or Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * The knowledge base does not let readers open its documents (`READER_ACCESS_CLOSED`), or Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6580,7 +6602,7 @@ export type UnrateBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6608,7 +6630,7 @@ export type RateBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6690,7 +6712,7 @@ export type ResetBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6708,7 +6730,7 @@ export type ResetBridleTranscriptData = {
 
 export type ResetBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6731,7 +6753,7 @@ export type GetBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6757,7 +6779,7 @@ export type GetBridleTranscriptData = {
 
 export type GetBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6777,7 +6799,7 @@ export type ArchiveBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6795,7 +6817,7 @@ export type ArchiveBridleTranscriptData = {
 
 export type ArchiveBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6973,6 +6995,35 @@ export type ResolveShareLinkResponses = {
 
 export type ResolveShareLinkResponse =
   ResolveShareLinkResponses[keyof ResolveShareLinkResponses];
+
+export type EnterShareConversationData = {
+  body: ShareVisitorRequestDto;
+  path?: never;
+  query?: never;
+  url: "/share/visitor";
+};
+
+export type EnterShareConversationErrors = {
+  /**
+   * The token, the proof or the old id does not have its shape; rejected by validation before any lookup happens.
+   */
+  400: unknown;
+  /**
+   * The old id can no longer be exchanged. `{ code: 'SHARE_VISITOR_REPLACED', message }`: it was exchanged already, and the conversation opens to the browser that did it. `{ code: 'SHARE_VISITOR_EXPIRED', message }`: the 30 days have passed, or the conversation had no message for 30 days; the answer does not say which. In both cases the same call without `legacyId` starts a new conversation. Never 401: a share visitor has no account to sign in to.
+   */
+  403: unknown;
+  /**
+   * No usable link behind this token. The same body as `resolve` answers (`{ code: 'SHARE_LINK_NOT_FOUND' }`).
+   */
+  404: unknown;
+};
+
+export type EnterShareConversationResponses = {
+  200: ShareVisitorDto;
+};
+
+export type EnterShareConversationResponse =
+  EnterShareConversationResponses[keyof EnterShareConversationResponses];
 
 export type ListAgentLimitsData = {
   body?: never;

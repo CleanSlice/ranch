@@ -16,7 +16,7 @@ import {
   ShareLinkErrorCodes,
   ShareLinkService,
 } from './domain';
-import { ShareResolveRequestDto } from './dtos';
+import { ShareResolveRequestDto, ShareVisitorRequestDto } from './dtos';
 import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import {
   JwtAuthGuard,
@@ -176,15 +176,43 @@ function makeService() {
     },
   );
 
+  // Answers with more than the route may pass on, like the one above.
+  const enterAsVisitor = jest.fn(
+    (token: string, _proof: string, legacyId?: string) => {
+      for (const [agentId, row] of rows) {
+        if (row.token !== token || row.revokedAt) continue;
+        return Promise.resolve({
+          agentId,
+          channel: legacyId
+            ? `share-${legacyId}`
+            : 'share-made-up-by-the-server',
+          proofHash: 'do-not-leak',
+        });
+      }
+      return Promise.reject(
+        new NotFoundException({ code: ShareLinkErrorCodes.NotFound }),
+      );
+    },
+  );
+
   const service = {
     getState,
     share,
     regenerate,
     revoke,
     resolveForVisitor,
+    enterAsVisitor,
   } as unknown as ShareLinkService;
 
-  return { service, getState, share, regenerate, revoke, resolveForVisitor };
+  return {
+    service,
+    getState,
+    share,
+    regenerate,
+    revoke,
+    resolveForVisitor,
+    enterAsVisitor,
+  };
 }
 
 function makeControllers() {
@@ -409,6 +437,94 @@ describe('ShareController.resolve (visitor side)', () => {
   });
 });
 
+describe('ShareController.enter (the visitor and their proof, RANCH-79)', () => {
+  const PROOF = 'pRoofOfThisBrowser0001';
+  const LEGACY_ID = 'oLdVisitorIdFromBefore';
+
+  it('answers with the name of the conversation and nothing else', async () => {
+    const { owner, visitor, enterAsVisitor } = makeControllers();
+    const token = (await owner.create(AGENT, req())).token as string;
+
+    const res = await visitor.enter({ token, proof: PROOF });
+
+    // toEqual is exact about keys: `agentId` and `proofHash` from the stub
+    // would each fail it.
+    expect(res).toEqual({ conversation: 'share-made-up-by-the-server' });
+    expect(JSON.stringify(res)).not.toContain(PROOF);
+    expect(enterAsVisitor).toHaveBeenCalledWith(token, PROOF, undefined);
+  });
+
+  it('hands the old id to the service beside the proof', async () => {
+    const { owner, visitor, enterAsVisitor } = makeControllers();
+    const token = (await owner.create(AGENT, req())).token as string;
+
+    const res = await visitor.enter({
+      token,
+      proof: PROOF,
+      legacyId: LEGACY_ID,
+    });
+
+    expect(res).toEqual({ conversation: `share-${LEGACY_ID}` });
+    expect(enterAsVisitor).toHaveBeenCalledWith(token, PROOF, LEGACY_ID);
+  });
+
+  it("passes the service's refusal on as it is: a dead link is the 404 of resolve", async () => {
+    const { visitor } = makeControllers();
+
+    const unknown = await rejection(() =>
+      visitor.enter({ token: UNKNOWN_TOKEN, proof: PROOF }),
+    );
+
+    expect(unknown).toBeInstanceOf(NotFoundException);
+    expect(unknown.getResponse()).toEqual({ code: 'SHARE_LINK_NOT_FOUND' });
+  });
+});
+
+describe('ShareVisitorRequestDto', () => {
+  const TOKEN = 'sl_mCV1jC5G3nre2dz7hEx7Y8PnbwfyZTVaTKJ8L2SAaDU';
+  const PROOF = 'pRoofOfThisBrowser0001';
+  const errorsFor = (body: Record<string, unknown>) =>
+    validate(plainToInstance(ShareVisitorRequestDto, body));
+
+  it('accepts a token and a proof, with or without an old id', async () => {
+    await expect(
+      errorsFor({ token: TOKEN, proof: PROOF }),
+    ).resolves.toHaveLength(0);
+    await expect(
+      errorsFor({ token: TOKEN, proof: PROOF, legacyId: 'v-123' }),
+    ).resolves.toHaveLength(0);
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['shorter than a proof', 'a'.repeat(21)],
+    ['too long', 'a'.repeat(65)],
+    ['an illegal character', `${'a'.repeat(21)}/`],
+    ['not a string', 42],
+  ])('rejects a proof that is %s', async (_label, proof) => {
+    await expect(errorsFor({ token: TOKEN, proof })).resolves.not.toHaveLength(
+      0,
+    );
+  });
+
+  it.each([
+    ['empty', ''],
+    ['too long', 'a'.repeat(65)],
+    ['an illegal character', 'a b'],
+    ['not a string', 7],
+  ])('rejects an old id that is %s', async (_label, legacyId) => {
+    await expect(
+      errorsFor({ token: TOKEN, proof: PROOF, legacyId }),
+    ).resolves.not.toHaveLength(0);
+  });
+
+  it('rejects a malformed token', async () => {
+    await expect(
+      errorsFor({ token: 'sl_short', proof: PROOF }),
+    ).resolves.not.toHaveLength(0);
+  });
+});
+
 describe('ShareResolveRequestDto', () => {
   const errorsFor = (token: unknown) =>
     validate(plainToInstance(ShareResolveRequestDto, { token }));
@@ -454,6 +570,7 @@ describe('route status codes', () => {
     ['regenerateAgentShareLink', ShareLinkController, 'regenerate'],
     ['revokeAgentShareLink', ShareLinkController, 'revoke'],
     ['resolveShareLink', ShareController, 'resolve'],
+    ['enterShareConversation', ShareController, 'enter'],
   ];
 
   it.each(ROUTES)('%s answers 200', (_operationId, ctor, method) => {

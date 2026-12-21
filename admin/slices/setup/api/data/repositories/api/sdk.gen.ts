@@ -184,6 +184,8 @@ import type {
   RegenerateAgentShareLinkResponse,
   ResolveShareLinkData,
   ResolveShareLinkResponse,
+  EnterShareConversationData,
+  EnterShareConversationResponse,
   ListAgentLimitsData,
   ListAgentLimitsResponse,
   GetAgentLimitsData,
@@ -2749,6 +2751,26 @@ export class ShareService {
       ThrowOnError
     >({
       url: "/share/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Tell which conversation a share visitor has with the agent behind a link. The visitor is whoever holds the link and a proof: a random value their browser made and keeps, of which only a hash is stored. A proof seen for the first time starts a new conversation under a name the server makes up; the name is shown in the console and opens nothing by itself. A browser that kept an id from before visitors had a proof sends it as `legacyId`: when it names a conversation of the agent, the conversation is given to the proof and the id opens nothing afterwards. That exchange is made once per conversation, for 30 days after the release that introduced the proof, and only for a conversation that began before that release, is still open and had a message in the last 30 days. Each exchange, and each later presentation of an exchanged id, is written to the log with the ids of the link and of the visitor row. Called by the share page before it opens the chat; the chat routes and the socket then take the proof as `X-Share-Visitor` and `shareVisitor`.
+   */
+  public static enterShareConversation<ThrowOnError extends boolean = false>(
+    options: Options<EnterShareConversationData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      EnterShareConversationResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/share/visitor",
       ...options,
       headers: {
         "Content-Type": "application/json",

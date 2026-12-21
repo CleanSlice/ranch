@@ -193,7 +193,7 @@ describe('resetForAccount', () => {
     const conv: IBridleConversation = {
       key: 'share:agent-shared:v1',
       agentId: 'agent-shared',
-      share: { token: 't', visitorId: 'v1' },
+      share: { token: 't', proof: 'v1' },
     };
     store.sendMessage(conv, 'from a visitor');
     expect(stored.has('bridle:conversation:share:agent-shared:v1')).toBe(true);

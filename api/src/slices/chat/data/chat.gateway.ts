@@ -637,4 +637,31 @@ export class ChatGateway extends IChatGateway {
     }
     return unseen;
   }
+
+  // ── The conversation under a name (RANCH-79) ─────────────────
+
+  async bridleConversationNamed(
+    agentId: string,
+    externalUserId: string,
+  ): Promise<{
+    id: string;
+    archived: boolean;
+    createdAt: Date;
+    lastMessageAt: Date;
+  } | null> {
+    // The open row first (`false` sorts before `true`; there is one per
+    // client id, `sessionKey` being unique per agent), else a closed one:
+    // an `archived` row keeps the client id, so the name is still a name.
+    // Served by the index on [externalUserId, channel, lastMessageAt].
+    return this.prisma.chatSession.findFirst({
+      where: { agentId, channel: 'bridle', externalUserId },
+      orderBy: { archived: 'asc' },
+      select: {
+        id: true,
+        archived: true,
+        createdAt: true,
+        lastMessageAt: true,
+      },
+    });
+  }
 }

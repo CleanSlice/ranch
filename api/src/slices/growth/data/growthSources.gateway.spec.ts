@@ -164,7 +164,7 @@ describe('GrowthSourcesGateway', () => {
     const { gateway, calls } = gatewayWith([]);
     const error = await gateway
       .siteDays(
-        { ...SITE, apiKey: 'phc_projecttoken' },
+        { ...SITE, apiKey: 'phc_example_project_token' },
         '2026-12-22',
         '2026-12-23',
       )

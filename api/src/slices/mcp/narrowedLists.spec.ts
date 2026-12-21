@@ -475,12 +475,35 @@ const linkReads = {
     ),
   ),
 };
+// A visitor is whoever holds the link and a proof (RANCH-79): one row per
+// proof, held in memory, and no conversation from before the change.
+const visitorRows = new Map<string, Record<string, unknown>>();
+const shareVisitors = {
+  findByProofHash: (proofHash: string) =>
+    Promise.resolve(visitorRows.get(proofHash) ?? null),
+  findByChannel: () => Promise.resolve(null),
+  create: (input: { linkId: string; proofHash: string; channel: string }) => {
+    const at = new Date().toISOString();
+    const row = {
+      id: `visitor-${visitorRows.size + 1}`,
+      linkId: input.linkId,
+      channel: input.channel,
+      legacy: false,
+      createdAt: at,
+      lastSeenAt: at,
+    };
+    visitorRows.set(input.proofHash, row);
+    return Promise.resolve(row);
+  },
+};
 const shareLinks = new ShareLinkService(
   { ...linkReads, ...linkWrites } as never,
   agents,
   { findById: () => Promise.resolve(null) } as never,
   { findByIds: () => Promise.resolve([]) } as never,
   { getLimits: () => null } as never,
+  shareVisitors as never,
+  { bridleConversationNamed: () => Promise.resolve(null) } as never,
 );
 
 const oauth = {
@@ -1691,7 +1714,8 @@ describe('the public link of the assistant is the Owner’s to read and to chang
     regenerate_share_link: { confirm: true },
     revoke_share_link: { confirm: true },
   };
-  const VISITOR = 'visitor-1';
+  // What the visitor's browser holds: a proof, 22 characters or more.
+  const VISITOR = 'proof-of-the-visitor-1';
 
   it('walks every tool of the class', () => {
     expect(
@@ -1768,9 +1792,9 @@ describe('the public link of the assistant is the Owner’s to read and to chang
     const token = linkRows.get(RANCH)!.token;
 
     // The visitor's side asks the token and nobody's account.
-    expect(await shareLinks.authorizeChat(token, RANCH, VISITOR)).toBe(
-      `share-${VISITOR}`,
-    );
+    const conversation = await shareLinks.authorizeChat(token, RANCH, VISITOR);
+    expect(conversation).toMatch(/^share-/);
+    expect(conversation).not.toContain(VISITOR);
     expect(await shareLinks.resolveForVisitor(token)).toMatchObject({
       agentId: RANCH,
       agentName: 'Rancher',
@@ -1784,7 +1808,7 @@ describe('the public link of the assistant is the Owner’s to read and to chang
     }
     expect(linkRows.get(RANCH)).toMatchObject({ token, revokedAt: null });
     expect(await shareLinks.authorizeChat(token, RANCH, VISITOR)).toBe(
-      `share-${VISITOR}`,
+      conversation,
     );
 
     // And stops when the Owner says so.

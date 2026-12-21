@@ -10,7 +10,14 @@
  * and imported from anywhere in the bridle slice.
  */
 
-/** The share-link header pair. Node lower-cases incoming header names. */
+/**
+ * The share-link header pair. Node lower-cases incoming header names.
+ *
+ * The second carries the visitor's proof (RANCH-79): a secret of their
+ * browser, like the token beside it. It is read here and handed to the
+ * authorizer, and goes nowhere else: not into a log line, not into an error,
+ * and not into the client id, which used to be built from it.
+ */
 export const SHARE_TOKEN_HEADER = 'x-share-token';
 export const SHARE_VISITOR_HEADER = 'x-share-visitor';
 
@@ -103,13 +110,19 @@ export function consoleSessionOf(
   return { userId: sub, sid, role };
 }
 
-/** The one method this module needs from `ShareLinkService`. Structural on
- *  purpose: the bridle domain does not import the shareLink slice. */
+/**
+ * The one method this module needs from `ShareLinkService`. Structural on
+ * purpose: the bridle domain does not import the shareLink slice.
+ *
+ * `presented` is what the visitor sent as their proof. The answer is the
+ * chat client id, the name of the conversation that proof opens: the
+ * authorizer looks it up, and nothing here derives it (RANCH-79).
+ */
 export interface IShareChatAuthorizer {
   authorizeChat(
     token: string,
     agentId: string,
-    visitorId: string,
+    presented: string,
   ): Promise<string>;
 }
 
@@ -280,10 +293,17 @@ export function clientIdOfAccount(account: {
 
 /**
  * The share visitor's chat identity for this agent, re-validated on every
- * call. Throws the service's 403 (`SHARE_LINK_INVALID` / `SHARE_VISITOR_INVALID`)
- * for a dead, foreign or empty token, or a missing/malformed visitor id — the
- * caller must never degrade that into an anonymous identity. The token is a
- * bearer secret and is never logged.
+ * call: the conversation their proof opens, as the service answers it. The
+ * identity used to be `share-` + the header's value, which made the name of
+ * a conversation the key to it (RANCH-79); the header is a proof now and
+ * the name is looked up.
+ *
+ * Throws the service's 403 for a dead, foreign or empty token
+ * (`SHARE_LINK_INVALID`), a missing or malformed proof
+ * (`SHARE_VISITOR_INVALID`), or an id from before the change that is no
+ * longer taken (`SHARE_VISITOR_REPLACED`, `SHARE_VISITOR_EXPIRED`). The
+ * caller must never degrade that into an anonymous identity. The token and
+ * the proof are bearer secrets and are never logged.
  */
 export function resolveShareIdentity(
   headers: ChatHeaders | undefined,

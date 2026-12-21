@@ -73,6 +73,9 @@ function makeHub(assistant?: {
       Promise.resolve({ text, parts: [], attachments: [] }),
   } as unknown as BridleAttachmentService;
   const shareLinks = {
+    // No old share id was exchanged while these sockets connect (RANCH-79).
+    knownExchanged: () => false,
+    onLegacyExchanged: () => () => undefined,
     authorizeChat: (token: string, _agentId: string, visitorId: string) =>
       token === 'sl_live'
         ? Promise.resolve(`share-${visitorId}`)

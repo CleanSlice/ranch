@@ -270,7 +270,7 @@ describe('agent_limit', () => {
     const visitor: IBridleConversation = {
       key: `share:${agentId}`,
       agentId,
-      share: { token: 't', visitorId: 'v' } as IBridleConversation['share'],
+      share: { token: 't', proof: 'v' } as IBridleConversation['share'],
     };
     await store.acquire(visitor);
     const shareWire = wires[agentId];

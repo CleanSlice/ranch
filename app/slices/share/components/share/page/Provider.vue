@@ -2,10 +2,17 @@
 /**
  * The whole visitor side of a share link: everything `/share?token=…` renders.
  *
- * Three states and nothing else — `loading`, `invalid`, `ready` — because that
- * is all a visitor can be told without leaking anything about the agent
- * (FR-013): a link either opens a chat or it does not, and an unknown token, a
- * revoked one and a regenerated one are indistinguishable here on purpose.
+ * Three states about the link and nothing else — `loading`, `invalid`,
+ * `ready` — because that is all a visitor can be told without leaking anything
+ * about the agent (FR-013): a link either opens a chat or it does not, and an
+ * unknown token, a revoked one and a regenerated one are indistinguishable
+ * here on purpose. A fourth, `unsupported`, is about the browser: it cannot
+ * make the proof a visitor's conversation is kept by (RANCH-79).
+ *
+ * Between `loading` and `ready` the page asks the API which conversation this
+ * browser's proof opens (`enter`). The proof is this browser's own secret; the
+ * answer is the conversation's visible name, and that name, never the proof,
+ * is what the conversation is keyed by here.
  *
  * `ready` draws its own slim header (name, status dot, one line of the
  * agent's description, the info button of `<SharePageInfo>`) and hands the
@@ -22,7 +29,12 @@ import type { IBridleConversation } from '#bridle/domain';
 const props = defineProps<{ token: string }>();
 
 /** `invalid` is terminal: a token the API refused never becomes valid again. */
-type PageStates = 'loading' | 'invalid' | 'ready';
+type PageStates = 'loading' | 'invalid' | 'unsupported' | 'ready';
+
+/** What every conversation name of a share visitor starts with. */
+const NAME_PREFIX = 'share-';
+/** The id this browser kept from before proofs is no longer taken at all. */
+const LEGACY_EXPIRED_CODE = 'SHARE_VISITOR_EXPIRED';
 
 /**
  * The API's own `ShareResolveRequestDto` pattern. Checking it here means a
@@ -38,8 +50,18 @@ const RE_RESOLVE_MS = 30_000;
 const SHARE_TOKEN_HEADER = 'X-Share-Token';
 
 const shareStore = useShareStore();
-/** Stable per browser — what makes this visitor's conversation their own. */
-const visitorId = useShareVisitorId();
+/** Stable per browser — what makes this visitor's conversation their own.
+ *  Null where the browser has nothing to make one from. */
+const proof = useShareProof();
+/** The visible name of the conversation the proof opens (`share-…`); null
+ *  until the API has said. */
+const channel = ref<string | null>(null);
+/**
+ * This browser came back with an id from before proofs and the API no longer
+ * takes it: the conversation on screen is a new one, and the page says so
+ * once, instead of showing an empty chat where a history was expected.
+ */
+const earlierLost = ref(false);
 
 const state = ref<PageStates>('loading');
 /**
@@ -100,14 +122,17 @@ const statusMeta = computed(() => {
 });
 
 /**
- * Keyed by agent *and* visitor, never by token: a regenerated link must not
- * cost the visitor their history, and the owner's console conversation with
- * the same agent (`key === agentId`) has to stay separate (FR-011).
+ * Keyed by agent *and* conversation name, never by token: a regenerated link
+ * must not cost the visitor their history, and the owner's console
+ * conversation with the same agent (`key === agentId`) has to stay separate
+ * (FR-011). Never by the proof either: the key names what the browser stores.
+ * A conversation from before proofs is named after the old visitor id, so its
+ * key, and with it the stored copy, is the one it always had.
  */
 const conversation = computed<IBridleConversation>(() => ({
-  key: `share:${agentId.value}:${visitorId}`,
+  key: `share:${agentId.value}:${(channel.value ?? '').slice(NAME_PREFIX.length)}`,
   agentId: agentId.value,
-  share: { token: props.token, visitorId },
+  share: { token: props.token, proof: proof ?? '' },
 }));
 
 // Copy decided in script travels as a key, never as text (docs/i18n.md).
@@ -160,6 +185,14 @@ async function runResolve() {
     if (token !== props.token) return;
 
     if (outcome === 'resolved') {
+      if (!proof) {
+        // Nothing to present, now or on a retry.
+        state.value = 'unsupported';
+        stopPolling();
+        return;
+      }
+      // Once per link: a later poll finds the conversation already known.
+      if (!channel.value && !(await runEnter(token, proof))) return;
       reconnecting.value = false;
       wasReady.value = true;
       state.value = 'ready';
@@ -175,6 +208,45 @@ async function runResolve() {
     // claimed it, and clearing it here would let a poll double up.
     if (inFlightToken === token) inFlightToken = null;
   }
+}
+
+// ------------------------------------------------------------------ entering
+
+/**
+ * Ask which conversation this browser's proof opens, and say whether the page
+ * may go on to `ready`. An id kept from before proofs is sent beside the proof
+ * so the conversation it named moves to the proof. When the API no longer
+ * takes that id the page enters again without it: a new conversation, and one
+ * line that says so. The old id is forgotten only when it has expired; one
+ * that somebody else exchanged first is kept, because the people who run the
+ * installation can give the conversation back, and the next load asks again.
+ *
+ * Never falls back to presenting the old id on the chat routes: it was the
+ * name of the conversation, and a name proves nobody.
+ */
+async function runEnter(token: string, own: string): Promise<boolean> {
+  const legacyId = shareLegacyId();
+  let outcome = await shareStore.enter(token, own, legacyId ?? undefined);
+  if (outcome.kind === 'refused' && legacyId) {
+    if (outcome.code === LEGACY_EXPIRED_CODE) dropShareLegacyId();
+    outcome = await shareStore.enter(token, own);
+    if (outcome.kind === 'entered') earlierLost.value = true;
+  }
+  // The same two verdicts `runResolve` respects after its own await.
+  if (isInvalid() || token !== props.token) return false;
+
+  if (outcome.kind === 'entered') {
+    channel.value = outcome.conversation;
+    return true;
+  }
+  if (outcome.kind === 'invalid') {
+    markInvalid();
+    return false;
+  }
+  // Nothing was learned: the page keeps saying it is opening, and the next
+  // poll asks again.
+  reconnecting.value = true;
+  return false;
 }
 
 // ------------------------------------------------------------------- polling
@@ -272,6 +344,9 @@ watch(
   () => {
     wasReady.value = false;
     reconnecting.value = false;
+    // Another link is another agent: its conversation has to be asked for.
+    channel.value = null;
+    earlierLost.value = false;
     state.value = 'loading';
     void runResolve();
     startPolling();
@@ -324,6 +399,23 @@ onBeforeUnmount(() => {
       </p>
     </div>
 
+    <!-- The browser, not the link: it cannot make the key a conversation is
+         kept by, and a conversation anyone could open is not offered. -->
+    <div
+      v-else-if="state === 'unsupported'"
+      class="flex h-full flex-col items-center justify-center gap-2 px-6 text-center"
+    >
+      <div
+        class="flex h-11 w-11 items-center justify-center rounded-full bg-muted text-muted-foreground"
+      >
+        <Icon name="shield-off" :size="20" />
+      </div>
+      <h1 class="text-sm font-semibold">{{ $t('share.page.unsupported_title') }}</h1>
+      <p class="max-w-xs text-xs leading-snug text-muted-foreground">
+        {{ $t('share.page.unsupported_hint') }}
+      </p>
+    </div>
+
     <template v-else>
       <header class="shrink-0 border-b bg-card">
         <!-- `relative` anchors the "New chat" confirmation to the header strip. -->
@@ -373,6 +465,20 @@ onBeforeUnmount(() => {
           class="mx-auto w-full max-w-3xl px-4 py-2 text-xs leading-snug text-amber-700 dark:text-amber-400"
         >
           {{ $t('share.page.unavailable') }}
+        </p>
+      </div>
+
+      <!-- A visitor from before proofs whose earlier conversation the API
+           no longer opens (RANCH-79): said once, above the new one. -->
+      <div
+        v-if="earlierLost"
+        class="shrink-0 border-b bg-muted/60"
+        data-share-notice="earlier-lost"
+      >
+        <p
+          class="mx-auto w-full max-w-3xl px-4 py-2 text-xs leading-snug text-muted-foreground"
+        >
+          {{ $t('share.page.earlier_lost') }}
         </p>
       </div>
 

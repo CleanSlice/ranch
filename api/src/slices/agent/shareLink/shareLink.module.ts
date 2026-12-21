@@ -4,9 +4,18 @@ import { AgentModule } from '#/agent/agent/agent.module';
 import { TemplateModule } from '#/agent/template/template.module';
 import { SkillModule } from '#/skill/skill.module';
 import { AgentLimitModule } from '#/agent/limit/agentLimit.module';
+import { ChatModule } from '#/chat/chat.module';
+// The port's own file, not the slice's index: the index pulls in the chat
+// services, and through them this module again.
+import { IChatGateway } from '#/chat/domain/chat.gateway';
 import { IShareLinkGateway } from './domain/shareLink.gateway';
+import {
+  IShareConversations,
+  IShareVisitorGateway,
+} from './domain/shareVisitor.gateway';
 import { ShareLinkService } from './domain/shareLink.service';
 import { ShareLinkGateway } from './data/shareLink.gateway';
+import { ShareVisitorGateway } from './data/shareVisitor.gateway';
 import { ShareLinkMapper } from './data/shareLink.mapper';
 import { ShareLinkController } from './shareLink.controller';
 import { ShareController } from './share.controller';
@@ -23,6 +32,13 @@ import { ShareLinkTool } from './shareLink.tool';
 // `resolveForVisitor` for the visitor's info panel (CLEAN-237): the template
 // description and skills, and the configured limits.
 //
+// ChatModule answers one question for the visitor side (RANCH-79): whether
+// a name is a conversation of the agent, which is how an id from before
+// visitors had a proof is recognised. It is asked through the chat slice's
+// own gateway, under this slice's name for the question
+// (IShareConversations), and never of the table. A forwardRef for the same
+// cycle as above: ChatModule → AgentModule → BridleModule → ShareLinkModule.
+//
 // ShareController is registered next to the owner controller even though it is
 // unguarded: both sides of one feature, one module, so `/share/resolve` can
 // never drift away from the service that mints the tokens it resolves.
@@ -33,6 +49,7 @@ import { ShareLinkTool } from './shareLink.tool';
     TemplateModule,
     SkillModule,
     AgentLimitModule,
+    forwardRef(() => ChatModule),
   ],
   controllers: [ShareLinkController, ShareController],
   providers: [
@@ -42,6 +59,14 @@ import { ShareLinkTool } from './shareLink.tool';
     {
       provide: IShareLinkGateway,
       useClass: ShareLinkGateway,
+    },
+    {
+      provide: IShareVisitorGateway,
+      useClass: ShareVisitorGateway,
+    },
+    {
+      provide: IShareConversations,
+      useExisting: IChatGateway,
     },
   ],
   exports: [ShareLinkService],

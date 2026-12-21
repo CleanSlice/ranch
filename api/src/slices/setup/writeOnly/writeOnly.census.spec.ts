@@ -95,6 +95,7 @@ const DTO_FILED: Record<string, DtoFiling> = {
   'ImportStateDto.cookies': input,
   'ImportCookiesDto.cookies': input,
   'ShareResolveRequestDto.token': input,
+  'ShareVisitorRequestDto.token': input,
   'CreateOwnerDto.password': input,
   'LoginDto.password': input,
   'RegisterDto.password': input,

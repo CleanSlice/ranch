@@ -26,6 +26,10 @@ export const START_REPORT_KINDS = {
   peer_switch_removed:
     'A2A_ALLOW_PRIVATE_PEERS is set, and nothing reads it any more: an outside agent on a private address or over plain http is refused unless the Owner lists its host under Settings → Internal hosts. Take the variable out of the API’s environment',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
+  stored_secret_does_not_open:
+    'Stored secrets of the kind named here are in the sealed form, and the key of this installation does not open them in the rows they are in: they were changed in the database, or copied there from another row. Reading one is refused, so what uses it fails. Enter the value again where it is set, which stores it sealed for its own row. The name is the column and how many rows',
+  stored_secret_not_sealed:
+    'Stored secrets of the kind named here are kept in the database in a readable form, because no RANCH_SECRETS_KEY is set: whoever reads the database, or a backup of it, reads them. The API works as before. To seal them, set RANCH_SECRETS_KEY (32 random bytes in base64: openssl rand -base64 32) and restart the API; keep a copy of the key where the database backup is not, because sealed values cannot be read without it (docs/operations/sealed-secrets.md). The name is the column and how many values it holds',
   template_id_not_one_segment:
     "A template is stored under an id that holds a path separator; nothing is read, written or copied into an agent through this id any more. What was written through it earlier lies inside the template named by the first part of the id and is still copied into that template's agents: look at that template's files and delete what does not belong there. Then delete this row and install the template again under a plain id",
   template_file_on_secret_store:

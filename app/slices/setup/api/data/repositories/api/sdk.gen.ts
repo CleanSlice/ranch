@@ -413,6 +413,22 @@ import type {
   GetMyStatsResponse,
   GetInstallationStatsData,
   GetInstallationStatsResponse,
+  GetGrowthData,
+  GetGrowthResponse,
+  PutGrowthGoalData,
+  PutGrowthGoalResponse,
+  PatchGrowthWeekData,
+  PatchGrowthWeekResponse,
+  CreateGrowthActivityData,
+  CreateGrowthActivityResponse,
+  DeleteGrowthActivityData,
+  DeleteGrowthActivityResponse,
+  UpdateGrowthActivityData,
+  UpdateGrowthActivityResponse,
+  CollectGrowthData,
+  CollectGrowthResponse,
+  ExportGrowthCsvData,
+  ExportGrowthCsvResponse,
   RancherControllerStatusData,
   RancherControllerEnsureTemplateData,
   EnsureRancherAgentData,
@@ -4708,7 +4724,7 @@ export class UsageService {
   }
 
   /**
-   * Agent reports its usage (mirrors runtime usage.json)
+   * Agent reports its usage (mirrors runtime usage.json). With the agent’s own token the report is taken for that agent only; another agent in the path answers 403 AGENT_NOT_YOURS.
    */
   public static usageControllerReport<ThrowOnError extends boolean = false>(
     options: Options<UsageControllerReportData, ThrowOnError>,
@@ -4794,6 +4810,153 @@ export class StatsService {
   }
 }
 
+export class GrowthService {
+  /**
+   * The whole Growth page in one answer. `period` (week or goal, default goal) scopes `figures`, `funnel` and `siteSources`. `null` means not collected or not connected, never zero. `goal: null` until a goal is set.
+   */
+  public static getGrowth<ThrowOnError extends boolean = false>(
+    options?: Options<GetGrowthData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetGrowthResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth",
+      ...options,
+    });
+  }
+
+  /**
+   * Sets the stars goal; answers the page.
+   */
+  public static putGrowthGoal<ThrowOnError extends boolean = false>(
+    options: Options<PutGrowthGoalData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      PutGrowthGoalResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/goal",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Sets a week's cumulative plan or its note; answers the week's tracker row.
+   */
+  public static patchGrowthWeek<ThrowOnError extends boolean = false>(
+    options: Options<PatchGrowthWeekData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).patch<
+      PatchGrowthWeekResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/weeks/{monday}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Logs something done to grow.
+   */
+  public static createGrowthActivity<ThrowOnError extends boolean = false>(
+    options: Options<CreateGrowthActivityData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      CreateGrowthActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/activities",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Removes a logged activity.
+   */
+  public static deleteGrowthActivity<ThrowOnError extends boolean = false>(
+    options: Options<DeleteGrowthActivityData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).delete<
+      DeleteGrowthActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/activities/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Changes a logged activity.
+   */
+  public static updateGrowthActivity<ThrowOnError extends boolean = false>(
+    options: Options<UpdateGrowthActivityData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).patch<
+      UpdateGrowthActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/activities/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Starts collecting every connected source and answers at once. Poll `GET /growth` while `collecting` is true.
+   */
+  public static collectGrowth<ThrowOnError extends boolean = false>(
+    options?: Options<CollectGrowthData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).post<
+      CollectGrowthResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/collect",
+      ...options,
+    });
+  }
+
+  /**
+   * The weekly tracker as CSV, one row per week of the goal.
+   */
+  public static exportGrowthCsv<ThrowOnError extends boolean = false>(
+    options?: Options<ExportGrowthCsvData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      ExportGrowthCsvResponse,
+      unknown,
+      ThrowOnError
+    >({
+      responseType: "text",
+      url: "/growth/export.csv",
+      ...options,
+    });
+  }
+}
+
 export class UpgradeService {
   /**
    * Whether the local checkout can be upgraded in place (clean tree, on main, .git present, not in deployed mode).
@@ -4830,7 +4993,7 @@ export class UpgradeService {
 
 export class McpOauthService {
   /**
-   * Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat. On the Ranch assistant only the Owner connects anything: a subject that is not the Owner, and the agent-wide connection, answer 403.
+   * Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat. On the Ranch assistant only the Owner connects anything: a subject that is not the Owner, and the agent-wide connection, answer 403. With the agent’s own token: 403 AGENT_NOT_YOURS for another agent, 403 PERSON_NOT_PROVEN for a person the acting token does not prove.
    */
   public static startMcpOauth<ThrowOnError extends boolean = false>(
     options: Options<StartMcpOauthData, ThrowOnError>,
@@ -5050,7 +5213,7 @@ export class BrowserService {
   }
 
   /**
-   * Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only.
+   * Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only. 409 BROWSER_DISPLAY_BUSY while another person’s session holds the pool’s display: the message says until when.
    */
   public static openBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<OpenBrowserSessionData, ThrowOnError>,
@@ -5102,7 +5265,7 @@ export class BrowserService {
   }
 
   /**
-   * Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link.
+   * Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link. 409 BROWSER_DISPLAY_BUSY while another person’s session holds the pool’s display.
    */
   public static resetBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<ResetBrowserSessionData, ThrowOnError>,
@@ -5138,7 +5301,7 @@ export class BrowserService {
   }
 
   /**
-   * Mint a short-lived (15 min) VNC URL the end user can open to finish a 2FA/CAPTCHA flow manually.
+   * Mint a short-lived (15 min) VNC URL the end user can open to finish a 2FA/CAPTCHA flow manually. The session takes the pool’s display for as long as the link can be opened. 409 BROWSER_DISPLAY_BUSY while another person’s session holds it.
    */
   public static mintBrowserSessionVncUrl<ThrowOnError extends boolean = false>(
     options: Options<MintBrowserSessionVncUrlData, ThrowOnError>,
@@ -5154,7 +5317,7 @@ export class BrowserService {
   }
 
   /**
-   * Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call.
+   * Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call. With the agent’s own token: 403 PERSON_NOT_PROVEN unless the acting token proves the user named.
    */
   public static openBrowserSessionInternal<
     ThrowOnError extends boolean = false,
@@ -5238,14 +5401,18 @@ export class BrowserService {
    */
   public static cleanupBrowserSessionsInternal<
     ThrowOnError extends boolean = false,
-  >(options?: Options<CleanupBrowserSessionsInternalData, ThrowOnError>) {
-    return (options?.client ?? _heyApiClient).post<
+  >(options: Options<CleanupBrowserSessionsInternalData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).post<
       unknown,
       unknown,
       ThrowOnError
     >({
       url: "/browser/internal/sessions/cleanup",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 

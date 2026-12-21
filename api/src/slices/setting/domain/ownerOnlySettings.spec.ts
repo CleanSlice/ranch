@@ -57,6 +57,8 @@ const DESTINATIONS = [
   // pair of somebody's own account sends there every secret set afterwards.
   'integrations.aws_access_key_id',
   'integrations.aws_secret_access_key',
+  // The Growth page's analytics host, which the analytics key goes to.
+  'growth.posthog_host',
   // The bucket knowledge source files are kept in.
   'knowledge.s3_bucket',
   // Retired: nothing reads it. Still the Owner's alone, so the row a

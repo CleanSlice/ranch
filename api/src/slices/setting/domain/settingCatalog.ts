@@ -120,6 +120,82 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     secret: true,
   },
 
+  // ─── Growth (RANCH-89) ───────────────────────────────────────────────
+  // What the Growth page collects each night. Read by the growth slice
+  // only; the two tokens never leave the API.
+  {
+    group: 'growth',
+    name: 'github_repo',
+    valueType: 'string',
+    description:
+      'Repository whose stars and traffic the Growth page collects, as owner/name.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'github_token',
+    valueType: 'string',
+    description:
+      'GitHub token for the Growth page. Reading traffic needs push access to ' +
+      'the repository. Unset: the GitHub personal access token is used.',
+    restartRequired: false,
+    secret: true,
+  },
+  {
+    group: 'growth',
+    name: 'posthog_host',
+    valueType: 'string',
+    description:
+      "Address of the site's product analytics, for the Growth page.",
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'posthog_project_id',
+    valueType: 'string',
+    description:
+      'Analytics project the Growth page reads site visitors and events from.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'posthog_api_key',
+    valueType: 'string',
+    description:
+      'Personal analytics API key with query:read, for the Growth page.',
+    restartRequired: false,
+    secret: true,
+  },
+  {
+    group: 'growth',
+    name: 'site_host',
+    valueType: 'string',
+    description:
+      "The public site's host; the Growth page counts page views on it.",
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'npm_package',
+    valueType: 'string',
+    description: 'npm package whose downloads the Growth page collects.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'run_at',
+    valueType: 'string',
+    description:
+      "Time of the nightly collection, HH:MM in the goal's time zone. Default 00:40.",
+    restartRequired: false,
+    secret: false,
+  },
+
   // ─── Bridle ──────────────────────────────────────────────────────────
   {
     group: 'integrations',

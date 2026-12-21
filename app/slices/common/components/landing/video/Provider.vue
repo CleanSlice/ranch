@@ -64,6 +64,14 @@ const frame = computed(() => {
 // ── Open, folded, closed ──────────────────────────────────────
 let opener: HTMLElement | null = null;
 
+// The first play counts once for the Growth funnel (RANCH-89); a replay does not.
+let opened = false;
+function onFilmPlay() {
+  if (opened) return;
+  opened = true;
+  trackEvent('video_opened');
+}
+
 function play() {
   // A browser may refuse to start a film with sound; the controls are there.
   void videoEl.value?.play().catch(() => {});
@@ -285,6 +293,8 @@ onBeforeUnmount(() => {
         :poster="POSTER"
         :aria-label="$t('video.title')"
         data-video-film
+        @play="onFilmPlay"
+        @ended="trackEvent('video_finished')"
       >
         <source :src="FILM" type="video/mp4" />
         <track kind="captions" srclang="en" :label="$t('video.captions')" :src="CAPTIONS" />

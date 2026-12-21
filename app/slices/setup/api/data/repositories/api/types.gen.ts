@@ -347,6 +347,20 @@ export type SetTemplateToolsDto = {
   toolNames: Array<string> | null;
 };
 
+/**
+ * How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.
+ */
+export enum UserOriginTypes {
+  SELF = "self",
+  ADMIN = "admin",
+  SETUP = "setup",
+}
+
+export type UserCreatorDto = {
+  id: string;
+  name: string;
+};
+
 export enum AgentAccessOutcomeKinds {
   ALL = "all",
   ALL_EXCEPT = "all_except",
@@ -368,6 +382,14 @@ export type UserDto = {
   email: string;
   role: UserRoleTypes;
   status: string;
+  /**
+   * How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.
+   */
+  origin: UserOriginTypes;
+  /**
+   * The person who created the account. Null for a sign-up, the setup Owner, an account older than the field, a creation by a trusted party, or when the creator was removed.
+   */
+  createdBy: UserCreatorDto | null;
   createdAt: string;
   updatedAt: string;
   /**
@@ -4427,6 +4449,386 @@ export type InstallationStatsDto = {
   channels: Array<InstallationStatsChannelDto>;
 };
 
+export type GrowthHeaderDto = {
+  /**
+   * The repository collected, owner/name.
+   */
+  repo: string | null;
+  /**
+   * The public site's host.
+   */
+  siteHost: string | null;
+};
+
+export type GrowthGoalViewDto = {
+  /**
+   * First day counted.
+   */
+  startDate: string;
+  /**
+   * Last day of the goal.
+   */
+  endDate: string;
+  /**
+   * New stars to reach.
+   */
+  target: number;
+  /**
+   * IANA name; weeks and today follow it.
+   */
+  timeZone: string;
+  /**
+   * Today in the goal's zone.
+   */
+  today: string;
+  /**
+   * Days from today to the end; the end day is not counted.
+   */
+  daysLeft: number;
+  /**
+   * Weeks in the goal, Monday to Sunday.
+   */
+  weeks: number;
+};
+
+export type GrowthHeadlineDto = {
+  /**
+   * Stars gained since the start date.
+   */
+  newStars: number;
+  /**
+   * Stars before the start date.
+   */
+  starsBefore: number;
+  /**
+   * All stars today.
+   */
+  totalStars: number;
+  /**
+   * The current week's cumulative plan.
+   */
+  planToDate: number;
+  /**
+   * New stars minus the plan to date; negative is behind.
+   */
+  gap: number;
+  /**
+   * Stars a week needed to reach the target; null once it is reached or over.
+   */
+  neededPerWeek: number | null;
+};
+
+export type GrowthThisWeekDto = {
+  /**
+   * Week label.
+   */
+  week: string;
+  /**
+   * Day of the week, 1 Monday … 7 Sunday.
+   */
+  day: number;
+  /**
+   * Stars gained this week so far.
+   */
+  stars: number;
+  /**
+   * This week's own plan: its cumulative plan minus last week's.
+   */
+  plan: number;
+  /**
+   * Stars minus plan.
+   */
+  diff: number;
+};
+
+export type GrowthGithubWeekDto = {
+  /**
+   * Sum of daily unique visitors GitHub reports this week.
+   */
+  uniques: number | null;
+  /**
+   * This week's new stars divided by those visitors, a fraction.
+   */
+  conversion: number | null;
+  /**
+   * Last week's conversion.
+   */
+  lastWeekConversion: number | null;
+};
+
+export type GrowthFigureDto = {
+  /**
+   * Over the selected period.
+   */
+  value: number | null;
+  /**
+   * Over last week, Monday to Sunday.
+   */
+  lastWeek: number | null;
+};
+
+export type GrowthFiguresDto = {
+  siteVisitors: GrowthFigureDto;
+  githubClicks: GrowthFigureDto;
+  npmDownloads: GrowthFigureDto;
+  installCopied: GrowthFigureDto;
+  demoQuestions: GrowthFigureDto;
+};
+
+export type GrowthStarsWeekDto = {
+  /**
+   * Week label.
+   */
+  week: string;
+  /**
+   * The week's Monday.
+   */
+  monday: string;
+  /**
+   * Cumulative plan; a week without one carries the last.
+   */
+  plan: number;
+  /**
+   * Cumulative new stars by the week's end, or by today; null before it starts.
+   */
+  actual: number | null;
+};
+
+export enum GrowthChannel {
+  HACKER_NEWS = "hacker_news",
+  REDDIT = "reddit",
+  PRODUCT_HUNT = "product_hunt",
+  TELEGRAM = "telegram",
+  NEWSLETTER = "newsletter",
+  ARTICLE = "article",
+  RELEASE = "release",
+  YOUTUBE = "youtube",
+  X_LINKEDIN = "x_linkedin",
+  OTHER = "other",
+}
+
+export type GrowthActivityViewDto = {
+  id: string;
+  /**
+   * Calendar date.
+   */
+  date: string;
+  channel: GrowthChannel;
+  /**
+   * An http(s) address.
+   */
+  link: string | null;
+  note: string;
+  /**
+   * Dated after today in the goal zone.
+   */
+  planned: boolean;
+};
+
+export type GrowthDayDto = {
+  /**
+   * UTC date.
+   */
+  date: string;
+  /**
+   * Unique visitors GitHub reports that day.
+   */
+  uniques: number | null;
+  /**
+   * New stars that day.
+   */
+  stars: number | null;
+};
+
+export type GrowthClicksDto = {
+  hero: number;
+  header: number;
+  closing: number;
+  footer: number;
+  menu: number;
+};
+
+export type GrowthFunnelDto = {
+  visitors: number | null;
+  /**
+   * Clicks on a GitHub link by place: hero, header, closing, footer, menu.
+   */
+  clicks: GrowthClicksDto | null;
+  /**
+   * New stars from all sources in the period.
+   */
+  newStars: number;
+  videoOpened: number | null;
+  videoFinished: number | null;
+  demoQuestions: number | null;
+  installCopied: number | null;
+};
+
+export type GrowthReferrerDto = {
+  name: string;
+  uniques: number;
+};
+
+export type GrowthReferrersDto = {
+  /**
+   * UTC date GitHub answered the last 14 days on.
+   */
+  asOf: string | null;
+  rows: Array<GrowthReferrerDto>;
+};
+
+export type GrowthSiteSourceDto = {
+  name: string;
+  visitors: number;
+};
+
+export enum GrowthWeekStatus {
+  ON_TRACK = "on_track",
+  BEHIND = "behind",
+  IN_PROGRESS = "in_progress",
+}
+
+export type GrowthTrackerRowDto = {
+  /**
+   * Week label.
+   */
+  week: string;
+  monday: string;
+  sunday: string;
+  /**
+   * The week's own cumulative plan; null when none was entered.
+   */
+  plan: number | null;
+  actual: number | null;
+  /**
+   * Stars gained in the week.
+   */
+  gained: number | null;
+  status: GrowthWeekStatus | null;
+  ghUniques: number | null;
+  /**
+   * A fraction.
+   */
+  conversion: number | null;
+  siteVisitors: number | null;
+  clicks: number | null;
+  topSource: string | null;
+  npm: number | null;
+  note: string | null;
+};
+
+export enum GrowthSource {
+  GITHUB_STARS = "github_stars",
+  GITHUB_TRAFFIC = "github_traffic",
+  SITE = "site",
+  NPM = "npm",
+}
+
+export type GrowthSourceStateDto = {
+  source: GrowthSource;
+  connected: boolean;
+  /**
+   * End of the last successful collection.
+   */
+  lastOkAt: string | null;
+  /**
+   * The last collection failed.
+   */
+  failed: boolean;
+  /**
+   * Why, in plain words.
+   */
+  error: string | null;
+  /**
+   * When a rate limit lifts.
+   */
+  retryAt: string | null;
+};
+
+export type GrowthPageDto = {
+  header: GrowthHeaderDto;
+  /**
+   * Null: no goal yet.
+   */
+  goal: GrowthGoalViewDto | null;
+  headline: GrowthHeadlineDto | null;
+  /**
+   * Null outside the goal.
+   */
+  thisWeek: GrowthThisWeekDto | null;
+  githubWeek: GrowthGithubWeekDto | null;
+  figures: GrowthFiguresDto | null;
+  stars: Array<GrowthStarsWeekDto>;
+  activities: Array<GrowthActivityViewDto>;
+  /**
+   * The last 14 UTC days, oldest first.
+   */
+  days: Array<GrowthDayDto>;
+  funnel: GrowthFunnelDto | null;
+  githubReferrers: GrowthReferrersDto;
+  siteSources: Array<GrowthSiteSourceDto>;
+  tracker: Array<GrowthTrackerRowDto>;
+  sources: Array<GrowthSourceStateDto>;
+  /**
+   * Next scheduled collection; null when nothing is connected.
+   */
+  nextRunAt: string | null;
+  /**
+   * A collection is running.
+   */
+  collecting: boolean;
+};
+
+export type GrowthGoalDto = {
+  startDate: string;
+  endDate: string;
+  target: number;
+  timeZone: string;
+};
+
+export type GrowthWeekPatchDto = {
+  /**
+   * Cumulative; null clears it.
+   */
+  plan?: number | null;
+  note?: string | null;
+};
+
+export type GrowthActivityInputDto = {
+  date: string;
+  channel: GrowthChannel;
+  link?: string | null;
+  note?: string;
+};
+
+export type GrowthActivityDto = {
+  id: string;
+  /**
+   * Calendar date.
+   */
+  date: string;
+  channel: GrowthChannel;
+  /**
+   * An http(s) address.
+   */
+  link: string | null;
+  note: string;
+};
+
+export type GrowthActivityPatchDto = {
+  date?: string;
+  channel?: GrowthChannel;
+  link?: string | null;
+  note?: string;
+};
+
+export type GrowthCollectDto = {
+  /**
+   * A collection is running now.
+   */
+  collecting: boolean;
+};
+
 export type StartMcpOauthDto = {
   /**
    * Agent whose secret store receives the token. The stored refresh token is scoped to this agent.
@@ -4527,7 +4929,7 @@ export type OpenInternalSessionDto = {
    */
   loginUrl?: string;
   /**
-   * Owning user. Trusted only because the bridle key gates this endpoint — the runtime forwards ctx.from from the authenticated chat session.
+   * Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token it must be the person the acting token proves (their account id, or `admin` for the Owner). With the hub key alone it is taken on the runtime’s word.
    */
   userId: string;
 };
@@ -4539,6 +4941,13 @@ export type InternalSetStatusDto = {
 
 export type InternalSessionRefDto = {
   userId: string;
+};
+
+export type CleanupSessionsDto = {
+  /**
+   * Sessions untouched for longer than this many minutes are marked expired. Default 30.
+   */
+  idleMinutes?: number;
 };
 
 export type IssueExtensionTokenDto = {
@@ -9345,6 +9754,10 @@ export type UsageControllerFindForAgentResponses = {
 export type UsageControllerReportData = {
   body: ReportUsageDto;
   headers: {
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the agent in the path must be the token’s.
+     */
+    Authorization?: string;
     "x-bridle-api-key": string;
   };
   path: {
@@ -9452,6 +9865,244 @@ export type GetInstallationStatsResponses = {
 export type GetInstallationStatsResponse =
   GetInstallationStatsResponses[keyof GetInstallationStatsResponses];
 
+export type GetGrowthData = {
+  body?: never;
+  path?: never;
+  query?: {
+    period?: "week" | "goal";
+  };
+  url: "/growth";
+};
+
+export type GetGrowthErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type GetGrowthResponses = {
+  200: GrowthPageDto;
+};
+
+export type GetGrowthResponse = GetGrowthResponses[keyof GetGrowthResponses];
+
+export type PutGrowthGoalData = {
+  body: GrowthGoalDto;
+  path?: never;
+  query?: never;
+  url: "/growth/goal";
+};
+
+export type PutGrowthGoalErrors = {
+  /**
+   * End not after start, target below 1, or an unknown zone.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type PutGrowthGoalResponses = {
+  200: GrowthPageDto;
+};
+
+export type PutGrowthGoalResponse =
+  PutGrowthGoalResponses[keyof PutGrowthGoalResponses];
+
+export type PatchGrowthWeekData = {
+  body: GrowthWeekPatchDto;
+  path: {
+    monday: string;
+  };
+  query?: never;
+  url: "/growth/weeks/{monday}";
+};
+
+export type PatchGrowthWeekErrors = {
+  /**
+   * Not a Monday inside the goal, a bad plan or an over-long note.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type PatchGrowthWeekResponses = {
+  200: GrowthTrackerRowDto;
+};
+
+export type PatchGrowthWeekResponse =
+  PatchGrowthWeekResponses[keyof PatchGrowthWeekResponses];
+
+export type CreateGrowthActivityData = {
+  body: GrowthActivityInputDto;
+  path?: never;
+  query?: never;
+  url: "/growth/activities";
+};
+
+export type CreateGrowthActivityErrors = {
+  /**
+   * A bad date, channel, link or note.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type CreateGrowthActivityResponses = {
+  200: GrowthActivityDto;
+};
+
+export type CreateGrowthActivityResponse =
+  CreateGrowthActivityResponses[keyof CreateGrowthActivityResponses];
+
+export type DeleteGrowthActivityData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/growth/activities/{id}";
+};
+
+export type DeleteGrowthActivityErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+  /**
+   * No such activity.
+   */
+  404: unknown;
+};
+
+export type DeleteGrowthActivityResponses = {
+  204: void;
+};
+
+export type DeleteGrowthActivityResponse =
+  DeleteGrowthActivityResponses[keyof DeleteGrowthActivityResponses];
+
+export type UpdateGrowthActivityData = {
+  body: GrowthActivityPatchDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/growth/activities/{id}";
+};
+
+export type UpdateGrowthActivityErrors = {
+  /**
+   * A bad date, channel, link or note.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+  /**
+   * No such activity.
+   */
+  404: unknown;
+};
+
+export type UpdateGrowthActivityResponses = {
+  200: GrowthActivityDto;
+};
+
+export type UpdateGrowthActivityResponse =
+  UpdateGrowthActivityResponses[keyof UpdateGrowthActivityResponses];
+
+export type CollectGrowthData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/growth/collect";
+};
+
+export type CollectGrowthErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+  /**
+   * A collection is already running.
+   */
+  409: unknown;
+};
+
+export type CollectGrowthResponses = {
+  202: GrowthCollectDto;
+};
+
+export type CollectGrowthResponse =
+  CollectGrowthResponses[keyof CollectGrowthResponses];
+
+export type ExportGrowthCsvData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/growth/export.csv";
+};
+
+export type ExportGrowthCsvErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type ExportGrowthCsvResponses = {
+  /**
+   * text/csv; charset=utf-8
+   */
+  200: string;
+};
+
+export type ExportGrowthCsvResponse =
+  ExportGrowthCsvResponses[keyof ExportGrowthCsvResponses];
+
 export type RancherControllerStatusData = {
   body?: never;
   path?: never;
@@ -9511,6 +10162,14 @@ export type StartMcpOauthData = {
   body: StartMcpOauthDto;
   headers: {
     "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, agentId must be that agent.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when subject is a person’s id.
+     */
+    "x-ranch-acting-token"?: string;
   };
   path: {
     serverId: string;
@@ -9546,13 +10205,20 @@ export type McpOauthStatusData = {
   body?: never;
   headers: {
     "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, agentId must be that agent.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when subject is a person’s id.
+     */
+    "x-ranch-acting-token"?: string;
   };
   path: {
     serverId: string;
   };
   query: {
     agentId: string;
-    subject: string;
   };
   url: "/mcp-servers/{serverId}/oauth/status";
 };
@@ -9791,6 +10457,17 @@ export type MintBrowserSessionVncUrlResponses = {
 
 export type OpenBrowserSessionInternalData = {
   body: OpenInternalSessionDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path?: never;
   query?: never;
   url: "/browser/internal/sessions";
@@ -9802,6 +10479,17 @@ export type OpenBrowserSessionInternalResponses = {
 
 export type SetBrowserSessionStatusInternalData = {
   body: InternalSetStatusDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path: {
     id: string;
   };
@@ -9815,6 +10503,17 @@ export type SetBrowserSessionStatusInternalResponses = {
 
 export type ResetBrowserSessionInternalData = {
   body: InternalSessionRefDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path: {
     id: string;
   };
@@ -9828,6 +10527,17 @@ export type ResetBrowserSessionInternalResponses = {
 
 export type HarvestBrowserSessionInternalData = {
   body: InternalSessionRefDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path: {
     id: string;
   };
@@ -9840,7 +10550,10 @@ export type HarvestBrowserSessionInternalResponses = {
 };
 
 export type CleanupBrowserSessionsInternalData = {
-  body?: never;
+  body: CleanupSessionsDto;
+  headers: {
+    "x-bridle-api-key": string;
+  };
   path?: never;
   query?: never;
   url: "/browser/internal/sessions/cleanup";

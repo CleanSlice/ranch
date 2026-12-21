@@ -58,6 +58,12 @@ provide(
 );
 const fx = useFxTokens();
 const bridleStore = useBridleStore();
+// A question a visitor sends the demo agent, counted for the Growth page's
+// funnel (RANCH-89). Read off the store's own action, so the chat itself
+// (shared with the console and share links) sends nothing new.
+const stopCounting = bridleStore.$onAction(({ name, args }) => {
+  if (name === 'sendMessage' && args[0]?.agentId === props.agent.id) trackEvent('demo_question_sent');
+});
 
 const slotEl = ref<HTMLElement | null>(null);
 const agentEl = ref<HTMLElement | null>(null);
@@ -315,6 +321,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopCounting();
   if (frame) cancelAnimationFrame(frame);
   clearTimeout(tipTimer);
   narrowQuery?.removeEventListener('change', onNarrow);

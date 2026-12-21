@@ -37,7 +37,7 @@ import {
   IconExternalLink,
   IconBrowser,
 } from '@tabler/icons-vue';
-import { Bot, FlaskConical, KeyRound, MessageSquare } from 'lucide-vue-next';
+import { Bot, FlaskConical, KeyRound, MessageSquare, TrendingUp } from 'lucide-vue-next';
 
 const authStore = useAuthStore();
 const update = useRanchUpdate();
@@ -77,6 +77,7 @@ const iconMap: Record<string, unknown> = {
   KeyRound,
   MessageSquare,
   Browser: IconBrowser,
+  TrendingUp,
 };
 
 const groups = [

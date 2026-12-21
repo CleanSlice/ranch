@@ -47,6 +47,7 @@ import { AgentServiceModule } from './slices/bridle/agentService.module';
 import { LlmModule } from './slices/llm/llm.module';
 import { UsageModule } from './slices/usage/usage.module';
 import { ChatModule } from './slices/chat/chat.module';
+import { GrowthModule } from './slices/growth/growth.module';
 import { StatsModule } from './slices/stats/stats.module';
 import { KnowledgeModule } from './slices/reins/knowledge/knowledge.module';
 import { SourceModule } from './slices/reins/source/source.module';
@@ -123,6 +124,7 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     UsageModule,
     ChatModule,
     StatsModule,
+    GrowthModule,
     KnowledgeModule,
     SourceModule,
     MigrationModule,

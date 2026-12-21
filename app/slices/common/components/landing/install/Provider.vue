@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import {
   DEPLOY_GUIDE_URL,
-  REPO_URL,
   localAddresses,
 } from '#common/utils/installSetup';
+import { repoLink } from '#common/utils/githubStars';
 
 const addresses = localAddresses();
 const adminUrl = addresses.find((a) => a.key === 'admin')!.url;
@@ -48,7 +48,7 @@ const ADMIN_SHOT = {
         </ul>
         <LandingInstallAgent class="land-enter" style="--enter-delay: 250ms" />
         <div class="land-enter" style="--enter-delay: 300ms">
-          <a :href="REPO_URL" target="_blank" rel="noopener" class="land-btn land-btn--ghost">
+          <a :href="repoLink('closing')" target="_blank" rel="noopener" class="land-btn land-btn--ghost" @click="trackEvent('github_clicked', { place: 'closing' })">
             <Icon name="github" :size="16" />{{ $t('install.cta_repo') }}
           </a>
         </div>

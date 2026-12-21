@@ -187,6 +187,12 @@ const OWNER_ONLY_ENTRIES: Readonly<Record<string, IOwnerOnlyEntry>> = {
     code: OwnerOnlySettingCodes.Destination,
     reason: 'is the bucket the files of every knowledge base are kept in',
   },
+  // The Growth page's analytics host: the analytics key is sent to it.
+  'growth.posthog_host': {
+    code: OwnerOnlySettingCodes.Destination,
+    reason:
+      'is the analytics address the Growth page sends the analytics key to',
+  },
   // The exception list of the outside-address rule.
   'security.internal_hosts': {
     code: OwnerOnlySettingCodes.Destination,

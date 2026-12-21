@@ -15,6 +15,7 @@ async function copy() {
     return;
   }
   copied.value = true;
+  trackEvent('install_prompt_copied'); // RANCH-89; a no-op with analytics off
   if (timer) clearTimeout(timer);
   timer = setTimeout(() => (copied.value = false), 2000);
 }

@@ -64,6 +64,20 @@ Resolution order (first match wins):
 3. The cached path from the config file
 4. Interactive setup
 
+## Environment variables
+
+Every non-internal environment variable read by `cli/src`:
+
+- `RANCH_ROOT` — Explicit path to a Ranch checkout; checked before directory walk-up and cached config (default: unset).
+- `RANCH_NO_UPDATE_CHECK` — Set to `1` to disable both CLI and platform update checks (default: unset; update checks run unless `CI` is set).
+- `RANCH_SKIP_PLATFORM_UPDATE` — Set to `1` to skip platform repository update checks while keeping CLI update checks (default: unset).
+- `CI` — When set to a non-empty value, disables CLI/platform update checks and skips automatic shell `PATH` setup (default: unset).
+- `XDG_CONFIG_HOME` / `APPDATA` — Base directory for `ranch/config.json` on macOS/Linux vs Windows (defaults: `~/.config` on macOS/Linux; `~/AppData/Roaming` on Windows).
+- `XDG_CACHE_HOME` / `LOCALAPPDATA` — Base directory for CLI update-check cache files on macOS/Linux vs Windows (defaults: `~/.cache/ranch` on macOS/Linux; `~/AppData/Local/ranch/cache` on Windows).
+- `BUN_INSTALL` — Checked by `ranch upgrade` when detecting a Bun-installed CLI (default: unset).
+- `GITHUB_TOKEN`, `GH_TOKEN`, `GHCR_PAT`, `CR_PAT` — Checked in order (environment, then `.env.project`) for GHCR authentication before falling back to `gh auth token` (default: unset).
+- `GITHUB_USER`, `GH_USER`, `GITHUB_USERNAME` — Checked in order (environment, then `.env.project`) for the GHCR username before falling back to `gh api user` (default: unset).
+
 ## Local development
 
 The CLI is intentionally **not** a bun workspace of the ranch monorepo —

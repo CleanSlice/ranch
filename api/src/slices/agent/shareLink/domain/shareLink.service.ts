@@ -4,6 +4,8 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  OnModuleDestroy,
+  OnModuleInit,
 } from '@nestjs/common';
 import { IShareLinkGateway } from './shareLink.gateway';
 import {
@@ -62,8 +64,9 @@ import {
  * the whole rule, the ids from before the change included.
  */
 @Injectable()
-export class ShareLinkService {
+export class ShareLinkService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(ShareLinkService.name);
+  private pruneTimer?: ReturnType<typeof setInterval>;
 
   /** `proofsSince`, asked once: the answer never changes. */
   private proofsSince: Promise<Date> | undefined;
@@ -93,6 +96,37 @@ export class ShareLinkService {
     private visitors: IShareVisitorGateway,
     private conversations: IShareConversations,
   ) {}
+
+  onModuleInit(): void {
+    void this.pruneVisitors();
+    this.pruneTimer = setInterval(
+      () => void this.pruneVisitors(),
+      VISITOR_PRUNE_EVERY_MS,
+    );
+    this.pruneTimer.unref?.();
+  }
+
+  onModuleDestroy(): void {
+    if (this.pruneTimer) clearInterval(this.pruneTimer);
+  }
+
+  /** Removes the visitor rows nobody came back to (RANCH-93). Never fatal. */
+  async pruneVisitors(): Promise<void> {
+    try {
+      const removed = await this.visitors.prune(
+        new Date(Date.now() - SHARE_VISITOR_RETENTION_DAYS * DAY_MS),
+      );
+      if (removed) {
+        this.logger.log(
+          `Removed ${removed} share visitor row(s) not seen for ${SHARE_VISITOR_RETENTION_DAYS} days`,
+        );
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Share visitor rows were not pruned: ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+  }
 
   async getState(agentId: string): Promise<IShareLinkState> {
     await this.requireAgent(agentId);
@@ -720,6 +754,19 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * weeks.
  */
 const SEEN_EVERY_MS = 60 * 60 * 1000;
+
+/**
+ * How long a visitor row is kept after the visitor last came. The row is what
+ * ties a browser's proof to its conversation, and every new proof writes one,
+ * so a table nobody prunes grows with every page load. After 90 days of
+ * silence the row goes: the transcript stays where it is, and the same
+ * browser would begin a new conversation. The doors for ids from before the
+ * proof are days long, so no row this old still guards one.
+ */
+export const SHARE_VISITOR_RETENTION_DAYS = 90;
+
+/** Retention is a matter of days; so is the prune. */
+const VISITOR_PRUNE_EVERY_MS = DAY_MS;
 
 /**
  * What is stored of a proof. Plain SHA-256, with no salt and no slow

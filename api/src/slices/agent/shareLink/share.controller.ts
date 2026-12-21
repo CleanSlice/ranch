@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, UseGuards } from '@nestjs/common';
 import { Public } from '#/user/auth/guards';
 import {
   ApiBadRequestResponse,
@@ -19,6 +19,7 @@ import {
   ShareVisitorDto,
   ShareVisitorRequestDto,
 } from './dtos';
+import { ShareRateLimitGuard } from './guards/shareRateLimit.guard';
 
 /**
  * Visitor side of agent sharing (CLEAN-66). Unguarded on purpose: whoever
@@ -28,6 +29,8 @@ import {
  */
 @ApiTags('share')
 @Controller('share')
+// Public routes: what bounds them is the caller's address (RANCH-93).
+@UseGuards(ShareRateLimitGuard)
 export class ShareController {
   constructor(private readonly shareLinks: ShareLinkService) {}
 

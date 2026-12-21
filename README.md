@@ -4,7 +4,11 @@
 
 Ranch runs AI agents as pods on Kubernetes. You describe an agent once as a template, start as many as you need, and talk to them from one console. Each agent keeps its own tools, files, secrets and knowledge.
 
-[Live demo](https://ranch.cleanslice.org) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
+[Live demo](https://ranch.cleanslice.org) · [Video](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4) · [Quick start](#quick-start) · [Examples](#examples) · [Guides](docs/guides)
+
+<a href="https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4"><img src="docs/readme/demo.webp" alt="Ranch in motion: every agent on one console, and an agent answering a question live" width="100%"></a>
+
+**[▶ Watch the 60-second tour with sound](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo-1080p.mp4)** (MP4, 1080p, 21 MB, [subtitles](https://github.com/CleanSlice/ranch/releases/download/media/ranch-demo.srt)): templates and deploying an agent, skills and tools, the admin panel, who may do what, and how it runs on Kubernetes.
 
 **Three ways to run it on your machine:**
 

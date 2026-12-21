@@ -41,6 +41,16 @@ export type AssistantBuildRefusalCodes =
   | typeof ASSISTANT_BUILD_UNSEEN_CODE
   | typeof ASSISTANT_BUILD_CHANGED_CODE;
 
+/** How many storage reads are in flight while the stamps are asked. */
+const HEADS_AT_ONCE = 24;
+
+/** What `describeParts` answers: the list, and the part of its fingerprint
+ *  that exists before the agent does. */
+interface IDescribed {
+  list: IAgentBuiltFrom;
+  ingredients: string;
+}
+
 /** How many kept files a list names; the count says how many there are. */
 export const KEPT_FILES_SHOWN = 100;
 
@@ -197,7 +207,10 @@ export class AssistantPromotionService {
     }
     const shown = await this.describe(subjectOf(candidate));
     assertSeen(fingerprint, shown, 'promote');
-    return this.enact(candidate, shown.fingerprint);
+    return this.enact(
+      candidate,
+      (now) => now.list.fingerprint === shown.fingerprint,
+    );
   }
 
   /**
@@ -238,6 +251,10 @@ export class AssistantPromotionService {
     input: ICreateAgentData,
     acceptance: { fingerprint: string | null | undefined } | { setup: true },
   ): Promise<IAssistantChange> {
+    // What the Owner said yes to: the ingredients of the list they were
+    // shown. Kept as it was accepted, and never replaced by one computed
+    // afterwards. The setup shows no list and accepts none.
+    let accepted: string | null = null;
     if ('setup' in acceptance) {
       if (
         input.templateId !== RANCHER_TEMPLATE_ID ||
@@ -248,29 +265,71 @@ export class AssistantPromotionService {
         );
       }
     } else {
-      const draft = await this.describe(draftOf(input));
-      assertSeen(acceptance.fingerprint, draft, 'create');
+      const draft = await this.describeParts(draftOf(input));
+      assertSeen(acceptance.fingerprint, draft.list, 'create');
+      accepted = draft.ingredients;
     }
     // The row, its files and its skills; no flag and no pod yet.
     const created = await this.lookup(AgentDeployService).createAgent(input, {
       asAssistant: true,
     });
-    if (!created)
+    if (!created) {
       throw new Error('The agent was created and could not be read');
-    // Accepted a moment ago as a draft, or by the setup: what `enact` holds
-    // the build to is what was just made from it.
-    const made = await this.describe(subjectOf(created));
-    return this.enact(created, made.fingerprint);
+    }
+    try {
+      // Held to the acceptance twice: now that the agent exists, and once
+      // more inside `enact`, after the flag. Its own storage is new and
+      // holds what its template seeded, which the ingredients cover.
+      const made = await this.describeParts(subjectOf(created));
+      const held = accepted ?? made.ingredients;
+      if (made.ingredients !== held) {
+        throw new AssistantBuildRefusal(
+          ASSISTANT_BUILD_CHANGED_CODE,
+          made.list,
+          'create',
+        );
+      }
+      return await this.enact(created, (now) => now.ingredients === held);
+    } catch (err) {
+      // `enact` has put the flag back by now. The agent this call made is
+      // removed, row and files: the refusal says nothing was created, and a
+      // leftover would be an agent nobody asked for, made again on a retry.
+      await this.discard(created.id);
+      if (
+        err instanceof AssistantBuildRefusal &&
+        err.code === ASSISTANT_BUILD_CHANGED_CODE
+      ) {
+        // The list to look at again is the one of the agent to be created.
+        throw new AssistantBuildRefusal(
+          ASSISTANT_BUILD_CHANGED_CODE,
+          await this.describe(draftOf(input)),
+          'create',
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** Removes an agent this service created a moment ago and did not start. */
+  private async discard(agentId: string): Promise<void> {
+    await this.agents.delete(agentId);
+    try {
+      await this.lookup(IFileGateway).wipe(agentId);
+    } catch (err) {
+      this.logger.warn(
+        `Files of the discarded agent ${agentId} were not removed: ${(err as Error).message}`,
+      );
+    }
   }
 
   /**
    * The flag, the ingredients becoming the Owner's, the redeploy: in that
-   * order. `accepted` is the fingerprint the Owner sent, already found equal
-   * to the build a moment ago.
+   * order. `asAccepted` says whether a build read now is the one the Owner
+   * said yes to; it compares with what was accepted, never with a later read.
    */
   private async enact(
     candidate: IAgentData,
-    accepted: string,
+    asAccepted: (now: IDescribed) => boolean,
   ): Promise<IAssistantChange> {
     const previous = await this.agents.findAdmin();
     const other = previous && previous.id !== candidate.id ? previous : null;
@@ -285,9 +344,12 @@ export class AssistantPromotionService {
     try {
       const row = await this.agents.findById(candidate.id);
       if (!row) throw new NotFoundException('Agent not found');
-      const now = await this.describe({ ...subjectOf(row), isAdmin: false });
-      if (now.fingerprint !== accepted) {
-        throw new AssistantBuildRefusal(ASSISTANT_BUILD_CHANGED_CODE, now);
+      const now = await this.describeParts({
+        ...subjectOf(row),
+        isAdmin: false,
+      });
+      if (!asAccepted(now)) {
+        throw new AssistantBuildRefusal(ASSISTANT_BUILD_CHANGED_CODE, now.list);
       }
     } catch (err) {
       if (other) await this.agents.setAdmin(other.id, true);
@@ -339,6 +401,10 @@ export class AssistantPromotionService {
   // ── the list ──
 
   private async describe(subject: Subject): Promise<IAgentBuiltFrom> {
+    return (await this.describeParts(subject)).list;
+  }
+
+  private async describeParts(subject: Subject): Promise<IDescribed> {
     // The same definition the Owner-only rule uses for the assistant, asked
     // of this agent: these are the rows that become the Owner's with it.
     const ids = await this.build.builtFromOf(subject);
@@ -376,7 +442,7 @@ export class AssistantPromotionService {
           subject.id,
           new Set(templateFiles.map((file) => file.path)),
         )
-      : { kept: [], state: [], secrets: [], channels: [] };
+      : { kept: [], written: [], state: [], secrets: [], channels: [] };
 
     const byId = <T extends { id: string }>(rows: readonly T[]) =>
       [...rows].sort((a, b) => a.id.localeCompare(b.id));
@@ -400,21 +466,21 @@ export class AssistantPromotionService {
       name: channel.config.botName ?? null,
     }));
 
-    // Everything a change to which makes this another build. No secret is in
-    // it, not even hashed: a credential is "stored or not", a secret is its
-    // name. So a credential or a secret replaced by another of the same name
-    // gives the same fingerprint.
-    const fingerprint = sha256(
+    // Everything a change to which makes this another build, in two parts.
+    // No secret is in either, not even hashed: a credential is "stored or
+    // not", a secret is its name. So a credential or a secret replaced by
+    // another of the same name gives the same fingerprint.
+    //
+    // The first part is what the agent is made from and shares with others:
+    // it exists before the agent does, so it is what an acceptance given
+    // for an agent about to be created is held to once the agent is there.
+    const ingredients = sha256(
       JSON.stringify({
         version: 1,
         agent: {
-          name: subject.name,
           templateId: subject.templateId,
           llmCredentialId: subject.llmCredentialId ?? null,
           knowledgeIds: subject.knowledgeIds,
-          config: subject.config,
-          isPublic: subject.isPublic,
-          allowedOrigins: subject.allowedOrigins,
         },
         template: template
           ? {
@@ -455,6 +521,19 @@ export class AssistantPromotionService {
             ]
           : (ids.llmCredential[0] ?? null),
         knowledge: shownKnowledge,
+      }),
+    );
+    // The second is the agent's own: its row and what it holds in storage.
+    const fingerprint = sha256(
+      JSON.stringify({
+        version: 1,
+        ingredients,
+        agent: {
+          name: subject.name,
+          config: subject.config,
+          isPublic: subject.isPublic,
+          allowedOrigins: subject.allowedOrigins,
+        },
         secrets: stored.secrets,
         channels: stored.channels.map((channel) => [
           channel.type,
@@ -462,10 +541,11 @@ export class AssistantPromotionService {
           channel.config.adminIds ?? null,
         ]),
         kept: stored.kept.map((file) => [file.path, file.etag]),
+        written: stored.written.map((file) => [file.path, file.etag]),
       }),
     );
 
-    return {
+    const list: IAgentBuiltFrom = {
       agentId: subject.id,
       name: subject.name,
       isAssistant: subject.isAdmin,
@@ -496,9 +576,14 @@ export class AssistantPromotionService {
           .slice(0, KEPT_FILES_SHOWN)
           .map(({ path, size }) => ({ path, size })),
         keptTotal: stored.kept.length,
+        written: stored.written
+          .slice(0, KEPT_FILES_SHOWN)
+          .map(({ path, size }) => ({ path, size })),
+        writtenTotal: stored.written.length,
         state: stored.state,
       },
     };
+    return { list, ingredients };
   }
 
   /** What the agent holds in storage: its files, secret names, channels. */
@@ -519,8 +604,30 @@ export class AssistantPromotionService {
       entries.filter((entry) => !isSecretStorePath(entry.path)),
       templatePaths,
     );
+    // In the folders the runtime writes to, a file somebody wrote through
+    // Ranch (the console, a tool, an import) carries Ranch's stamp and the
+    // pod's own writes carry none. The stamped ones are instructions and
+    // material somebody chose for the agent, so they are listed and held to;
+    // the pod's are not, or an agent at work would fail every promotion. A
+    // stamped file the pod rewrites loses the stamp and leaves this list,
+    // which is one more refusal that says to look again, and then it is gone.
+    // shortcut: one HEAD per file there; batch by prefix listing with
+    // metadata if an agent with tens of thousands of files makes this slow.
+    const files = this.lookup(IFileGateway);
+    const written: typeof owned.stateFiles = [];
+    for (let i = 0; i < owned.stateFiles.length; i += HEADS_AT_ONCE) {
+      const batch = owned.stateFiles.slice(i, i + HEADS_AT_ONCE);
+      const stamped = await this.part('who wrote its files', () =>
+        Promise.all(
+          batch.map((file) => files.wasWrittenByRanch(agentId, file.path)),
+        ),
+      );
+      written.push(...batch.filter((_, index) => stamped[index]));
+    }
     return {
-      ...owned,
+      kept: owned.kept,
+      state: owned.state,
+      written,
       secrets: secrets.secrets.map((secret) => secret.name).sort(),
       channels: [...channels].sort((a, b) => a.type.localeCompare(b.type)),
     };

@@ -85,9 +85,17 @@ export interface IBuiltFromWorkspace {
   kept: { path: string; size: number }[];
   keptTotal: number;
   /**
+   * Files in the folders the runtime writes to (`data`, `memory`,
+   * `sessions`, `workspace`) that somebody wrote through Ranch instead: the
+   * console, a tool or an import. The agent reads them as its own. Part of
+   * the fingerprint, by path and content. The first `KEPT_FILES_SHOWN`.
+   */
+  written: { path: string; size: number }[];
+  writtenTotal: number;
+  /**
    * What the runtime writes while it works (memory, conversations, usage),
-   * counted by folder. It comes along and is not part of the fingerprint:
-   * a running agent changes it by itself.
+   * counted by folder. What the pod itself wrote there comes along and is
+   * not part of the fingerprint: a running agent changes it by itself.
    */
   state: { folder: string; files: number }[];
 }

@@ -426,9 +426,14 @@ more now that only the Owner can change it, then the previous assistant is
 restarted as an ordinary agent and the new one through the full restart path.
 A restart that does not start leaves the flag set and is said in `notice`;
 restarting the agent is the repair. The fingerprint holds no secret, so a
-credential or a secret replaced under the same name does not change it, and it
-leaves out what the runtime writes while it works (`data/`, `memory/`,
-`sessions/`, `workspace/`), which is counted in the list instead.
+credential or a secret replaced under the same name does not change it. In the
+folders the runtime writes to (`data/`, `memory/`, `sessions/`, `workspace/`) it
+covers the files somebody wrote through Ranch (the console, a tool, an import:
+they carry Ranch's stamp) and lists them as `workspace.written`; what the pod
+itself wrote there is counted and left out, or an agent at work would fail
+every promotion. An agent created as the assistant is held to the ingredients
+the Owner accepted, after it is created and again after the flag; on a
+difference the flag goes back and the agent that call created is removed.
 
 ```ts
 @ToolAudience('manage-agent')   // on the class when every tool names one agent,

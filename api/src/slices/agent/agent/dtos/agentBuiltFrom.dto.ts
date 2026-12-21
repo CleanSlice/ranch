@@ -126,9 +126,19 @@ export class BuiltFromWorkspaceDto {
   keptTotal: number;
 
   @ApiProperty({
+    type: [BuiltFromFileDto],
+    description:
+      'Files in the folders the runtime writes to (data, memory, sessions, workspace) that somebody wrote through Ranch instead: the console, a tool or an import. Part of the fingerprint. The first hundred by path.',
+  })
+  written: BuiltFromFileDto[];
+
+  @ApiProperty({ description: 'How many such files there are in all.' })
+  writtenTotal: number;
+
+  @ApiProperty({
     type: [BuiltFromStateDto],
     description:
-      'What the runtime writes while it works, counted by folder. Not part of the fingerprint.',
+      'What those folders hold, counted by folder. What the pod itself wrote there is not part of the fingerprint.',
   })
   state: BuiltFromStateDto[];
 }

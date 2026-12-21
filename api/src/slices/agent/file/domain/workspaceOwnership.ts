@@ -56,6 +56,8 @@ export interface IWorkspaceOwnership {
   kept: IWorkspaceEntry[];
   /** What the runtime writes while it works, counted by folder. */
   state: { folder: string; files: number }[];
+  /** The files those counts are of. */
+  stateFiles: IWorkspaceEntry[];
 }
 
 /**
@@ -80,6 +82,7 @@ export function workspaceOwnership(
 
   const kept: IWorkspaceEntry[] = [];
   const state = new Map<string, number>();
+  const stateFiles: IWorkspaceEntry[] = [];
   for (const entry of entries) {
     const { path } = entry;
     // Left by an old template layout: a restart removes them.
@@ -90,6 +93,7 @@ export function workspaceOwnership(
     if (owned) {
       const folder = owned.slice(0, -1);
       state.set(folder, (state.get(folder) ?? 0) + 1);
+      stateFiles.push(entry);
       continue;
     }
     if (path.startsWith(SKILLS_PREFIX)) {
@@ -106,5 +110,6 @@ export function workspaceOwnership(
     state: [...state.entries()]
       .map(([folder, files]) => ({ folder, files }))
       .sort((a, b) => a.folder.localeCompare(b.folder)),
+    stateFiles: stateFiles.sort((a, b) => a.path.localeCompare(b.path)),
   };
 }

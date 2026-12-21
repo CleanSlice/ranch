@@ -223,6 +223,8 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     >(),
     /** What each agent holds in storage: path to content. */
     workspaces: new Map<string, Map<string, string>>(),
+    /** The files written through Ranch's file routes, not by the pod. */
+    stamped: new Map<string, string[]>(),
     /** The names of each agent's secrets; a value is never part of this. */
     secrets: new Map<string, string[]>(),
     channels: new Map<
@@ -369,6 +371,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
         ]),
       ],
     ]);
+    state.stamped = new Map();
     state.secrets = new Map([[ALPHA, ['HELPDESK_TOKEN']]]);
     state.channels = new Map([
       [
@@ -434,6 +437,10 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     markDeployStarted: () => Promise.resolve(),
     setFirstDeployedAt: () => Promise.resolve(),
     setWorkflowId: () => Promise.resolve(),
+    delete: (id: string) => {
+      state.agents.delete(id);
+      return Promise.resolve();
+    },
     // One assistant at a time, as the gateway's transaction keeps it.
     setAdmin: (id: string, enabled: boolean) => {
       const row = state.agents.get(id);
@@ -1019,6 +1026,14 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
         ),
       ),
   };
+  Object.assign(workspaceFiles, {
+    wasWrittenByRanch: (agentId: string, path: string) =>
+      Promise.resolve((state.stamped.get(agentId) ?? []).includes(path)),
+    wipe: (agentId: string) => {
+      state.workspaces.delete(agentId);
+      return Promise.resolve(0);
+    },
+  });
   const secretNames = {
     list: (agentId: string) =>
       Promise.resolve({

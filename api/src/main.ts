@@ -23,6 +23,13 @@ import {
 } from './slices/setup/startChecks/signingSecret';
 import { StartReportService } from './slices/setup/startChecks/startReport.service';
 import {
+  SealedStateRefusal,
+  errorKind,
+  type ISealedStateOutcome,
+} from './slices/setup/startChecks/sealedState.service';
+import { sealedStateAtStart } from './slices/setup/startChecks/sealedState.store';
+import { SecretsKeyRefusal } from './slices/setup/prisma/secretColumns/secretsKey';
+import {
   applyOriginRules,
   refuseFormBodies,
 } from './slices/setup/origin/crossSiteWrite';
@@ -70,8 +77,36 @@ function signingSecretOrExit(): ISigningSecret {
   }
 }
 
+/**
+ * Whether the stored secrets are sealed, settled before the module graph is
+ * built (RANCH-79): nothing has read or written the database yet, so a
+ * wrong key is refused with the database untouched, and a first start with
+ * a key has sealed every stored secret before a gateway reads one.
+ *
+ * It ends the start, with one line that names the setting, when
+ * `RANCH_SECRETS_KEY` is not a key, is a printed value in a released
+ * build, is missing on a sealed database, or is not the key of this
+ * database. With a key set, an error of the database ends it too: a sealing
+ * pass that could not finish must not be followed by an API that serves.
+ * With no key, on a database that was never sealed, nothing here stops a
+ * start: what could not be checked is a warning.
+ */
+async function sealedStateOrExit(): Promise<ISealedStateOutcome> {
+  try {
+    return await sealedStateAtStart(process.env);
+  } catch (err) {
+    const said =
+      err instanceof SealedStateRefusal || err instanceof SecretsKeyRefusal
+        ? err.message
+        : `the stored secrets could not be checked or sealed (${errorKind(err)}). Nothing is served on a database in that state; start again when it can be reached.`;
+    console.error(`Ranch API did not start: ${said}`);
+    process.exit(1);
+  }
+}
+
 async function bootstrap() {
   const signing = signingSecretOrExit();
+  const sealedState = await sealedStateOrExit();
   // `bodyParser: false`: Nest would otherwise register its own JSON and
   // form parsers. The JSON one is registered below with its limit; a form
   // parser is not wanted on any route (RANCH-79, see refuseFormBodies).
@@ -154,6 +189,12 @@ async function bootstrap() {
   for (const warning of signing.warnings) startLog.warn(warning);
   const startReport = app.get(StartReportService);
   if (signing.short) startReport.add('short_signing_secret', 'JWT_SECRET');
+  // What the sealed-state check found before the application was built:
+  // which kinds of secret are stored readable when no key is set, by kind
+  // and name, a line for each column at most.
+  for (const warning of sealedState.warnings) startLog.warn(warning);
+  for (const note of sealedState.notes) startLog.log(note);
+  for (const line of sealedState.lines) startReport.add(line.kind, line.name);
 
   const port = process.env.PORT || 3000;
   await app.listen(port);

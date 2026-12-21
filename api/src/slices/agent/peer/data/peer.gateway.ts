@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '#/setup/prisma/prisma.service';
+import { secretValueHash } from '#/setup/prisma/secretColumns/secretColumns';
 import {
   IAgentLink,
   IAgentPeerData,
@@ -84,8 +85,25 @@ export class PeerGateway extends IPeerGateway {
     return record ? this.mapper.toEntity(record) : null;
   }
 
+  /**
+   * By the hash of the credential (RANCH-79): the stored token is sealed
+   * once the installation has a key, a different string in every row, and
+   * equals nothing a caller presents. The client writes `tokenHash` with
+   * the token on every write, key or no key (setup/prisma/secretColumns).
+   *
+   * A row from before the column has no hash until the next start fills it
+   * in, and its token is still plain: it is found by the token, and only
+   * such a row is. The fallback goes when no installation can still hold a
+   * row without a hash.
+   */
   async findByToken(token: string): Promise<IAgentPeerData | null> {
-    const record = await this.prisma.agentPeer.findUnique({ where: { token } });
+    const record =
+      (await this.prisma.agentPeer.findUnique({
+        where: { tokenHash: secretValueHash(token) },
+      })) ??
+      (await this.prisma.agentPeer.findFirst({
+        where: { token, tokenHash: null },
+      }));
     return record ? this.mapper.toEntity(record) : null;
   }
 

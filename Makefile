@@ -229,6 +229,12 @@ deploy: ## Deploy app-of-apps to cluster
 # secret would end every token the old one signed, the agents' included. It
 # goes through a temporary file, so it is never an argument or a line of
 # output.
+#
+# RANCH_SECRETS_KEY seals the stored secrets in the database
+# (docs/operations/sealed-secrets.md). A NEW installation gets one, in a
+# secret of its own (ranch-secrets-key). An installation that already runs
+# is left as it is, with or without a key: adding one to a running
+# installation seals its database, and that is the operator's decision.
 k8s-secrets: ## Create API secrets in cluster (interactive)
 	@echo "Creating ranch-api-env secret in platform namespace..."
 	@read -p "DATABASE_URL: " db_url; \
@@ -254,7 +260,21 @@ k8s-secrets: ## Create API secrets in cluster (interactive)
 		--from-literal=DATABASE_URL="$$db_url" \
 		--from-literal=ARGO_WORKFLOWS_URL="http://argo-workflows-server.argo:2746" \
 		--from-file=JWT_SECRET="$$jwt_file" \
-		--dry-run=client -o yaml | kubectl apply -f -
+		--dry-run=client -o yaml | kubectl apply -f - || exit 1; \
+	if kubectl -n platform get secret ranch-secrets-key > /dev/null 2>&1; then \
+		echo "RANCH_SECRETS_KEY: kept the one the cluster holds."; \
+	elif [ -n "$$held" ]; then \
+		echo "RANCH_SECRETS_KEY: not set, this installation already runs. To seal its stored secrets: docs/operations/sealed-secrets.md."; \
+	else \
+		key_file="$$(mktemp)" || exit 1; \
+		trap 'rm -f "$$jwt_file" "$$key_file"' EXIT; \
+		openssl rand -base64 32 | tr -d '\r\n' > "$$key_file"; \
+		[ -s "$$key_file" ] \
+			|| { echo "No key could be written (is openssl installed?): ranch-secrets-key was not created."; exit 1; }; \
+		kubectl -n platform create secret generic ranch-secrets-key \
+			--from-file=RANCH_SECRETS_KEY="$$key_file" || exit 1; \
+		echo "RANCH_SECRETS_KEY: generated, in the secret ranch-secrets-key. Keep a copy of it where the database backup is not: docs/operations/sealed-secrets.md."; \
+	fi
 	@echo "Secret created."
 	@echo "Creating lightrag-api secret in platform namespace..."
 	@read -s -p "LightRAG API key: " LIGHTRAG_API_KEY; echo; \

@@ -78,6 +78,23 @@ variable "jwt_secret" {
   }
 }
 
+# Seals the stored secrets in the database (RANCH_SECRETS_KEY,
+# docs/operations/sealed-secrets.md). Optional: empty leaves the installation
+# as it is. Once a database is sealed with a key, the API does not start
+# without it, so this value is not taken out or changed by an edit here:
+# going back and rotating are in that document.
+variable "secrets_key" {
+  type      = string
+  sensitive = true
+  default   = ""
+
+  validation {
+    condition     = var.secrets_key == "" || can(regex("^[A-Za-z0-9+/]{43}=$", var.secrets_key))
+    error_message = "secrets_key is not 32 bytes in base64. Generate one with: openssl rand -base64 32"
+  }
+
+}
+
 variable "bridle_api_key" {
   type      = string
   sensitive = true
@@ -161,6 +178,23 @@ resource "kubectl_manifest" "ranch_secrets" {
       JWT_SECRET: ${base64encode(var.jwt_secret)}
       BRIDLE_API_KEY: ${base64encode(var.bridle_api_key)}
       BROWSER_POOL_TOKEN: ${base64encode(var.browser_pool_token)}
+  YAML
+}
+
+# A secret of its own, so that an installation without a key has none, and
+# the API's reference to it is optional.
+resource "kubectl_manifest" "ranch_secrets_key" {
+  count = var.secrets_key == "" ? 0 : 1
+
+  yaml_body = <<-YAML
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: ranch-secrets-key
+      namespace: platform
+    type: Opaque
+    data:
+      RANCH_SECRETS_KEY: ${base64encode(var.secrets_key)}
   YAML
 }
 

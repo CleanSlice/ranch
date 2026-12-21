@@ -163,6 +163,32 @@ export class AgentAccessGateway extends IAgentAccessGateway {
     return true;
   }
 
+  async seedSignup(
+    tx: unknown,
+    userId: string,
+    allowed: string[],
+  ): Promise<void> {
+    if (!userId) return;
+    const client = tx as Tx;
+    await this.lock(client, userId);
+    // An agent removed since the Owner listed it is simply not given.
+    const agents =
+      allowed.length > 0
+        ? await client.agent.findMany({
+            where: { id: { in: allowed } },
+            select: { id: true },
+          })
+        : [];
+    await client.userAgentAccess.create({
+      data: { userId, limited: true, updatedAt: this.nextStamp(null) },
+    });
+    if (agents.length > 0) {
+      await client.userAgentAccessEntry.createMany({
+        data: agents.map((a) => ({ userId, agentId: a.id, list: 'allowed' })),
+      });
+    }
+  }
+
   async removeUser(userId: string): Promise<void> {
     await this.prisma.$transaction(async (tx) => {
       await this.lock(tx, userId);

@@ -7,7 +7,7 @@ import {
   ICreateUserData,
   IUpdateUserData,
 } from '../domain/user.types';
-import { UserMapper } from './user.mapper';
+import { USER_CREATOR_INCLUDE, UserMapper } from './user.mapper';
 
 @Injectable()
 export class UserGateway extends IUserGateway {
@@ -21,12 +21,16 @@ export class UserGateway extends IUserGateway {
   async findAll(): Promise<IUserData[]> {
     const records = await this.prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
+      include: USER_CREATOR_INCLUDE,
     });
     return records.map((r) => this.mapper.toEntity(r));
   }
 
   async findById(id: string): Promise<IUserData | null> {
-    const record = await this.prisma.user.findUnique({ where: { id } });
+    const record = await this.prisma.user.findUnique({
+      where: { id },
+      include: USER_CREATOR_INCLUDE,
+    });
     return record ? this.mapper.toEntity(record) : null;
   }
 
@@ -39,7 +43,11 @@ export class UserGateway extends IUserGateway {
     // (RANCH-8): it never exists without it, not even between statements.
     return this.prisma.$transaction(async (tx) => {
       const record = await tx.user.create({
-        data: this.mapper.toCreate({ ...data, password }),
+        data: {
+          ...this.mapper.toCreate({ ...data, password }),
+          createdById: opts.createdById ?? null,
+        },
+        include: USER_CREATOR_INCLUDE,
       });
       const user = this.mapper.toEntity(record);
       if (opts.within) await opts.within(tx, user);
@@ -59,6 +67,7 @@ export class UserGateway extends IUserGateway {
         ...(data.role && { role: this.mapper.toAssignableRole(data.role) }),
         ...(data.status && { status: data.status }),
       },
+      include: USER_CREATOR_INCLUDE,
     });
     return this.mapper.toEntity(record);
   }

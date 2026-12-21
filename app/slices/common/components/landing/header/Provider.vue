@@ -221,6 +221,7 @@ onBeforeUnmount(() => {
           </NuxtLinkLocale>
           <a
             :href="repoLink('header')"
+            @click="trackEvent('github_clicked', { place: 'header' })"
             target="_blank"
             rel="noopener"
             class="land-btn land-btn--primary land-header__cta"
@@ -300,7 +301,7 @@ onBeforeUnmount(() => {
             <NuxtLinkLocale to="/login" class="land-btn land-btn--ghost">
               {{ $t('auth.sign_in') }}
             </NuxtLinkLocale>
-            <a :href="repoLink('menu')" target="_blank" rel="noopener" class="land-btn land-btn--primary">
+            <a :href="repoLink('menu')" @click="trackEvent('github_clicked', { place: 'menu' })" target="_blank" rel="noopener" class="land-btn land-btn--primary">
               <Icon name="github" :size="16" />
               {{ $t('landing_nav.github') }}
               <LandingGithubCount />

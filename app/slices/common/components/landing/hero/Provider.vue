@@ -86,6 +86,7 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
             v-else
             as="a"
             :href="repoLink('hero')"
+            @click="trackEvent('github_clicked', { place: 'hero' })"
             target="_blank"
             rel="noopener"
             class="land-btn land-btn--primary"
@@ -98,6 +99,7 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
           <a
             v-if="signedIn"
             :href="repoLink('hero')"
+            @click="trackEvent('github_clicked', { place: 'hero' })"
             target="_blank"
             rel="noopener"
             class="land-btn land-btn--ghost"

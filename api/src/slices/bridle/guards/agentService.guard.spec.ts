@@ -487,27 +487,46 @@ describe('AgentServiceCheck', () => {
           h.acting.jwt.sign({ sub: 'agent:', email: '', roles: [] }),
       ],
     ])(
-      'is let in on the key alone, as before, and named: %s',
+      // A caller that presents a token is judged by it. Letting it in on
+      // the key instead would be a way down: whoever holds the key would
+      // add any string as a token and be whichever agent they name.
+      'is refused, and not let in on the key instead: %s',
       async (_what, make) => {
         const harness = makeCheck({
           agents: [{ id: 'agent-a', name: 'Docs Helper' }],
         });
 
-        const caller = harness.check.admit({
-          key: HUB_KEY,
-          token: make(harness),
-          named: ['agent-a'],
-          surface: 'socket',
-        });
+        let refusal: unknown;
+        try {
+          harness.check.admit({
+            key: HUB_KEY,
+            token: make(harness),
+            named: ['agent-a'],
+            surface: 'socket',
+          });
+        } catch (e) {
+          refusal = e;
+        }
         await settled();
 
-        // Whatever the token said, it decides nothing.
-        expect(caller).toEqual({ agentId: 'agent-a', proof: 'key' });
-        expect(linesOf(harness.report)).toEqual([
-          'hub_key_token_unusable: agent agent-a, "Docs Helper"',
-        ]);
+        expect(refusal).toBeInstanceOf(UnauthorizedException);
+        expect((refusal as UnauthorizedException).getResponse()).toEqual(
+          expect.objectContaining({
+            code: 'AGENT_TOKEN_REFUSED',
+            message:
+              'The agent token sent with this call did not check out: it has expired, was signed with another signing secret, or is not an agent’s own token. Deploy the agent again from Ranch, which issues it a new token.',
+          }),
+        );
+        // A refusal is logged; it is not a line of the start report.
+        expect(linesOf(harness.report)).toEqual([]);
       },
     );
+
+    it('is not a kind of the start report any more', () => {
+      expect(Object.keys(START_REPORT_KINDS)).not.toContain(
+        'hub_key_token_unusable',
+      );
+    });
   });
 
   describe('the person a call is made for', () => {

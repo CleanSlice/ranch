@@ -69,12 +69,15 @@ export const ACTING_TOKEN_HEADER = 'x-ranch-acting-token';
 export const AGENT_SERVICE_CODES = {
   AgentNotYours: 'AGENT_NOT_YOURS',
   AgentGone: 'AGENT_GONE',
+  AgentTokenRefused: 'AGENT_TOKEN_REFUSED',
   PersonNotProven: 'PERSON_NOT_PROVEN',
 } as const;
 
 const AGENT_NOT_YOURS =
   'This call names another agent than the one its token belongs to. A runtime acts for its own agent only.';
 const AGENT_GONE = 'This token belongs to an agent that no longer exists.';
+const AGENT_TOKEN_REFUSED =
+  'The agent token sent with this call did not check out: it has expired, was signed with another signing secret, or is not an agent’s own token. Deploy the agent again from Ranch, which issues it a new token.';
 const PERSON_WITHOUT_PROOF =
   'This call is made for a person and carries no proof of them. A runtime sends the acting token it was given with the person’s message; a turn nobody signed in for has none, and cannot do this.';
 const ACTING_TOKEN_REFUSED =
@@ -212,15 +215,30 @@ export class AgentServiceCheck {
       }
     }
 
+    // A caller that presents a token is judged by it. One that does not
+    // check out is refused, never let in on the key instead: that would be
+    // a way down, open to whoever holds the key and adds any string. No
+    // released runtime sends a token here, so nothing running meets this.
+    if (
+      presented.token !== undefined &&
+      presented.token !== null &&
+      presented.token !== ''
+    ) {
+      this.logger.warn(
+        `Refused: a token that is not a usable agent token, beside the hub key (${presented.surface})`,
+      );
+      throw new UnauthorizedException({
+        statusCode: 401,
+        error: 'Unauthorized',
+        code: AGENT_SERVICE_CODES.AgentTokenRefused,
+        message: AGENT_TOKEN_REFUSED,
+      });
+    }
+
     const first = named.find((name) => typeof name === 'string');
     return this.onKeyAlone(
       typeof first === 'string' ? first : null,
       presented.surface,
-      presented.token === undefined ||
-        presented.token === null ||
-        presented.token === ''
-        ? 'hub_key_alone'
-        : 'hub_key_token_unusable',
     );
   }
 
@@ -241,9 +259,8 @@ export class AgentServiceCheck {
   private onKeyAlone(
     named: string | null,
     surface: string,
-    kind: StartReportKindTypes,
   ): IAgentServiceCaller {
-    this.report(kind, named, surface);
+    this.report('hub_key_alone', named, surface);
     return { agentId: named, proof: 'key' };
   }
 

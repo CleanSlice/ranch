@@ -198,6 +198,27 @@ describe('agent socket — the handshake', () => {
       });
     });
 
+    it('is refused when the token does not check out, whatever agent the handshake names', async () => {
+      const h = makeHandler([{ id: 'agent-a', name: 'Docs Helper' }]);
+
+      const { client, emit, disconnect } = h.connect({
+        apiKey: HUB_KEY,
+        agentId: 'agent-a',
+        token: 'not-a-token-of-this-installation',
+      });
+      await settled();
+
+      // Not on the hub on the key alone: the token it sent is what counts.
+      expect(h.registerAgent).not.toHaveBeenCalled();
+      expect(client.data.agentId).toBeUndefined();
+      expect(disconnect).toHaveBeenCalled();
+      expect(emit).toHaveBeenCalledWith(
+        'bridle_error',
+        expect.objectContaining({ code: 'AGENT_TOKEN_REFUSED' }),
+      );
+      expect(linesOf(h.report)).toEqual([]);
+    });
+
     it('the same under the old name of the field', () => {
       const h = makeHandler([{ id: 'agent-a', name: 'Docs Helper' }]);
 

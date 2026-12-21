@@ -275,12 +275,16 @@ opened only for the person whose message the runtime is answering.
 
 A runtime built before this sends the hub key alone. It keeps working, and
 which agent it is, and for whom it acts, is still taken on its word. The
-start report names each such agent once per run of the API (`hub_key_alone`),
-and an agent whose token was sent and did not check out
-(`hub_key_token_unusable`: deploy it again from Ranch). A later release
-refuses the key alone; its release notes say so. Before upgrading to it,
+start report names each such agent once per run of the API (`hub_key_alone`).
+A later release refuses the key alone; its release notes say so. Before upgrading to it,
 deploy the agents the report names again on a runtime that sends the token,
 and wait for a start report without those lines.
+
+A runtime that does send a token is judged by it: one that has expired, was
+signed with another signing secret or is not an agent's own token is refused
+(`401 AGENT_TOKEN_REFUSED`), on the routes and on the hub socket, and is
+not let in on the key instead. Deploy that agent again from Ranch, which
+issues it a new token.
 
 ## Forking for Your Organization
 

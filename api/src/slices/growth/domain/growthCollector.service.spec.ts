@@ -115,6 +115,20 @@ describe('GrowthCollectorService', () => {
     expect(traffic[0].uniques).toBe(380);
   });
 
+  it('stores a day GitHub left out of its 14 days as 0 visitors, not a gap (RANCH-98)', async () => {
+    const { gateway, collector } = setup();
+    await collector.collect('manual', gateway.now);
+    const traffic = await gateway.listDays(
+      ['github_traffic'],
+      '0000-01-01',
+      '9999-12-31',
+    );
+    expect(traffic).toHaveLength(14);
+    expect(traffic.find((d) => d.date === '2026-12-23')?.uniques).toBe(380);
+    expect(traffic.find((d) => d.date === '2026-12-24')?.uniques).toBe(0);
+    expect(traffic.find((d) => d.date === '2026-12-11')?.uniques).toBe(0);
+  });
+
   it('runs one collection at a time', async () => {
     const { gateway, sources, collector } = setup();
     let release!: () => void;

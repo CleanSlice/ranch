@@ -90,10 +90,7 @@ export class McpOauthController {
     subject: string | undefined,
   ): Promise<string | undefined> {
     if (!subject) return undefined;
-    return this.agentService.personOfRequest(req, {
-      claimed: subject,
-      required: false,
-    });
+    return this.agentService.personOfRequest(req, { claimed: subject });
   }
 
   // Called by an agent's runtime, never with a person's token, so the global

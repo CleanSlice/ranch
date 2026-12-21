@@ -199,7 +199,10 @@ let them decide whether to log in again or reset the session.
   person's message): `userId` in the body must be that person, as their
   account id or as the chat sender id (`admin` for the Owner), because
   existing profiles are stored under either. A call that names somebody
-  else, or carries no acting token, is refused with `PERSON_NOT_PROVEN`.
+  else is refused with `PERSON_NOT_PROVEN`. A turn nobody signed in for (a
+  messenger sender, a share visitor) carries no acting token and keeps its
+  session under the name it came with; an account's id without an acting
+  token is refused.
 - A runtime from before that change sends the hub key alone and forwards
   `ctx.from` as `userId`. It still works, and anyone holding the hub key
   can claim any userId on that path. Each such agent is named once in the

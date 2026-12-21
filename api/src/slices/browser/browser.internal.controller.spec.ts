@@ -278,16 +278,31 @@ describe('BrowserInternalController — whose session a runtime opens', () => {
       expect(d.gateway.openSession).not.toHaveBeenCalled();
     });
 
-    it('refuses a call that carries no acting token, whoever the body names', async () => {
+    it('without an acting token refuses an account and the Owner, and opens nothing', async () => {
       const d = makeDoor();
       const req = await d.through(routes().open, { token: d.agentToken() });
 
-      for (const userId of ['admin', ADMIN, 'telegram-55212224']) {
+      for (const userId of ['admin', ADMIN]) {
         await expect(
           d.controller.open({ userId, accountKey: 'bakery:main' }, req),
         ).rejects.toMatchObject({ response: { code: 'PERSON_NOT_PROVEN' } });
       }
       expect(d.gateway.openSession).not.toHaveBeenCalled();
+    });
+
+    it('without an acting token opens the session of a name that is no account', async () => {
+      const d = makeDoor();
+      const req = await d.through(routes().open, { token: d.agentToken() });
+
+      await d.controller.open(
+        { userId: 'telegram-55212224', accountKey: 'bakery:main' },
+        req,
+      );
+      expect(d.gateway.openSession).toHaveBeenCalledWith(
+        'telegram-55212224',
+        'bakery:main',
+        undefined,
+      );
     });
 
     it('refuses an acting token that was issued for another agent', async () => {

@@ -79,7 +79,7 @@ const AGENT_GONE = 'This token belongs to an agent that no longer exists.';
 const AGENT_TOKEN_REFUSED =
   'The agent token sent with this call did not check out: it has expired, was signed with another signing secret, or is not an agent’s own token. Deploy the agent again from Ranch, which issues it a new token.';
 const PERSON_WITHOUT_PROOF =
-  'This call is made for a person and carries no proof of them. A runtime sends the acting token it was given with the person’s message; a turn nobody signed in for has none, and cannot do this.';
+  'This call names a person of this installation and carries no proof of them. A runtime sends the acting token it was given with the person’s message.';
 const ACTING_TOKEN_REFUSED =
   'The acting token sent with this call does not prove a person for this agent: it has expired, was issued for another agent, or its session has ended. The person sends a new message and the call is made again.';
 const PERSON_NOT_THE_PROVEN_ONE =
@@ -315,19 +315,19 @@ export class AgentServiceCheck {
    *    The form that was sent is the one that is used, so nothing stored
    *    is orphaned;
    *  - an acting token that proves nobody here is refused;
-   *  - no acting token: refused where the call cannot be made without a
-   *    person (`required`: a browser session). Where a name will do (whose
-   *    saved sign-in to a tool server: a share visitor and a messenger
-   *    sender have one too, and no account), a name passes as before, and
-   *    an id that is an account's, or the Owner's chat id, is refused: it
-   *    says "this person", and nothing proves it.
+   *  - no acting token: a name passes as it came (whose browser session,
+   *    whose saved sign-in to a tool server: a share visitor and a messenger
+   *    sender have both, and no account), and an id that is an account's,
+   *    or the Owner's chat id, is refused: it says "this person", and
+   *    nothing proves it. A name is held to nothing but the agent's word,
+   *    so one agent can name another agent's visitor (RANCH-91).
    *
    * With the key alone: `claimed`, on the caller's word, as before. That
    * goes with step B (`onKeyAlone`).
    */
   async personFor(
     caller: IAgentServiceCaller,
-    stated: { claimed: string; actingToken?: string; required: boolean },
+    stated: { claimed: string; actingToken?: string },
   ): Promise<string> {
     if (caller.proof !== 'token' || !caller.bearer) return stated.claimed;
 
@@ -353,7 +353,7 @@ export class AgentServiceCheck {
       return stated.claimed;
     }
 
-    if (stated.required || (await this.isPersonId(stated.claimed))) {
+    if (await this.isPersonId(stated.claimed)) {
       this.logger.warn(
         `Refused: agent ${caller.agentId} named a person without an acting token`,
       );
@@ -369,10 +369,7 @@ export class AgentServiceCheck {
    * a route that asks this without the guard in front of it is a mistake,
    * and must not pass for one on the key alone.
    */
-  personOfRequest(
-    req: Request,
-    stated: { claimed: string; required: boolean },
-  ): Promise<string> {
+  personOfRequest(req: Request, stated: { claimed: string }): Promise<string> {
     const caller = agentServiceCallerOf(req);
     if (!caller) {
       return Promise.reject(

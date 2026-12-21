@@ -30,7 +30,7 @@ import { ApiProperty } from '@nestjs/swagger';
 class OpenInternalSessionDto extends OpenSessionDto {
   @ApiProperty({
     description:
-      'Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token it must be the person the acting token proves (their account id, or `admin` for the Owner). With the hub key alone it is taken on the runtime’s word.',
+      'Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came. With the hub key alone it is taken on the runtime’s word.',
   })
   @IsString()
   @IsNotEmpty()
@@ -57,13 +57,13 @@ const RUNTIME_HEADER_DECORATORS = [
     name: 'Authorization',
     required: false,
     description:
-      'Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session is opened only for the person the acting token proves.',
+      'Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.',
   }),
   ApiHeader({
     name: ACTING_TOKEN_HEADER,
     required: false,
     description:
-      'The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token.',
+      'The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when the call names an account.',
   }),
 ];
 
@@ -79,7 +79,10 @@ const RuntimeHeaders = () => applyDecorators(...RUNTIME_HEADER_DECORATORS);
  * carries the address that drives their signed-in browser, so with the
  * agent's token the person is the one its acting token proves
  * (`x-ranch-acting-token`), in either form their id is stored under; a body
- * that names anybody else, and a call with no acting token, is refused.
+ * that names anybody else is refused. A turn nobody signed in for (a
+ * messenger sender, a share visitor) has no acting token: it keeps its
+ * session under the name it came with, and an account's id, or the Owner's,
+ * is refused there (RANCH-91).
  *
  * A runtime from before the change sends the key alone and `ctx.from` as
  * `userId`. It is still believed, as before, and named in the start report:
@@ -103,7 +106,7 @@ export class BrowserInternalController {
 
   /** The person this call is made for, as the id their sessions are under. */
   private person(req: Request, claimed: string): Promise<string> {
-    return this.agentService.personOfRequest(req, { claimed, required: true });
+    return this.agentService.personOfRequest(req, { claimed });
   }
 
   @Post()
@@ -111,7 +114,7 @@ export class BrowserInternalController {
   @RuntimeHeaders()
   @ApiOperation({
     summary:
-      'Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call. With the agent’s own token: 403 PERSON_NOT_PROVEN unless the acting token proves the user named.',
+      'Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call. With the agent’s own token: 403 PERSON_NOT_PROVEN when the user named is an account, or the Owner, and no acting token proves them.',
     operationId: 'openBrowserSessionInternal',
   })
   async open(

@@ -67,6 +67,16 @@ spec:
                 secretKeyRef:
                   name: ranch-secrets
                   key: JWT_SECRET
+            # Seals the stored secrets (provider keys, tokens, settings) in the
+            # database: docs/operations/sealed-secrets.md. Optional: without the
+            # secret the API starts and stores them readable, as before. Once a
+            # database is sealed, the API does not start without this key.
+            - name: RANCH_SECRETS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ranch-secrets-key
+                  key: RANCH_SECRETS_KEY
+                  optional: true
             - name: JWT_EXPIRES_IN
               value: "7d"
             - name: BRIDLE_API_KEY

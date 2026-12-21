@@ -654,12 +654,27 @@ export class BridleClientWsHandler
     // revoked link must stop a socket that is already open, not only the next
     // page load. The rejection goes out as `bridle_error` so the share page
     // can switch to its revoked state, then the socket is dropped.
+    //
+    // The answer is used, as the routes use it: it is the conversation the
+    // proof opens now. One that is not this socket's means the holder
+    // changed while the socket was open (a claim on an old conversation
+    // deleted by hand, or a browser that took its old conversation back,
+    // RANCH-79), and the socket is closed like one whose id was exchanged:
+    // the page enters again and gets the conversation that is its own.
     const share = client.data?.share as IShareSocketAuth | undefined;
     if (share) {
+      let code: string | null = null;
       try {
-        await this.shareLinks.authorizeChat(share.token, agentId, share.proof);
+        const opens = await this.shareLinks.authorizeChat(
+          share.token,
+          agentId,
+          share.proof,
+        );
+        if (opens !== clientId) code = ShareLinkErrorCodes.VisitorReplaced;
       } catch (err) {
-        const code = shareRejectCode(err);
+        code = shareRejectCode(err);
+      }
+      if (code) {
         this.logger.warn(
           `Share message rejected: ${code} (clientId=${clientId} agentId=${agentId})`,
         );

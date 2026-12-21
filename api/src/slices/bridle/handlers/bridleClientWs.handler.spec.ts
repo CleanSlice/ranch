@@ -946,6 +946,54 @@ describe('BridleClientWsHandler — the share visitor and their proof', () => {
     expect(disconnected()).toBe(1);
   });
 
+  // The holder of a conversation can change under an open socket: a claim
+  // deleted by hand, or a browser that took its old conversation back. The
+  // routes ask on every request and use the answer; so does the socket.
+  it('closes a socket whose proof no longer opens the conversation it is in, on its next message', async () => {
+    const { handler, client, sent, emitted, disconnected } = makeHandler(
+      (_agentId, text) => Promise.resolve({ text, parts: [], attachments: [] }),
+      // The proof is still somebody's: it opens another conversation now.
+      () => Promise.resolve('share-a-new-one-of-their-own'),
+    );
+    client.data = {
+      clientId: `share-${LEGACY_ID}`,
+      agentId: 'agent-1',
+      kind: 'share',
+      share: { token: 'sl_good', proof: PROOF },
+    };
+
+    const ack = await handler.handleMessage(client, { text: 'still me' });
+
+    expect(sent).toEqual([]);
+    expect(emitted).toEqual([
+      {
+        event: 'bridle_error',
+        payload: { code: 'SHARE_VISITOR_REPLACED', agentId: 'agent-1' },
+      },
+    ]);
+    expect(disconnected()).toBe(1);
+    expect(ack).toMatchObject({ status: 'rejected' });
+    expect(JSON.stringify([emitted, ack])).not.toContain(PROOF);
+  });
+
+  it('sends the message of a socket whose proof still opens its conversation', async () => {
+    const { handler, client, sent, disconnected } = makeHandler(
+      (_agentId, text) => Promise.resolve({ text, parts: [], attachments: [] }),
+      () => Promise.resolve(NAME),
+    );
+    client.data = {
+      clientId: NAME,
+      agentId: 'agent-1',
+      kind: 'share',
+      share: { token: 'sl_good', proof: PROOF },
+    };
+
+    await handler.handleMessage(client, { text: 'hello' });
+
+    expect(sent.map((m) => m.clientId)).toEqual([NAME]);
+    expect(disconnected()).toBe(0);
+  });
+
   function openShareSockets() {
     let exchanged: ((exchange: IExchange) => void) | undefined;
     const shareLinks = {

@@ -19,6 +19,8 @@ reads it. A record tells you why the rule is there. Write the rule first.
 |---|---|
 | [open-core-licence.md](open-core-licence.md) | The core is Apache-2.0, `ee/` is reserved for paid features |
 | [no-real-names.md](no-real-names.md) | No client, partner or real agent name in the repository, only abstractions |
+| [upgrade-start-rules.md](upgrade-start-rules.md) | A released build refuses to start only on what is already unsafe; the rest is reported |
+| [outside-addresses.md](outside-addresses.md) | One rule, in one helper, for every address the API calls on someone's word |
 
 ## Shape
 

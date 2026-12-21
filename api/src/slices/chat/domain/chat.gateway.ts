@@ -213,16 +213,18 @@ export abstract class IChatGateway {
   ): Promise<IUnseenChat[]>;
 
   /**
-   * Whether the index holds a bridle conversation of this agent under this
-   * client id, current or closed (RANCH-79). What a share link asks to tell
-   * an id from before visitors had a proof from a value nobody has used:
-   * the old id is the suffix of a name that exists. Existence only; nothing
-   * of the conversation is read.
+   * The open bridle conversation of this agent under this client id, as the
+   * two times the index holds of it: when it began and when it last had a
+   * message (RANCH-79). Null when there is none, and when the only ones are
+   * closed (`archived`). What a share link asks to tell an id from before
+   * visitors had a proof from a value nobody has used, and to take such an
+   * id only for a conversation somebody is still in. Nothing of what was
+   * said is read.
    */
-  abstract hasBridleConversation(
+  abstract liveBridleConversation(
     agentId: string,
     externalUserId: string,
-  ): Promise<boolean>;
+  ): Promise<{ createdAt: Date; lastMessageAt: Date } | null>;
 }
 
 export interface IChatChange {

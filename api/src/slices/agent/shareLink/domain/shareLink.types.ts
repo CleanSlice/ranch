@@ -52,6 +52,23 @@ export const SHARE_CHANNEL_BYTES = 16;
  */
 export const SHARE_LEGACY_DOOR_DAYS = 30;
 
+/**
+ * How recently a conversation from before the change must have had a
+ * message, from either side, for its old id to be taken (RANCH-79).
+ *
+ * The old id is all a returning browser can present that this side can
+ * check, and it is on display. So while the door above is open, whoever
+ * read a name can take the conversation before its visitor returns, and the
+ * visitor is then the one refused. The days bound which conversations that
+ * is true of: the ones somebody was in lately, and not every conversation a
+ * link ever had. Thirty is the same thirty a visitor is given to return: a
+ * conversation that was silent for longer than that before they came back
+ * is not what the door was left open for. A visitor who was away longer
+ * starts a new conversation and is told so; the old one stays where it is,
+ * readable by the people who manage the agent.
+ */
+export const SHARE_LEGACY_RECENT_DAYS = 30;
+
 /** One visitor as the table holds them, without the hash of their proof:
  *  nothing above the data layer has a use for it. */
 export interface IShareVisitorData {
@@ -81,6 +98,16 @@ export interface IShareLegacyExchange {
   agentId: string;
   channel: string;
   legacyId: string;
+}
+
+/**
+ * What a share link reads of a conversation to decide whether its old id is
+ * still taken: when it began and when it last had a message. Nothing of
+ * what was said.
+ */
+export interface IShareConversationTimes {
+  createdAt: Date;
+  lastMessageAt: Date;
 }
 
 /** One persisted share-link row. Dates are ISO strings — the domain never
@@ -173,7 +200,10 @@ export const ShareLinkErrorCodes = {
   VisitorInvalid: 'SHARE_VISITOR_INVALID',
   /** An id from before the change that was already exchanged for a proof. */
   VisitorReplaced: 'SHARE_VISITOR_REPLACED',
-  /** An id from before the change, after `SHARE_LEGACY_DOOR_DAYS`. */
+  /** An id from before the change that is no longer taken: the door has
+   *  closed (`SHARE_LEGACY_DOOR_DAYS`), or its conversation has been silent
+   *  too long (`SHARE_LEGACY_RECENT_DAYS`). One code and one sentence for
+   *  both, so the answer does not say which. */
   VisitorExpired: 'SHARE_VISITOR_EXPIRED',
   NotFound: 'SHARE_LINK_NOT_FOUND',
 } as const;
@@ -187,8 +217,8 @@ export const ShareVisitorRefusals = {
   [ShareLinkErrorCodes.VisitorInvalid]:
     'The key this browser presented for the conversation is too short to be one. Reload the page to get a new key.',
   [ShareLinkErrorCodes.VisitorReplaced]:
-    'This conversation was reopened and now has a new key, kept by the browser that reopened it. Reload the page: it opens the conversation if this is that browser, and starts a new one if it is not.',
-  [ShareLinkErrorCodes.VisitorExpired]: `A conversation started before the last update could be reopened for ${SHARE_LEGACY_DOOR_DAYS} days after it. That time has passed. Reload the page to start a new conversation.`,
+    'This conversation was reopened from a browser and now has a new key, kept by that browser. Reload the page: it opens the conversation if this is that browser, and starts a new one if it is not. If it was not you who reopened it, tell the person who gave you the link.',
+  [ShareLinkErrorCodes.VisitorExpired]: `A conversation started before the last update can be reopened for ${SHARE_LEGACY_DOOR_DAYS} days after the update, and only if it had a message in the last ${SHARE_LEGACY_RECENT_DAYS} days. This one can no longer be reopened. Reload the page to start a new conversation.`,
 } as const;
 
 export type ShareLinkErrorCode =

@@ -20,6 +20,7 @@ import {
   SHARE_CHANNEL_BYTES,
   SHARE_CLIENT_PREFIX,
   SHARE_LEGACY_DOOR_DAYS,
+  SHARE_LEGACY_RECENT_DAYS,
   SHARE_PROOF_MIN_LENGTH,
   SHARE_PROOF_RE,
   SHARE_TOKEN_BYTES,
@@ -68,12 +69,16 @@ export class ShareLinkService {
 
   /**
    * The old ids exchanged while this process has been up, as
-   * `agentId` + NUL + id. For the one question a socket handshake asks with
-   * nothing awaited (`knownExchanged`). One entry per exchange, and there
-   * are at most as many exchanges as there were conversations before the
-   * change.
+   * `agentId` + NUL + id, each with the link and the row it was exchanged
+   * for: what a log line about it may name. For the one question a socket
+   * handshake asks with nothing awaited (`knownExchanged`). One entry per
+   * exchange, and there are at most as many exchanges as there were
+   * conversations before the change.
    */
-  private readonly exchanged = new Set<string>();
+  private readonly exchanged = new Map<
+    string,
+    { linkId: string; visitorId: string }
+  >();
   private readonly exchangeListeners = new Set<
     (exchange: IShareLegacyExchange) => void
   >();
@@ -248,9 +253,16 @@ export class ShareLinkService {
    * question of a socket's handshake, asked in the same turn in which the
    * socket takes its place, so that an exchange is either seen by it or
    * comes after and finds the socket (`onLegacyExchanged`).
+   *
+   * A yes is a refusal: the caller turns the socket away. It is written
+   * down here, as every other second presentation is, because only this
+   * side knows which link and which row to name.
    */
   knownExchanged(agentId: string, presented: string): boolean {
-    return this.exchanged.has(exchangeKey(agentId, presented));
+    const taken = this.exchanged.get(exchangeKey(agentId, presented));
+    if (!taken) return false;
+    this.warnPresentedAgain(taken.linkId, taken.visitorId);
+    return true;
   }
 
   /**
@@ -281,25 +293,39 @@ export class ShareLinkService {
    *     that value named nothing it was taken as a proof (4), and the page
    *     loaded after the release must not lose that conversation.
    *  3. **An id from before the change**: the value, or the old id beside
-   *     it, is the suffix of the name of a conversation that exists. That
-   *     name was on display, so the id is taken only to be replaced:
+   *     it, is the suffix of the name of a conversation. That name was on
+   *     display, and the id is all a returning browser can present that
+   *     this side can check, so the door for it is as narrow as it goes
+   *     (`legacyDoorFor`):
    *       - the conversation has a holder already: refused
-   *         (`SHARE_VISITOR_REPLACED`). The id was exchanged, and opens
-   *         nothing again;
-   *       - more than `SHARE_LEGACY_DOOR_DAYS` since the release: refused
-   *         (`SHARE_VISITOR_EXPIRED`);
+   *         (`SHARE_VISITOR_REPLACED`) and written down as a warning. The
+   *         id was exchanged, and opens nothing again;
+   *       - the conversation began before the change, is still open (not
+   *         closed with New chat, not deleted), had a message in the last
+   *         `SHARE_LEGACY_RECENT_DAYS`, and no more than
+   *         `SHARE_LEGACY_DOOR_DAYS` have passed since the release:
+   *         otherwise refused (`SHARE_VISITOR_EXPIRED`) when it is there
+   *         and too old, and no old id at all (4) when it is closed, gone or
+   *         began after the change;
    *       - presented beside a proof: the proof becomes the conversation's
-   *         holder, in one insert that two exchanges cannot both win;
+   *         holder, in one write that two exchanges cannot both win, and
+   *         one log line says so;
    *       - presented alone, by a page loaded before the release, which
    *         cannot keep a proof: the conversation opens as it did, and
-   *         nothing is stored. This is the exposure the days above put an
-   *         end to, no wider than before the change: the visitor's next
+   *         nothing is stored. This is the exposure the numbers above
+   *         bound, no wider than before the change: the visitor's next
    *         load of the page exchanges the id, and from then on it is the
    *         first case of this list.
    *  4. **Anything else is a new visitor**: a row for the hash, and a name
    *     the server makes up, unrelated to the proof. So the suffix of a
    *     name read off the console, presented by somebody else, opens an
    *     empty conversation of their own and not the one that was read.
+   *  5. **A known proof with an old id beside it** is the first case,
+   *     unless the door for that id is open: then the browser takes the old
+   *     conversation and leaves the one it had. That is a visitor who was
+   *     refused once (somebody exchanged their id before them) and whose
+   *     conversation was given back by deleting the other holder's row by
+   *     hand. It is never refused a second time: it has a conversation.
    */
   private async admit(
     link: IShareLinkData,
@@ -310,7 +336,15 @@ export class ShareLinkService {
     const proofHash = hashProof(agentId, presented);
 
     const known = await this.visitors.findByProofHash(proofHash);
-    if (known) return this.seen(known);
+    if (known) {
+      // Nothing is asked about the old id once it can change nothing.
+      if (legacyId === undefined || known.legacy) return this.seen(known);
+      if (!(await this.legacyDoorOpen())) return this.seen(known);
+      const oldChannel = `${SHARE_CLIENT_PREFIX}${legacyId}`;
+      const door = await this.legacyDoorFor(link, oldChannel);
+      if (door.state !== 'open') return this.seen(known);
+      return this.exchange(link, legacyId, proofHash, oldChannel, known);
+    }
 
     if (legacyId !== undefined) {
       const moved = await this.moveToProof(agentId, legacyId, proofHash);
@@ -319,27 +353,63 @@ export class ShareLinkService {
 
     const old = legacyId ?? presented;
     const oldChannel = `${SHARE_CLIENT_PREFIX}${old}`;
-    if (await this.conversations.hasBridleConversation(agentId, oldChannel)) {
-      const holder = await this.visitors.findByChannel(link.id, oldChannel);
-      if (holder?.legacy) {
-        throw this.refuseVisitor(ShareLinkErrorCodes.VisitorReplaced);
-      }
-      if (!holder) {
-        if (!(await this.legacyDoorOpen())) {
-          throw this.refuseVisitor(ShareLinkErrorCodes.VisitorExpired);
-        }
-        if (legacyId === undefined) return oldChannel;
-        return this.exchange(link, legacyId, proofHash, oldChannel);
-      }
-      // A holder that is not legacy: the name was made up by the server
-      // and was never anybody's proof. Whoever presents its suffix is a
-      // stranger, and gets a conversation of their own below.
+    const door = await this.legacyDoorFor(link, oldChannel);
+    if (door.state === 'held') {
+      this.warnPresentedAgain(link.id, door.holderId);
+      throw this.refuseVisitor(ShareLinkErrorCodes.VisitorReplaced);
+    }
+    if (door.state === 'shut') {
+      throw this.refuseVisitor(ShareLinkErrorCodes.VisitorExpired);
+    }
+    if (door.state === 'open') {
+      if (legacyId === undefined) return oldChannel;
+      return this.exchange(link, legacyId, proofHash, oldChannel);
     }
 
     if (presented.length < SHARE_PROOF_MIN_LENGTH) {
       throw this.refuseVisitor(ShareLinkErrorCodes.VisitorInvalid);
     }
     return this.begin(link, proofHash);
+  }
+
+  /**
+   * How the door stands for one name, taken as that of a conversation from
+   * before the change:
+   *
+   *  - `held`: the conversation has a holder made by an exchange. The id
+   *    was used;
+   *  - `none`: it is no such conversation. There is none open under that
+   *    name, or it began after the change (its name was made up by the
+   *    server and was never anybody's id, whether or not it still has its
+   *    holder);
+   *  - `shut`: it is one, and too old: the days since the release are
+   *    over, or it has been silent for too long;
+   *  - `open`.
+   */
+  private async legacyDoorFor(
+    link: IShareLinkData,
+    channel: string,
+  ): Promise<
+    { state: 'held'; holderId: string } | { state: 'none' | 'shut' | 'open' }
+  > {
+    const holder = await this.visitors.findByChannel(link.id, channel);
+    if (holder) {
+      return holder.legacy
+        ? { state: 'held', holderId: holder.id }
+        : { state: 'none' };
+    }
+    const live = await this.conversations.liveBridleConversation(
+      link.agentId,
+      channel,
+    );
+    if (!live) return { state: 'none' };
+    const since = await this.proofsBegan();
+    if (live.createdAt.getTime() >= since.getTime()) return { state: 'none' };
+    const now = Date.now();
+    const open =
+      now < since.getTime() + SHARE_LEGACY_DOOR_DAYS * DAY_MS &&
+      now - live.lastMessageAt.getTime() < SHARE_LEGACY_RECENT_DAYS * DAY_MS;
+    return { state: open ? 'open' : 'shut' };
   }
 
   /** A new visitor: a row for the hash and a name the server makes up. */
@@ -371,29 +441,44 @@ export class ShareLinkService {
 
   /**
    * The old id of a conversation from before the change is exchanged: the
-   * proof presented beside it becomes the conversation's holder. One insert,
+   * proof presented beside it becomes the conversation's holder. One write,
    * and the table allows one holder per conversation, so of two exchanges
-   * of the same id one wins and the other is told.
+   * of the same id one wins and the other is told. A browser that already
+   * has a row (`known`, case 5 of `admit`) moves it; any other gets one.
+   *
+   * Every exchange is one log line, and every one that lost is a warning:
+   * the link, the row that holds the conversation and the time. Never the
+   * id, which was a key until that line, and never the proof.
    */
   private async exchange(
     link: IShareLinkData,
     legacyId: string,
     proofHash: string,
     channel: string,
+    known?: IShareVisitorData,
   ): Promise<string> {
+    let holder: IShareVisitorData;
     try {
-      await this.visitors.create({
-        linkId: link.id,
-        proofHash,
-        channel,
-        legacy: true,
-      });
+      holder = known
+        ? await this.visitors.claim(known.id, channel)
+        : await this.visitors.create({
+            linkId: link.id,
+            proofHash,
+            channel,
+            legacy: true,
+          });
     } catch (err) {
       if (!isUniqueViolation(err)) throw err;
-      // Either this browser asked twice at once, and its row is there; or
-      // another exchange of the same id won.
-      const mine = await this.visitors.findByProofHash(proofHash);
-      if (mine) return mine.channel;
+      if (!known) {
+        // This browser asked twice at once, and its row is there.
+        const mine = await this.visitors.findByProofHash(proofHash);
+        if (mine) return mine.channel;
+      }
+      // Another exchange of the same id won.
+      const winner = await this.visitors.findByChannel(link.id, channel);
+      if (winner) this.warnPresentedAgain(link.id, winner.id);
+      // A browser with a conversation of its own keeps it.
+      if (known) return known.channel;
       throw this.refuseVisitor(ShareLinkErrorCodes.VisitorReplaced);
     }
 
@@ -404,7 +489,10 @@ export class ShareLinkService {
       channel,
       legacyId,
     };
-    this.exchanged.add(exchangeKey(link.agentId, legacyId));
+    this.exchanged.set(exchangeKey(link.agentId, legacyId), {
+      linkId: link.id,
+      visitorId: holder.id,
+    });
     for (const listener of [...this.exchangeListeners]) {
       try {
         listener(exchange);
@@ -416,11 +504,23 @@ export class ShareLinkService {
         );
       }
     }
-    // Neither the id nor the proof: the first was a key until this line.
     this.logger.log(
-      `A share conversation from before the change has a proof now: agentId=${link.agentId}`,
+      `Share conversation from before the change taken with its old id, which opens nothing from now on: linkId=${link.id} visitorId=${holder.id} at=${new Date().toISOString()}`,
     );
     return channel;
+  }
+
+  /**
+   * An old id that was exchanged was presented again: by an old page of the
+   * same visitor, or by somebody else who has the name. One of the two was
+   * or will be refused, so it is a warning, and it names what the line of
+   * the exchange named: to give the conversation to the other one, an
+   * operator deletes that row.
+   */
+  private warnPresentedAgain(linkId: string, visitorId: string): void {
+    this.logger.warn(
+      `Share conversation's old id presented again after it was exchanged, not taken: linkId=${linkId} visitorId=${visitorId} at=${new Date().toISOString()}`,
+    );
   }
 
   /**
@@ -460,17 +560,22 @@ export class ShareLinkService {
     return visitor.channel;
   }
 
-  /** Whether an id from before the change is still exchanged today. */
-  private async legacyDoorOpen(): Promise<boolean> {
+  /** When this installation began asking visitors for a proof. */
+  private async proofsBegan(): Promise<Date> {
     this.proofsSince ??= this.visitors.proofsSince();
-    let since: Date;
     try {
-      since = await this.proofsSince;
+      return await this.proofsSince;
     } catch (err) {
       // Not remembered: the next request asks again.
       this.proofsSince = undefined;
       throw err;
     }
+  }
+
+  /** Whether the days since the release are not over yet. The conversation
+   *  has its own conditions on top (`legacyDoorFor`). */
+  private async legacyDoorOpen(): Promise<boolean> {
+    const since = await this.proofsBegan();
     return Date.now() < since.getTime() + SHARE_LEGACY_DOOR_DAYS * DAY_MS;
   }
 

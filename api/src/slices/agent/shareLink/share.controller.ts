@@ -8,7 +8,11 @@ import {
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { SHARE_LEGACY_DOOR_DAYS, ShareLinkService } from './domain';
+import {
+  SHARE_LEGACY_DOOR_DAYS,
+  SHARE_LEGACY_RECENT_DAYS,
+  ShareLinkService,
+} from './domain';
 import {
   ShareResolveRequestDto,
   ShareResolvedDto,
@@ -101,8 +105,12 @@ export class ShareController {
       'visitors had a proof sends it as `legacyId`: when it names a ' +
       'conversation of the agent, the conversation is given to the proof ' +
       'and the id opens nothing afterwards. That exchange is made once ' +
-      `per conversation and for ${SHARE_LEGACY_DOOR_DAYS} days after the release that introduced ` +
-      'the proof. Called by the share page before it opens the chat; the ' +
+      `per conversation, for ${SHARE_LEGACY_DOOR_DAYS} days after the release that introduced ` +
+      'the proof, and only for a conversation that began before that ' +
+      'release, is still open and had a message in the last ' +
+      `${SHARE_LEGACY_RECENT_DAYS} days. Each exchange, and each later presentation of an ` +
+      'exchanged id, is written to the log with the ids of the link and of ' +
+      'the visitor row. Called by the share page before it opens the chat; the ' +
       'chat routes and the socket then take the proof as `X-Share-Visitor` ' +
       'and `shareVisitor`.',
   })
@@ -117,7 +125,8 @@ export class ShareController {
       'The old id can no longer be exchanged. `{ code: ' +
       "'SHARE_VISITOR_REPLACED', message }`: it was exchanged already, and " +
       'the conversation opens to the browser that did it. `{ code: ' +
-      `'SHARE_VISITOR_EXPIRED', message }\`: the ${SHARE_LEGACY_DOOR_DAYS} days have passed. In ` +
+      `'SHARE_VISITOR_EXPIRED', message }\`: the ${SHARE_LEGACY_DOOR_DAYS} days have passed, or the ` +
+      `conversation had no message for ${SHARE_LEGACY_RECENT_DAYS} days; the answer does not say which. In ` +
       'both cases the same call without `legacyId` starts a new ' +
       'conversation. Never 401: a share visitor has no account to sign in ' +
       'to.',

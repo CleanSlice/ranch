@@ -57,6 +57,16 @@ export class ShareVisitorGateway extends IShareVisitorGateway {
     return toEntity(record);
   }
 
+  // One UPDATE, and the rule of one holder per conversation decides a race:
+  // the loser gets P2002.
+  async claim(id: string, channel: string): Promise<IShareVisitorData> {
+    const record = await this.prisma.shareVisitor.update({
+      where: { id },
+      data: { channel, legacy: true, lastSeenAt: new Date() },
+    });
+    return toEntity(record);
+  }
+
   // `updateMany`, so a row that went with its agent in the meantime is
   // nothing to report.
   async touch(id: string, at: Date): Promise<void> {

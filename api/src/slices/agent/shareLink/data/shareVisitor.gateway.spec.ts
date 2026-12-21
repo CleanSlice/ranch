@@ -53,6 +53,17 @@ function makePrismaStub() {
           throw unique();
         }
         const row = rows.find((r) => r.id === where.id)!;
+        if (
+          data.channel !== undefined &&
+          rows.some(
+            (r) =>
+              r.id !== row.id &&
+              r.linkId === row.linkId &&
+              r.channel === data.channel,
+          )
+        ) {
+          throw unique();
+        }
         Object.assign(row, data);
         return row;
       },
@@ -165,6 +176,32 @@ describe('ShareVisitorGateway', () => {
     expect(await gw.findByProofHash('hash-of-the-new-proof')).toMatchObject({
       id: made.id,
     });
+  });
+
+  it('makes a visitor the holder of an old conversation, and refuses a second holder', async () => {
+    const { gw, rows } = newGateway();
+    const mine = await gw.create(input);
+    const theirs = await gw.create({
+      ...input,
+      proofHash: 'hash-of-another-proof',
+      channel: 'share-conversation-2',
+    });
+
+    const claimed = await gw.claim(mine.id, 'share-from-before');
+
+    expect(claimed).toMatchObject({
+      id: mine.id,
+      channel: 'share-from-before',
+      legacy: true,
+    });
+    // The proof is the same one: only the conversation changed.
+    expect(await gw.findByProofHash('hash-of-a-proof')).toMatchObject({
+      channel: 'share-from-before',
+    });
+    await expect(
+      gw.claim(theirs.id, 'share-from-before'),
+    ).rejects.toMatchObject({ code: 'P2002' });
+    expect(rows.find((r) => r.id === theirs.id)?.legacy).toBe(false);
   });
 
   it('notes when a visitor was seen, and a row that is gone is no error', async () => {

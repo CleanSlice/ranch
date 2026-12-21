@@ -1,4 +1,4 @@
-import { IShareVisitorData } from './shareLink.types';
+import { IShareConversationTimes, IShareVisitorData } from './shareLink.types';
 
 export interface ICreateShareVisitorInput {
   linkId: string;
@@ -35,6 +35,13 @@ export abstract class IShareVisitorGateway {
    *  statement. Throws `P2002` when the new hash is already a row. */
   abstract rekey(id: string, proofHash: string): Promise<IShareVisitorData>;
 
+  /**
+   * Makes an existing visitor the holder of a conversation from before the
+   * change: the row takes that name and is marked `legacy`. Throws `P2002`
+   * when the conversation has a holder already.
+   */
+  abstract claim(id: string, channel: string): Promise<IShareVisitorData>;
+
   /** Notes when the visitor was last seen. A row that is gone is no error. */
   abstract touch(id: string, at: Date): Promise<void>;
 
@@ -47,16 +54,18 @@ export abstract class IShareVisitorGateway {
 }
 
 /**
- * The one question a share link asks of the chat index: whether an agent
- * has a conversation, open or closed, under this bridle client id. It is
- * how an id from before the change is told from a value nobody has used:
- * the old id is the suffix of a name that exists. Structural on purpose: the
- * chat slice's gateway answers it, and this slice does not import that one's
- * types.
+ * The one question a share link asks of the chat index: the open
+ * conversation an agent has under this bridle client id, as two times. It
+ * is how an id from before the change is told from a value nobody has used
+ * (the old id is the suffix of a name that exists), and how far the door for
+ * it opens: only a conversation that is still open, began before the change
+ * and had a message lately. A closed (archived) or deleted one is no answer.
+ * Structural on purpose: the chat slice's gateway answers it, and this slice
+ * does not import that one's types.
  */
 export abstract class IShareConversations {
-  abstract hasBridleConversation(
+  abstract liveBridleConversation(
     agentId: string,
     externalUserId: string,
-  ): Promise<boolean>;
+  ): Promise<IShareConversationTimes | null>;
 }

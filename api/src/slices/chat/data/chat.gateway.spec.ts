@@ -2216,8 +2216,8 @@ describe('ChatGateway: what a person has seen (CLEAN-285)', () => {
   });
 });
 
-describe('ChatGateway: whether a name is a conversation (RANCH-79)', () => {
-  function build(found: { id: string } | null) {
+describe('ChatGateway: the open conversation under a name (RANCH-79)', () => {
+  function build(found: { createdAt: Date; lastMessageAt: Date } | null) {
     const findFirst = jest.fn().mockResolvedValue(found);
     const gateway = new ChatGateway(
       { chatSession: { findFirst } } as never,
@@ -2226,29 +2226,36 @@ describe('ChatGateway: whether a name is a conversation (RANCH-79)', () => {
     return { gateway, findFirst };
   }
 
-  it('asks for this agent and this bridle client id, closed conversations included, and reads nothing of it', async () => {
-    const { gateway, findFirst } = build({ id: 'c1' });
+  it('asks for the open conversation of this agent under this bridle client id, and reads two times of it', async () => {
+    const times = {
+      createdAt: new Date('2026-11-02T09:00:00.000Z'),
+      lastMessageAt: new Date('2026-12-19T16:30:00.000Z'),
+    };
+    const { gateway, findFirst } = build(times);
 
-    expect(await gateway.hasBridleConversation('agent-1', 'share-abc')).toBe(
-      true,
-    );
+    expect(
+      await gateway.liveBridleConversation('agent-1', 'share-abc'),
+    ).toEqual(times);
 
     expect(findFirst).toHaveBeenCalledWith({
-      // No `archived`: a conversation closed with New chat is still one.
+      // A conversation closed with New chat keeps the client id on an
+      // archived row: its name reopens nothing.
       where: {
         agentId: 'agent-1',
         channel: 'bridle',
         externalUserId: 'share-abc',
+        archived: false,
       },
-      select: { id: true },
+      // Nothing of what was said.
+      select: { createdAt: true, lastMessageAt: true },
     });
   });
 
-  it('answers no when the index has none', async () => {
+  it('answers nothing when the index has no open one', async () => {
     const { gateway } = build(null);
 
-    expect(await gateway.hasBridleConversation('agent-1', 'share-abc')).toBe(
-      false,
-    );
+    expect(
+      await gateway.liveBridleConversation('agent-1', 'share-abc'),
+    ).toBeNull();
   });
 });

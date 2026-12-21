@@ -213,6 +213,11 @@ function makeVisitorStub(proofsSince: Date = new Date()) {
       const row = rows.find((r) => r.id === id);
       if (row) row.lastSeenAt = at.toISOString();
     }),
+    prune: jest.fn(async (before: Date) => {
+      const stale = rows.filter((r) => Date.parse(r.lastSeenAt) < +before);
+      for (const row of stale) rows.splice(rows.indexOf(row), 1);
+      return stale.length;
+    }),
     proofsSince: jest.fn(async () => state.proofsSince),
   };
   return {
@@ -746,6 +751,24 @@ describe('ShareLinkService: the name of a conversation proves nobody', () => {
     expect(channel).toMatch(/^share-[A-Za-z0-9_-]{22}$/);
     // And it is theirs from then on.
     expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(channel);
+  });
+
+  it('removes the rows of visitors not seen for 90 days, and a failing prune stops nothing', async () => {
+    const { service, token, visitorRows, visitorSpies } = await shared();
+    const kept = await service.authorizeChat(token, 'agent-1', PROOF);
+    await service.authorizeChat(token, 'agent-1', `${PROOF.slice(0, -1)}Z`);
+    const day = 24 * 60 * 60 * 1000;
+    visitorRows[0].lastSeenAt = new Date(Date.now() - 89 * day).toISOString();
+    visitorRows[1].lastSeenAt = new Date(Date.now() - 91 * day).toISOString();
+
+    await service.pruneVisitors();
+
+    expect(visitorRows.map((r) => r.channel)).toEqual([kept]);
+    // The same browser is still let into its conversation.
+    expect(await service.authorizeChat(token, 'agent-1', PROOF)).toBe(kept);
+
+    visitorSpies.prune.mockRejectedValueOnce(new Error('database is away'));
+    await expect(service.pruneVisitors()).resolves.toBeUndefined();
   });
 
   it('stores a hash of the proof and nothing the proof could be read from', async () => {

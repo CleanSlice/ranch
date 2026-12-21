@@ -80,6 +80,13 @@ export class ShareVisitorGateway extends IShareVisitorGateway {
   // migrations (a first install from the scripts) there is none: it is
   // written now, and such an installation has no conversation from before
   // the change to count days for.
+  async prune(before: Date): Promise<number> {
+    const { count } = await this.prisma.shareVisitor.deleteMany({
+      where: { lastSeenAt: { lt: before } },
+    });
+    return count;
+  }
+
   async proofsSince(): Promise<Date> {
     const row = await this.prisma.shareVisitorCutover.upsert({
       where: { id: CUTOVER_ID },

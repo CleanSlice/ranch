@@ -45,6 +45,9 @@ export abstract class IShareVisitorGateway {
   /** Notes when the visitor was last seen. A row that is gone is no error. */
   abstract touch(id: string, at: Date): Promise<void>;
 
+  /** Removes the rows last seen before `before`; answers how many. */
+  abstract prune(before: Date): Promise<number>;
+
   /**
    * The moment this installation began asking visitors for a proof: what
    * the days of the legacy door are counted from. Written by the migration;

@@ -10,7 +10,10 @@ import { IKnowledgeGateway } from '#/reins/knowledge/domain/knowledge.gateway';
 import { ISkillGateway as Skills } from '#/skill/domain';
 import { AssistantPromotionService } from '../assistantPromotion.service';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
-import type { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import {
+  adminSinceNow,
+  type IAgentGateway,
+} from '#/agent/agent/domain/agent.gateway';
 import type { IAgentData } from '#/agent/agent/domain/agent.types';
 import type { ITemplateGateway } from '#/agent/template/domain';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
@@ -442,17 +445,29 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       return Promise.resolve();
     },
     // One assistant at a time, as the gateway's transaction keeps it.
-    setAdmin: (id: string, enabled: boolean) => {
+    setAdmin: (
+      id: string,
+      enabled: boolean,
+      since: Date | null = adminSinceNow(),
+    ) => {
       const row = state.agents.get(id);
       if (!row) throw missing('Agent', id);
       if (enabled) {
         for (const [otherId, other] of state.agents) {
           if (other.isAdmin) {
-            state.agents.set(otherId, { ...other, isAdmin: false });
+            state.agents.set(otherId, {
+              ...other,
+              isAdmin: false,
+              adminSince: null,
+            });
           }
         }
       }
-      const next = { ...state.agents.get(id)!, isAdmin: enabled };
+      const next = {
+        ...state.agents.get(id)!,
+        isAdmin: enabled,
+        adminSince: enabled ? since : null,
+      };
       state.agents.set(id, next);
       return Promise.resolve(next);
     },

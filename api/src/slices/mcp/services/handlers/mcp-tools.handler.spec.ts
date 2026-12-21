@@ -1742,10 +1742,18 @@ describe('McpToolsHandler — the calling agent’s standing is its row (RANCH-7
 
     expect(namesOf(await list(TRUSTED))).toHaveLength(4);
     expect(standingOf).toHaveBeenCalledTimes(1);
-    expect(standingOf).toHaveBeenCalledWith('ranch');
+    expect(standingOf).toHaveBeenCalledWith('ranch', undefined);
 
     await call('delete_user', TRUSTED);
     expect(standingOf).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when the token was issued, so the row can be held against it', async () => {
+    const { list, standingOf } = make({
+      user: { ...OLD_ASSISTANT_TOKEN.user, iat: 1_797_847_200 },
+    });
+    await list(TRUSTED);
+    expect(standingOf).toHaveBeenCalledWith('ranch', 1_797_847_200);
   });
 
   it('a token that says Owner, for an agent that is no longer the assistant: an ordinary agent’s tools', async () => {

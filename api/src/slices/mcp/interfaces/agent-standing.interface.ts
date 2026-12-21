@@ -24,6 +24,14 @@ export const AGENT_STANDING_RESOLVER = Symbol('AGENT_STANDING_RESOLVER');
 export type AgentRowStandingTypes = 'assistant' | 'agent';
 
 export interface IAgentStandingResolver {
-  /** One read of the agent's row by id. */
-  standingOf(agentId: string): Promise<AgentRowStandingTypes | null>;
+  /**
+   * One read of the agent's row by id. `issuedAt` is the token's `iat`, in
+   * seconds: the row alone made every token of an agent an assistant's token
+   * the moment it was promoted, the ones printed while it was an ordinary
+   * agent included. A token older than the promotion is an ordinary agent's.
+   */
+  standingOf(
+    agentId: string,
+    issuedAt?: number,
+  ): Promise<AgentRowStandingTypes | null>;
 }

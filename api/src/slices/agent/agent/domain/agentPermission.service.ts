@@ -272,11 +272,24 @@ export class AgentPermissionService
    * that had an assistant before this rule has it still, with nothing to
    * migrate.
    */
-  async standingOf(agentId: string): Promise<AgentRowStandingTypes | null> {
+  async standingOf(
+    agentId: string,
+    issuedAt?: number,
+  ): Promise<AgentRowStandingTypes | null> {
     if (typeof agentId !== 'string' || !agentId) return null;
     const agent = await this.agents.findById(agentId);
     if (!agent) return null;
-    return agent.isAdmin === true ? 'assistant' : 'agent';
+    if (agent.isAdmin !== true) return 'agent';
+    // The row and the token both (RANCH-79): a token issued before the
+    // promotion was printed for an ordinary agent, and the pod still running
+    // on one between the flag and its restart is not the assistant yet. No
+    // moment on the row is an assistant promoted before the rule: honoured.
+    // Same second counts as since: the restart's token is minted right after.
+    if (!agent.adminSince) return 'assistant';
+    return typeof issuedAt === 'number' &&
+      issuedAt >= Math.floor(agent.adminSince.getTime() / 1000)
+      ? 'assistant'
+      : 'agent';
   }
 
   /**

@@ -1404,6 +1404,44 @@ describe('becoming the assistant: the Owner is shown what the agent is built fro
     expect(world.state.agents.get(RANCH)!.isAdmin).toBe(false);
   });
 
+  it('the row says when: set to the second at promotion, cleared at demotion', async () => {
+    const { fingerprint } = await look();
+    const before = Math.floor(Date.now() / 1000) * 1000;
+    await asOwner('set_agent_admin', {
+      id: ALPHA,
+      enabled: true,
+      fingerprint,
+      confirm: true,
+    });
+    const since = world.state.agents.get(ALPHA)!.adminSince!;
+    expect(since.getTime() % 1000).toBe(0);
+    expect(since.getTime()).toBeGreaterThanOrEqual(before);
+    expect(since.getTime()).toBeLessThanOrEqual(Date.now());
+    // The agent it was taken from has no moment left.
+    expect(world.state.agents.get(RANCH)!.adminSince).toBeNull();
+
+    // Through the service: the bearer of this spec stopped being the
+    // assistant at the promotion above.
+    await promotion.demote(ALPHA);
+    expect(world.state.agents.get(ALPHA)!.adminSince).toBeNull();
+  });
+
+  it('a restart that did not start: the notice says the pod has no standing until it is restarted', async () => {
+    const { fingerprint } = await look();
+    agentDeploy.restartAgent.mockRejectedValue(new Error('argo is down'));
+    const said = await asOwner('set_agent_admin', {
+      id: ALPHA,
+      enabled: true,
+      fingerprint,
+      confirm: true,
+    });
+    agentDeploy.restartAgent.mockReset();
+    agentDeploy.restartAgent.mockImplementation(() => Promise.resolve());
+    expect(said).toContain(
+      'Until it is restarted its pod is not the assistant',
+    );
+  });
+
   it('a write that lands between the look and the flag: the flag goes back', async () => {
     const { fingerprint } = await look();
     const setAdmin = world.agents.setAdmin.bind(world.agents);
@@ -1429,6 +1467,10 @@ describe('becoming the assistant: the Owner is shown what the agent is built fro
     expect(await assistantId()).toBe(RANCH);
     expect(world.state.agents.get(ALPHA)!.isAdmin).toBe(false);
     expect(agentDeploy.restartAgent).not.toHaveBeenCalled();
+    // The assistant it went back to keeps the moment it had (none: it was
+    // promoted before the rule), so its running pod keeps its standing.
+    expect(world.state.agents.get(RANCH)!.adminSince ?? null).toBeNull();
+    expect(world.state.agents.get(ALPHA)!.adminSince ?? null).toBeNull();
   });
 
   it.each([

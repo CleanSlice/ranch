@@ -352,8 +352,11 @@ export class AssistantPromotionService {
         throw new AssistantBuildRefusal(ASSISTANT_BUILD_CHANGED_CODE, now.list);
       }
     } catch (err) {
-      if (other) await this.agents.setAdmin(other.id, true);
-      else await this.agents.setAdmin(candidate.id, false);
+      // Back where it was, with the moment that row had: its pod is running
+      // on a token issued since then, and must not lose its standing.
+      if (other) {
+        await this.agents.setAdmin(other.id, true, other.adminSince ?? null);
+      } else await this.agents.setAdmin(candidate.id, false);
       throw err;
     }
 
@@ -368,8 +371,9 @@ export class AssistantPromotionService {
     if (!restarted || agent.status === 'failed') {
       notices.push(
         `«${agent.name}» is the Ranch assistant now, but its restart did not ` +
-          'start. Restart it: until then it runs on the files it had before, ' +
-          'not on what you were shown.',
+          'start. Until it is restarted its pod is not the assistant: it ' +
+          'runs on the files it had before and has an ordinary agent’s ' +
+          'tools. Restart it.',
       );
     }
     if (failed.length > 0) {

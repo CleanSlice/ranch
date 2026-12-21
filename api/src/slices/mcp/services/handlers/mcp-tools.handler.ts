@@ -219,7 +219,13 @@ export class McpToolsHandler extends McpHandlerBase {
         { strict: false },
       );
       if (typeof resolver?.standingOf === 'function') {
-        standing = (await resolver.standingOf(agentId)) ?? 'gone';
+        const issuedAt = (callRequest as { user?: { iat?: unknown } }).user
+          ?.iat;
+        standing =
+          (await resolver.standingOf(
+            agentId,
+            typeof issuedAt === 'number' ? issuedAt : undefined,
+          )) ?? 'gone';
       }
     } catch (e) {
       standing = 'agent';

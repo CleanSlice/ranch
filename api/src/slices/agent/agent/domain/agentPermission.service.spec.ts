@@ -570,3 +570,49 @@ describe('canManage: line four, a tool the assistant setting gave', () => {
     ).toBe(false);
   });
 });
+
+// RANCH-79: the row alone made every token of the agent an assistant's token
+// at promotion, the ones printed while it was an ordinary agent included,
+// and the pod still running on its old token between the flag and the
+// restart. The standing needs both: the row, and a token issued since.
+describe('standingOf: the row says assistant, and the token was issued since it was promoted', () => {
+  const PROMOTED = new Date('2026-12-21T10:00:00.000Z');
+  const at = (ms: number) => Math.floor((PROMOTED.getTime() + ms) / 1000);
+  const promoted = () =>
+    make({ agents: [agent({ isAdmin: true, adminSince: PROMOTED })] }).service;
+
+  it('a token issued before the promotion is an ordinary agent’s', async () => {
+    expect(await promoted().standingOf('agent-1', at(-1000))).toBe('agent');
+    expect(await promoted().standingOf('agent-1', at(-86_400_000))).toBe(
+      'agent',
+    );
+  });
+
+  it('a token issued at that second or later is the assistant’s', async () => {
+    expect(await promoted().standingOf('agent-1', at(0))).toBe('assistant');
+    expect(await promoted().standingOf('agent-1', at(60_000))).toBe(
+      'assistant',
+    );
+  });
+
+  it('a token that does not say when it was issued has no standing once the row says when it was promoted', async () => {
+    expect(await promoted().standingOf('agent-1')).toBe('agent');
+    expect(await promoted().standingOf('agent-1', Number.NaN)).toBe('agent');
+  });
+
+  it('an assistant promoted before this rule has no moment on its row, and keeps its standing with any token', async () => {
+    const { service } = make({
+      agents: [agent({ isAdmin: true, adminSince: null })],
+    });
+    expect(await service.standingOf('agent-1')).toBe('assistant');
+    expect(await service.standingOf('agent-1', at(-86_400_000))).toBe(
+      'assistant',
+    );
+  });
+
+  it('an ordinary agent and a deleted one are what they were, whatever the token says', async () => {
+    const { service } = make({ agents: [agent()] });
+    expect(await service.standingOf('agent-1', at(60_000))).toBe('agent');
+    expect(await service.standingOf('agent-gone', at(60_000))).toBeNull();
+  });
+});

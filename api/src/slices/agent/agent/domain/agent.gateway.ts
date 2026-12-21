@@ -48,6 +48,23 @@ export abstract class IAgentGateway {
     id: string,
     workflowId: string | null,
   ): Promise<IAgentData>;
-  abstract setAdmin(id: string, enabled: boolean): Promise<IAgentData>;
+  /**
+   * `since` is the moment written with the flag (RANCH-79): now, to the
+   * second, unless the caller puts a flag back where it was and passes the
+   * moment that row had.
+   */
+  abstract setAdmin(
+    id: string,
+    enabled: boolean,
+    since?: Date | null,
+  ): Promise<IAgentData>;
   abstract delete(id: string): Promise<void>;
 }
+
+/**
+ * The moment a promotion writes, floored to the second: a token says when
+ * it was issued in whole seconds, and the token the restart mints right
+ * after must not read as older than the promotion that caused it.
+ */
+export const adminSinceNow = (): Date =>
+  new Date(Math.floor(Date.now() / 1000) * 1000);

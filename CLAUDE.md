@@ -141,6 +141,18 @@ a row there first for a client that has none. There is no automatic check,
 because a list of forbidden names would publish them; the reviewer holds the
 rule. Why: `docs/adr/no-real-names.md`.
 
+**Stored secrets (`api`):** a column that holds a secret is listed in
+`SECRET_COLUMNS` (`api/src/slices/setup/prisma/secretColumns/`, with a
+README): the Prisma client then seals it on every write and opens it on
+every read, when the installation has a `RANCH_SECRETS_KEY`. Never look a
+row up by such a column, sort by it or read it with raw SQL: the stored
+form is different in every row. A lookup by a secret goes through a hash
+column filled with `secretValueHash`. Nothing may make an installation
+without a key refuse to start, and whether a database is sealed is decided
+by the record the sealing pass wrote, never by what a value looks like.
+Why: `api/src/slices/setup/prisma/secretColumns/ADR.md`; for operators:
+`docs/operations/sealed-secrets.md`.
+
 **Decision records:** a decision that outlives its pull request is written
 down as an ADR: about one slice, in that slice as `ADR.md`; about the whole
 repository, in `docs/adr/` (`docs/adr/README.md` says how). The rule itself

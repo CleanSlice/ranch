@@ -27,7 +27,8 @@ site, so the last step can be larger than the clicks before it.
 
 Settings → Growth, all optional:
 
-- **Repository** (`owner/name`) and a **GitHub token**. Stars need only read
+- **Repository** (`owner/name`; empty means Ranch's own repository, the one
+  the landing links to) and a **GitHub token**. Stars need only read
   access. Traffic and referrers need **push access** to the repository; without
   it they show "Not connected". An empty token falls back to the GitHub PAT of
   Settings → GitHub.

@@ -51,6 +51,15 @@ describe('GrowthSourcesGateway', () => {
     );
   });
 
+  it('asks for a token before reading stars anonymously, which GitHub refuses (RANCH-97)', async () => {
+    const { gateway, calls } = gatewayWith([]);
+    const error = await gateway
+      .stargazerDates('example-org/example-repo', null)
+      .catch((e) => e);
+    expect(error).toMatchObject({ kind: 'no_token' });
+    expect(calls).toEqual([]);
+  });
+
   it('calls a traffic 403 a missing push access, in plain words', async () => {
     const { gateway } = gatewayWith([
       json({ message: 'Must have push access' }, { status: 403 }),
@@ -76,7 +85,7 @@ describe('GrowthSourcesGateway', () => {
       ),
     ]);
     const error = await gateway
-      .stargazerDates('example-org/example-repo', null)
+      .stargazerDates('example-org/example-repo', 'token')
       .catch((e) => e);
     expect(error).toBeInstanceOf(GrowthSourceError);
     expect(error).toMatchObject({

@@ -281,6 +281,8 @@ const typeLabel = (t: ChannelType) =>
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2"
+                aria-label="Edit"
+                title="Edit"
                 :disabled="formOpen"
                 @click="openEditForm(index)"
               >
@@ -290,6 +292,8 @@ const typeLabel = (t: ChannelType) =>
                 variant="ghost"
                 size="sm"
                 class="h-7 px-2 text-destructive hover:text-destructive"
+                aria-label="Remove"
+                title="Remove"
                 :disabled="formOpen || submitting"
                 @click="onRemove(index)"
               >
@@ -324,6 +328,8 @@ const typeLabel = (t: ChannelType) =>
               variant="ghost"
               size="sm"
               class="h-7 px-2"
+              aria-label="Close"
+              title="Close"
               :disabled="submitting"
               @click="closeForm"
             >

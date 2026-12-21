@@ -229,6 +229,8 @@ const part = computed(() =>
         <Button
           variant="outline"
           size="sm"
+          aria-label="Refresh"
+          title="Refresh"
           :disabled="listLoading"
           @click="refreshList"
         >

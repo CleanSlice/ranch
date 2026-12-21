@@ -411,8 +411,8 @@ export const useBridleStore = defineStore('bridle', () => {
   /**
    * The chat identity the hub resolved for this conversation (`welcome`). It
    * is also the transcript channel the agent writes to — `admin` for owners
-   * and admins, the user id otherwise, `share-<visitorId>` for a visitor — and
-   * the hub is the only side that knows which.
+   * and admins, the user id otherwise, a `share-…` name the API keeps for a
+   * visitor's proof (RANCH-79) — and the hub is the only side that knows which.
    */
   const hubClientIds = new Map<string, string>();
   /** "Still sending…" timers, keyed by message id. */

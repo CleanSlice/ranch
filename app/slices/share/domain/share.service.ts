@@ -1,5 +1,9 @@
 import type { IShareGateway } from './share.gateway';
-import type { IShareLinkState, IShareResolved } from './share.types';
+import type {
+  IShareLinkState,
+  IShareResolved,
+  ShareEnterOutcome,
+} from './share.types';
 
 /**
  * Domain service for share links. A thin pass-through over the gateway: the
@@ -28,5 +32,13 @@ export class ShareService {
 
   resolve(token: string): Promise<IShareResolved | null> {
     return this.gateway.resolve(token);
+  }
+
+  enter(
+    token: string,
+    proof: string,
+    legacyId?: string,
+  ): Promise<Exclude<ShareEnterOutcome, { kind: 'unavailable' }>> {
+    return this.gateway.enter(token, proof, legacyId);
   }
 }

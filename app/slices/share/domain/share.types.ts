@@ -94,11 +94,29 @@ export type ShareResolveOutcome = 'resolved' | 'invalid' | 'unavailable';
 
 /**
  * The credentials a visitor's chat request carries: the link secret plus the
- * per-browser visitor id (`useShareVisitorId`). Travels on the bridle
- * conversation descriptor and becomes the `X-Share-Token` / `X-Share-Visitor`
- * header pair — per request, never on the shared API client config.
+ * proof this browser made and keeps (`useShareProof`, RANCH-79). Travels on
+ * the bridle conversation descriptor and becomes the `X-Share-Token` /
+ * `X-Share-Visitor` header pair — per request, never on the shared API client
+ * config. Neither is ever part of a name, an address or a storage key.
  */
 export interface IShareContext {
   token: string;
-  visitorId: string;
+  proof: string;
 }
+
+/**
+ * What the API answers when the page asks which conversation its proof opens
+ * (`POST /share/visitor`, RANCH-79):
+ *
+ * - `entered`     — the conversation's visible name (`share-…`).
+ * - `invalid`     — 404: no usable link, the same answer `resolve` gives.
+ * - `refused`     — 403 with a code: the id this browser kept from before
+ *                   proofs can no longer be exchanged. Asking again without
+ *                   it starts a new conversation.
+ * - `unavailable` — nothing was learned (offline, 5xx, an unreadable body).
+ */
+export type ShareEnterOutcome =
+  | { kind: 'entered'; conversation: string }
+  | { kind: 'invalid' }
+  | { kind: 'refused'; code: string }
+  | { kind: 'unavailable' };

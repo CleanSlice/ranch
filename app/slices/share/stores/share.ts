@@ -4,6 +4,7 @@ import { trackEvent } from '#analytics/composables/useAnalytics';
 import type {
   IShareLinkState,
   IShareResolved,
+  ShareEnterOutcome,
   ShareResolveOutcome,
   ShareService,
 } from '#share/domain';
@@ -189,6 +190,24 @@ export const useShareStore = defineStore('share', () => {
     }
   }
 
+  /**
+   * Visitor side (RANCH-79): which conversation this browser's proof opens.
+   * Keeps nothing: the answer is the name of a conversation the bridle store
+   * holds, and the proof is the composable's. A failure that says nothing
+   * about the link is `unavailable`, as in `resolve`.
+   */
+  async function enter(
+    token: string,
+    proof: string,
+    legacyId?: string,
+  ): Promise<ShareEnterOutcome> {
+    try {
+      return await getService().enter(token, proof, legacyId);
+    } catch {
+      return { kind: 'unavailable' };
+    }
+  }
+
   return {
     links,
     pending,
@@ -202,5 +221,6 @@ export const useShareStore = defineStore('share', () => {
     regenerate,
     revoke,
     resolve,
+    enter,
   };
 });

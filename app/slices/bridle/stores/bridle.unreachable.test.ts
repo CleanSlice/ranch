@@ -168,7 +168,7 @@ describe('AGENT_NOT_FOUND on a console conversation', () => {
 });
 
 describe('a share-link conversation', () => {
-  const share = { token: 'share-token', visitorId: 'visitor-1' };
+  const share = { token: 'share-token', proof: 'visitor-1' };
 
   test('keeps its own dead-link handling', async () => {
     const { store, conv, wire, agentId } = await open(share);

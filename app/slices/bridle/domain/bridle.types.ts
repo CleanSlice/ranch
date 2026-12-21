@@ -511,7 +511,10 @@ export interface IBridleReply {
  */
 export interface IBridleShareContext {
   token: string;
-  visitorId: string;
+  /** What the visitor's browser made and keeps (RANCH-79). A secret like the
+   *  token: it goes into the two places below and into nothing else — not a
+   *  conversation key, not a storage key, not a log line. */
+  proof: string;
 }
 
 /**

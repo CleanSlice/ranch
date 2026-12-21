@@ -1,0 +1,27 @@
+// Whether the stored secrets of this installation are sealed, and what
+// proves the key (RANCH-79, K3). One row at most, id 'stored-secrets'.
+//
+// No row: the database was never sealed. The API starts without a
+// RANCH_SECRETS_KEY and says in the start report which kinds of secret are
+// stored readable.
+//
+// A row: the first start with a key sealed every column of the table in
+// setup/prisma/secretColumns and wrote this row last. From then on a start
+// must open `keyCheck` with its key, or it is refused before anything is
+// read or written: without the key the stored secrets cannot be read, and
+// with another one a write would leave two keys in one database.
+//
+// The decrypt script (scripts/unsealSecrets.ts) removes the row last, when
+// no sealed value is left.
+model SealedState {
+  id         String   @id
+  // When the first sealing pass finished.
+  sealedAt   DateTime
+  // Version of the key the values are sealed with; it is also in every
+  // sealed value.
+  keyVersion Int
+  // A constant, sealed with the key. It holds no secret: opening it is the
+  // proof that the key of this start is the key of the database.
+  keyCheck   String
+  updatedAt  DateTime @updatedAt
+}

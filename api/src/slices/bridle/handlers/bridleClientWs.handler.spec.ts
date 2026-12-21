@@ -43,15 +43,24 @@ type Admits = (session: unknown, agentId: string) => Promise<boolean>;
 
 const admitEveryone: Admits = () => Promise.resolve(true);
 
+/** Stands in for `ConsoleReachService.admitsFrom` (RANCH-85). */
+type AdmitsFrom = (
+  session: unknown,
+  agentId: string,
+  origin: unknown,
+) => Promise<boolean>;
+
 /** `ended`: the console sessions that were ended (RANCH-79); none by default. */
 const reachOf = (
   admits: Admits,
   ended: (session: { sid: string } | null) => Promise<boolean> = () =>
     Promise.resolve(false),
   knownEnded: (session: { sid: string }) => boolean = () => false,
+  admitsFrom: AdmitsFrom = (session, agentId) => admits(session, agentId),
 ) =>
   ({
     admits,
+    admitsFrom: jest.fn(admitsFrom),
     ended,
     knownEnded,
     onSessionsEnded: jest.fn().mockReturnValue(() => undefined),
@@ -304,6 +313,8 @@ interface IConnectOptions {
   ended?: (session: { sid: string } | null) => Promise<boolean>;
   /** Stands in for `ConsoleReachService.knownEnded`; the default: none. */
   knownEnded?: (session: { sid: string }) => boolean;
+  /** Stands in for `ConsoleReachService.admitsFrom`; the default asks `admits`. */
+  admitsFrom?: AdmitsFrom;
 }
 
 function makeConnection(options: IConnectOptions) {
@@ -361,7 +372,7 @@ function makeConnection(options: IConnectOptions) {
     agentGateway as never,
     shareLinks as never,
     {} as never,
-    reachOf(admits, options.ended, options.knownEnded),
+    reachOf(admits, options.ended, options.knownEnded, options.admitsFrom),
   );
 
   const emitted: Array<{ event: string; payload: unknown }> = [];
@@ -862,6 +873,47 @@ describe('BridleClientWsHandler — access lists (CLEAN-231)', () => {
     expect(disconnected()).toBe(1);
     expect(registered).toEqual([]);
     expect(client.data).toEqual({});
+  });
+
+  describe('a public agent stays open to a person its lists leave out (RANCH-85)', () => {
+    it('asks the reach with the address the browser is on', async () => {
+      const seen: unknown[] = [];
+      const { handler, client, registered, disconnected } = makeConnection({
+        auth: { agentId: 'agent-1', token: 'signed' },
+        verify: consoleToken,
+        admits: () => Promise.resolve(false),
+        admitsFrom: (_s, _a, origin) => {
+          seen.push(origin);
+          return Promise.resolve(origin === 'https://embed.test');
+        },
+        agent: PUBLIC_AGENT,
+        origin: 'https://embed.test',
+      });
+
+      await handler.handleConnection(client);
+
+      expect(seen).toEqual(['https://embed.test']);
+      expect(registered).toHaveLength(1);
+      expect(disconnected()).toBe(0);
+    });
+
+    it('turns them away when the reach says no', async () => {
+      const { handler, client, registered, emitted } = makeConnection({
+        auth: { agentId: 'agent-1', token: 'signed' },
+        verify: consoleToken,
+        admits: () => Promise.resolve(false),
+        agent: PUBLIC_AGENT,
+        origin: 'https://elsewhere.test',
+      });
+
+      await handler.handleConnection(client);
+
+      expect(registered).toEqual([]);
+      expect(emitted[0]?.payload).toMatchObject({
+        code: 'AGENT_NOT_FOUND',
+        agentId: 'agent-1',
+      });
+    });
   });
 
   it('keeps the session on an admitted socket, for the checks that follow', async () => {

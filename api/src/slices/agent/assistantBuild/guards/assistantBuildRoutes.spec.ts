@@ -231,7 +231,7 @@ const FILED: Record<string, Filed> = {
   'DELETE /mcp-servers/:id': { marked: ['mcpServer', 'id'] },
   'POST /mcp-servers/:serverId/oauth/start': {
     exempt:
-      'called by an agent runtime with the hub key, for the agent it names; a person starts one through start_mcp_oauth, which refuses the assistant (CLEAN-268)',
+      'called by an agent runtime for its own agent (AgentServiceGuard: with the hub key alone, for the agent it names); the handler lets only the Owner through on the assistant, and a person starts one through start_mcp_oauth, which refuses the assistant (CLEAN-268)',
   },
   // Model credentials.
   'POST /llms': {

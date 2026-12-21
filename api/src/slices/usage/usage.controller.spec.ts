@@ -1,4 +1,14 @@
-import { NotFoundException } from '@nestjs/common';
+import 'reflect-metadata';
+import {
+  ExecutionContext,
+  ForbiddenException,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { GUARDS_METADATA } from '@nestjs/common/constants';
+import type { ConfigService } from '@nestjs/config';
+import type { Request } from 'express';
 import { UsageController } from './usage.controller';
 import { IUsageGateway } from './domain';
 import { costUsd } from './domain/model-pricing';
@@ -15,6 +25,14 @@ import {
   accessHarness,
   openAccess,
 } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { AgentServiceCheck } from '#/bridle/guards/agentService.check';
+import { AgentServiceGuard } from '#/bridle/guards/agentService.guard';
+import type { PrismaService } from '#/setup/prisma/prisma.service';
+import { StartReportService } from '#/setup/startChecks/startReport.service';
+import {
+  agentBearer,
+  makeActingParty,
+} from '#/user/auth/domain/__fixtures__/actingParty';
 
 const HAIKU = 'claude-haiku-4-5';
 const SONNET = 'claude-sonnet-4-6';
@@ -136,6 +154,156 @@ describe('UsageController.report', () => {
     await expect(controller.report('agent-gone', dto)).resolves.toBeUndefined();
 
     expect(report).toHaveBeenCalledWith('agent-gone', dto, null);
+  });
+});
+
+/**
+ * Who reports (RANCH-79, A8, step A). The route is called by an agent's
+ * runtime: with its agent's own token the report is that agent's and no
+ * other's; with the hub key alone it is still taken for the agent the path
+ * names, as before, and the agent is named in the start report.
+ *
+ * The guard the route declares is run here as Nest runs it, in front of the
+ * handler, so the case fails if the route is put behind another guard.
+ */
+describe('UsageController.report — who may report for which agent', () => {
+  const HUB_KEY = 'hub-key-of-this-installation';
+  const dto = {
+    date: '2026-08-02',
+    byModel: {
+      [HAIKU]: { inputTokens: 1000, outputTokens: 500, callCount: 3 },
+    },
+  };
+
+  beforeEach(() => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    jest.spyOn(Logger.prototype, 'log').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  function makeRoute(agentNames: Record<string, string>) {
+    const acting = makeActingParty();
+    const startReport = new StartReportService();
+    const prisma = {
+      agent: {
+        findUnique: ({ where }: { where: { id: string } }) =>
+          Promise.resolve(
+            agentNames[where.id]
+              ? { id: where.id, name: agentNames[where.id] }
+              : null,
+          ),
+      },
+    };
+    const guard = new AgentServiceGuard(
+      new AgentServiceCheck(
+        { get: () => HUB_KEY } as unknown as ConfigService,
+        acting.jwt,
+        prisma as unknown as PrismaService,
+        startReport,
+        acting.service,
+      ),
+    );
+    const { controller, report } = makeController([], agentNames);
+    const tokenOf = (agentId: string, isAdmin = false) =>
+      acting.jwt.sign(agentBearer(agentId, isAdmin), { expiresIn: '1h' });
+
+    /** The request as Nest would run it: the route's guards, then the handler. */
+    const post = async (
+      agentId: string,
+      credentials: { key?: string; token?: string },
+    ) => {
+      const declared = (
+        Reflect.getMetadata(
+          GUARDS_METADATA,
+          Object.getOwnPropertyDescriptor(UsageController.prototype, 'report')
+            ?.value as object,
+        ) as unknown[] | undefined
+      )?.map((g) => (g as { name: string }).name);
+      expect(declared).toEqual(['AgentServiceGuard']);
+      const req = {
+        method: 'POST',
+        route: { path: '/agents/:agentId/usage' },
+        headers: {
+          ...(credentials.key ? { 'x-bridle-api-key': credentials.key } : {}),
+          ...(credentials.token
+            ? { authorization: `Bearer ${credentials.token}` }
+            : {}),
+        },
+        params: { agentId },
+        body: dto,
+        query: {},
+      } as unknown as Request;
+      await guard.canActivate({
+        switchToHttp: () => ({ getRequest: () => req }),
+      } as unknown as ExecutionContext);
+      await controller.report(agentId, dto);
+    };
+    const lines = async () => {
+      await new Promise((resolve) => setImmediate(resolve));
+      return startReport.read().lines.map((l) => `${l.kind}: ${l.name}`);
+    };
+    return { post, report, tokenOf, lines };
+  }
+
+  it('with the agent’s own token, takes the report of that agent', async () => {
+    const { post, report, tokenOf, lines } = makeRoute({ a1: 'Support Bot' });
+
+    await post('a1', { key: HUB_KEY, token: tokenOf('a1') });
+
+    expect(report).toHaveBeenCalledWith('a1', dto, 'Support Bot');
+    expect(await lines()).toEqual([]);
+  });
+
+  it('with the agent’s own token, refuses a report for another agent and writes nothing', async () => {
+    const { post, report, tokenOf } = makeRoute({
+      a1: 'Support Bot',
+      a2: 'Bakery',
+    });
+
+    const refused = post('a2', { key: HUB_KEY, token: tokenOf('a1') });
+
+    await expect(refused).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(refused).rejects.toMatchObject({
+      response: { code: 'AGENT_NOT_YOURS' },
+    });
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('the assistant’s token, which carries Owner, reports for itself only', async () => {
+    const { post, report, tokenOf } = makeRoute({
+      ranch: 'Ranch',
+      a2: 'Bakery',
+    });
+
+    await expect(
+      post('a2', { key: HUB_KEY, token: tokenOf('ranch', true) }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(report).not.toHaveBeenCalled();
+  });
+
+  it('with the hub key alone, still takes the report, and the agent is named in the start report', async () => {
+    const { post, report, lines } = makeRoute({ a1: 'Support Bot' });
+
+    await post('a1', { key: HUB_KEY });
+    await post('a1', { key: HUB_KEY });
+
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(report).toHaveBeenCalledWith('a1', dto, 'Support Bot');
+    // Once, however many reports the agent sends.
+    expect(await lines()).toEqual(['hub_key_alone: agent a1, "Support Bot"']);
+  });
+
+  it('without the hub key, refuses, whatever token is sent', async () => {
+    const { post, report, tokenOf } = makeRoute({ a1: 'Support Bot' });
+
+    await expect(post('a1', {})).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(
+      post('a1', { key: 'another-key', token: tokenOf('a1') }),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect(report).not.toHaveBeenCalled();
   });
 });
 

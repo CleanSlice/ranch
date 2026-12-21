@@ -96,7 +96,10 @@ export class UserTool implements IConditionallyListedTool {
     title: 'List users',
     template: 'List the users of this Ranch',
     description:
-      'Every user account of this Ranch: id, name, email, role and status. ' +
+      'Every user account of this Ranch: id, name, email, role, status ' +
+      'and origin — self (signed up through the app), admin (created by an ' +
+      'Owner or Admin; createdBy names who, when known) or setup (the Owner ' +
+      'made at installation). ' +
       'Never a password. Read this to turn an email the person said into ' +
       'the id the other user tools take.',
   })
@@ -117,7 +120,8 @@ export class UserTool implements IConditionallyListedTool {
     title: 'Show a user',
     template: 'Show the user «email»',
     description:
-      'One user account by id: name, email, role, status and timestamps, ' +
+      'One user account by id: name, email, role, status, origin (self, ' +
+      'admin or setup), who created it (createdBy) and timestamps, ' +
       'never a password. Takes the user id — list_users turns an email into ' +
       'one.',
     parameters: z.object({
@@ -182,6 +186,8 @@ export class UserTool implements IConditionallyListedTool {
         within: async (tx, created) => {
           seeded = await this.access.seedCreated(tx, editor, created);
         },
+        // The person the agent acts for is the creator (RANCH-86).
+        createdById: person?.userId ?? null,
       },
     );
     // Log who was created, never with what — the API log is not a vault.

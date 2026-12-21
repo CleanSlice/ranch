@@ -1,12 +1,16 @@
+import { createHash } from 'crypto';
 import { PeerGateway } from './peer.gateway';
 import { PeerMapper } from './peer.mapper';
 import { PeerOrigins } from '../domain';
 import type { IA2aAgentCard } from '../domain';
 
+const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+
 // In-memory Prisma stub in the shape of shareLink.gateway.spec's. It enforces
 // both unique constraints — `token` and the composite (agentId, peerAgentId) —
 // so "one connection per direction" and "a credential belongs to one pair" are
-// exercised here rather than assumed of the database.
+// exercised here rather than assumed of the database. Like the real client
+// (setup/prisma/secretColumns), it writes the hash of a token with the token.
 function makePrismaStub() {
   const rows: Record<string, Record<string, any>> = {};
   let clock = 0;
@@ -15,6 +19,9 @@ function makePrismaStub() {
   const find = (where: Record<string, any>) =>
     Object.values(rows).find((r) => {
       if (where.id !== undefined) return r.id === where.id;
+      if (where.tokenHash !== undefined) {
+        return r.tokenHash === where.tokenHash;
+      }
       if (where.token !== undefined) return r.token === where.token;
       if (where.agentId_peerAgentId !== undefined) {
         const { agentId, peerAgentId } = where.agentId_peerAgentId;
@@ -70,6 +77,7 @@ function makePrismaStub() {
         openedById: null,
         openedAt: null,
         needsReview: false,
+        tokenHash: typeof data.token === 'string' ? sha(data.token) : null,
         ...data,
       };
       return rows[id];
@@ -328,5 +336,46 @@ describe('PeerGateway', () => {
     expect(closed.openToVisitors).toBe(false);
     expect(closed.openedById).toBeNull();
     expect(closed.openedAt).toBeNull();
+  });
+  // ── The credential is looked up by its hash (RANCH-79) ──────────────
+
+  it('looks a presented credential up by its hash, so a sealed token is still found', async () => {
+    const { gateway, connect, prisma } = makeGateway();
+    const row = await connect('a', 'b', 'ap_token_b');
+    // What the column holds once the installation has a key: a form that
+    // is different in every row and equals nothing a caller presents.
+    prisma.rows[row.id].token =
+      'enc:v1:c2VhbGVkLWZvcm0tb2YtdGhlLXRva2VuLW1hZGUtdXA';
+
+    const found = await gateway.findByToken('ap_token_b');
+
+    expect(found).toMatchObject({ id: row.id, agentId: 'a', peerAgentId: 'b' });
+    expect(prisma.agentPeer.findUnique).toHaveBeenLastCalledWith({
+      where: { tokenHash: sha('ap_token_b') },
+    });
+  });
+
+  it('finds a row written before the hash column by its plain token', async () => {
+    const { gateway, connect, prisma } = makeGateway();
+    const row = await connect('a', 'b', 'ap_old');
+    prisma.rows[row.id].tokenHash = null;
+
+    await expect(gateway.findByToken('ap_old')).resolves.toMatchObject({
+      id: row.id,
+    });
+    expect(prisma.agentPeer.findFirst).toHaveBeenLastCalledWith({
+      where: { token: 'ap_old', tokenHash: null },
+    });
+    await expect(gateway.findByToken('ap_other')).resolves.toBeNull();
+  });
+
+  it('never falls back to the plain token for a row that has its hash', async () => {
+    const { gateway, connect, prisma } = makeGateway();
+    const row = await connect('a', 'b', 'ap_1');
+    // A row whose hash says another credential: the stored text alone does
+    // not make a presented token the pair's.
+    prisma.rows[row.id].tokenHash = sha('ap_something_else');
+
+    await expect(gateway.findByToken('ap_1')).resolves.toBeNull();
   });
 });

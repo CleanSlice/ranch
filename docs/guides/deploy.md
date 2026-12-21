@@ -263,6 +263,29 @@ had set it to `true` is told in the start report, and may lose pod status,
 logs and knowledge instances until the authority is supplied. The Owner
 removes the row with `delete_setting`, which also ends the line.
 
+#### A runtime's own token
+
+Every agent pod holds two credentials: the hub key, which is one value for
+the whole installation, and its agent's own token (`RANCH_API_TOKEN`). On
+the hub socket and on the service routes a runtime calls (usage, saved
+sign-ins, tool-server sign-in, browser sessions) the API asks for the hub
+key and, beside it, takes the agent from that token: a call that names
+another agent is refused, and a browser session or a person's sign-in is
+opened only for the person whose message the runtime is answering.
+
+A runtime built before this sends the hub key alone. It keeps working, and
+which agent it is, and for whom it acts, is still taken on its word. The
+start report names each such agent once per run of the API (`hub_key_alone`).
+A later release refuses the key alone; its release notes say so. Before upgrading to it,
+deploy the agents the report names again on a runtime that sends the token,
+and wait for a start report without those lines.
+
+A runtime that does send a token is judged by it: one that has expired, was
+signed with another signing secret or is not an agent's own token is refused
+(`401 AGENT_TOKEN_REFUSED`), on the routes and on the hub socket, and is
+not let in on the key instead. Deploy that agent again from Ranch, which
+issues it a new token.
+
 ## Forking for Your Organization
 
 Ranch is designed to be forked per-organization:

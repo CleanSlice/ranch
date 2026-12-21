@@ -69,6 +69,17 @@ export abstract class IAgentAccessGateway {
     userId: string,
   ): Promise<boolean>;
 
+  /**
+   * Inside the transaction that creates a self-registered account (RANCH-85):
+   * write it limited, with `allowed` on its allowed list as far as those
+   * agents exist. With none, it reaches no agent until someone gives it one.
+   */
+  abstract seedSignup(
+    tx: unknown,
+    userId: string,
+    allowed: string[],
+  ): Promise<void>;
+
   /** The account's row and entries, when the account is deleted. */
   abstract removeUser(userId: string): Promise<void>;
 }

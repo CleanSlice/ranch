@@ -6,7 +6,6 @@ import { AuthModule } from '#/user/auth/auth.module';
 import { ranchJwtOptions } from '#/user/auth/ranchJwtOptions';
 import { UserSecretModule } from '#/user/secret/secret.module';
 import { UserBrowserStateModule } from '#/user/browserState/browserState.module';
-import { BridleApiKeyGuard } from '#/bridle/guards/bridleApiKey.guard';
 import { IntegrationController } from './integration.controller';
 import { IntegrationTool } from './integration.tool';
 import { IntegrationInternalController } from './integration.internal.controller';
@@ -41,7 +40,6 @@ import { IntegrationMapper } from './data/integration.mapper';
     IntegrationOwnerService,
     IntegrationStartCheckService,
     IntegrationTool,
-    BridleApiKeyGuard,
     {
       provide: IIntegrationGateway,
       useClass: IntegrationGateway,

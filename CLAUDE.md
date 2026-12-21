@@ -91,7 +91,15 @@ ticket or a PR.
 counting anything new. A new event is one line in the closed catalogue
 `app/slices/analytics/domain/events.ts`, sent with `trackEvent()` from the
 store action that owns it, with no free-text property; no analytics host or
-key is ever committed (`bun run test:scripts` fails on one).
+key is ever committed (`bun run test:scripts` fails on one). An agent is not a
+visitor: UI checks run on a local console, where analytics is off; whether
+production is up is checked with `curl` or an HTTP check, which runs no script;
+when production must be opened in a browser, the first address is
+`/?analytics=off`, which keeps that browser out of the numbers for good; and
+nobody signs up or creates test data on production. The Playwright browser
+reports itself as an ordinary Chrome, so the analytics service's own bot filter
+does not catch it (`docs/operations/analytics.md`, *Keeping agents and the team
+out*).
 
 **Agent tools (`api`):** read `docs/agent-tools.md` before adding or changing
 any admin-console capability. The console is a window, the chat is the hands:
@@ -140,6 +148,18 @@ with its delivery rules, outside the repository: look a name up there, and add
 a row there first for a client that has none. There is no automatic check,
 because a list of forbidden names would publish them; the reviewer holds the
 rule. Why: `docs/adr/no-real-names.md`.
+
+**Stored secrets (`api`):** a column that holds a secret is listed in
+`SECRET_COLUMNS` (`api/src/slices/setup/prisma/secretColumns/`, with a
+README): the Prisma client then seals it on every write and opens it on
+every read, when the installation has a `RANCH_SECRETS_KEY`. Never look a
+row up by such a column, sort by it or read it with raw SQL: the stored
+form is different in every row. A lookup by a secret goes through a hash
+column filled with `secretValueHash`. Nothing may make an installation
+without a key refuse to start, and whether a database is sealed is decided
+by the record the sealing pass wrote, never by what a value looks like.
+Why: `api/src/slices/setup/prisma/secretColumns/ADR.md`; for operators:
+`docs/operations/sealed-secrets.md`.
 
 **Decision records:** a decision that outlives its pull request is written
 down as an ADR: about one slice, in that slice as `ADR.md`; about the whole

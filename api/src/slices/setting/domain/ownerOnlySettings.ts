@@ -91,6 +91,12 @@ const OWNER_ONLY_ENTRIES: Readonly<Record<string, IOwnerOnlyEntry>> = {
     code: OwnerOnlySettingCodes.Registration,
     reason: 'decides whether anyone can create an account on this installation',
   },
+  'auth.signup_agent_access': {
+    code: OwnerOnlySettingCodes.Registration,
+    reason:
+      'decides which agents a stranger who signs up reaches, which an Admin ' +
+      'limited to some agents could use to reach the others',
+  },
   // ── Where stored secrets are sent ──────────────────────────
   'infrastructure.argo_url': {
     code: OwnerOnlySettingCodes.Destination,

@@ -6,8 +6,7 @@ import {
   MessageBody,
   ConnectedSocket,
 } from '@nestjs/websockets';
-import { Inject, Logger, forwardRef } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { HttpException, Inject, Logger, forwardRef } from '@nestjs/common';
 import { Socket } from 'socket.io';
 import {
   IBridleGateway,
@@ -25,14 +24,21 @@ import {
   type IChatSourceInput,
   CHAT_SOURCES_MAX,
 } from '#/chat/domain';
+import { AgentServiceCheck, bearerOf } from '../guards/agentService.check';
 
 /**
  * WebSocket gateway for AGENT runtime connections.
  * Agents connect here: ws://hub-host/ws/agent
  *
- * Auth: apiKey + agentId in Socket.IO handshake.
- * apiKey must match BRIDLE_API_KEY env var.
- * agentId identifies which agent this runtime serves.
+ * Auth, in the Socket.IO handshake's `auth` (RANCH-79, A8):
+ *   apiKey   the hub key (BRIDLE_API_KEY), asked of every runtime;
+ *   token    the agent's own token (the pod's RANCH_API_TOKEN). When it is
+ *            there, it says which agent this socket is;
+ *   agentId  which agent this runtime serves. With a token it must be the
+ *            token's agent or absent. Without one it is taken on the
+ *            runtime's word, as before, and the agent is named in the start
+ *            report: that door closes in a later release.
+ * The rule is `AgentServiceCheck`, the one the runtime's routes ask too.
  * Multiple agents can connect (one per agentId).
  *
  * Events (Agent → Hub):
@@ -62,7 +68,7 @@ export class BridleAgentWsHandler
 
   constructor(
     private readonly hub: IBridleGateway,
-    private readonly config: ConfigService,
+    private readonly agentService: AgentServiceCheck,
     @Inject(forwardRef(() => IAgentGateway))
     private readonly agentGateway: IAgentGateway,
     private readonly chats: IChatGateway,
@@ -74,21 +80,53 @@ export class BridleAgentWsHandler
 
   handleConnection(client: Socket) {
     const auth = (client.handshake.auth ?? {}) as {
-      apiKey?: string;
-      agentId?: string;
-      botId?: string;
+      apiKey?: unknown;
+      agentId?: unknown;
+      botId?: unknown;
+      token?: unknown;
     };
-    const apiKey = auth.apiKey;
-    // Legacy `botId` is accepted so runtimes still on the pre-0.3.0 SDK can
-    // keep connecting during the rename rollout.
-    const agentId = auth.agentId ?? auth.botId;
-    const expectedKey = this.config.get<string>('BRIDLE_API_KEY');
+    // Emit the reason, then drop the connection. Plain `disconnect()` sends
+    // the queued event first; `disconnect(true)` would close the transport
+    // before it left (the same order `/ws/client` refuses in).
+    const reject = (reason: unknown) => {
+      const answer =
+        reason instanceof HttpException ? reason.getResponse() : undefined;
+      const code =
+        typeof answer === 'object' && answer !== null
+          ? (answer as { code?: unknown }).code
+          : undefined;
+      client.emit('bridle_error', {
+        code: typeof code === 'string' ? code : 'AGENT_REFUSED',
+        message:
+          reason instanceof Error ? reason.message : 'The agent was refused.',
+      });
+      client.disconnect();
+    };
 
-    if (!apiKey || !agentId || apiKey !== expectedKey) {
+    // One check for this handshake and for the runtime's routes (RANCH-79,
+    // A8). No waiting before the agent is on the hub: a runtime sends its
+    // first events right behind the handshake. Legacy `botId` is accepted
+    // so runtimes still on the pre-0.3.0 SDK keep connecting; it names an
+    // agent like `agentId` does, so the check reads both.
+    let caller: ReturnType<AgentServiceCheck['admit']>;
+    try {
+      caller = this.agentService.admit({
+        key: auth.apiKey,
+        token: auth.token ?? bearerOf(client.handshake.headers?.authorization),
+        named: [auth.agentId, auth.botId],
+        surface: 'socket /ws/agent',
+      });
+    } catch (e) {
       this.logger.warn(
-        `Agent connection rejected: invalid credentials (agentId: ${agentId ?? 'none'})`,
+        `Agent connection rejected: ${e instanceof Error ? e.message : String(e)}`,
       );
-      client.disconnect(true);
+      reject(e);
+      return;
+    }
+    const agentId = caller.agentId;
+    if (!agentId) {
+      this.logger.warn('Agent connection rejected: no agent named');
+      reject(undefined);
       return;
     }
 
@@ -102,7 +140,20 @@ export class BridleAgentWsHandler
     client.data.send = send;
 
     this.hub.registerAgent(agentId, client.id, send);
-    this.logger.log(`Agent connected: agentId=${agentId}`);
+    this.logger.log(
+      `Agent connected: agentId=${agentId} (${caller.proof === 'token' ? 'its own token' : 'the hub key alone'})`,
+    );
+
+    // The half of the check that reads the database: a token outlives its
+    // agent, and the socket of an agent that is gone comes off the hub.
+    void this.agentService.confirm(caller).catch((e: unknown) => {
+      this.logger.warn(
+        `Agent disconnected: agentId=${agentId}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+      this.hub.unregisterAgent(agentId, client.id);
+      client.data = {};
+      reject(e);
+    });
 
     // Rehydrate debug flag from DB so a freshly-started agent picks up
     // whatever the admin toggled while it was offline. We do this fire-

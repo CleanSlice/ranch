@@ -39,6 +39,10 @@ jest.mock('@kubernetes/client-node', () => ({
 
 /** The guards that authenticate a caller that is not a person. */
 const MACHINE_GUARDS = [
+  // An agent's runtime: the hub key, and the agent's own token when it
+  // sends one (RANCH-79).
+  'AgentServiceGuard',
+  // The hub key and nothing else: the cleanup job, which is no agent.
   'BridleApiKeyGuard',
   'ApiKeyGuard',
   'A2aPeerGuard',
@@ -251,6 +255,41 @@ describe('machine routes are recognised by @Public()', () => {
     expect(
       behindMachineGuard.filter((row) => !row.isPublic).map((row) => row.route),
     ).toEqual([]);
+  });
+
+  // The hub key is one value for the whole installation, in every agent's
+  // pod (RANCH-79, A8). A route behind it alone believes whatever agent and
+  // person the request names, so there is one such route left, and it names
+  // neither. Every route a runtime calls asks the agent service check, which
+  // takes the agent from its own token when the runtime sends it. A route
+  // added behind the bare key fails here: put it behind AgentServiceGuard,
+  // or say in this list why it names no agent and no person.
+  it('the hub key alone guards one route, which names no agent and no person', () => {
+    const behind = (guard: string) =>
+      appRoutes()
+        .filter((row) => row.guards.includes(guard))
+        .map((row) => row.route)
+        .sort();
+
+    expect(behind('BridleApiKeyGuard')).toEqual([
+      // Marks idle browser sessions expired; called by the cluster's cron job.
+      'POST /browser/internal/sessions/cleanup',
+    ]);
+    expect(behind('AgentServiceGuard')).toEqual(
+      [
+        'POST /agents/:agentId/usage',
+        'POST /browser/internal/sessions',
+        'POST /browser/internal/sessions/:id/status',
+        'POST /browser/internal/sessions/:id/reset',
+        'POST /browser/internal/sessions/:id/harvest',
+        'GET /integrations/internal/secrets',
+        'GET /integrations/internal/accounts',
+        'POST /integrations/internal/request-login',
+        'GET /integrations/internal/browser-state',
+        'POST /mcp-servers/:serverId/oauth/start',
+        'GET /mcp-servers/:serverId/oauth/status',
+      ].sort(),
+    );
   });
 
   it('the role guard lets a public route through with no bearer at all', () => {

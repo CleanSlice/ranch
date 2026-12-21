@@ -5,6 +5,15 @@ model User {
   password  String
   role      String   @default("User")
   status    String   @default("invited")
+  /// How the account came to be (RANCH-86): `self` signed up through the
+  /// app, `admin` was created by an Owner or Admin, `setup` is the Owner
+  /// made by first-run setup.
+  origin      String  @default("admin")
+  /// The person who created it, when one did. Null when that account is
+  /// gone, and for a sign-up or the setup Owner.
+  createdById String?
+  createdBy   User?   @relation("UserCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  created     User[]  @relation("UserCreatedBy")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 }

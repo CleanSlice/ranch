@@ -49,11 +49,7 @@ export async function runUnseal(
   try {
     const result = await new SealedStateService(store, env).unseal(args);
     if (result.opened === 0) {
-      print(
-        args.write
-          ? 'No sealed value in this database: nothing to open. The sealed-state marker, if there was one, is removed.'
-          : 'No sealed value in this database: nothing to open.',
-      );
+      print('No sealed value in this database: nothing to open.');
     } else {
       for (const [name, n] of Object.entries(result.columns)) {
         print(`${name}: ${n}`);

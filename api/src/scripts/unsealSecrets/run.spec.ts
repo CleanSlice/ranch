@@ -64,6 +64,19 @@ class FakeStore implements ISealedStore {
   async clearMarker() {
     this.marker = null;
   }
+  pass: ISealedMarker | null = null;
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async readPass() {
+    return this.pass;
+  }
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async writePass(pass: ISealedMarker) {
+    this.pass = pass;
+  }
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async clearPass() {
+    this.pass = null;
+  }
   secrets(): unknown[] {
     return [
       this.tables.LlmCredential[0].apiKey,

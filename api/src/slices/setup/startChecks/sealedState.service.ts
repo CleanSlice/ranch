@@ -34,10 +34,14 @@ import {
  * in the repository is taken by a run from source and refused by a
  * released build, and a value that is not a key is refused by both.
  *
- * "Sealed" is the marker row (`SealedState`), written last by the first
- * pass that finished, or any sealed value in a listed column: a pass that
- * was interrupted left no marker, and a start without the key must not
- * take that database for an unsealed one.
+ * "Sealed" is a record the pass wrote, and nothing else: the marker row
+ * (`SealedState`), written after the last value by the first pass that
+ * finished, or the row of a pass under way, written before the first value
+ * is sealed and removed after the marker, so that an interrupted pass is
+ * known for one. What a stored value looks like never decides it: whoever
+ * can save a secret can save text of the sealed form, and that must not
+ * stop the next start of an installation that never sealed anything. There
+ * it is a stored value like any other, and one report line.
  *
  * The pass reads and writes past the sealing client, on the stored form,
  * through `ISealedStore`. It reads everything and decides before it writes
@@ -82,6 +86,10 @@ export interface ISealedStore {
   readMarker(): Promise<ISealedMarker | null>;
   writeMarker(marker: ISealedMarker): Promise<void>;
   clearMarker(): Promise<void>;
+  /** The record of a pass under way: the same shape, another row. */
+  readPass(): Promise<ISealedMarker | null>;
+  writePass(pass: ISealedMarker): Promise<void>;
+  clearPass(): Promise<void>;
 }
 
 /** Thrown when a start, or a decrypt run, must not go on. One line, no value. */
@@ -94,6 +102,7 @@ export class SealedStateRefusal extends Error {
 
 export type SealedStateKindTypes =
   | 'stored_secret_not_sealed'
+  | 'stored_secret_looks_sealed'
   | 'stored_secret_does_not_open';
 
 export interface ISealedStateOutcome {
@@ -138,6 +147,7 @@ interface IFound {
   row: ISealedRow;
   /** The stored value: a string, sealed or plain. */
   stored: string;
+  /** Whether it has the sealed form. Only a record says it IS sealed. */
   sealed: boolean;
   /** For a sealed value: whether the key opens it in this row. */
   opens: boolean;
@@ -170,20 +180,32 @@ export class SealedStateService {
     if (!key) return this.withoutKey();
 
     const marker = await this.store.readMarker();
+    const pass = await this.store.readPass();
     if (marker && !opens(marker.keyCheck, key, KEY_CHECK_PLACE)) {
       throw new SealedStateRefusal(
         `${SECRETS_KEY_SETTING} is not the key this database was sealed with. Nothing was read or written. Set the key of this database and start again; a database copied from another installation needs that installation's key (${DOC}).`,
       );
     }
-
-    const scans = await this.scan(key);
-    const unopened = this.tally(scans, (f) => f.sealed && !f.opens);
-    if (!marker && unopened.total > 0) {
-      // No marker to prove the key by: the sealed values themselves do.
+    if (!marker && pass && !opens(pass.keyCheck, key, KEY_CHECK_PLACE)) {
       throw new SealedStateRefusal(
-        `This database holds values sealed by a pass that did not finish, and ${SECRETS_KEY_SETTING} is not the key that pass used. Nothing was written. Set that key and start again (${DOC}).`,
+        `This database holds values sealed by a pass that did not finish, and ${SECRETS_KEY_SETTING} is not the key that pass used. Nothing was read or written. Set that key and start again (${DOC}).`,
       );
     }
+
+    const scans = await this.scan(key);
+    // No record: nothing here was ever sealed, and text of the sealed form
+    // is text. Unless this key opens it in its row, which only a value of
+    // this installation does.
+    const fresh = !marker && !pass;
+    const isPlain = (f: IFound) => !f.sealed || (fresh && !f.opens);
+    const unopened = this.tally(scans, (f) => !isPlain(f) && !f.opens);
+    const record = (): ISealedMarker => ({
+      sealedAt: new Date(),
+      keyVersion: key.version,
+      keyCheck: seal(KEY_CHECK_PLAIN, key, KEY_CHECK_PLACE),
+    });
+    // Before the first value: from here on only this key starts it.
+    if (fresh) await this.store.writePass(record());
 
     const outcome: ISealedStateOutcome = {
       sealed: true,
@@ -199,7 +221,7 @@ export class SealedStateService {
         const data: Record<string, unknown> = {};
         for (const item of found) {
           const { entry } = item;
-          if (!item.sealed) {
+          if (isPlain(item)) {
             // Plain: seal it for this row.
             const binding = secretBinding(entry, row.values);
             if (!binding) continue;
@@ -207,7 +229,7 @@ export class SealedStateService {
             data[entry.column] = seal(item.stored, key, binding);
             sealedNow += 1;
           }
-          const hash = this.missingHash(item, row, key);
+          const hash = this.missingHash(item, row, key, isPlain(item));
           if (hash) {
             unchanged[entry.column] = item.stored;
             Object.assign(data, hash);
@@ -221,13 +243,9 @@ export class SealedStateService {
     }
 
     if (!marker) {
-      // Last: until this row exists, nothing says the work is done, and a
-      // start that was cut short does it again.
-      await this.store.writeMarker({
-        sealedAt: new Date(),
-        keyVersion: key.version,
-        keyCheck: seal(KEY_CHECK_PLAIN, key, KEY_CHECK_PLACE),
-      });
+      // After the last value: until this row exists, nothing says the
+      // work is done, and a start that was cut short does it again.
+      await this.store.writeMarker(record());
       outcome.notes.push(
         `Stored secrets are sealed: ${sealedNow} value${sealedNow === 1 ? '' : 's'} sealed at this start. Keep ${SECRETS_KEY_SETTING} where the database backup is not: without it they cannot be read (${DOC}).`,
       );
@@ -236,6 +254,7 @@ export class SealedStateService {
         `${sealedNow} stored secret${sealedNow === 1 ? ' was' : 's were'} found unsealed in a sealed database and sealed at this start.`,
       );
     }
+    if (fresh || pass) await this.store.clearPass();
     if (skipped > 0) {
       outcome.warnings.push(
         `${skipped} row${skipped === 1 ? '' : 's'} changed while the stored secrets were being sealed and ${skipped === 1 ? 'was' : 'were'} left as written; the next start seals ${skipped === 1 ? 'it' : 'them'}. Only one API process may run against a sealed database.`,
@@ -263,9 +282,11 @@ export class SealedStateService {
       notes: [],
     };
     let marker: ISealedMarker | null;
+    let pass: ISealedMarker | null;
     let scans: IScan[];
     try {
       marker = await this.store.readMarker();
+      pass = await this.store.readPass();
       scans = await this.scan(null);
     } catch (err) {
       outcome.warnings.push(
@@ -274,18 +295,18 @@ export class SealedStateService {
       return outcome;
     }
 
-    const sealed = this.tally(scans, (f) => f.sealed);
     if (marker) {
       throw new SealedStateRefusal(
         `The stored secrets of this database are sealed, and ${SECRETS_KEY_SETTING} is not set. Set it to the key this database was sealed with and start again: without it nothing stored as a secret can be read. Going back to an unsealed database needs that key too (${DOC}).`,
       );
     }
-    if (sealed.total > 0) {
+    if (pass) {
       throw new SealedStateRefusal(
-        `This database holds sealed values (a sealing pass or a decrypt run did not finish), and ${SECRETS_KEY_SETTING} is not set. Set it to the key that run used and start again (${DOC}).`,
+        `A pass that seals the stored secrets of this database started and did not finish, and ${SECRETS_KEY_SETTING} is not set. Set it to the key that pass used and start again (${DOC}).`,
       );
     }
 
+    // No record: nothing here is sealed, whatever a value looks like.
     // The hash a lookup needs is filled with or without a key.
     try {
       for (const scan of scans) {
@@ -293,7 +314,7 @@ export class SealedStateService {
           const unchanged: Record<string, unknown> = {};
           const data: Record<string, unknown> = {};
           for (const item of found) {
-            const hash = this.missingHash(item, row, null);
+            const hash = this.missingHash(item, row, null, true);
             if (!hash) continue;
             unchanged[item.entry.column] = item.stored;
             Object.assign(data, hash);
@@ -308,9 +329,15 @@ export class SealedStateService {
       );
     }
 
-    for (const [name, n] of this.tally(scans, (f) => !f.sealed).byColumn) {
+    for (const [name, n] of this.tally(scans, () => true).byColumn) {
       outcome.lines.push({
         kind: 'stored_secret_not_sealed',
+        name: `${name}: ${count(n)}`,
+      });
+    }
+    for (const [name, n] of this.tally(scans, (f) => f.sealed).byColumn) {
+      outcome.lines.push({
+        kind: 'stored_secret_looks_sealed',
         name: `${name}: ${count(n)}`,
       });
     }
@@ -330,8 +357,11 @@ export class SealedStateService {
         `${SECRETS_KEY_SETTING} is not set: opening the stored secrets needs the key they were sealed with.`,
       );
     }
-    const marker = await this.store.readMarker();
-    if (marker && !opens(marker.keyCheck, key, KEY_CHECK_PLACE)) {
+    const marker =
+      (await this.store.readMarker()) ?? (await this.store.readPass());
+    // No record: this database was never sealed, and there is nothing to open.
+    if (!marker) return { opened: 0, columns: {}, written: false };
+    if (!opens(marker.keyCheck, key, KEY_CHECK_PLACE)) {
       throw new SealedStateRefusal(
         `${SECRETS_KEY_SETTING} is not the key this database was sealed with. Nothing was written.`,
       );
@@ -374,8 +404,9 @@ export class SealedStateService {
         }
       }
     }
-    // Last: while the marker is there, nothing starts on a half-opened
+    // Last: while a record is there, nothing starts on a half-opened
     // database without the key.
+    await this.store.clearPass();
     await this.store.clearMarker();
     result.written = true;
     return result;
@@ -454,12 +485,13 @@ export class SealedStateService {
     item: IFound,
     row: ISealedRow,
     key: ISecretsKey | null,
+    plain: boolean,
   ): Record<string, unknown> | null {
     const { entry } = item;
     if (!entry.hashColumn) return null;
     const held = row.values[entry.hashColumn];
     if (held !== null && held !== undefined) return null;
-    if (!item.sealed) {
+    if (plain) {
       return { [entry.hashColumn]: secretValueHash(item.stored) };
     }
     const binding = secretBinding(entry, row.values);

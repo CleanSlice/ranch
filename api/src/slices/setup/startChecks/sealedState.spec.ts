@@ -144,8 +144,29 @@ class FakeStore implements ISealedStore {
 
   // eslint-disable-next-line @typescript-eslint/require-await
   async clearMarker() {
+    if (this.marker) this.writes.push('marker cleared');
     this.marker = null;
-    this.writes.push('marker cleared');
+  }
+
+  /** The record of a pass under way. */
+  pass: ISealedMarker | null = null;
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async readPass() {
+    return this.pass;
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async writePass(pass: ISealedMarker) {
+    this.interruptIfAsked();
+    this.pass = pass;
+    this.writes.push('pass');
+  }
+
+  // eslint-disable-next-line @typescript-eslint/require-await
+  async clearPass() {
+    if (this.pass) this.writes.push('pass cleared');
+    this.pass = null;
   }
 
   private interruptIfAsked() {
@@ -158,7 +179,11 @@ class FakeStore implements ISealedStore {
   }
 
   snapshot(): string {
-    return JSON.stringify({ tables: this.tables, marker: this.marker });
+    return JSON.stringify({
+      tables: this.tables,
+      marker: this.marker,
+      pass: this.pass,
+    });
   }
 
   /** Every stored value of every listed column, with its entry and row. */
@@ -297,6 +322,46 @@ describe.each([
       expect(store.writes).toEqual([]);
     });
 
+    // Anyone who can save a secret can save text of the sealed form. Only a
+    // record the pass wrote says "sealed"; text never does.
+    it('starts on a stored value that only looks sealed, leaves it alone and says so in one line', async () => {
+      const tables = plainTables();
+      const lookalike = seal(
+        'sealed elsewhere',
+        keyOf(newKeyText()),
+        'LlmCredential.apiKey',
+      );
+      tables.LlmCredential[0].apiKey = lookalike;
+      tables.Setting[1].value =
+        'enc:v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA';
+      tables.AgentPeer[0].token = lookalike;
+      const store = new FakeStore(tables);
+
+      const outcome = await start(store, { ...build });
+
+      expect(outcome.sealed).toBe(false);
+      expect(store.tables.LlmCredential[0].apiKey).toBe(lookalike);
+      expect(store.marker).toBeNull();
+      expect(store.pass).toBeNull();
+      const looks = outcome.lines.filter(
+        (l) => l.kind === 'stored_secret_looks_sealed',
+      );
+      expect(looks.map((l) => l.name).sort()).toEqual([
+        'AgentPeer.token: 1 stored',
+        'LlmCredential.apiKey: 1 stored',
+        'Setting.value: 1 stored',
+      ]);
+      expect(JSON.stringify(outcome)).not.toContain(lookalike);
+      // It is a stored value like the others: counted, and found by hash.
+      expect(outcome.lines.map((l) => l.name)).toContain(
+        'LlmCredential.apiKey: 2 stored',
+      );
+      expect(store.tables.AgentPeer[0].tokenHash).toBe(sha(lookalike));
+      expect(START_REPORT_KINDS.stored_secret_looks_sealed).toContain(
+        'RANCH_SECRETS_KEY',
+      );
+    });
+
     it('starts when the tables cannot be read, and says so in a warning', async () => {
       const store = new FakeStore();
       store.rows = () => Promise.reject(new Error('relation does not exist'));
@@ -344,7 +409,11 @@ describe.each([
 
       await start(store, { ...build, RANCH_SECRETS_KEY: keyText });
 
-      expect(store.writes[store.writes.length - 1]).toBe('marker');
+      // A record first, so an interrupted pass is known for one; the
+      // marker after the last row; the record of the pass goes after it.
+      expect(store.writes[0]).toBe('pass');
+      expect(store.writes.slice(-2)).toEqual(['marker', 'pass cleared']);
+      expect(store.pass).toBeNull();
       expect(store.writes.filter((w) => w === 'marker')).toHaveLength(1);
       expect(store.marker?.keyVersion).toBe(1);
       expect(store.marker?.sealedAt).toBeInstanceOf(Date);
@@ -375,7 +444,50 @@ describe.each([
       expect(store.snapshot()).toBe(after);
     });
 
-    it.each([1, 2, 5, 9, 11, 12])(
+    it('seals a stored value that only looks sealed as the text it is', async () => {
+      const tables = plainTables();
+      const lookalike = seal(
+        'sealed elsewhere',
+        keyOf(newKeyText()),
+        'LlmCredential.apiKey',
+      );
+      tables.LlmCredential[0].apiKey = lookalike;
+      const store = new FakeStore(tables);
+      const keyText = newKeyText();
+
+      const outcome = await start(store, {
+        ...build,
+        RANCH_SECRETS_KEY: keyText,
+      });
+
+      expect(outcome.sealed).toBe(true);
+      expect(outcome.lines).toEqual([]);
+      expect(
+        open(
+          store.tables.LlmCredential[0].apiKey as string,
+          keyOf(keyText),
+          'LlmCredential.apiKey',
+        ),
+      ).toBe(lookalike);
+    });
+
+    it('an interrupted pass leaves its record, which is what says sealed', async () => {
+      const store = new FakeStore();
+      store.failOnWrite = 2;
+
+      await expect(
+        start(store, { ...build, RANCH_SECRETS_KEY: newKeyText() }),
+      ).rejects.toThrow('connection lost');
+
+      // Nothing sealed yet, and already no start without the key.
+      expect(store.writes).toEqual(['pass']);
+      expect(store.pass).not.toBeNull();
+      expect(await refusalOf(store, { ...build })).toBeInstanceOf(
+        SealedStateRefusal,
+      );
+    });
+
+    it.each([1, 2, 5, 9, 11, 12, 13])(
       'is safe to be interrupted at write %i and run again: nothing is sealed twice',
       async (at) => {
         const store = new FakeStore();
@@ -392,6 +504,7 @@ describe.each([
 
         expect(outcome.sealed).toBe(true);
         expect(store.marker).not.toBeNull();
+        expect(store.pass).toBeNull();
         store.stored().forEach(({ entry, row, value }, index) => {
           if (plain[index] === null) return;
           expect(
@@ -622,6 +735,42 @@ describe('going back: unseal', () => {
     // And the installation then starts without a key, as one never sealed.
     const outcome = await start(store, {});
     expect(outcome.sealed).toBe(false);
+  });
+
+  it('on a database never sealed opens nothing, whatever a stored value looks like', async () => {
+    const tables = plainTables();
+    tables.LlmCredential[0].apiKey = seal(
+      'sealed elsewhere',
+      keyOf(newKeyText()),
+      'LlmCredential.apiKey',
+    );
+    const store = new FakeStore(tables);
+    const before = store.snapshot();
+
+    const result = await new SealedStateService(store, {
+      RANCH_SECRETS_KEY: newKeyText(),
+    }).unseal({ write: true });
+
+    expect(result.opened).toBe(0);
+    expect(store.snapshot()).toBe(before);
+  });
+
+  it('goes back from a pass that never finished: its record goes last', async () => {
+    const store = new FakeStore();
+    const original = JSON.stringify(store.stored().map(({ value }) => value));
+    const env = { RANCH_SECRETS_KEY: newKeyText() };
+    store.failOnWrite = 5;
+    await expect(start(store, env)).rejects.toThrow('connection lost');
+    store.writes.length = 0;
+
+    await new SealedStateService(store, env).unseal({ write: true });
+
+    expect(JSON.stringify(store.stored().map(({ value }) => value))).toBe(
+      original,
+    );
+    expect(store.pass).toBeNull();
+    expect(store.writes[store.writes.length - 1]).toBe('pass cleared');
+    expect((await start(store, {})).sealed).toBe(false);
   });
 
   it('only counts, and writes nothing, unless it is told to write', async () => {

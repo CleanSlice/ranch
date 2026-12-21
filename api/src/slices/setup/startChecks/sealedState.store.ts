@@ -8,8 +8,10 @@ import {
   type ISealedStore,
 } from './sealedState.service';
 
-/** The one row of `SealedState`. */
+/** The row of `SealedState` that says the stored secrets are sealed. */
 export const SEALED_STATE_ID = 'stored-secrets';
+/** The row a pass writes before it seals its first value, and removes last. */
+export const SEALING_PASS_ID = 'stored-secrets-pass';
 
 type Row = Record<string, unknown>;
 
@@ -94,25 +96,30 @@ export class PrismaSealedStore implements ISealedStore {
     }
   }
 
-  async readMarker(): Promise<ISealedMarker | null> {
+  readMarker = () => this.read(SEALED_STATE_ID);
+  writeMarker = (marker: ISealedMarker) => this.put(SEALED_STATE_ID, marker);
+  clearMarker = () => this.clear(SEALED_STATE_ID);
+  readPass = () => this.read(SEALING_PASS_ID);
+  writePass = (pass: ISealedMarker) => this.put(SEALING_PASS_ID, pass);
+  clearPass = () => this.clear(SEALING_PASS_ID);
+
+  private read(id: string): Promise<ISealedMarker | null> {
     return this.client.sealedState.findUnique({
-      where: { id: SEALED_STATE_ID },
+      where: { id },
       select: { sealedAt: true, keyVersion: true, keyCheck: true },
     });
   }
 
-  async writeMarker(marker: ISealedMarker): Promise<void> {
+  private async put(id: string, marker: ISealedMarker): Promise<void> {
     await this.client.sealedState.upsert({
-      where: { id: SEALED_STATE_ID },
-      create: { id: SEALED_STATE_ID, ...marker },
+      where: { id },
+      create: { id, ...marker },
       update: marker,
     });
   }
 
-  async clearMarker(): Promise<void> {
-    await this.client.sealedState.deleteMany({
-      where: { id: SEALED_STATE_ID },
-    });
+  private async clear(id: string): Promise<void> {
+    await this.client.sealedState.deleteMany({ where: { id } });
   }
 }
 

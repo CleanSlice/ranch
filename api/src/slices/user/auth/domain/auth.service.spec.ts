@@ -1,4 +1,6 @@
 import { Logger, UnauthorizedException } from '@nestjs/common';
+import { OPTIONAL_DEPS_METADATA } from '@nestjs/common/constants';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from '@node-rs/argon2';
@@ -153,7 +155,7 @@ function makeDeps(
     settings,
     sessions,
     config,
-    opts.access as never,
+    (opts.access ?? { seedSignup: async () => false }) as never,
   );
   return {
     service,
@@ -762,6 +764,19 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
       registered.user.id,
       stored,
     );
+  });
+
+  it('cannot be built without the access service, so a sign-up never skips its access list (RANCH-96)', () => {
+    const optional =
+      (Reflect.getMetadata(OPTIONAL_DEPS_METADATA, AuthService) as
+        | number[]
+        | undefined) ?? [];
+    const types = Reflect.getMetadata('design:paramtypes', AuthService) as
+      | unknown[]
+      | undefined;
+    const index = (types ?? []).indexOf(AgentAccessService);
+    expect(index).toBeGreaterThanOrEqual(0);
+    expect(optional).not.toContain(index);
   });
 
   it('stores a registered password in the current form, and signs it in', async () => {

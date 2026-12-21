@@ -5,7 +5,6 @@ import {
   Injectable,
   Logger,
   NotFoundException,
-  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
@@ -72,8 +71,9 @@ export class AuthService {
     private settings: ISettingGateway,
     private sessions: SessionService,
     private config: ConfigService,
-    // What a sign-up reaches is written with the account (RANCH-85).
-    @Optional() private access?: AgentAccessService,
+    // What a sign-up reaches is written with the account (RANCH-85). Required:
+    // without it a sign-up would get no access list and reach every agent (RANCH-96).
+    private access: AgentAccessService,
   ) {}
 
   async login(
@@ -233,7 +233,7 @@ export class AuthService {
           origin: UserOriginTypes.Self,
         },
       });
-      await this.access?.seedSignup(tx, user.id, signupAccess?.value);
+      await this.access.seedSignup(tx, user.id, signupAccess?.value);
       return user;
     });
 

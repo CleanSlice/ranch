@@ -161,6 +161,12 @@ text into a sealed database is read as it is and sealed at the next start.
 A sealed value copied by hand into another row does not open there: enter
 the value again in the console.
 
+While a value does not open (`stored_secret_does_not_open` in the start
+report), every read of its row fails, and for a setting that is every read
+of the settings. Enter the value again, or remove the row, before anything
+else; a follow-up will make one such row fail alone.
+
 Scripts under `api/src/scripts` go through the same client as the API and
 need `RANCH_SECRETS_KEY` in their environment on a sealed database; run in
-the API pod they have it.
+the API pod they have it. They do not run the start check: without the key
+they read the sealed form as if it were the value.

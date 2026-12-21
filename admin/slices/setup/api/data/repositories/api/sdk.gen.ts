@@ -94,8 +94,12 @@ import type {
   GetAgentMcpStatusData,
   GetAgentMcpStatusResponse,
   AgentControllerFindAdminData,
+  AgentControllerBuiltFromData,
+  AgentControllerBuiltFromResponse,
   AgentControllerDemoteAdminData,
   AgentControllerPromoteAdminData,
+  AgentControllerPromoteAdminResponse,
+  AgentControllerPromoteAdminError,
   AgentControllerRestartData,
   AgentControllerStopData,
   AgentControllerStartData,
@@ -1755,7 +1759,23 @@ export class AgentsService {
   }
 
   /**
-   * Demote this agent from Ranch admin. Owner only. Redeploys without RANCH_ADMIN.
+   * What this agent is built from, with a fingerprint of it: its template, skills, tool servers (address, and whether a credential is stored), model credential, knowledge bases, the names of its secrets, its channels and the files a restart keeps. Owner only: it is what the Owner reads before making the agent the Ranch assistant, and what POST :id/promote-admin takes back.
+   */
+  public static agentControllerBuiltFrom<ThrowOnError extends boolean = false>(
+    options: Options<AgentControllerBuiltFromData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      AgentControllerBuiltFromResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{id}/built-from",
+      ...options,
+    });
+  }
+
+  /**
+   * Make the Ranch assistant an ordinary agent again. Owner only. Restarts it as one; the installation has no assistant afterwards.
    */
   public static agentControllerDemoteAdmin<
     ThrowOnError extends boolean = false,
@@ -1771,18 +1791,22 @@ export class AgentsService {
   }
 
   /**
-   * Mark this agent as the Ranch admin. Owner only: the Ranch admin agent holds Owner power, so who it is is the Owner’s decision. Clears the flag from any other agent (single-admin invariant) and redeploys with RANCH_ADMIN=true + a service token. Any previous admin is redeployed without the flag.
+   * Make this agent the Ranch assistant. Owner only: the assistant acts with the Owner’s standing, so who it is is the Owner’s decision, made on what the agent is built from. The body carries the fingerprint of GET :id/built-from; without it, or when the build changed since, the answer is a 409 with the list as it is now and nothing changes. Then the flag moves (one assistant at a time), the previous assistant is restarted as an ordinary agent and this one through the full restart path.
    */
   public static agentControllerPromoteAdmin<
     ThrowOnError extends boolean = false,
   >(options: Options<AgentControllerPromoteAdminData, ThrowOnError>) {
     return (options.client ?? _heyApiClient).post<
-      unknown,
-      unknown,
+      AgentControllerPromoteAdminResponse,
+      AgentControllerPromoteAdminError,
       ThrowOnError
     >({
       url: "/agents/{id}/promote-admin",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 

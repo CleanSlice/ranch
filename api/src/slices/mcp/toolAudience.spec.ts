@@ -116,6 +116,8 @@ const METHOD_AUDIENCE: Record<string, ToolAudienceTypes> = {
   send_test_notification: 'owner',
   remove_notification_destination: 'owner',
   set_agent_admin: 'owner',
+  // The list the Owner says yes to with it (RANCH-79).
+  get_agent_built_from: 'owner',
   // What a whole role gets from the assistant is the Owner's decision
   // (CLEAN-240); an Admin sets it for single Users, with the class's audience.
   get_assistant_access: 'owner',

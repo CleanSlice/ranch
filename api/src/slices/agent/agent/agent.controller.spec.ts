@@ -87,6 +87,7 @@ function build(opts: { resolved?: IMcpServerData[]; agent?: unknown } = {}) {
     noPins(),
     toolState as never,
     noAssistantBuild(),
+    stub,
   );
   return { controller, mcpResolver, agentGateway, toolState };
 }
@@ -240,6 +241,16 @@ function buildForLimits(
       return Promise.resolve({ id: 'ag-new', ...data });
     }),
   };
+  // The one way an agent becomes the assistant (RANCH-79).
+  const promotion = {
+    createAsAssistant: jest.fn((data: Record<string, unknown>) =>
+      Promise.resolve({
+        agent: { id: 'ag-new', ...data },
+        previousId: null,
+        notice: null,
+      }),
+    ),
+  };
   const stub = {} as never;
   const controller = new AgentController(
     agentGateway as never,
@@ -257,8 +268,17 @@ function buildForLimits(
     noPins(),
     { summary: () => null, detail: () => null } as never,
     noAssistantBuild(),
+    promotion as never,
   );
-  return { controller, agentGateway, agentLimits, deploy, order, userGateway };
+  return {
+    controller,
+    agentGateway,
+    agentLimits,
+    deploy,
+    order,
+    userGateway,
+    promotion,
+  };
 }
 
 const codeOf = async (run: Promise<unknown>): Promise<unknown> => {
@@ -439,10 +459,12 @@ describe('AgentController — visibility and request limits', () => {
       owner,
     );
 
-    expect(deploy.createAgent).toHaveBeenCalledWith(
-      { name: 'a', templateId: 't', isPublic: true, createdById: 'user-1' },
-      { isAdmin: undefined },
-    );
+    expect(deploy.createAgent).toHaveBeenCalledWith({
+      name: 'a',
+      templateId: 't',
+      isPublic: true,
+      createdById: 'user-1',
+    });
     expect(agentLimits.setLimits).toHaveBeenCalledWith(
       'ag-new',
       LIMITS,
@@ -483,10 +505,11 @@ describe('AgentController — who created an agent', () => {
 
     await controller.create({ name: 'a', templateId: 't' } as never, admin);
 
-    expect(deploy.createAgent).toHaveBeenCalledWith(
-      { name: 'a', templateId: 't', createdById: 'user-a' },
-      { isAdmin: undefined },
-    );
+    expect(deploy.createAgent).toHaveBeenCalledWith({
+      name: 'a',
+      templateId: 't',
+      createdById: 'user-a',
+    });
   });
 
   it('never records an `agent:` subject as a creator', async () => {
@@ -499,10 +522,11 @@ describe('AgentController — who created an agent', () => {
       as('agent:ranch', 'Owner'),
     );
 
-    expect(deploy.createAgent).toHaveBeenCalledWith(
-      { name: 'a', templateId: 't', createdById: null },
-      { isAdmin: undefined },
-    );
+    expect(deploy.createAgent).toHaveBeenCalledWith({
+      name: 'a',
+      templateId: 't',
+      createdById: null,
+    });
   });
 
   it('cannot be set or changed by a later update', async () => {
@@ -538,18 +562,25 @@ describe('AgentController — who created an agent', () => {
     expect(deploy.createAgent).not.toHaveBeenCalled();
   });
 
-  it('lets the Owner create the Ranch admin agent', async () => {
-    const { controller, deploy } = buildForLimits();
+  it('lets the Owner create the Ranch admin agent, through the promotion and with the fingerprint sent', async () => {
+    const { controller, deploy, promotion } = buildForLimits();
 
     await controller.create(
-      { name: 'a', templateId: 't', isAdmin: true } as never,
+      {
+        name: 'a',
+        templateId: 't',
+        isAdmin: true,
+        builtFromFingerprint: 'as-shown',
+      } as never,
       owner,
     );
 
-    expect(deploy.createAgent).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'a', createdById: 'user-o' }),
-      { isAdmin: true },
+    const createAsAssistant = promotion.createAsAssistant;
+    expect(createAsAssistant).toHaveBeenCalledWith(
+      { name: 'a', templateId: 't', createdById: 'user-o' },
+      { fingerprint: 'as-shown' },
     );
+    expect(deploy.createAgent).not.toHaveBeenCalled();
   });
 
   it.each([

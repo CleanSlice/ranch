@@ -38,11 +38,17 @@ import {
   TURN_META_KEY,
   type IPeerPartyResolver,
 } from '../../interfaces/peer-party.interface';
+import {
+  AGENT_STANDING_RESOLVER,
+  type IAgentStandingResolver,
+} from '../../interfaces/agent-standing.interface';
 import { ToolCatalogService } from '../tool-catalog.service';
 import { parseToolArguments } from '../../tool-arguments';
 import {
+  AGENT_GONE_REFUSAL,
   audienceAllows,
   callerAgentId,
+  callerAgentIsGone,
   callerIsOperator,
   callerIsOwner,
   callerParty,
@@ -51,6 +57,7 @@ import {
   manageCaller,
   setCalledTool,
   setCallerAssistantBuild,
+  setCallerAgentStanding,
   setCallerAssistantGrant,
   setCallerManagesAgents,
   setCallerOwnerOnlyAgent,
@@ -119,6 +126,10 @@ export class McpToolsHandler extends McpHandlerBase {
    * `calledTool` is the name tools/call looked the tool up by; tools/list
    * has none. It is noted on the view so that a permission asked inside the
    * tool is about that tool and no other (CLEAN-254).
+   *
+   * What the calling agent is today is read here too, once, from its row
+   * (RANCH-79, `noteAgentStanding`), before anything below asks what the
+   * caller may do.
    */
   private async callRequestFor(
     httpRequest: Request,
@@ -178,9 +189,56 @@ export class McpToolsHandler extends McpHandlerBase {
         this.registry.findTool?.(calledTool)?.metadata.title,
       );
     }
+    await this.noteAgentStanding(view);
     await this.noteManagedAgents(view);
     await this.noteAssistantGrant(view);
     return view;
+  }
+
+  /**
+   * What an agent may do is what its row says now, not what its token said
+   * when it was issued (RANCH-79): the token lives a year, and an agent the
+   * Owner demoted, replaced or deleted went on calling with the Owner's
+   * standing. The agent slice knows the row; it is asked once per tools/list
+   * and once per tools/call, by id, and the answer is noted on the call's
+   * view, where `tokenLevel` reads it for every tool of that call.
+   *
+   * Asked for an agent's token only: a person's console token names no
+   * agent. No row is a deleted agent, which is nobody, and the call is
+   * refused in so many words. No resolver, or one that throws, notes an
+   * ordinary agent: a failed read may cost the assistant its power for one
+   * call and can never hand that power to anybody.
+   */
+  private async noteAgentStanding(callRequest: Request): Promise<void> {
+    const agentId = callerAgentId(callRequest);
+    if (agentId === null) return;
+    let standing: 'assistant' | 'agent' | 'gone' = 'agent';
+    try {
+      const resolver = this.moduleRef.get<IAgentStandingResolver>(
+        AGENT_STANDING_RESOLVER,
+        { strict: false },
+      );
+      if (typeof resolver?.standingOf === 'function') {
+        const issuedAt = (callRequest as { user?: { iat?: unknown } }).user
+          ?.iat;
+        standing =
+          (await resolver.standingOf(
+            agentId,
+            typeof issuedAt === 'number' ? issuedAt : undefined,
+          )) ?? 'gone';
+      }
+    } catch (e) {
+      standing = 'agent';
+      this.logger.warn(
+        `could not read the row of agent ${agentId}, treating the call as an ordinary agent's: ${
+          e instanceof Error ? e.message : String(e)
+        }`,
+      );
+    }
+    setCallerAgentStanding(
+      callRequest,
+      standing === 'assistant' || standing === 'gone' ? standing : 'agent',
+    );
   }
 
   /**
@@ -481,6 +539,11 @@ export class McpToolsHandler extends McpHandlerBase {
             request,
             toolInfo.metadata.name,
           );
+
+          // Before any lock: an agent that was deleted is nobody (RANCH-79).
+          // It is told so, in place of "not available to this caller", which
+          // reads as a setting somebody could change.
+          if (callerAgentIsGone(callRequest)) return err(AGENT_GONE_REFUSAL);
 
           // First lock: the audience. A name the caller was never listed is
           // refused exactly like one that stopped applying, before the tool

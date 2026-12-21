@@ -1,5 +1,6 @@
 import type { IAgentGateway } from './agent.gateway';
 import type {
+  IAgentBuiltFrom,
   IAgentData,
   IAgentEnvVar,
   IAgentLogSummary,
@@ -59,8 +60,12 @@ export class AgentService {
     return this.gateway.remove(id, wipeS3);
   }
 
-  promoteAdmin(id: string): Promise<IAgentData> {
-    return this.gateway.promoteAdmin(id);
+  builtFrom(id: string): Promise<IAgentBuiltFrom> {
+    return this.gateway.builtFrom(id);
+  }
+
+  promoteAdmin(id: string, fingerprint: string): Promise<IAgentData> {
+    return this.gateway.promoteAdmin(id, fingerprint);
   }
 
   demoteAdmin(id: string): Promise<IAgentData> {

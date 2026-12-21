@@ -1,4 +1,5 @@
 import type {
+  IAgentBuiltFrom,
   IAgentData,
   IAgentEnvVar,
   IAgentLogSummary,
@@ -30,7 +31,9 @@ export abstract class IAgentGateway {
   abstract stop(id: string): Promise<IAgentData>;
   abstract start(id: string): Promise<IAgentData>;
   abstract remove(id: string, wipeS3: boolean): Promise<void>;
-  abstract promoteAdmin(id: string): Promise<IAgentData>;
+  /** What the agent is built from, with the fingerprint a promotion carries. */
+  abstract builtFrom(id: string): Promise<IAgentBuiltFrom>;
+  abstract promoteAdmin(id: string, fingerprint: string): Promise<IAgentData>;
   abstract demoteAdmin(id: string): Promise<IAgentData>;
   abstract logs(id: string): Promise<string>;
   abstract logSummary(id: string): Promise<IAgentLogSummary>;

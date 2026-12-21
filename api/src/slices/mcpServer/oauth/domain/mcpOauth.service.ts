@@ -9,6 +9,8 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import type { McpOauthState } from '@prisma/client';
+import { servingAgentId } from '#/setting/domain';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { ISecretGateway } from '#/agent/secret/domain';
@@ -356,6 +358,25 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
         'OAuth handshake expired — start again',
       );
     }
+    // The provider's redirect carries no bearer and names no agent; the
+    // state does. What follows reads the address the sign-in returns to and
+    // writes the agent's secret store, so it is done with that agent's
+    // settings: the Owner-approved ones for the Ranch assistant (RANCH-79).
+    return servingAgentId(st.agentId, () =>
+      this.completeCallback(serverId, code, st),
+    );
+  }
+
+  private async completeCallback(
+    serverId: string,
+    code: string,
+    st: McpOauthState,
+  ): Promise<{
+    agentId: string;
+    serverName: string;
+    subject: string;
+    redirectBack: string | null;
+  }> {
     // Who started it is asked again, as they are now (RANCH-8, FR-021):
     // before the code is exchanged, so a refused sign-in costs no call to
     // the provider and stores nothing. The state is already gone.

@@ -827,3 +827,37 @@ describe('AuthService — the console of a sign-in', () => {
     expect(sessionsStub.revoke).toHaveBeenCalledWith(first.cookie.value, 'app');
   });
 });
+
+/**
+ * RANCH-79. The Ranch assistant's token carried the role Owner for a year,
+ * and the tools read it: the agent kept the Owner's standing after it was
+ * demoted, replaced or deleted. What an agent may do is read from its row
+ * on every call now, so the token says which agent it is and no more.
+ */
+describe('AuthService — an agent’s token says who it is, not what it may do (RANCH-79)', () => {
+  it('carries the role Agent, for the assistant as for any other agent', async () => {
+    const { service, signed } = makeDeps();
+
+    await service.issueAgentServiceToken('agent-ranch');
+
+    expect(signed).toEqual([
+      {
+        sub: 'agent:agent-ranch',
+        email: 'agent-agent-ranch@ranch.local',
+        roles: ['Agent'],
+      },
+    ]);
+  });
+
+  it('takes nothing that could say otherwise: a second argument changes nothing', async () => {
+    const { service, signed } = makeDeps();
+    const issue = service.issueAgentServiceToken.bind(service) as (
+      agentId: string,
+      isAdmin?: boolean,
+    ) => Promise<string>;
+
+    await issue('agent-ranch', true);
+
+    expect(signed[0].roles).toEqual(['Agent']);
+  });
+});

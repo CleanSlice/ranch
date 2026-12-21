@@ -3,7 +3,7 @@ import type { Request } from 'express';
 import { UserTool } from './user.tool';
 import type { IUserGateway } from './domain';
 import { UserRoleTypes } from './domain';
-import { asPerson, asTrustedAgent } from '#/mcp/testing';
+import { asAgentRowSays, asPerson, asTrustedAgent } from '#/mcp/testing';
 import { audienceAllows } from '#/mcp/tooling';
 import { toolAudienceOf } from '#/mcp/decorators';
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
@@ -737,7 +737,7 @@ describe('UserTool — what a change does to the account’s sessions (RANCH-79)
       role: UserRoleTypes.Owner,
       sid,
     });
-    return req;
+    return asAgentRowSays(req);
   };
 
   it('a password set through the tool ends every session of that account', async () => {

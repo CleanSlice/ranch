@@ -23,6 +23,7 @@ import { IPaddockScenarioData } from '../../scenario/domain';
 import type { IPaddockRunScope } from './evaluation.types';
 import { RanchAgentEnvelope } from '../data/ranchAgentEnvelope';
 import { captureBackgroundError } from '#/setup/sentry';
+import { servingAgentId } from '#/setting/domain';
 
 // Stable execution order for paddock. Logical "easy → hard" progression
 // keyed by category, with difficulty + name as deterministic tie-breakers.
@@ -316,7 +317,11 @@ export class PaddockEvaluationService {
         'Report not yet available — evaluation may still be running or failed before producing one',
       );
     }
-    const report = await this.reportGateway.loadReport(id, ev.reportS3Key);
+    const key = ev.reportS3Key;
+    // The request named the evaluation, not the agent it is about (RANCH-79).
+    const report = await servingAgentId(ev.agentId, () =>
+      this.reportGateway.loadReport(id, key),
+    );
     if (!report)
       throw new NotFoundException('Report blob missing from storage');
     return report;
@@ -327,8 +332,10 @@ export class PaddockEvaluationService {
     scenarioId: string,
     scope: IPaddockRunScope = {},
   ): Promise<object | null> {
-    await this.getById(id, scope);
-    return this.reportGateway.loadTrace(id, scenarioId);
+    const ev = await this.getById(id, scope);
+    return servingAgentId(ev.agentId, () =>
+      this.reportGateway.loadTrace(id, scenarioId),
+    );
   }
 
   /**
@@ -408,7 +415,21 @@ export class PaddockEvaluationService {
     return creds;
   }
 
-  private async runInBackground(
+  // A run outlives the request that started it, and a rerun's request named
+  // an evaluation and no agent: the run says itself whom it is for, so the
+  // Ranch assistant's reads the settings the Owner approved (RANCH-79).
+  private runInBackground(
+    evaluationId: string,
+    agentId: string,
+    scenarios: IPaddockScenarioData[],
+    judgeConfig: IPaddockJudgeConfig,
+  ): Promise<void> {
+    return servingAgentId(agentId, () =>
+      this.runFor(evaluationId, agentId, scenarios, judgeConfig),
+    );
+  }
+
+  private async runFor(
     evaluationId: string,
     agentId: string,
     scenarios: IPaddockScenarioData[],

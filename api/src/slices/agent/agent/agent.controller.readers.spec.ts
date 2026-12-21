@@ -154,6 +154,7 @@ function build(
     pins as unknown as IAgentPinGateway,
     { summary: () => null, detail: () => null } as never,
     noAssistantBuild(),
+    stub,
   );
   return { controller, agentGateway, deploy, mcpResolver, pins };
 }

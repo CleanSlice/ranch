@@ -56,6 +56,11 @@ model Agent {
   allowedOrigins  String[]       @default([])
   knowledgeIds    String[]       @default([])
   isAdmin         Boolean        @default(false)
+  // When it became the Ranch assistant, to the second (RANCH-79): a token
+  // issued before this has an ordinary agent's standing. Set at promotion,
+  // cleared at demotion. Null with isAdmin: promoted before the column, and
+  // honoured with any token.
+  adminSince      DateTime?
   // The console account that created this agent (CLEAN-232): written once at
   // creation, never updated. Null for an agent created by a trusted party
   // (the Ranch admin agent on its own schedule) and for every agent that

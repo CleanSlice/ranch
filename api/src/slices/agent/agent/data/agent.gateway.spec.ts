@@ -249,3 +249,33 @@ describe('AgentGateway.update — the landing page demo agent', () => {
     });
   });
 });
+
+// RANCH-79: the moment of the promotion is written with the flag, and both
+// go together, so a token is never held against a moment of another flag.
+describe('AgentGateway.setAdmin', () => {
+  it('writes the moment with the flag, takes both off any other agent, and clears both at demotion', async () => {
+    const { gateway, agent } = harness(1);
+    const $transaction = jest.fn((writes: unknown[]) => Promise.all(writes));
+    (gateway as unknown as { prisma: { $transaction: unknown } }).prisma = {
+      agent,
+      $transaction,
+    } as never;
+    const since = new Date('2026-12-21T10:00:00.000Z');
+
+    await gateway.setAdmin('agent-1', true, since);
+    expect(agent.updateMany).toHaveBeenCalledWith({
+      where: { isAdmin: true, NOT: { id: 'agent-1' } },
+      data: { isAdmin: false, adminSince: null },
+    });
+    expect(agent.update).toHaveBeenCalledWith({
+      where: { id: 'agent-1' },
+      data: { isAdmin: true, adminSince: since },
+    });
+
+    await gateway.setAdmin('agent-1', false);
+    expect(agent.update).toHaveBeenLastCalledWith({
+      where: { id: 'agent-1' },
+      data: { isAdmin: false, adminSince: null },
+    });
+  });
+});

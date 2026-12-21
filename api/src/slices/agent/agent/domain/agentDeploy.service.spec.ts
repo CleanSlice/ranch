@@ -34,7 +34,11 @@ function createDeployBed(bridleWarning: string | null) {
   };
   const service = new AgentDeployService(
     agentGateway as never,
-    { findById: jest.fn().mockResolvedValue({ id: 't1', image: 'img', skillIds: [] }) } as never,
+    {
+      findById: jest
+        .fn()
+        .mockResolvedValue({ id: 't1', image: 'img', skillIds: [] }),
+    } as never,
     workflowService as never,
     { issueAgentServiceToken: jest.fn().mockResolvedValue('tok') } as never,
     { resyncFromTemplate: jest.fn(), syncSkills: jest.fn() } as never,
@@ -247,26 +251,17 @@ describe('AgentDeployService.createAgent', () => {
     expect(mocks.setAdmin).not.toHaveBeenCalled();
   });
 
-  it('promotes BEFORE the first deploy and demotes+redeploys the previous admin', async () => {
-    const previous = agent({ id: 'agent-old', workflowId: 'wf-9' });
-    const { service, mocks, deploy, detach } = build({
-      findAdmin: jest.fn().mockResolvedValue(previous),
-    });
-    await service.createAgent(
+  it('created as the assistant: seeded, no flag and no pod; the promotion sets the flag and starts it (RANCH-79)', async () => {
+    const { service, mocks, deploy, syncSkills } = build({});
+    const result = await service.createAgent(
       { name: 'a', templateId: 'tpl-1' },
-      { isAdmin: true },
+      { asAssistant: true },
     );
 
-    expect(mocks.setAdmin).toHaveBeenCalledWith('agent-old', false);
-    expect(detach).toHaveBeenCalledWith('agent-old', 'wf-9');
-    expect(deploy).toHaveBeenCalledWith('agent-old');
-    expect(mocks.setAdmin).toHaveBeenCalledWith('agent-new', true);
-    // Promote-before-deploy invariant: the new agent's first deploy must see
-    // RANCH_ADMIN=true (no promote-then-redeploy race).
-    const promoteOrder = mocks.setAdmin.mock.invocationCallOrder[1];
-    const newDeployOrder = deploy.mock.invocationCallOrder.find(
-      (_, i) => deploy.mock.calls[i][0] === 'agent-new',
-    );
-    expect(promoteOrder).toBeLessThan(newDeployOrder as number);
+    expect(mocks.seedFromTemplate).toHaveBeenCalledWith('agent-new', 'tpl-1');
+    expect(syncSkills).toHaveBeenCalledWith('agent-new', 'tpl-1', undefined);
+    expect(mocks.setAdmin).not.toHaveBeenCalled();
+    expect(deploy).not.toHaveBeenCalled();
+    expect(result).toEqual(agent());
   });
 });

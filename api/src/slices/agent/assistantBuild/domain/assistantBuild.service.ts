@@ -47,6 +47,13 @@ export function builtFromForbidden(
 
 type Bearer = Pick<IAuthTokenPayload, 'sub' | 'roles'> | null | undefined;
 
+/** What of an agent's row names the things its pod is assembled from. */
+export interface IBuildSubject {
+  templateId: string;
+  llmCredentialId?: string | null;
+  knowledgeIds: readonly string[];
+}
+
 /**
  * What the Ranch assistant is built from, and who may change it (CLEAN-271).
  *
@@ -97,8 +104,22 @@ export class AssistantBuildService implements IAssistantBuildResolver {
   ) {}
 
   async ingredients(): Promise<IAssistantBuild> {
-    const assistant = await this.agents.findAdmin();
-    const templateIds = unique([assistant?.templateId, RANCHER_TEMPLATE_ID]);
+    return this.builtFromOf(await this.agents.findAdmin(), [
+      RANCHER_TEMPLATE_ID,
+    ]);
+  }
+
+  /**
+   * The ids an agent's pod is assembled from, by kind. The one definition:
+   * `ingredients()` asks it of the assistant, with the Rancher template
+   * beside its own, and a promotion asks it of the agent about to become the
+   * assistant (RANCH-79), so what the Owner is shown is what turns theirs.
+   */
+  async builtFromOf(
+    assistant: IBuildSubject | null,
+    alsoTemplates: readonly string[] = [],
+  ): Promise<IAssistantBuild> {
+    const templateIds = unique([assistant?.templateId, ...alsoTemplates]);
     const templates = (
       await Promise.all(templateIds.map((id) => this.templates.findById(id)))
     ).filter((template) => template !== null);

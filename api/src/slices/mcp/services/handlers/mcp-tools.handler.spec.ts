@@ -26,8 +26,13 @@ import {
   PEER_PARTY_RESOLVER,
   type IPeerPartyResolver,
 } from '../../interfaces/peer-party.interface';
+import {
+  AGENT_STANDING_RESOLVER,
+  type AgentRowStandingTypes,
+} from '../../interfaces/agent-standing.interface';
 import type { ToolAudienceTypes } from '../../decorators';
 import {
+  AGENT_GONE_REFUSAL,
   callerParty,
   callerTurnClient,
   confirmed,
@@ -69,6 +74,15 @@ interface HarnessOptions {
   peers?: IPeerPartyResolver;
   /** What the assistant setting gave a person (CLEAN-254). None wired: nothing. */
   grants?: IAssistantGrantResolver;
+  /**
+   * The agents of the installation, as their rows read now (RANCH-79):
+   * `true` for the Ranch assistant, `false` for an ordinary agent, `null`
+   * for one that was deleted. An id that is not named is `ranch` the
+   * assistant and anything else an ordinary agent, which is what these specs
+   * meant when a token's role still said it. `'unreadable'` makes the read
+   * throw.
+   */
+  agents?: Record<string, boolean | null> | 'unreadable';
   /** The application's catalogue, built over the harness's own registry. */
   sharedCatalog?: (
     moduleRef: ModuleRef,
@@ -126,6 +140,21 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
       discovered.find((d) => d.metadata.name === name),
   } as unknown as McpRegistryService;
 
+  // What the handler reads the calling agent's standing from: its row, by
+  // id, never the roles of the token the harness was given.
+  const standingOf = jest.fn(
+    (agentId: string): Promise<AgentRowStandingTypes | null> => {
+      if (options.agents === 'unreadable') {
+        return Promise.reject(new Error('database is down'));
+      }
+      const row =
+        options.agents && agentId in options.agents
+          ? options.agents[agentId]
+          : agentId === 'ranch';
+      return Promise.resolve(row === null ? null : row ? 'assistant' : 'agent');
+    },
+  );
+
   const moduleRef = {
     registerRequestByContextId: jest.fn(),
     resolve: jest.fn(async (token: unknown) => {
@@ -139,6 +168,7 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
     get: jest.fn((token: unknown) => {
       if (token === TOOL_LISTING_RECORDER) return options.recorder;
       if (token === ACTING_PARTY_RESOLVER) return options.resolver;
+      if (token === AGENT_STANDING_RESOLVER) return { standingOf };
       if (token === AGENT_MANAGER_RESOLVER && options.manager) {
         return options.manager;
       }
@@ -190,7 +220,7 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
       params: { name, ...(args === undefined ? {} : { arguments: args }) },
     });
 
-  return { list, call, callWith, httpRequest, moduleRef, registry };
+  return { list, call, callWith, httpRequest, moduleRef, registry, standingOf };
 }
 
 const ok = (text: string) => ({ content: [{ type: 'text', text }] });
@@ -1659,5 +1689,135 @@ describe('McpToolsHandler — a tool receives what its schema declares (RANCH-79
 
       expect(receivedBy(remove)).toEqual({ id: 'agent-1' });
     });
+  });
+});
+
+/**
+ * RANCH-79. An agent's token lives a year and used to carry the role it was
+ * issued with: Owner for the Ranch assistant. Demoted, replaced by another
+ * agent or deleted, it kept the Owner's standing at the tools for as long
+ * as the token verified. What an agent may do is now what its row says at
+ * the moment of the call. The handler reads the row once for a tools/list
+ * and once for a tools/call, whatever the number of tools, and a row that
+ * is gone is nobody at all.
+ */
+describe('McpToolsHandler — the calling agent’s standing is its row (RANCH-79)', () => {
+  // The token `ranch` was deployed with while it was the assistant.
+  const OLD_ASSISTANT_TOKEN = {
+    user: { sub: 'agent:ranch', email: '', roles: [UserRoleTypes.Owner] },
+  };
+  // The token an ordinary agent is deployed with.
+  const PLAIN_TOKEN = {
+    user: { sub: 'agent:helper', email: '', roles: [UserRoleTypes.Agent] },
+  };
+  const tools = (run: jest.Mock) => [
+    {
+      name: 'query_knowledge',
+      instance: { run },
+      audience: 'everyone' as const,
+    },
+    { name: 'agent_secret_set', instance: { run }, audience: 'agent' as const },
+    { name: 'delete_agent', instance: { run }, audience: 'admin' as const },
+    { name: 'delete_user', instance: { run }, audience: 'owner' as const },
+  ];
+  const namesOf = (result: { tools: { name: string }[] }) =>
+    result.tools.map((t) => t.name);
+  const make = (
+    request: object,
+    agents?: Record<string, boolean | null> | 'unreadable',
+  ) => {
+    const run = jest.fn(async () => ok('done'));
+    return {
+      run,
+      ...makeHarness(tools(run), {
+        request,
+        resolver: partyResolver(),
+        ...(agents ? { agents } : {}),
+      }),
+    };
+  };
+
+  it('reads the row once for a listing and once for a call, not once per tool', async () => {
+    const { list, call, standingOf } = make(OLD_ASSISTANT_TOKEN);
+
+    expect(namesOf(await list(TRUSTED))).toHaveLength(4);
+    expect(standingOf).toHaveBeenCalledTimes(1);
+    expect(standingOf).toHaveBeenCalledWith('ranch', undefined);
+
+    await call('delete_user', TRUSTED);
+    expect(standingOf).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when the token was issued, so the row can be held against it', async () => {
+    const { list, standingOf } = make({
+      user: { ...OLD_ASSISTANT_TOKEN.user, iat: 1_797_847_200 },
+    });
+    await list(TRUSTED);
+    expect(standingOf).toHaveBeenCalledWith('ranch', 1_797_847_200);
+  });
+
+  it('a token that says Owner, for an agent that is no longer the assistant: an ordinary agent’s tools', async () => {
+    const { list, call, run } = make(OLD_ASSISTANT_TOKEN, { ranch: false });
+
+    expect(namesOf(await list(TRUSTED))).toEqual([
+      'query_knowledge',
+      'agent_secret_set',
+    ]);
+    for (const name of ['delete_agent', 'delete_user']) {
+      const refused = await call(name, TRUSTED);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toBe(
+        `Tool "${name}" is not available to this caller.`,
+      );
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('a token that says Agent, for the agent that is the assistant now: the Owner’s tools', async () => {
+    const { list, call, run } = make(PLAIN_TOKEN, { helper: true });
+
+    expect(namesOf(await list(TRUSTED))).toHaveLength(4);
+    expect((await call('delete_user', TRUSTED)).isError).toBeUndefined();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('a deleted agent’s token lists nothing and runs nothing, and is told why', async () => {
+    const { list, call, run } = make(OLD_ASSISTANT_TOKEN, { ranch: null });
+
+    expect(namesOf(await list(TRUSTED))).toEqual([]);
+    expect(namesOf(await list())).toEqual([]);
+    // Not even a tool everybody has, and not the agent's own self-service.
+    for (const name of ['query_knowledge', 'agent_secret_set', 'delete_user']) {
+      const refused = await call(name, TRUSTED);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toBe(AGENT_GONE_REFUSAL);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('a row that cannot be read leaves an ordinary agent: the failure hands out nothing', async () => {
+    const { list, call, run } = make(OLD_ASSISTANT_TOKEN, 'unreadable');
+
+    expect(namesOf(await list(TRUSTED))).toEqual([
+      'query_knowledge',
+      'agent_secret_set',
+    ]);
+    expect((await call('delete_user', TRUSTED)).isError).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    // And nothing was taken for a deletion either: the agent keeps its own.
+    expect((await call('agent_secret_set', TRUSTED)).isError).toBeUndefined();
+  });
+
+  it('asks nothing about a person’s console token', async () => {
+    const { list, standingOf } = make({
+      user: { sub: 'user-o', email: '', roles: [UserRoleTypes.Owner] },
+    });
+
+    expect(namesOf(await list())).toEqual([
+      'query_knowledge',
+      'delete_agent',
+      'delete_user',
+    ]);
+    expect(standingOf).not.toHaveBeenCalled();
   });
 });

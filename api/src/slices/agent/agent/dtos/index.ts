@@ -1,4 +1,9 @@
 export { AgentCreatorDto, AgentDto } from './agent.dto';
+export {
+  AgentBuiltFromDto,
+  AssistantBuildRefusalDto,
+  PromoteAdminDto,
+} from './agentBuiltFrom.dto';
 export { AgentMcpDto } from './agentMcp.dto';
 export { AgentMcpStatusDto } from './agentMcpStatus.dto';
 export { AgentToolServerDto, AgentToolStateDto } from './agentToolState.dto';

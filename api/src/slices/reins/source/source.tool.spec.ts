@@ -11,7 +11,7 @@ import { SourceService } from './domain/source.service';
 import type { ISourceGateway } from './domain/source.gateway';
 import type { IImportJob, ISourceData } from './domain/source.types';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
 
 /**
  * These tools let an agent decide what other agents answer from. What
@@ -67,8 +67,13 @@ const request = (roles: UserRoleTypes[]): Request =>
 
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
-/** An operator who is not the Owner: sees the tools, has no forced delete. */
-const adminOperator = () => asTrustedAgent(request([UserRoleTypes.Admin]));
+/**
+ * An operator who is not the Owner: sees the tools, has no forced delete.
+ * That is the assistant answering an Admin: no agent is "an Admin" by
+ * itself, its standing is the assistant's or an ordinary agent's (RANCH-79).
+ */
+const adminOperator = () =>
+  asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin);
 
 interface Harness {
   tool: SourceTool;

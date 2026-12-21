@@ -6,6 +6,7 @@ import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { IAgentGateway } from '../domain/agent.gateway';
 import { errorWithCode } from '../domain/agentLimit.types';
 import type {
+  IAgentBuiltFrom,
   IAgentData,
   IAgentEnvVar,
   IAgentLogSummary,
@@ -173,10 +174,22 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
-  promoteAdmin(id: string): Promise<IAgentData> {
+  builtFrom(id: string): Promise<IAgentBuiltFrom> {
     return this.execute(async () => {
-      const res = await AgentsService.agentControllerPromoteAdmin({ path: { id } });
-      return this.entityOrThrow(unwrapEnvelope(res.data), 'Promote');
+      const res = await AgentsService.agentControllerBuiltFrom({ path: { id } });
+      return unwrapOrThrow(res, 'Reading what the agent is built from') as IAgentBuiltFrom;
+    });
+  }
+
+  // The fingerprint is the one of the list the Owner was shown (RANCH-79). A
+  // refusal keeps the API's sentence: it says to look again.
+  promoteAdmin(id: string, fingerprint: string): Promise<IAgentData> {
+    return this.execute(async () => {
+      const res = await AgentsService.agentControllerPromoteAdmin({
+        path: { id },
+        body: { fingerprint },
+      });
+      return this.entityOrThrow(unwrapOrThrow(res, 'Promote'), 'Promote');
     });
   }
 

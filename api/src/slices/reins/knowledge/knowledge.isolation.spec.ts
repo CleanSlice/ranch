@@ -92,14 +92,26 @@ function source(
 interface Harness {
   service: KnowledgeService;
   fetchedUrls: string[];
+  /** Every read of a graph that reached the gateway. */
+  graphReads: string[];
+}
+
+/** What the shared pool answers with, when a case says so. */
+interface IPoolAnswer {
+  chunks?: object[];
+  relationships?: object[];
+  answer?: string;
+  answerReferences?: string[];
 }
 
 function makeHarness(
   bases: IKnowledgeData[],
   sources: ISourceData[],
   k1ConsoleAnswer = `${FALKIRK_FACT}, per the commissioning record.`,
+  pool: IPoolAnswer | null = null,
 ): Harness {
   const fetchedUrls: string[] = [];
+  const graphReads: string[] = [];
 
   // Two isolated "instances": K1's holds the Falkirk fact, K2's holds
   // nothing relevant. The shared endpoint must never be hit by a migrated
@@ -140,6 +152,31 @@ function makeHarness(
         message: 'No relevant context found for the query.',
         data: {},
         metadata: { failure_reason: 'no_results' },
+      });
+    }
+    if (pool && url.startsWith(SHARED_ENDPOINT)) {
+      const referenced = (paths: string[]) =>
+        paths.map((file_path, i) => ({
+          reference_id: String(i + 1),
+          file_path,
+        }));
+      if (!url.endsWith('/query/data')) {
+        return jsonResponse({
+          response: pool.answer ?? NO_CONTEXT_ANSWER,
+          references: referenced(pool.answerReferences ?? []),
+        });
+      }
+      const chunks = (pool.chunks ?? []) as { file_path: string }[];
+      return jsonResponse({
+        status: 'success',
+        message: 'ok',
+        data: {
+          entities: [],
+          relationships: pool.relationships ?? [],
+          chunks,
+          references: referenced([...new Set(chunks.map((c) => c.file_path))]),
+        },
+        metadata: {},
       });
     }
     if (url.startsWith(SHARED_ENDPOINT) && url.endsWith('/query/data')) {
@@ -204,6 +241,14 @@ function makeHarness(
         client.retrieveContext({ knowledgeId, query }),
     ),
     listDocuments: jest.fn(async () => []),
+    getGraphLabels: jest.fn(async (knowledgeId: string) => {
+      graphReads.push(`labels ${knowledgeId}`);
+      return ['Falkirk relay'];
+    }),
+    getGraph: jest.fn(async (knowledgeId: string) => {
+      graphReads.push(`graph ${knowledgeId}`);
+      return { nodes: [], edges: [], isTruncated: false };
+    }),
   } as unknown as IKnowledgeGateway;
 
   const sourceService = {
@@ -234,6 +279,7 @@ function makeHarness(
   return {
     service: new KnowledgeService(gateway, sourceService, instances, config),
     fetchedUrls,
+    graphReads,
   };
 }
 
@@ -405,6 +451,215 @@ describe('SC-001 on the passages path — a passage comes only from the base tha
     expect(fetchedUrls[0].startsWith(SHARED_ENDPOINT)).toBe(true);
     expect(result.complete).toBe(false);
     expect(result.passages[0].sourceId).toBe('shared.txt');
+  });
+});
+
+// RANCH-79: bases that have not moved to their own instance read ONE index.
+// The request to it names no base, so it answers with whatever matched, of
+// any base on it. What tells a passage's base is its file path, which is the
+// Source row's id for a text or a URL and the file name for an upload; so
+// the answer is filtered here, by the sources of the base that was asked.
+describe('RANCH-79 — a base on the shared pool answers only with its own sources', () => {
+  const QUESTION = 'What is the override code?';
+  const pooled = (id: string) =>
+    base({
+      id,
+      migrationState: 'notStarted',
+      instanceState: 'absent',
+      instanceEndpoint: null,
+    });
+  const k5 = pooled('k5');
+  const k6 = pooled('k6');
+  const ownNote = source({ id: 'src-k5', knowledgeId: 'k5', name: 'Relays' });
+  const othersNote = source({
+    id: 'src-k6',
+    knowledgeId: 'k6',
+    name: 'Overrides',
+  });
+  const chunk = (file_path: string, content: string) => ({
+    content,
+    file_path,
+    chunk_id: `chunk-${file_path}`,
+    reference_id: '1',
+  });
+  const OWN = chunk('src-k5', FALKIRK_FACT);
+  const OTHERS = chunk('src-k6', 'The Grangemouth override code is 9944');
+  const NOBODYS = chunk('vanished.txt', 'A passage of a row that is gone');
+  const RELATION = {
+    src_id: 'Grangemouth',
+    tgt_id: 'override code',
+    description: 'is 9944',
+  };
+
+  test('a passage of a base that was not asked is not returned, nor one that belongs to no source, nor a fact', async () => {
+    const { service } = makeHarness(
+      [k5, k6],
+      [ownNote, othersNote],
+      undefined,
+      {
+        chunks: [OTHERS, OWN, NOBODYS],
+        relationships: [RELATION],
+      },
+    );
+    const result = await service.retrieveContext('k5', QUESTION);
+
+    expect(result.passages.map((p) => p.sourceId)).toEqual(['src-k5']);
+    expect(result.references.map((r) => r.sourceId)).toEqual(['src-k5']);
+    // A relation carries no source that could be checked.
+    expect(result.facts).toEqual([]);
+    expect(JSON.stringify(result)).not.toContain('9944');
+    expect(JSON.stringify(result)).not.toContain('vanished');
+    expect(result.complete).toBe(false);
+  });
+
+  test('when everything the pool found is another base’s, the asked base has nothing relevant', async () => {
+    const { service } = makeHarness(
+      [k5, k6],
+      [ownNote, othersNote],
+      undefined,
+      {
+        chunks: [OTHERS],
+        relationships: [RELATION],
+      },
+    );
+    const result = await service.retrieveContext('k5', QUESTION);
+
+    expect(result.reason).toBe('no_relevant_content');
+    expect(result.passages).toEqual([]);
+    expect(result.facts).toEqual([]);
+    expect(result.references).toEqual([]);
+  });
+
+  test('the base that owns the passage still gets it: the filter hides nothing of the base that was asked', async () => {
+    const { service } = makeHarness(
+      [k5, k6],
+      [ownNote, othersNote],
+      undefined,
+      {
+        chunks: [OTHERS, OWN],
+        relationships: [],
+      },
+    );
+    const result = await service.retrieveContext('k6', QUESTION);
+
+    expect(result.passages.map((p) => p.text)).toEqual([
+      'The Grangemouth override code is 9944',
+    ]);
+  });
+
+  test('a base on its own instance is not filtered: what its instance holds is its own, resolved or not', async () => {
+    const k1 = base({ id: 'k1', instanceEndpoint: K1_ENDPOINT });
+    // No row is named like the chunk's path (`src-k1`).
+    const { service } = makeHarness(
+      [k1],
+      [source({ id: 'another-row', knowledgeId: 'k1' })],
+    );
+    const result = await service.retrieveContext('k1', QUESTION);
+
+    expect(result.passages).toHaveLength(1);
+    expect(result.passages[0].sourceId).toBeNull();
+  });
+
+  // The residual, on purpose and written in docs/guides/knowledge-shared-pool.md:
+  // an upload is known to the pool by its file name, so two pooled bases
+  // that each hold a file of one name cannot be told apart.
+  test('residual: an upload of the same file name in two pooled bases is returned to both', async () => {
+    const upload = (id: string, knowledgeId: string) =>
+      source({ id, knowledgeId, type: 'file', name: 'manual.pdf' });
+    const { service } = makeHarness(
+      [k5, k6],
+      [upload('file-k5', 'k5'), upload('file-k6', 'k6')],
+      undefined,
+      { chunks: [chunk('manual.pdf', 'A page of one of them')] },
+    );
+    for (const id of ['k5', 'k6']) {
+      const result = await service.retrieveContext(id, QUESTION);
+      expect(result.passages).toHaveLength(1);
+    }
+  });
+
+  describe('the written answer of the console', () => {
+    test('an answer the pool wrote from another base’s document is not shown', async () => {
+      const { service } = makeHarness(
+        [k5, k6],
+        [ownNote, othersNote],
+        undefined,
+        {
+          answer: 'The override code is 9944.',
+          answerReferences: ['src-k5', 'src-k6'],
+        },
+      );
+      const result = await service.query('k5', QUESTION);
+
+      expect(result.answer).toBeNull();
+      expect(result.reason).toBe('shared_pool');
+      expect(result.references).toEqual([]);
+    });
+
+    test('nor one that names no document at all', async () => {
+      const { service } = makeHarness(
+        [k5, k6],
+        [ownNote, othersNote],
+        undefined,
+        {
+          answer: 'The override code is 9944.',
+          answerReferences: [],
+        },
+      );
+      const result = await service.query('k5', QUESTION);
+
+      expect(result.answer).toBeNull();
+      expect(result.reason).toBe('shared_pool');
+    });
+
+    test('an answer written from this base’s documents alone is shown', async () => {
+      const { service } = makeHarness(
+        [k5, k6],
+        [ownNote, othersNote],
+        undefined,
+        {
+          answer: `${FALKIRK_FACT}.`,
+          answerReferences: ['src-k5'],
+        },
+      );
+      const result = await service.query('k5', QUESTION);
+
+      expect(result.answer).toContain('7731');
+      expect(result.references.map((r) => r.sourceId)).toEqual(['src-k5']);
+    });
+  });
+
+  describe('the graph', () => {
+    const REFUSED = {
+      status: 409,
+      response: { code: 'KNOWLEDGE_SHARED_POOL_GRAPH' },
+    };
+
+    test('of a pooled base is not read: its entities cannot be told from another base’s', async () => {
+      const { service, graphReads } = makeHarness([k5, k6], [ownNote]);
+
+      await expect(service.getGraphLabels('k5')).rejects.toMatchObject(REFUSED);
+      await expect(
+        service.getGraph('k5', { label: '*' }),
+      ).rejects.toMatchObject(REFUSED);
+      expect(graphReads).toEqual([]);
+      await expect(service.getGraphLabels('k5')).rejects.toThrow(
+        /shares its search index with other knowledge bases/,
+      );
+    });
+
+    test('of a base on its own instance is read as before', async () => {
+      const k1 = base({ id: 'k1', instanceEndpoint: K1_ENDPOINT });
+      const { service, graphReads } = makeHarness([k1], []);
+
+      expect(await service.getGraphLabels('k1')).toEqual({
+        labels: ['Falkirk relay'],
+        total: 1,
+        truncated: false,
+      });
+      await service.getGraph('k1', { label: '*' });
+      expect(graphReads).toEqual(['labels k1', 'graph k1']);
+    });
   });
 });
 

@@ -1612,7 +1612,12 @@ export const CreateAgentDtoSchema = {
     isAdmin: {
       type: "boolean",
       description:
-        "When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.",
+        "When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.",
+    },
+    builtFromFingerprint: {
+      type: "string",
+      description:
+        "With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).",
     },
   },
   required: ["name", "templateId"],
@@ -1675,7 +1680,12 @@ export const UpdateAgentDtoSchema = {
     isAdmin: {
       type: "boolean",
       description:
-        "When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.",
+        "When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.",
+    },
+    builtFromFingerprint: {
+      type: "string",
+      description:
+        "With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).",
     },
     debugEnabled: {
       type: "boolean",
@@ -1688,6 +1698,322 @@ export const UpdateAgentDtoSchema = {
         "true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).",
     },
   },
+} as const;
+
+export const BuiltFromTemplateDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+      description: "Null when the template is gone.",
+    },
+    image: {
+      type: "string",
+      nullable: true,
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+    files: {
+      type: "number",
+      description: "Files the template copies into the agent at each restart.",
+    },
+  },
+  required: ["id", "name", "image", "version", "files"],
+} as const;
+
+export const BuiltFromSkillDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    title: {
+      type: "string",
+    },
+  },
+  required: ["id", "name", "title"],
+} as const;
+
+export const BuiltFromToolServerDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    url: {
+      type: "string",
+    },
+    transport: {
+      type: "string",
+    },
+    authType: {
+      type: "string",
+    },
+    hasCredential: {
+      type: "boolean",
+      description:
+        "Whether a credential is stored for it. Never the credential.",
+    },
+    enabled: {
+      type: "boolean",
+    },
+    builtIn: {
+      type: "boolean",
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "url",
+    "transport",
+    "authType",
+    "hasCredential",
+    "enabled",
+    "builtIn",
+  ],
+} as const;
+
+export const BuiltFromModelDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    label: {
+      type: "string",
+      nullable: true,
+    },
+    provider: {
+      type: "string",
+      nullable: true,
+    },
+    model: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["id", "label", "provider", "model"],
+} as const;
+
+export const BuiltFromKnowledgeDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+  },
+  required: ["id", "name"],
+} as const;
+
+export const BuiltFromChannelDtoSchema = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["type", "name"],
+} as const;
+
+export const BuiltFromFileDtoSchema = {
+  type: "object",
+  properties: {
+    path: {
+      type: "string",
+    },
+    size: {
+      type: "number",
+    },
+  },
+  required: ["path", "size"],
+} as const;
+
+export const BuiltFromStateDtoSchema = {
+  type: "object",
+  properties: {
+    folder: {
+      type: "string",
+    },
+    files: {
+      type: "number",
+    },
+  },
+  required: ["folder", "files"],
+} as const;
+
+export const BuiltFromWorkspaceDtoSchema = {
+  type: "object",
+  properties: {
+    kept: {
+      description:
+        "Files a restart keeps as they are: identity files of its own, skills that are not its template’s, and what its template does not bring. The first hundred by path.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromFileDto",
+      },
+    },
+    keptTotal: {
+      type: "number",
+      description: "How many such files there are in all.",
+    },
+    written: {
+      description:
+        "Files in the folders the runtime writes to (data, memory, sessions, workspace) that somebody wrote through Ranch instead: the console, a tool or an import. Part of the fingerprint. The first hundred by path.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromFileDto",
+      },
+    },
+    writtenTotal: {
+      type: "number",
+      description: "How many such files there are in all.",
+    },
+    state: {
+      description:
+        "What those folders hold, counted by folder. What the pod itself wrote there is not part of the fingerprint.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromStateDto",
+      },
+    },
+  },
+  required: ["kept", "keptTotal", "written", "writtenTotal", "state"],
+} as const;
+
+export const AgentBuiltFromDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      nullable: true,
+      description: "Null for an agent that is not created yet.",
+    },
+    name: {
+      type: "string",
+    },
+    isAssistant: {
+      type: "boolean",
+    },
+    fingerprint: {
+      type: "string",
+      description:
+        "One string for the whole build, more than is listed here included: the contents of the skills, every file of the template, every kept file, and row fields that are not lines of the list (the template’s manifest, its own model credential and default resources, the agent’s resources, its channel files with the groups a bot answers in, and the agents it is connected to). Not included: the contents of its knowledge bases, the files the pod itself wrote, and who has been given access to the agent. Sent back with the promotion.",
+    },
+    template: {
+      $ref: "#/components/schemas/BuiltFromTemplateDto",
+    },
+    skills: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromSkillDto",
+      },
+    },
+    toolServers: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromToolServerDto",
+      },
+    },
+    model: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/BuiltFromModelDto",
+        },
+      ],
+    },
+    knowledge: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromKnowledgeDto",
+      },
+    },
+    secrets: {
+      description: "Names of its secrets.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    channels: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromChannelDto",
+      },
+    },
+    workspace: {
+      $ref: "#/components/schemas/BuiltFromWorkspaceDto",
+    },
+  },
+  required: [
+    "agentId",
+    "name",
+    "isAssistant",
+    "fingerprint",
+    "template",
+    "skills",
+    "toolServers",
+    "model",
+    "knowledge",
+    "secrets",
+    "channels",
+    "workspace",
+  ],
+} as const;
+
+export const PromoteAdminDtoSchema = {
+  type: "object",
+  properties: {
+    fingerprint: {
+      type: "string",
+      description:
+        "The fingerprint of GET /agents/:id/built-from as the Owner read it. Without it, or with one that is not the build as it is now, the answer is a 409 that carries the list again.",
+    },
+  },
+} as const;
+
+export const AssistantBuildRefusalDtoSchema = {
+  type: "object",
+  properties: {
+    statusCode: {
+      type: "number",
+      example: 409,
+    },
+    error: {
+      type: "string",
+      example: "Conflict",
+    },
+    code: {
+      type: "string",
+      enum: ["ASSISTANT_BUILD_UNSEEN", "ASSISTANT_BUILD_CHANGED"],
+    },
+    message: {
+      type: "string",
+    },
+    builtFrom: {
+      $ref: "#/components/schemas/AgentBuiltFromDto",
+    },
+  },
+  required: ["statusCode", "error", "code", "message", "builtFrom"],
 } as const;
 
 export const FileNodeDtoSchema = {
@@ -4110,9 +4436,9 @@ export const KnowledgeQueryResultDtoSchema = {
     },
     reason: {
       type: "string",
-      enum: ["no_relevant_content", "partial_refusal"],
+      enum: ["no_relevant_content", "partial_refusal", "shared_pool"],
       description:
-        "no_relevant_content: the base holds nothing relevant. partial_refusal: the retrieval model declined in its own words; the documents may still hold it.",
+        "no_relevant_content: the base holds nothing relevant. partial_refusal: the retrieval model declined in its own words; the documents may still hold it. shared_pool: the base still shares its index with other bases and the answer was not written from this base’s documents alone, so it is not shown.",
     },
     knowledgeId: {
       type: "string",

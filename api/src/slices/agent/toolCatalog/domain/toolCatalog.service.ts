@@ -11,7 +11,7 @@ import {
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { ToolCatalogService as McpToolCatalogService } from '#/mcp/services/tool-catalog.service';
-import { withCallerParty } from '#/mcp/tooling';
+import { setCallerAgentStanding, withCallerParty } from '#/mcp/tooling';
 import { TOOL_TOPIC_INFO, isToolTopic, orderedTopics } from '#/mcp/decorators/topics';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
@@ -38,19 +38,31 @@ export const BUILT_IN_MCP_IDS: readonly string[] = [
 
 /**
  * The principal a pod's service token carries — the same shape
- * `issueAgentServiceToken` signs (auth.service): admin agents act as Ranch
- * operators, plain agents hold the Agent role. Listing with it, for the
- * agent itself, yields what the pod sees when it acts on its own behalf.
+ * `issueAgentServiceToken` signs (auth.service): the agent's id and the
+ * role Agent, for the Ranch assistant as for any other agent. What the agent
+ * may do is not in it (RANCH-79): that is read from its row, see
+ * `listingRequestFor`.
  */
-export function agentPrincipal(agent: {
-  id: string;
-  isAdmin: boolean;
-}): IAuthTokenPayload {
+export function agentPrincipal(agent: { id: string }): IAuthTokenPayload {
   return {
     sub: `agent:${agent.id}`,
     email: `agent-${agent.id}@ranch.local`,
-    roles: agent.isAdmin ? [UserRoleTypes.Owner] : [UserRoleTypes.Agent],
+    roles: [UserRoleTypes.Agent],
   };
+}
+
+/**
+ * The request the catalogue is listed with: the agent's own token, the
+ * agent acting for itself, and the standing its row gives it today — what
+ * the MCP handler notes on a real call after reading the same row.
+ */
+function listingRequestFor(agent: { id: string; isAdmin: boolean }): Request {
+  const view = withCallerParty(
+    { user: agentPrincipal(agent) } as unknown as Request,
+    { kind: 'trusted' },
+  );
+  setCallerAgentStanding(view, agent.isAdmin ? 'assistant' : 'agent');
+  return view;
 }
 
 @Injectable()
@@ -73,11 +85,7 @@ export class ToolCatalogService {
       // given person gets through it is narrower and decided per call
       // (CLEAN-232); without a party this request would be a guest's and the
       // panel would be empty.
-      this.listing.listFor(
-        withCallerParty({ user: agentPrincipal(agent) } as unknown as Request, {
-          kind: 'trusted',
-        }),
-      ),
+      this.listing.listFor(listingRequestFor(agent)),
       this.listings.findByAgent(agentId),
       this.pods.list(),
       this.mcpResolver.resolveForAgent(agent),

@@ -12,7 +12,7 @@ import type { IKnowledgeConfigGateway } from '../config/domain/knowledgeConfig.g
 import type { ILightragClient } from '../lightrag/domain/lightrag.client';
 import type { ILlmGateway } from '#/llm/domain';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
 
 /**
  * These tools let an agent decide what every other agent is allowed to read,
@@ -55,8 +55,13 @@ const request = (roles: UserRoleTypes[]): Request =>
 
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
-/** An operator who is not the Owner: sees the tools, has no forced delete. */
-const adminOperator = () => asTrustedAgent(request([UserRoleTypes.Admin]));
+/**
+ * An operator who is not the Owner: sees the tools, has no forced delete.
+ * That is the assistant answering an Admin: no agent is "an Admin" by
+ * itself, its standing is the assistant's or an ordinary agent's (RANCH-79).
+ */
+const adminOperator = () =>
+  asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin);
 
 interface Harness {
   tool: KnowledgeAdminTool;

@@ -261,6 +261,22 @@ export class BridleClientWsHandler
   }
 
   /**
+   * Whether this console person may use this agent's chat from here. Their
+   * lists first; when those leave the agent out, a public agent opened from
+   * one of its allowed addresses still admits them (RANCH-85): the landing's
+   * demo is for everyone, and the same person signed out would be let in as
+   * an anonymous visitor anyway. An ended session or a removed account is
+   * never let in.
+   */
+  private reachesHere(
+    session: IConsoleSocketAuth,
+    agentId: string,
+    origin: string | string[] | undefined,
+  ): Promise<boolean> {
+    return this.reach.admitsFrom(session, agentId, origin);
+  }
+
+  /**
    * Close this person's sockets on agents they no longer reach. Each gets
    * the reason first, the same one a refused handshake gets, so the console
    * shows its not-found state instead of reconnecting.
@@ -271,7 +287,15 @@ export class BridleClientWsHandler
       const agentId = client.data?.agentId as string | undefined;
       if (!session || session.userId !== userId || !agentId) continue;
       try {
-        if (await this.reach.admits(session, agentId)) continue;
+        if (
+          await this.reachesHere(
+            session,
+            agentId,
+            client.handshake?.headers?.origin,
+          )
+        ) {
+          continue;
+        }
       } catch (err) {
         this.logger.warn(
           `Access re-check failed, socket kept: agentId=${agentId}: ${
@@ -440,7 +464,10 @@ export class BridleClientWsHandler
     // as from an agent that does not exist (CLEAN-231). Only they are
     // asked: a share visitor, an embed token and an anonymous visitor have
     // no console session.
-    if (consoleAuth && !(await this.reach.admits(consoleAuth, agentId))) {
+    if (
+      consoleAuth &&
+      !(await this.reachesHere(consoleAuth, agentId, origin))
+    ) {
       this.logger.warn(
         `Browser connection rejected: ${CHAT_AGENT_NOT_FOUND_CODE} (agentId=${agentId})`,
       );
@@ -687,7 +714,14 @@ export class BridleClientWsHandler
     // The access lists are asked again on every message: the handshake may
     // be hours old, and access can be taken away in between (CLEAN-231).
     const session = client.data?.console as IConsoleSocketAuth | undefined;
-    if (session && !(await this.reach.admits(session, agentId))) {
+    if (
+      session &&
+      !(await this.reachesHere(
+        session,
+        agentId,
+        client.handshake?.headers?.origin,
+      ))
+    ) {
       this.logger.warn(
         `Message rejected: ${CHAT_AGENT_NOT_FOUND_CODE} (clientId=${clientId} agentId=${agentId})`,
       );

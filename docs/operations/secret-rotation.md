@@ -88,7 +88,9 @@ Two copies of one value:
 
 - the API checks a runtime's key against its own env, `BRIDLE_API_KEY`, on
   the socket handshake (`bridle/handlers/bridleAgentWs.handler.ts`) and on the
-  runtime's internal HTTP routes (`BridleApiKeyGuard`);
+  runtime's internal HTTP routes, in one place
+  (`bridle/guards/agentService.check.ts`), and on the cleanup route of the
+  browser pool's cron job (`BridleApiKeyGuard`);
 - a pod is given the setting `integrations.bridle_api_key` as its
   `BRIDLE_API_KEY` at deploy (`workflow/data/argo-workflow.gateway.ts`).
 
@@ -145,6 +147,18 @@ A signed-in console needs nothing: its session is a cookie the secret does
 not sign, and it renews its access token from it on the next request.
 
 Do it in a quiet hour, and restart the agents right after the API is up.
+
+## The key that seals stored secrets
+
+`RANCH_SECRETS_KEY` is optional (RANCH-79). Where it is set, the secrets
+this page tells you to rotate are sealed in the database, and rotating one
+of them is unchanged: enter the new value where it is set, and it is stored
+sealed. The key itself is another matter. The API does not start on a
+sealed database without it, so it is never changed by editing the secret
+and restarting: stop the API, open the stored secrets with the old key
+(`bun dist/scripts/unsealSecrets.js --write`), put the new key in place,
+start. The steps, and the way back to an unsealed database, are in
+`sealed-secrets.md`.
 
 ## The browser pool token
 

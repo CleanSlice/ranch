@@ -57,7 +57,9 @@ const EXEMPT: Record<string, string> = {
   'GET /a2a/agents/:agentId/.well-known/agent-card.json':
     'agent to agent, peer guards',
   'POST /a2a/agents/:agentId': 'agent to agent, peer guards',
-  'POST /agents/:agentId/usage': 'agent runtime, BridleApiKeyGuard',
+  // With the agent's own token the path's agent must be the token's; with
+  // the hub key alone it is taken as named, until step B (RANCH-79, A8).
+  'POST /agents/:agentId/usage': 'agent runtime, AgentServiceGuard',
 
   // The chat surface resolves its own identity per route. A console person
   // is asked the lists inside that resolution (ConsoleReachService), a share

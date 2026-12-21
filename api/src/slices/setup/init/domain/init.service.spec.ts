@@ -68,6 +68,8 @@ describe('InitService — the stored form of the first Owner’s password (RANCH
       email: 'ada@example.com',
       role: 'Owner',
       status: 'active',
+      // The Owner is the one account first-run setup makes (RANCH-86).
+      origin: 'setup',
     });
   });
 

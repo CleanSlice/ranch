@@ -55,6 +55,8 @@ function makeGuard(stubs: IStubs = {}) {
   const admits = jest.fn(stubs.admits ?? (() => Promise.resolve(true)));
   const reach = {
     admits,
+    // The lists' answer; the public-agent rule has its own spec (RANCH-85).
+    admitsFrom: (session: unknown, agentId: string) => admits(session, agentId),
     ended: (session: { sid: string } | null) =>
       Promise.resolve(!!session && (stubs.ended ?? []).includes(session.sid)),
   } as unknown as ConsoleReachService;

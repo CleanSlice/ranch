@@ -147,6 +147,19 @@ export class MemoryAgentAccessGateway extends IAgentAccessGateway {
     return Promise.resolve(true);
   }
 
+  seedSignup(_tx: unknown, userId: string, allowed: string[]): Promise<void> {
+    this.rows.set(userId, {
+      limited: true,
+      updatedAt: new Date((this.clock += 1000)),
+      entries: new Map(
+        allowed
+          .filter((id) => this.agents.has(id))
+          .map((agentId) => [agentId, { agentId, list: 'allowed' as const }]),
+      ),
+    });
+    return Promise.resolve();
+  }
+
   /** Every copy `copyCeiling` wrote, in order, for specs to inspect. */
   copies: { creatorId: string; userId: string }[] = [];
 

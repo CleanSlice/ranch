@@ -25,6 +25,15 @@
 //   JWT_SECRET=dev-secret-change-me \
 //     bun run ranch/k8s/browser-pool-image/verify-vnc.mjs              # local
 //
+// Rule check (RANCH-79, A10), no browser needed:
+//   VERIFY_RULE=1 [BROWSER_POOL_LOCAL=1 …] bun run ranch/k8s/browser-pool-image/verify-vnc.mjs
+// It asks the proxy of a RUNNING image five things and exits 0 only when all
+// hold: a link without its session id is refused; a session's link is let in;
+// a later session takes the display; the earlier session's link is then
+// turned away (409); a view is closed when its link expires. It takes the
+// display, so run it when nobody is signing in. An image built before the
+// rule fails the first, fourth and fifth.
+//
 // Then open the printed URL in your browser. You should see example.com
 // inside noVNC, NOT a black screen. Ctrl-C to release the session.
 //
@@ -71,15 +80,52 @@ const USER = "verify-user"
 
 const b64 = (s) => Buffer.from(s).toString("base64url")
 const header = b64(JSON.stringify({ alg: "HS256", typ: "JWT" }))
-const payload = b64(JSON.stringify({
-  sub: USER,
-  sid: SID,
-  scope: "browser:vnc",
-  iat: Math.floor(Date.now() / 1000),
-  exp: Math.floor(Date.now() / 1000) + 15 * 60,
-}))
-const sig = b64(crypto.createHmac("sha256", JWT_SECRET).update(`${header}.${payload}`).digest())
-const token = `${header}.${payload}.${sig}`
+// The link ranch-api signs: `ord` is when the session took the display.
+function mint(sid, ord, ttlSeconds = 15 * 60) {
+  const payload = b64(JSON.stringify({
+    sub: USER,
+    sid,
+    scope: "browser:vnc",
+    ord,
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + ttlSeconds,
+  }))
+  const sig = b64(crypto.createHmac("sha256", JWT_SECRET).update(`${header}.${payload}`).digest())
+  return `${header}.${payload}.${sig}`
+}
+const token = mint(SID, Date.now())
+
+if (process.env.VERIFY_RULE === "1") {
+  const live = async (sid, tok) =>
+    (await fetch(`${SCHEME_HTTP}://${VNC_HOST}/live?${sid ? `id=${encodeURIComponent(sid)}&` : ""}token=${encodeURIComponent(tok)}`, { redirect: "manual" })).status
+  const earlier = SID + "-a"
+  const later = SID + "-b"
+  const t0 = Date.now()
+  const results = []
+  const check = (name, ok, got) => { results.push(ok); console.log(`[rule] ${ok ? "ok  " : "FAIL"} ${name} (${got})`) }
+
+  let got = await live(null, mint(earlier, t0))
+  check("a link without its session id is refused", got === 401, got)
+  got = await live(earlier, mint(earlier, t0))
+  check("a session's link is let in", got === 302, got)
+  got = await live(later, mint(later, t0 + 1))
+  check("a later session takes the display", got === 302, got)
+  got = await live(earlier, mint(earlier, t0))
+  check("the earlier session's link is turned away", got === 409, got)
+
+  // A view that outlives its link: a 5-second link, a socket held open.
+  const short = mint(later, t0 + 1, 5)
+  const closedIn = await new Promise((resolve) => {
+    const started = Date.now()
+    const view = new WebSocket(`${SCHEME_WS}://${VNC_HOST}/websockify?token=${encodeURIComponent(short)}`, ["binary"])
+    view.addEventListener("close", () => resolve(Date.now() - started))
+    view.addEventListener("error", () => resolve(-1))
+    setTimeout(() => { try { view.close() } catch {} ; resolve(null) }, 20_000)
+  })
+  check("a view is closed when its link expires", closedIn !== null && closedIn >= 3_000 && closedIn <= 15_000, closedIn === null ? "still open after 20 s" : `${closedIn} ms`)
+
+  process.exit(results.every(Boolean) ? 0 : 1)
+}
 const vncUrl = `${SCHEME_HTTP}://${VNC_HOST}/live?id=${encodeURIComponent(SID)}&token=${encodeURIComponent(token)}`
 
 console.log("[verify] connecting to pool CDP via wss…")

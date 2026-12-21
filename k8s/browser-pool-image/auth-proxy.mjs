@@ -5,19 +5,21 @@
 //   - WS  /websockify?token=<jwt>          → verify JWT, proxy to local websockify
 //
 // JWT contract (signed by ranch-api with HS256 / JWT_SECRET):
-//   { sub: <userId>, sid: <sessionId>, scope: 'browser:vnc', iat, exp }
+//   { sub: <userId>, sid: <sessionId>, scope: 'browser:vnc', ord, iat, exp }
+//   `ord`: when the session took the display, ms. Absent from an older API.
 //
-// We don't enforce sid ↔ Chrome-window mapping here: the upstream browserless
-// pod runs a single shared Xvfb, so every session in the pool renders to the
-// same display. Per-session viewport isolation needs a per-session Xvfb, which
-// is a bigger refactor — for now any holder of a valid JWT sees the full
-// display. Documented in README.
+// One display, one session (RANCH-79, A10): the pod runs a single shared Xvfb,
+// so every browser of the pool is drawn on the same display and a view is that
+// display. A link is let in only while its session is the one on the display;
+// which session that is, when a view is closed, and what a link from an older
+// API means are all in view-rule.mjs. This file is the HTTP and WebSocket
+// around it. A display per session is a redesign of this image. See README.
 
 import { createServer } from 'node:http'
 import { WebSocketServer, WebSocket } from 'ws'
 import { createReadStream, statSync } from 'node:fs'
 import { extname, join, normalize } from 'node:path'
-import crypto from 'node:crypto'
+import { createDisplay, verifyViewToken } from './view-rule.mjs'
 
 const PORT = parseInt(process.env.AUTH_PROXY_PORT ?? '7900', 10)
 const WEBSOCKIFY_PORT = parseInt(process.env.WEBSOCKIFY_PORT ?? '6080', 10)
@@ -29,29 +31,8 @@ if (!SECRET) {
   process.exit(1)
 }
 
-function b64urlDecode(s) {
-  let t = s.replace(/-/g, '+').replace(/_/g, '/')
-  while (t.length % 4) t += '='
-  return Buffer.from(t, 'base64')
-}
-
-function verifyJwt(token) {
-  if (typeof token !== 'string' || token.length > 4096) return null
-  const parts = token.split('.')
-  if (parts.length !== 3) return null
-  const [headerB64, payloadB64, sigB64] = parts
-  let header
-  try { header = JSON.parse(b64urlDecode(headerB64).toString()) } catch { return null }
-  if (header.alg !== 'HS256') return null
-  const expected = crypto.createHmac('sha256', SECRET).update(`${headerB64}.${payloadB64}`).digest()
-  const provided = b64urlDecode(sigB64)
-  if (expected.length !== provided.length || !crypto.timingSafeEqual(expected, provided)) return null
-  let payload
-  try { payload = JSON.parse(b64urlDecode(payloadB64).toString()) } catch { return null }
-  if (payload.scope !== 'browser:vnc') return null
-  if (typeof payload.exp !== 'number' || Date.now() / 1000 > payload.exp) return null
-  return payload
-}
+const verifyJwt = (token) => verifyViewToken(token, SECRET)
+const display = createDisplay()
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -95,9 +76,16 @@ const server = createServer((req, res) => {
     const token = url.searchParams.get('token')
     const sid = url.searchParams.get('id')
     const payload = token && verifyJwt(token)
-    if (!payload || (sid && payload.sid !== sid)) {
+    // `id` is required and must be the link's own session: a link is for
+    // the session it names.
+    if (!payload || payload.sid !== sid) {
       res.writeHead(401, { 'content-type': 'text/plain' })
       return res.end('Unauthorized — link expired or invalid. Ask the agent to mint a new one.')
+    }
+    const admitted = display.admit(payload)
+    if (!admitted.ok) {
+      res.writeHead(admitted.status, { 'content-type': 'text/plain' })
+      return res.end(admitted.text)
     }
     // Hand off to noVNC's bundled vnc.html with autoconnect. The path param
     // tells noVNC where to open the WebSocket; we forward the same token
@@ -134,8 +122,14 @@ server.on('upgrade', (req, socket, head) => {
     socket.write('HTTP/1.1 404 Not Found\r\n\r\n'); socket.destroy(); return
   }
   const token = url.searchParams.get('token')
-  if (!token || !verifyJwt(token)) {
+  const payload = token && verifyJwt(token)
+  if (!payload) {
     socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); socket.destroy(); return
+  }
+  // Asked again here: the page may have been loaded a while ago, and the
+  // display may have passed to another session since.
+  if (!display.admit(payload).ok) {
+    socket.write('HTTP/1.1 409 Conflict\r\n\r\n'); socket.destroy(); return
   }
 
   // Negotiate the binary subprotocol noVNC expects, then bridge frames
@@ -144,9 +138,19 @@ server.on('upgrade', (req, socket, head) => {
     const upstream = new WebSocket(`ws://127.0.0.1:${WEBSOCKIFY_PORT}/`, ['binary'])
 
     const cleanup = () => {
+      detach()
       try { client.close() } catch {}
       try { upstream.close() } catch {}
     }
+    // The view ends when its link expires or another session takes the
+    // display, whatever the viewer is doing.
+    const detach = display.attach(payload, (why) => {
+      console.log(`[auth-proxy] view of ${payload.sid} closed: ${why}`)
+      try { client.close(4001, why) } catch {}
+      try { upstream.close() } catch {}
+    })
+    client.on('close', cleanup)
+    client.on('error', cleanup)
 
     upstream.on('open', () => {
       client.on('message', (data, isBinary) => upstream.send(data, { binary: isBinary }))

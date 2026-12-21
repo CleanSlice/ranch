@@ -1,6 +1,7 @@
 import type { PostHogConfig } from 'posthog-js';
 import { useAuthStore } from '#auth/stores/auth';
 import { identityAction } from '../domain/identity';
+import { OPT_OUT_KEY, optOutStoredValue, resolveOptOut } from '../domain/optOut';
 import { pageViewProps } from '../domain/pagePath';
 import { scrubEvent } from '../domain/scrub';
 import { readAnalyticsSettings } from '../domain/settings';
@@ -29,6 +30,10 @@ export default defineNuxtPlugin({
     if (!settings.enabled) return;
 
     loadConsent();
+    // A browser marked with `?analytics=off` (agents, the team) imports nothing
+    // and sends nothing. The banner and the stored answer behave as before, so
+    // the page looks the same as a visitor's.
+    if (optedOut()) return;
     // Taken here, inside the plugin's context: after the SDK's import has
     // been awaited, the Nuxt context is gone.
     const ctx: StartContext = { router: useRouter(), auth: useAuthStore() };
@@ -37,6 +42,30 @@ export default defineNuxtPlugin({
     });
   },
 });
+
+/** Reads and remembers the opt-out marker (RANCH-87). Blocked storage: the address alone decides. */
+function optedOut(): boolean {
+  let storage: Storage | null = null;
+  try {
+    storage = window.localStorage;
+  } catch {
+    storage = null;
+  }
+  let stored: string | null = null;
+  try {
+    stored = storage?.getItem(OPT_OUT_KEY) ?? null;
+  } catch {
+    stored = null;
+  }
+  const { off, write } = resolveOptOut(window.location.search, stored);
+  try {
+    if (write === 'set') storage?.setItem(OPT_OUT_KEY, optOutStoredValue());
+    if (write === 'clear') storage?.removeItem(OPT_OUT_KEY);
+  } catch {
+    // Not remembered: the marker holds for this page only.
+  }
+  return off;
+}
 
 // Type-only: checks every option name and value against the SDK, bundles nothing.
 type Sdk = AnalyticsClient & { init: (key: string, options: Partial<PostHogConfig>) => unknown };

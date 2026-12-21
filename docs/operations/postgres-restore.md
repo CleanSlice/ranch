@@ -9,6 +9,11 @@ Both back up to `s3://ranch-pg-backups-<env>/{app|lightrag}/`.
 
 ## Prerequisites
 
+If the installation seals its stored secrets (`RANCH_SECRETS_KEY`,
+`sealed-secrets.md`), a restored `ranch-db` needs the key it was sealed
+with: without it the API refuses to start on it, and the stored secrets
+cannot be read. The key is not in the database backup, on purpose.
+
 - `kubectl` pointed at the target cluster
 - `pg-backup-aws` Secret exists in `platform` namespace (run `make k8s-secrets` if missing)
 - CNPG operator installed in the cluster

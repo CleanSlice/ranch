@@ -225,6 +225,31 @@ describe('the roles on the user routes', () => {
       expect.objectContaining({ within: expect.any(Function) }),
     );
   });
+
+  it('POST /users keeps the person who created the account as its creator (RANCH-86)', async () => {
+    const { controller, users } = make();
+    await controller.create(
+      { name: 'New', email: 'new@ranch.test', password: 'a-new-password' },
+      { user: { sub: 'user-admin', roles: [UserRoleTypes.Admin] } } as never,
+    );
+    expect(users.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ createdById: 'user-admin' }),
+    );
+  });
+
+  it('POST /users names no creator when no person is behind it (RANCH-86)', async () => {
+    const { controller, users } = make();
+    await controller.create({
+      name: 'New',
+      email: 'new@ranch.test',
+      password: 'a-new-password',
+    });
+    expect(users.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ createdById: null }),
+    );
+  });
 });
 
 describe('agent access on the user routes (CLEAN-231)', () => {

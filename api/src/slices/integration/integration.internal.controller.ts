@@ -10,7 +10,7 @@ import {
 import { ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { BridleApiKeyGuard } from '#/bridle/guards/bridleApiKey.guard';
+import { AgentServiceGuard } from '#/bridle/guards/agentService.guard';
 import { Public } from '#/user/auth/guards';
 import { IntegrationService } from './domain/integration.service';
 import { LoginInstructionDto, ResolvedSecretsDto } from './dtos';
@@ -85,17 +85,22 @@ class RequestLoginBodyDto {
 }
 
 /**
- * Runtime-facing endpoints. Gated by the bridle key. The runtime has no
- * per-user identity — these operate on the whole ranch instance. Never
- * expose them on the public router.
+ * Runtime-facing endpoints. The runtime has no per-user identity here —
+ * these operate on the whole ranch instance, and name no agent and no
+ * person: the answer is the same whichever agent asks. Never expose them on
+ * the public router.
+ *
+ * Behind the agent service guard (RANCH-79, A8): the hub key, and beside it
+ * the agent's own token, which says which agent asked. A runtime that sends
+ * the key alone is still answered, and named in the start report.
  */
 @ApiTags('integrations-internal')
-// Machine surface: the agent runtime authenticates with the shared bridle key
-// and holds no user token. @Public() only lifts the global JWT requirement;
-// BridleApiKeyGuard below still authenticates every route.
+// Machine surface: called by an agent's runtime, never with a person's
+// token. @Public() only lifts the global JWT requirement; AgentServiceGuard
+// below still authenticates every route.
 @Public()
 @Controller('integrations/internal')
-@UseGuards(BridleApiKeyGuard)
+@UseGuards(AgentServiceGuard)
 export class IntegrationInternalController {
   constructor(private service: IntegrationService) {}
 

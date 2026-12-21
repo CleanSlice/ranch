@@ -23,6 +23,7 @@ import {
   type IAssistantAvailability,
   type IAccessPerson,
 } from './agentAccess.types';
+import { signupAccessFrom } from './signupAccess';
 
 /** What every agent route answers for an agent that does not exist. */
 export const AGENT_NOT_FOUND_MESSAGE = 'Agent not found';
@@ -612,6 +613,27 @@ export class AgentAccessService implements IAgentReach {
    * The copy is not linked: what the Owner later does to the Admin's lists
    * leaves the account's own alone, as for every account.
    */
+  /**
+   * Inside the transaction that creates a self-registered account (RANCH-85):
+   * what `auth.signup_agent_access` (`raw`, as stored) gives it. Unset or
+   * unreadable reads as no agents; `all` writes nothing, which is every
+   * agent. True when lists were written.
+   */
+  async seedSignup(
+    tx: unknown,
+    userId: string,
+    raw: unknown,
+  ): Promise<boolean> {
+    const access = signupAccessFrom(raw);
+    if (access.mode === 'all') return false;
+    await this.gateway.seedSignup(
+      tx,
+      userId,
+      access.mode === 'only' ? access.agentIds : [],
+    );
+    return true;
+  }
+
   async seedCreated(
     tx: unknown,
     creator: IAccessEditor,

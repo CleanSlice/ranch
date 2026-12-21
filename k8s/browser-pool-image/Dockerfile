@@ -22,12 +22,13 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends x11vnc websockify novnc procps \
  && rm -rf /var/lib/apt/lists/*
 
-# Auth-proxy: a single-file Node service that validates ranch-api JWTs,
-# serves the noVNC client, and bridges `/websockify` to local x11vnc.
+# Auth-proxy: a small Node service that validates ranch-api JWTs, serves the
+# noVNC client, and bridges `/websockify` to local x11vnc. view-rule.mjs is
+# the rule it asks: which session's link is honoured (one display, one session).
 WORKDIR /usr/src/vnc
 COPY package.json ./
 RUN /usr/src/.nvm/versions/node/*/bin/npm install --omit=dev --no-audit --no-fund
-COPY auth-proxy.mjs ./
+COPY auth-proxy.mjs view-rule.mjs ./
 
 # Override entrypoint so Xvfb listens, x11vnc + websockify + auth-proxy
 # start before browserless does.

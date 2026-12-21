@@ -67,6 +67,13 @@ variable "jwt_secret" {
   sensitive = true
 }
 
+# Optional. See docs/operations/sealed-secrets.md before setting it.
+variable "secrets_key" {
+  type      = string
+  sensitive = true
+  default   = ""
+}
+
 variable "bridle_api_key" {
   type      = string
   sensitive = true

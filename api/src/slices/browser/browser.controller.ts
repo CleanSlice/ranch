@@ -50,7 +50,7 @@ export class BrowserController {
   @Post()
   @ApiOperation({
     summary:
-      'Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only.',
+      'Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only. 409 BROWSER_DISPLAY_BUSY while another person’s session holds the pool’s display: the message says until when.',
     operationId: 'openBrowserSession',
   })
   @ApiOkResponse({ type: BrowserSessionViewDto })
@@ -88,7 +88,7 @@ export class BrowserController {
   @Post(':id/reset')
   @ApiOperation({
     summary:
-      'Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link.',
+      'Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link. 409 BROWSER_DISPLAY_BUSY while another person’s session holds the pool’s display.',
     operationId: 'resetBrowserSession',
   })
   @ApiOkResponse({ type: BrowserSessionViewDto })
@@ -121,7 +121,7 @@ export class BrowserController {
   @Post(':id/vnc-url')
   @ApiOperation({
     summary:
-      'Mint a short-lived (15 min) VNC URL the end user can open to finish a 2FA/CAPTCHA flow manually.',
+      'Mint a short-lived (15 min) VNC URL the end user can open to finish a 2FA/CAPTCHA flow manually. The session takes the pool’s display for as long as the link can be opened. 409 BROWSER_DISPLAY_BUSY while another person’s session holds it.',
     operationId: 'mintBrowserSessionVncUrl',
   })
   async vncUrl(

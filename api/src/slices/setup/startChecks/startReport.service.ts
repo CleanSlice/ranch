@@ -19,6 +19,8 @@ export const START_REPORT_KINDS = {
     'A stored setting that used to switch off the check of the cluster API’s certificate is set to true, and nothing reads it any more: a released build always checks the certificate. If pod status, logs or knowledge instances now fail on it, the cluster’s certificate authority is given through NODE_EXTRA_CA_CERTS. The Owner removes the row through delete_setting with the group and name here, which also ends this line',
   cluster_certificate_switch_not_honoured:
     'KUBE_INSECURE is set, and a released build does not honour it: the certificate of the cluster API is checked. A cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS, which the deploy recipes point at the service account’s ca.crt. Take the variable out of the API’s environment',
+  hub_key_alone:
+    'A runtime calls the API with the hub key alone, without its agent’s own token: which agent it is, and for whom it acts, is taken on its word. It keeps working as before, and a later release refuses it. Before upgrading to that release, deploy the agent named here again on a runtime that sends its own token; the release notes name the version. A line that names a route and no agent is a route that asks for none, called the same way',
   integration_owner_not_operator:
     'A connected integration account is not used by any agent: the account that connected it is gone, disabled or below Admin. An Owner or Admin connects the service again; the Owner removes this one, with its stored credential, through delete_integration_account and the id named here',
   peer_address_refused:
@@ -26,6 +28,12 @@ export const START_REPORT_KINDS = {
   peer_switch_removed:
     'A2A_ALLOW_PRIVATE_PEERS is set, and nothing reads it any more: an outside agent on a private address or over plain http is refused unless the Owner lists its host under Settings → Internal hosts. Take the variable out of the API’s environment',
   short_signing_secret: `The signing secret is shorter than ${SIGNING_SECRET_ADVISED_LENGTH} characters; the API starts, and a generated one (openssl rand -hex 32) is advised`,
+  stored_secret_does_not_open:
+    'Stored secrets of the kind named here are in the sealed form, and the key of this installation does not open them in the rows they are in: they were changed in the database, or copied there from another row. Reading one is refused, so what uses it fails. Enter the value again where it is set, which stores it sealed for its own row. The name is the column and how many rows',
+  stored_secret_looks_sealed:
+    'Stored secrets of the kind named here begin with the characters a sealed value begins with ("enc:v"), in an installation that never sealed anything: they were saved before that form was refused, or written into the database directly. They are read and used as the text they are, and nothing is wrong unless one was copied from a sealed installation, where it is not the secret but its sealed form. Enter the real value again where it is set. Setting RANCH_SECRETS_KEY later seals them as that text. The name is the column and how many values',
+  stored_secret_not_sealed:
+    'Stored secrets of the kind named here are kept in the database in a readable form, because no RANCH_SECRETS_KEY is set: whoever reads the database, or a backup of it, reads them. The API works as before. To seal them, set RANCH_SECRETS_KEY (32 random bytes in base64: openssl rand -base64 32) and restart the API; keep a copy of the key where the database backup is not, because sealed values cannot be read without it (docs/operations/sealed-secrets.md). The name is the column and how many values it holds',
   template_id_not_one_segment:
     "A template is stored under an id that holds a path separator; nothing is read, written or copied into an agent through this id any more. What was written through it earlier lies inside the template named by the first part of the id and is still copied into that template's agents: look at that template's files and delete what does not belong there. Then delete this row and install the template again under a plain id",
   template_file_on_secret_store:

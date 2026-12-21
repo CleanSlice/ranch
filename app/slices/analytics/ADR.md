@@ -64,3 +64,28 @@ screen is a conversation.
 - A new event or property is a code change that a reviewer sees.
 - The admin console has no analytics; adding it later is the same switch in a
   slice of its own.
+
+## Addendum: an opt-out marker for agents and the team (RANCH-87, 2026-12-21)
+
+**Problem.** Counting before consent counts coding agents, which never answer
+the banner. The SDK's bot filter drops browsers that report `navigator.webdriver`
+or a headless user agent, but the Playwright browser agents use for visual
+checks reports neither. In the first ten days on production the only sign-up
+on record was an agent's test registration.
+
+**Decision.** `?analytics=off` on any address stores `ranch.analytics.off` in
+`localStorage`; with it the plugin returns before importing the SDK, so that
+browser sends nothing, ever. `?analytics=on` removes it, so a teammate can undo
+it without developer tools. The banner and the stored answer are read as
+before, so a marked browser renders the page exactly as a visitor's does. The
+marker is paired with a rule for agents (`CLAUDE.md`, *Product analytics*) and
+with the analytics project's internal-users filter for the team's accounts.
+
+**Alternatives.** A guard on `navigator.webdriver` repeats what the SDK already
+does and misses Playwright. Tagging agent events with a property instead of
+dropping them keeps them in every chart that forgets the filter. Heuristics
+(viewport equals screen, typing speed) misfire on real people.
+
+**Consequences.** Only agents that follow the rule, and browsers that once
+opened the marker, are kept out; a fresh profile needs it again. Nobody outside
+the team has a reason to set it, and one who does only removes their own visits.

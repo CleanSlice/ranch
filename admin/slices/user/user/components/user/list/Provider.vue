@@ -1,5 +1,11 @@
 <script setup lang="ts">
-import { UserStatusTypes, UserRoleTypes, type IUserData } from '#user/domain/user.types';
+import { UserStatusTypes, UserRoleTypes, UserOriginTypes, type IUserData } from '#user/domain/user.types';
+import {
+  USER_ORIGIN_FILTERS,
+  filterByOrigin,
+  originCounts,
+  type UserOriginFilter,
+} from '#user/utils/origin';
 import { pages } from '#user/pages';
 import { accessBadges } from '#agentAccess/utils/outcome';
 import { partState } from '#common/utils/partState';
@@ -17,6 +23,14 @@ const { status, refresh } = useAsyncData('admin-users', () => userStore.fetchAll
 const part = computed(() =>
   partState({ status: status.value, hasContent: users.value.length > 0 }),
 );
+
+// Who signed up by themselves and who was created by an admin (RANCH-86).
+const originFilter = ref<UserOriginFilter>('all');
+const counts = computed(() => originCounts(users.value));
+const shown = computed(() => filterByOrigin(users.value, originFilter.value));
+function setOriginFilter(value: string | number) {
+  originFilter.value = value as UserOriginFilter;
+}
 
 const statusVariant: Record<UserStatusTypes, 'default' | 'secondary' | 'outline' | 'destructive'> = {
   [UserStatusTypes.Active]: 'default',
@@ -67,8 +81,30 @@ async function onRemove() {
 
     <LoadingFailed v-else-if="part.state === 'failed'" what="Users" @retry="refresh()" />
 
-    <div v-else-if="users.length">
-      <Table>
+    <div v-else-if="users.length" class="flex flex-col gap-4">
+      <Tabs :model-value="originFilter" @update:model-value="setOriginFilter">
+        <TabsList data-user-origin-filter>
+          <TabsTrigger
+            v-for="option in USER_ORIGIN_FILTERS"
+            :key="option.value"
+            :value="option.value"
+            :data-user-origin-filter-option="option.value"
+          >
+            {{ option.label }}
+            <span class="ml-1.5 text-xs text-muted-foreground tabular-nums">{{ counts[option.value] }}</span>
+          </TabsTrigger>
+        </TabsList>
+      </Tabs>
+
+      <div
+        v-if="!shown.length"
+        class="rounded-md border border-dashed p-10 text-center text-sm text-muted-foreground"
+        data-user-origin-empty
+      >
+        No users here.
+      </div>
+
+      <Table v-else>
         <TableHeader>
           <TableRow>
             <TableHead>Name</TableHead>
@@ -80,7 +116,7 @@ async function onRemove() {
         </TableHeader>
         <TableBody>
           <TableRow
-            v-for="user in users"
+            v-for="user in shown"
             :key="user.id"
             class="cursor-pointer"
             @click="navigateTo(pages.user.replace(':id', user.id))"
@@ -93,6 +129,15 @@ async function onRemove() {
                 <div>
                   <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <span class="font-medium">{{ user.name }}</span>
+                    <Badge
+                      v-if="user.origin === UserOriginTypes.Self"
+                      variant="outline"
+                      class="border-sky-500/40 bg-sky-500/10 text-sky-800 dark:text-sky-200"
+                      title="Signed up through the app"
+                      data-user-origin="self"
+                    >
+                      Signed up
+                    </Badge>
                     <span
                       v-if="user.agentAccess"
                       class="flex flex-wrap items-center gap-1"

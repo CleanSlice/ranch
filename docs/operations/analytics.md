@@ -99,14 +99,42 @@ key or on a manifest that writes the host out.
 Delete the secret, or its keys, and restart the deployment. Nothing else
 depends on it.
 
+## Keeping agents and the team out
+
+A visitor who never answers the banner is still counted, and a coding agent
+never answers it. The SDK drops browsers that say they are automated
+(`navigator.webdriver`, a headless user agent), but the Playwright browser
+agents use for visual checks says neither, so its visits are counted as
+people's. Every visit to production made to check something is a fake visitor,
+and a test sign-up there is a fake conversion.
+
+- **The marker.** Open the console once with `?analytics=off` (any page, for
+  example `https://<site>/?analytics=off`). The browser keeps it in
+  `localStorage` (`ranch.analytics.off`), and from then on the console never
+  loads the analytics SDK there and sends nothing. The page looks the same: the
+  banner and its answer behave as for anyone else. `?analytics=on` removes the
+  marker. A browser profile that is reused, as the Playwright MCP's is, needs
+  it only once; a fresh profile or a private window needs it again.
+- **Agents check production without a browser.** UI checks run on a local
+  console, where analytics is off. Whether production is up is a `curl` or an
+  HTTP check, which runs no script and is never counted. When production has to
+  be opened in a browser, the first address is `/?analytics=off`. Nobody signs
+  up, creates agents or leaves other test data on production.
+- **The team's own accounts** are marked as internal in the analytics project,
+  whose "filter out internal and test users" is on by default; that covers
+  visits after sign-in and "Allow", not the anonymous ones the marker covers.
+
 ## Checking that it works
 
-After the restart, open the landing in a private window, do not answer the
-banner, and open two pages. Within a few minutes both page views appear in
-the analytics project, with `$pathname` `/` and `/install` and no stored id.
-Then allow, sign in and start a chat: `login_completed` and `chat_started`
-appear, tied to the account's id. The full validation, against a local stand-in
-for the service, is `specs/047-app-product-analytics/quickstart.md`.
+Without a browser, after the restart: the landing's HTML carries the
+analytics address, so `curl -s https://<site>/ | grep -o 'analyticsHost:"https'`
+finding it means the setting reached the console. In the analytics project,
+page views of the site keep arriving from real visitors within the hour.
+
+The full check of what is sent, from the banner to `chat_started` tied to an
+account, runs against a local stand-in for the service:
+`specs/047-app-product-analytics/quickstart.md`. Do not repeat it on
+production: every page it opens there is counted.
 
 ## Changing what is counted
 

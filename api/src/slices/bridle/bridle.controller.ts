@@ -290,8 +290,11 @@ export class BridleController {
   private async refuseHiddenAgent(
     session: IConsoleSession | null,
     agentId: string,
+    req: Record<string, unknown>,
   ): Promise<void> {
-    if (!(await this.reach.admits(session, agentId))) {
+    // A public agent stays open from its own addresses (RANCH-85).
+    const origin = (req.headers as Record<string, unknown> | undefined)?.origin;
+    if (!(await this.reach.admitsFrom(session, agentId, origin))) {
       throw new NotFoundException(CHAT_AGENT_NOT_FOUND);
     }
   }
@@ -428,7 +431,7 @@ export class BridleController {
                 ...(typeof email === 'string' && email ? { email } : {}),
               }
             : undefined;
-        await this.refuseHiddenAgent(session, agentId);
+        await this.refuseHiddenAgent(session, agentId, req);
         return {
           clientId: identity.clientId,
           kind: 'jwt',
@@ -546,6 +549,7 @@ export class BridleController {
       await this.refuseHiddenAgent(
         await this.consoleSessionOfRequest(req),
         agentId,
+        req,
       );
       return;
     }
@@ -1031,7 +1035,7 @@ export class BridleController {
     @Req() req: Record<string, unknown>,
   ): Promise<BridleAgentHealthDto> {
     const session = await this.consoleSessionOfRequest(req);
-    await this.refuseHiddenAgent(session, agentId);
+    await this.refuseHiddenAgent(session, agentId, req);
     const { browserClients, ...status } = this.hub.agentHealth(agentId);
     return (await this.managedBy(session, agentId))
       ? { ...status, browserClients }

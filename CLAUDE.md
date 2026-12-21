@@ -161,6 +161,21 @@ by the record the sealing pass wrote, never by what a value looks like.
 Why: `api/src/slices/setup/prisma/secretColumns/ADR.md`; for operators:
 `docs/operations/sealed-secrets.md`.
 
+**Start rules (`api`):** "released build" is one predicate, the baked
+`RANCH_VERSION` (`api/src/slices/setup/releasedBuild.ts`); never gate on
+`NODE_ENV`, which is `dev` on real installations. A released build refuses to
+start only on a state that is unsafe already (a printed signing secret, a
+sealed database without its key). A setting your change introduces is opt-in:
+the API starts without it and names what is missing in the start report
+(`api/src/slices/setup/startChecks/`), by kind and name, never by value.
+Why: `docs/adr/upgrade-start-rules.md`.
+
+**Outside addresses (`api`):** a call to an address that a person typed or a
+fetched document named goes through `api/src/slices/setup/outsideAddress/`:
+https, public, no redirects followed unchecked. Do not write another check in
+a slice, and do not add a switch that turns this one off; the Owner's
+internal host list is the only exception. Why: `docs/adr/outside-addresses.md`.
+
 **Decision records:** a decision that outlives its pull request is written
 down as an ADR: about one slice, in that slice as `ADR.md`; about the whole
 repository, in `docs/adr/` (`docs/adr/README.md` says how). The rule itself

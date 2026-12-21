@@ -65,6 +65,10 @@ import { appRoutes } from '#/user/auth/guards/__fixtures__/routeTable';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { TranscriptReaderService } from '#/agent/file/domain';
+import { ChatSyncService } from '#/chat/domain/chatSync.service';
+import { McpOauthService } from '#/mcpServer/oauth/domain/mcpOauth.service';
+import { PaddockEvaluationService } from '#/paddock/evaluation/domain/evaluation.service';
 import { AssistantSettingController } from '../assistantSetting.controller';
 import { AssistantSettingInterceptor } from '../assistantSetting.interceptor';
 import { AssistantSettingTool } from '../assistantSetting.tool';
@@ -1007,6 +1011,255 @@ describe('a request made for the assistant reads the approved settings', () => {
     );
     // Whether anything is kept back at this instant does not decide it.
     expect(states).toEqual(['approved', 'live']);
+  });
+});
+
+// ── A request that reaches the assistant through another record (RANCH-79) ──
+
+/**
+ * The interceptor looks for the assistant's id in the request. A request
+ * that names a conversation, an evaluation or a sign-in started earlier
+ * names no agent at all, so it was entered live, and the work it then did
+ * for the assistant (its transcript, its report, its secret store, the
+ * address a sign-in returns to) read what an Admin had changed. The code
+ * that learns the agent from the record now says whom it works for, where
+ * the route and the tool both pass.
+ */
+describe('a request that reaches an agent through another record reads that agent’s settings', () => {
+  const interceptor = new AssistantSettingInterceptor();
+  const through = <T>(req: object, handle: () => Promise<T>): Promise<T> =>
+    lastValueFrom(
+      interceptor.intercept(
+        {
+          getType: () => 'http',
+          switchToHttp: () => ({ getRequest: () => req }),
+        } as unknown as ExecutionContext,
+        { handle: () => defer(handle) },
+      ),
+    ) as Promise<T>;
+  /** The Owner's request for a record by its id: it names no agent. */
+  const namingARecord = () => ({
+    user: http(OWNER).user,
+    params: { id: 'record-1' },
+  });
+  /** What a storage gateway reads as it connects. */
+  const bucket = async () =>
+    (await read('integrations', 's3_bucket')) as string;
+  const APPROVED = 'approved-integrations-s3_bucket';
+  const LIVE = 'admins-bucket';
+
+  beforeEach(() => adminWrote('integrations', 's3_bucket', LIVE));
+
+  describe.each([
+    ['the assistant', RANCH, APPROVED],
+    ['an ordinary agent', ALPHA, LIVE],
+  ] as const)('a record of %s', (_whose, agentId, expected) => {
+    it('a conversation read by its id', async () => {
+      const seen: string[] = [];
+      const reader = new TranscriptReaderService({
+        readRange: async () => {
+          seen.push(await bucket());
+          return { content: '', hasMore: false, nextOffset: null };
+        },
+      } as never);
+      await through(namingARecord(), () =>
+        reader.read(agentId, 'data/sessions/bridle-u1.jsonl'),
+      );
+      expect(seen).toEqual([expected]);
+    });
+
+    it('an evaluation: its report, a trace, and a rerun with the run it starts', async () => {
+      const seen: string[] = [];
+      const note = async (what: string) => {
+        seen.push(`${what}: ${await bucket()}`);
+      };
+      let finished: () => void = () => undefined;
+      const done = new Promise<void>((resolve) => (finished = resolve));
+      const run = {
+        id: 'ev-1',
+        agentId,
+        templateId: null,
+        status: 'done',
+        reportS3Key: 'reports/ev-1',
+        judgeConfig: { credentialIds: [] },
+        scenariosSnapshot: [
+          {
+            id: 's1',
+            agentId,
+            name: 'greets',
+            category: 'conversation',
+            difficulty: 'easy',
+          },
+        ],
+        results: [],
+      };
+      const evaluations = new PaddockEvaluationService(
+        {
+          findById: () => Promise.resolve(run),
+          findRunning: () => Promise.resolve(null),
+          create: () => Promise.resolve({ ...run, id: 'ev-2' }),
+          addResults: () => Promise.resolve(),
+          update: (_id: string, patch: { finishedAt?: Date }) => {
+            if (patch.finishedAt) finished();
+            return Promise.resolve(run);
+          },
+        } as never,
+        unused('scenarios'),
+        world.agents,
+        world.templates,
+        {
+          findActive: () => Promise.resolve([]),
+          findById: () => Promise.resolve(null),
+        } as never,
+        {
+          loadReport: async () => {
+            await note('report');
+            return { json: {}, md: '' };
+          },
+          loadTrace: async () => {
+            await note('trace');
+            return {};
+          },
+          saveSnapshot: async () => {
+            await note('snapshot');
+            return 'snapshots/ev-2';
+          },
+          saveReport: async () => {
+            await note('saved report');
+            return 'reports/ev-2';
+          },
+          saveTrace: () => Promise.resolve(),
+        } as never,
+        {
+          run: async () => {
+            await note('run');
+            return {
+              reportJson: {},
+              reportMd: '',
+              traces: {},
+              results: [],
+              passRate: 1,
+              scenarioCount: 1,
+              passCount: 1,
+              failCount: 0,
+              partialCount: 0,
+              skippedCount: 0,
+            };
+          },
+        } as never,
+        {
+          materialize: async () => {
+            await note('workspace');
+            return { agentDir: '/tmp/x', cleanup: () => Promise.resolve() };
+          },
+        } as never,
+      );
+      await through(namingARecord(), async () => {
+        await evaluations.getReport('ev-1');
+        await evaluations.getTrace('ev-1', 's1');
+        await evaluations.rerun('ev-1');
+      });
+      await done;
+      expect(seen).toEqual(
+        ['report', 'trace', 'workspace', 'run', 'snapshot', 'saved report'].map(
+          (what) => `${what}: ${expected}`,
+        ),
+      );
+    });
+
+    it('a tool-server sign-in completed from the provider’s callback', async () => {
+      const seen: string[] = [];
+      const oauth = new McpOauthService(
+        {
+          findById: () =>
+            Promise.resolve({
+              id: 'srv-1',
+              name: 'Docs',
+              url: 'https://tools.example.com/mcp',
+              oauthClientId: 'client-1',
+            }),
+        } as never,
+        {
+          discover: () =>
+            Promise.resolve({
+              metadata: {
+                issuer: 'https://tools.example.com',
+                authorization_endpoint: 'https://tools.example.com/authorize',
+                token_endpoint: 'https://tools.example.com/token',
+              },
+              resource: 'https://tools.example.com/mcp',
+            }),
+          exchangeCode: () => Promise.resolve({ access_token: 'made-up' }),
+        } as never,
+        {
+          mcpOauthState: {
+            findUnique: () =>
+              Promise.resolve({
+                state: 'state-1',
+                mcpServerId: 'srv-1',
+                agentId,
+                createdAt: new Date(),
+                startedVia: 'tool',
+                startedById: null,
+                subject: null,
+                subjectEmail: null,
+                codeVerifier: 'verifier-1',
+                redirectBack: null,
+              }),
+            delete: () => Promise.resolve(),
+          },
+        } as never,
+        {
+          set: async () => {
+            seen.push(`its secret store: ${await bucket()}`);
+          },
+        } as never,
+        { notifyMcpConnected: () => undefined } as never,
+        world.agents,
+        {
+          getConfiguredApiPublicUrl: async () => {
+            seen.push(`the address it returns to: ${await bucket()}`);
+            return 'https://api.example.com';
+          },
+        } as never,
+        access,
+      );
+      // The provider sends the browser back: no bearer, and no agent named.
+      await through(
+        { params: { id: 'srv-1' }, query: { state: 'state-1', code: 'c' } },
+        () => oauth.handleCallback('srv-1', 'state-1', 'c'),
+      );
+      expect(seen).toEqual([
+        `the address it returns to: ${expected}`,
+        `its secret store: ${expected}`,
+      ]);
+    });
+  });
+
+  it('the reconcile of the chat index walks every agent, each with its own settings', async () => {
+    const seen = new Map<string, string>();
+    const sync = new ChatSyncService(
+      {
+        list: async (agentId: string) => {
+          seen.set(agentId, await bucket());
+          return [];
+        },
+      } as never,
+      unused('reader'),
+      {
+        list: () => Promise.resolve({ items: [] }),
+      } as never,
+      world.agents,
+    );
+    // `POST /chats/sync` with no agent named.
+    await through({ user: http(OWNER).user, params: {}, body: {} }, () =>
+      sync.syncAll(),
+    );
+    expect([seen.get(RANCH), seen.get(ALPHA)]).toEqual([APPROVED, LIVE]);
+    // And on its own timer, where nothing is declared.
+    seen.clear();
+    await sync.syncAll();
+    expect([seen.get(RANCH), seen.get(ALPHA)]).toEqual([APPROVED, LIVE]);
   });
 });
 

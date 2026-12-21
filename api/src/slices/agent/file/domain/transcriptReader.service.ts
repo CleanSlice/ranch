@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { isAttachmentId } from '#/bridle/domain/attachment.constants';
 import { splitAttachmentBlocks } from '#/bridle/domain/attachmentBlocks';
+import { servingAgentId } from '#/setting/domain';
 import { IFileGateway } from './file.gateway';
 
 /**
@@ -285,7 +286,14 @@ export class TranscriptReaderService {
     return Math.min(parsed, total);
   }
 
-  private async readRaw(agentId: string, path: string): Promise<string> {
+  // A caller that came by a conversation's id named no agent, so here, where
+  // the agent is known, is where it is said whose transcript this is: the
+  // Ranch assistant's is read from the storage the Owner approved (RANCH-79).
+  private readRaw(agentId: string, path: string): Promise<string> {
+    return servingAgentId(agentId, () => this.readRawFrom(agentId, path));
+  }
+
+  private async readRawFrom(agentId: string, path: string): Promise<string> {
     let content = '';
     let offset = 0;
     for (;;) {

@@ -372,6 +372,34 @@ describe.each([
       expect(outcome.lines).toEqual([]);
       expect(outcome.warnings.join(' ')).toContain('could not be checked');
     });
+
+    it('refuses a sealed database without the key even when its tables cannot be read', async () => {
+      const store = new FakeStore();
+      store.marker = { sealedAt: new Date(), keyVersion: 1, keyCheck: 'x' };
+      store.rows = () => Promise.reject(new Error('connection lost'));
+
+      const refusal = await refusalOf(store, { ...build });
+
+      expect(refusal.message).toContain('RANCH_SECRETS_KEY is not set');
+    });
+
+    it('refuses when the record of sealing cannot be read, unless its table is not there', async () => {
+      const store = new FakeStore();
+      store.readMarker = () => Promise.reject(new Error('connection lost'));
+
+      const refusal = await refusalOf(store, { ...build });
+
+      expect(refusal.message).toContain('could not be read');
+
+      const fresh = new FakeStore();
+      fresh.readMarker = () =>
+        Promise.reject(Object.assign(new Error('no table'), { code: 'P2021' }));
+
+      const outcome = await start(fresh, { ...build });
+
+      expect(outcome.sealed).toBe(false);
+      expect(outcome.warnings.join(' ')).toContain('could not be checked');
+    });
   });
 
   describe('a key, database never sealed', () => {

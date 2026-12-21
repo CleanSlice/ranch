@@ -271,8 +271,10 @@ export class SealedStateService {
 
   /**
    * No key. Nothing here may stop an installation that never sealed
-   * anything: if the tables cannot even be read, the start goes on with a
-   * warning.
+   * anything: if its tables cannot be read, the start goes on with a
+   * warning. The record of sealing is read first and on its own: a sealed
+   * database must not start without its key because a later read failed,
+   * and only a database without the table has certainly never been sealed.
    */
   private async withoutKey(): Promise<ISealedStateOutcome> {
     const outcome: ISealedStateOutcome = {
@@ -284,14 +286,19 @@ export class SealedStateService {
     let marker: ISealedMarker | null;
     let pass: ISealedMarker | null;
     let scans: IScan[];
+    const unchecked = (err: unknown) =>
+      `Whether stored secrets are sealed could not be checked at start (${errorKind(err)}).`;
     try {
       marker = await this.store.readMarker();
       pass = await this.store.readPass();
-      scans = await this.scan(null);
     } catch (err) {
-      outcome.warnings.push(
-        `Whether stored secrets are sealed could not be checked at start (${errorKind(err)}).`,
-      );
+      // P2021: the table is not in this database, so nothing sealed it.
+      if ((err as { code?: unknown } | null)?.code !== 'P2021') {
+        throw new SealedStateRefusal(
+          `Whether the stored secrets of this database are sealed could not be read at start (${errorKind(err)}), and ${SECRETS_KEY_SETTING} is not set. Nothing was read or written. Start again (${DOC}).`,
+        );
+      }
+      outcome.warnings.push(unchecked(err));
       return outcome;
     }
 
@@ -304,6 +311,12 @@ export class SealedStateService {
       throw new SealedStateRefusal(
         `A pass that seals the stored secrets of this database started and did not finish, and ${SECRETS_KEY_SETTING} is not set. Set it to the key that pass used and start again (${DOC}).`,
       );
+    }
+    try {
+      scans = await this.scan(null);
+    } catch (err) {
+      outcome.warnings.push(unchecked(err));
+      return outcome;
     }
 
     // No record: nothing here is sealed, whatever a value looks like.

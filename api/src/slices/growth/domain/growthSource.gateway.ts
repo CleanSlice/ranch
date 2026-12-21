@@ -10,6 +10,7 @@ export type GrowthSourceErrorKind =
   | 'no_push'
   | 'no_token'
   | 'no_project'
+  | 'project_key'
   | 'rate_limited'
   | 'unavailable';
 
@@ -27,6 +28,8 @@ export const GROWTH_SOURCE_ERRORS: Record<GrowthSourceErrorKind, string> = {
   auth: 'The token was refused.',
   no_token:
     'GitHub lists stargazers only to a signed-in caller: add a GitHub token (read access is enough).',
+  project_key:
+    'This is the project token (phc_…): it only sends events. Reading needs a personal API key (phx_…) with Query: read.',
   no_project:
     'The analytics project was not found: check the project id (the number after /project/ in its address).',
   no_push:

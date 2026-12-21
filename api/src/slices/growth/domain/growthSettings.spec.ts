@@ -1,4 +1,25 @@
-import { connectionsOf, projectIdOf, siteHostOf } from './growthSettings';
+import {
+  analyticsOriginOf,
+  connectionsOf,
+  projectIdOf,
+  siteHostOf,
+} from './growthSettings';
+
+describe('the analytics server out of any of its addresses (RANCH-100)', () => {
+  it('keeps the scheme and host of a pasted dashboard link', () => {
+    expect(
+      analyticsOriginOf('https://analytics.example.com/project/1/dashboard/9'),
+    ).toBe('https://analytics.example.com');
+    expect(analyticsOriginOf('https://analytics.example.com/')).toBe(
+      'https://analytics.example.com',
+    );
+  });
+
+  it('connects nothing to an address that is not http(s)', () => {
+    expect(analyticsOriginOf('analytics.example.com')).toBeNull();
+    expect(analyticsOriginOf('ftp://analytics.example.com')).toBeNull();
+  });
+});
 
 describe('the analytics settings as people paste them (RANCH-99)', () => {
   it('reads the project out of any address of it, not the dashboard', () => {

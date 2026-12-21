@@ -8,6 +8,7 @@ import type { IGrowthDay, IReferrer } from './growth.types';
 export type GrowthSourceErrorKind =
   | 'auth'
   | 'no_push'
+  | 'no_token'
   | 'rate_limited'
   | 'unavailable';
 
@@ -23,6 +24,8 @@ export class GrowthSourceError extends Error {
 
 export const GROWTH_SOURCE_ERRORS: Record<GrowthSourceErrorKind, string> = {
   auth: 'The token was refused.',
+  no_token:
+    'GitHub lists stargazers only to a signed-in caller: add a GitHub token (read access is enough).',
   no_push:
     'The token cannot read traffic: it needs push access to the repository.',
   rate_limited: 'Rate limited by the service; tried again at the next run.',

@@ -109,6 +109,8 @@ export class GrowthSourcesGateway extends IGrowthSourceGateway {
   }
 
   async stargazerDates(repo: string, token: string | null): Promise<string[]> {
+    // GitHub answers the dated list with 401 to an anonymous caller (RANCH-97).
+    if (!token) throw new GrowthSourceError('no_token');
     const headers = this.githubHeaders(
       token,
       'application/vnd.github.star+json',

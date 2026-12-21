@@ -1,19 +1,17 @@
-import { DEFAULT_GITHUB_REPO, connectionsOf } from './growthSettings';
+import { connectionsOf } from './growthSettings';
 
-describe('connectionsOf: the repository whose stars are counted (RANCH-97)', () => {
-  it('counts the project’s own repository when none is set', () => {
+describe('connectionsOf: the repository whose stars are counted', () => {
+  it('connects no repository until one is set', () => {
     const c = connectionsOf({}, null);
-    expect(c.github).toEqual({ repo: DEFAULT_GITHUB_REPO, token: null });
-    expect(c.label.repo).toBe(DEFAULT_GITHUB_REPO);
+    expect(c.github).toBeNull();
+    expect(c.label.repo).toBeNull();
   });
 
   it('a blank value is the same as none', () => {
-    expect(connectionsOf({ github_repo: '  ' }, null).github?.repo).toBe(
-      DEFAULT_GITHUB_REPO,
-    );
+    expect(connectionsOf({ github_repo: '  ' }, null).github).toBeNull();
   });
 
-  it('a repository in the setting wins', () => {
+  it('a repository in the setting is used, with the PAT as its token', () => {
     const c = connectionsOf({ github_repo: 'example-org/example-repo' }, 'pat');
     expect(c.github).toEqual({
       repo: 'example-org/example-repo',

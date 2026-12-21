@@ -26,11 +26,6 @@ export interface IGrowthConnections {
 }
 
 export const DEFAULT_RUN_AT = '00:40';
-/**
- * The project's own repository, the one the landing links to: its stars are
- * counted until another is set, so the page is not empty before any setup (RANCH-97).
- */
-export const DEFAULT_GITHUB_REPO = 'CleanSlice/ranch';
 const REPO = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -43,7 +38,7 @@ export function connectionsOf(
   growth: Record<string, unknown>,
   githubPat: unknown,
 ): IGrowthConnections {
-  const repo = text(growth.github_repo) ?? DEFAULT_GITHUB_REPO;
+  const repo = text(growth.github_repo);
   const validRepo = repo && REPO.test(repo) ? repo : null;
   const token = text(growth.github_token) ?? text(githubPat);
   const host = text(growth.posthog_host);

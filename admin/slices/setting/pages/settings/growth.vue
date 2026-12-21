@@ -6,8 +6,8 @@ const github = [
     group: 'growth',
     name: 'github_repo',
     label: 'Repository',
-    placeholder: 'CleanSlice/ranch',
-    description: 'Whose stars are counted. Empty: Ranch\'s own repository, the one the landing links to.',
+    placeholder: 'owner/name',
+    description: 'Whose stars are counted.',
   },
   {
     group: 'growth',

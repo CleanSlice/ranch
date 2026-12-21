@@ -190,7 +190,7 @@ The remaining steps (snapshots, platform services, DNS, secrets) are in [`docs/g
 
 ## Contributing
 
-Bug reports, docs fixes and code are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers how to report a bug, how the repository is laid out, the checks to run and the rules worth knowing first. Small, self-contained tasks carry the [`good first issue`](https://github.com/CleanSlice/ranch/labels/good%20first%20issue) label.
+Bug reports, docs fixes and code are welcome. [`CONTRIBUTING.md`](CONTRIBUTING.md) covers how to start, report a bug and send a change. Small, self-contained tasks carry the [`good first issue`](https://github.com/CleanSlice/ranch/labels/good%20first%20issue) label.
 
 ## License
 

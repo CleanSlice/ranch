@@ -10,6 +10,7 @@ const items: IMenuItem[] = [
   { title: 'Agents', description: 'What Users get, and agent-to-agent.', to: '/settings/agents' },
   { title: 'Authentication', description: 'Self-service registration toggle.', to: '/settings/auth' },
   { title: 'GitHub', description: 'Personal Access Token for private images.', to: '/settings/github' },
+  { title: 'Growth', description: 'Sources for the Growth page: GitHub, site analytics, npm.', to: '/settings/growth' },
   { title: 'Bridle', description: 'Chat hub URL agents connect to.', to: '/settings/bridle' },
   { title: 'Knowledge', description: 'External RAG / knowledge service.', to: '/settings/knowledge' },
   { title: 'Rancher', description: 'API URL the admin agent calls for ranch_* tools.', to: '/settings/rancher' },

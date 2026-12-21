@@ -187,6 +187,27 @@ export const formatNumber = (value: number | null | undefined): string =>
 export const formatMoney = (value: number | null | undefined, maxDecimals = 2): string =>
   isNumber(value) ? moneyFormat(Math.max(2, maxDecimals)).format(value) : '';
 
+/** `12.0%` — a share given as a fraction (`0.12`). One decimal, as small shares matter. */
+const percentFormat = new Intl.NumberFormat(ADMIN_LOCALE, {
+  style: 'percent',
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+export const formatPercent = (fraction: number | null | undefined): string =>
+  isNumber(fraction) ? percentFormat.format(fraction) : '';
+
+/**
+ * `Dec 1` — a calendar date the server sent as `YYYY-MM-DD` (a goal's start, a
+ * week's Monday). It names a day, not an instant, so it is read and written
+ * in UTC: the viewer's zone must not move it to the day before.
+ */
+const calendarDayFormat = new Intl.DateTimeFormat(ADMIN_LOCALE, { ...MONTH_DAY, timeZone: 'UTC' });
+export function formatCalendarDay(ymd: string | null | undefined): string {
+  if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return '';
+  const date = new Date(`${ymd}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? '' : calendarDayFormat.format(date);
+}
+
 // ------------------------------------------------------------------- order
 
 const collator = new Intl.Collator(ADMIN_LOCALE);

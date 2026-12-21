@@ -12,6 +12,8 @@ import {
   formatLongDate,
   formatMoney,
   formatNumber,
+  formatPercent,
+  formatCalendarDay,
   formatSpan,
   formatStamp,
   formatStampDate,
@@ -193,5 +195,19 @@ describe('order', () => {
       compareInstants,
     );
     expect(sorted).toEqual(['nope', '2026-01-01T00:00:00Z', '2026-08-21T07:00:00Z']);
+  });
+});
+
+describe('shares and calendar dates (RANCH-89)', () => {
+  test('a share is a percent with one decimal', () => {
+    expect(formatPercent(0.12)).toBe('12.0%');
+    expect(formatPercent(0.086)).toBe('8.6%');
+    expect(formatPercent(null)).toBe('');
+  });
+
+  test('a calendar date stays on its day in any zone', () => {
+    expect(formatCalendarDay('2026-12-01')).toBe('Dec 1');
+    expect(formatCalendarDay('2027-02-28')).toBe('Feb 28');
+    expect(formatCalendarDay('not a date')).toBe('');
   });
 });

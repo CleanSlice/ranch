@@ -9,6 +9,7 @@ export type GrowthSourceErrorKind =
   | 'auth'
   | 'no_push'
   | 'no_token'
+  | 'no_project'
   | 'rate_limited'
   | 'unavailable';
 
@@ -26,6 +27,8 @@ export const GROWTH_SOURCE_ERRORS: Record<GrowthSourceErrorKind, string> = {
   auth: 'The token was refused.',
   no_token:
     'GitHub lists stargazers only to a signed-in caller: add a GitHub token (read access is enough).',
+  no_project:
+    'The analytics project was not found: check the project id (the number after /project/ in its address).',
   no_push:
     'The token cannot read traffic: it needs push access to the repository.',
   rate_limited: 'Rate limited by the service; tried again at the next run.',

@@ -33,6 +33,27 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
+/**
+ * The project id, or the one in a pasted analytics address: in
+ * `…/project/1/dashboard/9` the project is 1, the 9 is a dashboard (RANCH-99).
+ */
+export function projectIdOf(raw: string | null): string | null {
+  if (!raw) return null;
+  const fromAddress = /\/project\/(\d+)(?:[/?#]|$)/.exec(raw)?.[1];
+  if (fromAddress) return fromAddress;
+  return /^\d+$/.test(raw) ? raw : null;
+}
+
+/** The site's host as the analytics keeps it in `$host`: no scheme, no path. */
+export function siteHostOf(raw: string | null): string | null {
+  if (!raw) return null;
+  const host = raw
+    .replace(/^[a-z][a-z0-9+.-]*:\/\//i, '')
+    .split(/[/?#]/)[0]
+    .toLowerCase();
+  return host || null;
+}
+
 /** Pure: the connections out of the stored values. Separate for the spec. */
 export function connectionsOf(
   growth: Record<string, unknown>,
@@ -42,9 +63,9 @@ export function connectionsOf(
   const validRepo = repo && REPO.test(repo) ? repo : null;
   const token = text(growth.github_token) ?? text(githubPat);
   const host = text(growth.posthog_host);
-  const projectId = text(growth.posthog_project_id);
+  const projectId = projectIdOf(text(growth.posthog_project_id));
   const apiKey = text(growth.posthog_api_key);
-  const siteHost = text(growth.site_host);
+  const siteHost = siteHostOf(text(growth.site_host));
   const pkg = text(growth.npm_package);
   const runAt = text(growth.run_at);
   return {

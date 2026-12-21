@@ -22,7 +22,13 @@ const github = [
 
 const site = [
   { group: 'growth', name: 'posthog_host', label: 'Analytics host', placeholder: 'https://analytics.example.com' },
-  { group: 'growth', name: 'posthog_project_id', label: 'Project id', placeholder: '1' },
+  {
+    group: 'growth',
+    name: 'posthog_project_id',
+    label: 'Project id',
+    placeholder: '1',
+    description: 'The number after /project/ in the analytics address. Pasting any address of the project works too.',
+  },
   {
     group: 'growth',
     name: 'posthog_api_key',
@@ -31,7 +37,13 @@ const site = [
     placeholder: 'phx_…',
     description: 'A personal key with query:read on that project.',
   },
-  { group: 'growth', name: 'site_host', label: 'Site host', placeholder: 'example.com', description: 'Only page views on this host are counted.' },
+  {
+    group: 'growth',
+    name: 'site_host',
+    label: 'Site host',
+    placeholder: 'example.com',
+    description: 'Only page views on this host are counted. A full address works too: only the host is kept.',
+  },
 ];
 
 const other = [

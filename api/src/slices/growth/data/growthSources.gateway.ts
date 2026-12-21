@@ -73,6 +73,7 @@ export class GrowthSourcesGateway extends IGrowthSourceGateway {
     url: string,
     init: RequestInit,
     onForbidden: GrowthSourceError['kind'] = 'auth',
+    onNotFound: GrowthSourceError['kind'] = onForbidden,
   ): Promise<Response> {
     let res: Response;
     try {
@@ -91,8 +92,8 @@ export class GrowthSourcesGateway extends IGrowthSourceGateway {
       throw new GrowthSourceError('rate_limited', retryAtOf(res));
     }
     if (res.status === 401) throw new GrowthSourceError('auth');
-    if (res.status === 403 || res.status === 404)
-      throw new GrowthSourceError(onForbidden);
+    if (res.status === 403) throw new GrowthSourceError(onForbidden);
+    if (res.status === 404) throw new GrowthSourceError(onNotFound);
     throw new GrowthSourceError('unavailable');
   }
 
@@ -179,6 +180,8 @@ export class GrowthSourcesGateway extends IGrowthSourceGateway {
           },
         }),
       },
+      'auth',
+      'no_project',
     );
     const body = (await res.json()) as { results?: unknown[][] };
     return body.results ?? [];

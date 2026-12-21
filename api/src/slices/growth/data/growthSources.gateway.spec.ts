@@ -160,6 +160,18 @@ describe('GrowthSourcesGateway', () => {
     ).toBe('Bearer personal-key');
   });
 
+  it('names a missing analytics project, not a refused key (RANCH-99)', async () => {
+    const { gateway } = gatewayWith([
+      json({ detail: 'Project not found.' }, { status: 404 }),
+      json({ detail: 'Project not found.' }, { status: 404 }),
+    ]);
+    const error = await gateway
+      .siteDays(SITE, '2026-12-22', '2026-12-23')
+      .catch((e) => e);
+    expect(error).toMatchObject({ kind: 'no_project' });
+    expect(error.message).toMatch(/project id/);
+  });
+
   it('refuses a zone it cannot write into the query safely', async () => {
     const { gateway } = gatewayWith([]);
     await expect(

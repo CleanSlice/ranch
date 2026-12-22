@@ -6,6 +6,8 @@ Thin CLI wrapper for the Ranch monorepo. Replaces the most-used `make` targets w
 
 ```
 ranch dev [api|app|admin]   Start dev servers (all by default)
+ranch up                     Start without running the tests
+ranch upgrade                Update the CLI (checks GitHub for a newer version, installs via npm or bun)
 ranch down                   Stop dev servers, postgres and k3d
 ranch stop                   Alias for down
 ranch db <action>            start | stop | reset | studio
@@ -13,6 +15,8 @@ ranch generate               Regenerate Prisma schema from slices
 ranch status                 Show what's currently running locally
 ranch where                  Show which Ranch root the CLI is using
 ```
+
+`ranch dev` also accepts `--no-k3d` (skip starting k3d), `--no-install` (skip installing dependencies) and `--no-test` (skip running the tests).
 
 Run `ranch --help` or `ranch <cmd> --help` for the full list.
 

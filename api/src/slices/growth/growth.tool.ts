@@ -46,7 +46,8 @@ export class GrowthTool {
       'is (`headline`: new stars since the start, the plan to date, `gap` ' +
       'ahead or behind, about how many a week are needed from here), ' +
       '`thisWeek` (stars against the week plan), `githubWeek` (GitHub ' +
-      'unique visitors and the share that starred) and `figures` (site ' +
+      'unique visitors up to the day `through`, as GitHub publishes a day ' +
+      'late, and the share that starred) and `figures` (site ' +
       'visitors, clicks to GitHub, npm downloads, install prompts copied, ' +
       'demo questions; each with last week) over `period`: `goal` (default) ' +
       'or `week`. Pass `week` as a label such as W4 or a date inside it to ' +

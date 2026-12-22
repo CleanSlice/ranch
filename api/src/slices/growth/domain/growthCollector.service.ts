@@ -273,21 +273,32 @@ export class GrowthCollectorService implements OnModuleInit, OnModuleDestroy {
 /** GitHub's traffic answer covers the last 14 days, in UTC. */
 const TRAFFIC_DAYS = 14;
 
+/** GitHub publishes a day late: today and yesterday may still be missing. */
+const UNPUBLISHED_DAYS = 2;
+
+type TrafficDay = { date: string; views: number; uniques: number };
+type StoredTrafficDay = {
+  date: string;
+  views: number | null;
+  uniques: number | null;
+};
+
 /**
  * GitHub leaves out the days nobody visited. Inside its window such a day is
- * a 0, not a gap, or a quiet week reads as "not connected" (RANCH-98).
+ * a 0, not a gap (RANCH-98). The newest days are left out before GitHub has
+ * counted them too: those are stored without a figure, which also clears a 0
+ * written too early (RANCH-102).
  */
-type TrafficDay = { date: string; views: number; uniques: number };
-
 export function withQuietDays(
   views: TrafficDay[],
   utcToday: string,
-): TrafficDay[] {
+): StoredTrafficDay[] {
   const seen = new Set(views.map((v) => v.date));
-  const quiet: TrafficDay[] = [];
+  const quiet: StoredTrafficDay[] = [];
   for (let i = 0; i < TRAFFIC_DAYS; i++) {
     const date = addDays(utcToday, -i);
-    if (!seen.has(date)) quiet.push({ date, views: 0, uniques: 0 });
+    const figure = i < UNPUBLISHED_DAYS ? null : 0;
+    if (!seen.has(date)) quiet.push({ date, views: figure, uniques: figure });
   }
   return [...views, ...quiet];
 }

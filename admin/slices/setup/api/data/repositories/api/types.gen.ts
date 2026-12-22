@@ -4678,6 +4678,10 @@ export type GrowthGithubWeekDto = {
    */
   uniques: number | null;
   /**
+   * Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.
+   */
+  through: string | null;
+  /**
    * This week's new stars divided by those visitors, a fraction.
    */
   conversion: number | null;

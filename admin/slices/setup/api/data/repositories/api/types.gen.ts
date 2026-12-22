@@ -4672,17 +4672,21 @@ export type GrowthThisWeekDto = {
   diff: number;
 };
 
-export type GrowthGithubWeekDto = {
+export type GrowthGithubDto = {
   /**
-   * Sum of daily unique visitors GitHub reports this week.
+   * Sum of daily unique visitors GitHub reports over the period.
    */
   uniques: number | null;
   /**
-   * Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.
+   * First day the sum covers, YYYY-MM-DD; null when it covers none.
+   */
+  since: string | null;
+  /**
+   * Last day the sum covers, YYYY-MM-DD; null when it covers none.
    */
   through: string | null;
   /**
-   * This week's new stars divided by those visitors, a fraction.
+   * New stars of the covered days divided by visitors, a fraction.
    */
   conversion: number | null;
   /**
@@ -4891,7 +4895,7 @@ export type GrowthPageDto = {
    * Null outside the goal.
    */
   thisWeek: GrowthThisWeekDto | null;
-  githubWeek: GrowthGithubWeekDto | null;
+  github: GrowthGithubDto | null;
   figures: GrowthFiguresDto | null;
   stars: Array<GrowthStarsWeekDto>;
   activities: Array<GrowthActivityViewDto>;

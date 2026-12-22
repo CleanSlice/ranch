@@ -129,6 +129,8 @@ async function onDelete(entry: ISecretEntry) {
         <Button
           size="sm"
           variant="outline"
+          aria-label="Refresh"
+          title="Refresh"
           :disabled="store.loading"
           @click="refresh"
         >
@@ -161,6 +163,8 @@ async function onDelete(entry: ISecretEntry) {
           variant="ghost"
           size="sm"
           class="h-7 px-2"
+          aria-label="Close"
+          title="Close"
           :disabled="submitting"
           @click="closeForm"
         >

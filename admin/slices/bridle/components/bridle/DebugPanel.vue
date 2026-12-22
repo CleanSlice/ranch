@@ -247,6 +247,8 @@ function clearQuery() {
             <button
               v-if="query"
               type="button"
+              aria-label="Clear search"
+              title="Clear search"
               class="rounded p-0.5 hover:bg-muted text-muted-foreground hover:text-foreground"
               @click="clearQuery"
             >

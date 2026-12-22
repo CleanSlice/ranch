@@ -320,6 +320,7 @@ const onPaste = (event: ClipboardEvent) => {
         <Button
           size="icon"
           :disabled="!canSend"
+          aria-label="Send"
           class="size-8 shrink-0 rounded-full"
           @click="handleSend"
         >
@@ -356,6 +357,7 @@ const onPaste = (event: ClipboardEvent) => {
       <Button
         size="icon"
         :disabled="!canSend"
+        aria-label="Send"
         class="shrink-0 rounded-lg"
         @click="handleSend"
       >

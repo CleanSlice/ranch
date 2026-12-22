@@ -276,6 +276,8 @@ async function onDeleted() {
         <Button
           variant="ghost"
           size="sm"
+          aria-label="Dismiss"
+          title="Dismiss"
           :disabled="isRestarting"
           @click="dismissRestartBanner"
         >

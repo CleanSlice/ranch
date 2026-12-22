@@ -3,10 +3,11 @@
 ## Prerequisites
 
 - [Bun](https://bun.sh/) — `curl -fsSL https://bun.sh/install | bash`
-- [Docker](https://docs.docker.com/get-docker/) — for local PostgreSQL
-- [Terraform](https://developer.hashicorp.com/terraform/install) — for infrastructure
+- [Docker](https://docs.docker.com/get-docker/) — for local PostgreSQL and k3d containers
+- [k3d](https://k3d.io/#installation) — for the local Kubernetes cluster (`ranch dev`)
 - [kubectl](https://kubernetes.io/docs/tasks/tools/) — for cluster management
-- [Helm](https://helm.sh/docs/intro/install/) — for chart management
+- [Terraform](https://developer.hashicorp.com/terraform/install) — infrastructure (only needed for [deploying](deploy.md))
+- [Helm](https://helm.sh/docs/intro/install/) — chart management (only needed for [deploying](deploy.md))
 
 ## Local Development
 

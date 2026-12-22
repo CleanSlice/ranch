@@ -9855,25 +9855,32 @@ export const GrowthThisWeekDtoSchema = {
   required: ["week", "day", "stars", "plan", "diff"],
 } as const;
 
-export const GrowthGithubWeekDtoSchema = {
+export const GrowthGithubDtoSchema = {
   type: "object",
   properties: {
     uniques: {
       type: "number",
       nullable: true,
-      description: "Sum of daily unique visitors GitHub reports this week.",
+      description:
+        "Sum of daily unique visitors GitHub reports over the period.",
+    },
+    since: {
+      type: "string",
+      nullable: true,
+      description:
+        "First day the sum covers, YYYY-MM-DD; null when it covers none.",
     },
     through: {
       type: "string",
       nullable: true,
       description:
-        "Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.",
+        "Last day the sum covers, YYYY-MM-DD; null when it covers none.",
     },
     conversion: {
       type: "number",
       nullable: true,
       description:
-        "This week's new stars divided by those visitors, a fraction.",
+        "New stars of the covered days divided by visitors, a fraction.",
     },
     lastWeekConversion: {
       type: "number",
@@ -9881,7 +9888,7 @@ export const GrowthGithubWeekDtoSchema = {
       description: "Last week's conversion.",
     },
   },
-  required: ["uniques", "through", "conversion", "lastWeekConversion"],
+  required: ["uniques", "since", "through", "conversion", "lastWeekConversion"],
 } as const;
 
 export const GrowthFigureDtoSchema = {
@@ -10306,11 +10313,11 @@ export const GrowthPageDtoSchema = {
         },
       ],
     },
-    githubWeek: {
+    github: {
       nullable: true,
       allOf: [
         {
-          $ref: "#/components/schemas/GrowthGithubWeekDto",
+          $ref: "#/components/schemas/GrowthGithubDto",
         },
       ],
     },
@@ -10386,7 +10393,7 @@ export const GrowthPageDtoSchema = {
     "goal",
     "headline",
     "thisWeek",
-    "githubWeek",
+    "github",
     "figures",
     "stars",
     "activities",

@@ -59,7 +59,7 @@ function shareHeaders(
   if (!share) return undefined;
   return {
     'X-Share-Token': share.token,
-    'X-Share-Visitor': share.visitorId,
+    'X-Share-Visitor': share.proof,
     Authorization: null,
   };
 }
@@ -108,7 +108,7 @@ export class BridleGateway extends BaseGateway implements IBridleGateway {
           ...(auth.share
             ? {
                 shareToken: auth.share.token,
-                shareVisitor: auth.share.visitorId,
+                shareVisitor: auth.share.proof,
               }
             : { token: auth.token?.() ?? '' }),
           ...(auth.lastSeq ? { lastSeq: auth.lastSeq() } : {}),

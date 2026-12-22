@@ -8,7 +8,9 @@ import type {
   IRestartAgentsResult,
   ITemplateData,
   IUpdateTemplateData,
+  TemplateAudienceTypes,
 } from '../domain/template.types';
+import { TemplateAudienceHasUserAgents } from '../domain/template.types';
 import { TemplateMapper } from './template.mapper';
 
 function errorMessage(res: { error?: unknown }): string | null {
@@ -105,6 +107,26 @@ export class TemplateGateway extends BaseGateway implements ITemplateGateway {
       const msg = errorMessage(res);
       if (msg !== null) throw new Error(msg || 'Failed to restart agents');
       return this.mapper.toRestartResult(unwrapEnvelope(res.data));
+    });
+  }
+
+  setAudience(
+    id: string,
+    audience: TemplateAudienceTypes,
+    opts: { agents?: 'keep' | 'deny'; version?: string } = {},
+  ): Promise<ITemplateData> {
+    return this.execute(async () => {
+      const res = await TemplatesService.templateControllerSetAudience({
+        path: { id },
+        body: { audience, agents: opts.agents, version: opts.version },
+      });
+      const err = res.error as { code?: unknown; agents?: unknown } | undefined;
+      if (err && err.code === 'TEMPLATE_AUDIENCE_HAS_USER_AGENTS') {
+        throw new TemplateAudienceHasUserAgents(this.mapper.toUserAgents(err.agents));
+      }
+      const msg = errorMessage(res);
+      if (msg !== null) throw new Error(msg || 'Failed to change who sees the template');
+      return this.entityOrThrow(res, 'Set audience');
     });
   }
 

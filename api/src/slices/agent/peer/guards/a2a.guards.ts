@@ -10,6 +10,7 @@ import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.ser
 import type { Request } from 'express';
 import { isCallToken, isEmbedToken } from '#/user/auth/domain/auth.types';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
+import { SessionService } from '#/user/session/domain/session.service';
 import { hasAtLeastRole, UserRoleTypes } from '#/user/user/domain';
 import { IPeerGateway } from '../domain/peer.gateway';
 import { PEER_TOKEN_RE, PeerErrorCodes } from '../domain/peer.types';
@@ -83,6 +84,7 @@ export class A2aCardGuard implements CanActivate {
     private readonly jwt: JwtService,
     private readonly peers: IPeerGateway,
     private readonly permission: AgentPermissionService,
+    private readonly sessions: SessionService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -119,6 +121,16 @@ export class A2aCardGuard implements CanActivate {
       hasAtLeastRole(role, UserRoleTypes.Admin),
     );
     if (!allowed) refuse('Not allowed to read this card');
+
+    // This route takes a console token by itself, past the global guard, so
+    // it asks about the session by itself too (RANCH-79): the token of a
+    // session that was ended still verifies until it expires.
+    if (
+      typeof payload.sid === 'string' &&
+      (await this.sessions.wasEnded(payload.sid))
+    ) {
+      refuse('Invalid credential');
+    }
 
     const managed = await this.permission.manageable(
       AgentPermissionService.callerOfBearer(payload),

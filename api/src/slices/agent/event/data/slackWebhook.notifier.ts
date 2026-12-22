@@ -30,6 +30,11 @@ export class SlackWebhookNotifier extends INotifier {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(message),
+        // The address is checked when it is saved (https, Slack's own host
+        // and path). A redirect would carry the message to an address
+        // nobody checked, so none is followed (RANCH-79): the 3xx comes
+        // back as the answer and is reported like any other refusal.
+        redirect: 'manual',
         signal: AbortSignal.timeout(NOTIFY_TIMEOUT_MS),
       });
     } catch (err) {

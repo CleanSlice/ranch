@@ -28,5 +28,7 @@ export interface ISeoHeadInput {
   siteUrl: string;
   /** The install's Search Console ownership code; empty when it has none. */
   googleSiteVerification?: string;
+  /** The install's Bing Webmaster Tools ownership code; empty when it has none. */
+  bingSiteVerification?: string;
   t: SeoTranslate;
 }

@@ -1,10 +1,13 @@
 import type {
   IAgentCreateInput,
+  IAgentCreateMineInput,
   IAgentData,
+  IAgentOffer,
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
+  IIdentityFile,
+  IdentityFileName,
 } from './agent.types';
 
 /**
@@ -29,7 +32,6 @@ export abstract class IAgentGateway {
   abstract restart(id: string): Promise<IAgentData | null>;
   abstract stop(id: string): Promise<IAgentData | null>;
   abstract start(id: string): Promise<IAgentData | null>;
-  abstract getCapacity(): Promise<IClusterCapacityData | null>;
   abstract getLinks(): Promise<IAgentLinkData[]>;
   /**
    * Whether the agent has at least one request limit (CLEAN-224). The one
@@ -42,4 +44,27 @@ export abstract class IAgentGateway {
    * manager of the agent only; null when it gave no answer.
    */
   abstract getToolState(id: string): Promise<IAgentToolState | null>;
+  /**
+   * Whether the signed-in person may create an agent of their own, and from
+   * which templates (RANCH-64). Throws when the API gave no answer: a
+   * refused or unreachable offer is not "nothing offered".
+   */
+  abstract getOffer(): Promise<IAgentOffer>;
+  /**
+   * Create an agent of the signed-in person's own (RANCH-64). Throws
+   * `CreateMineRefused` with the server's reason when it refuses.
+   */
+  abstract createMine(input: IAgentCreateMineInput): Promise<IAgentData | null>;
+  /** SOUL.md, USER.md, HEARTBEAT.md as the person may see them (RANCH-71). Throws on a refusal. */
+  abstract listIdentity(id: string): Promise<IIdentityFile[]>;
+  /**
+   * Save one of them from the person's text. Throws with the server's
+   * message and status (412 when it changed since `ifUnmodifiedSince`).
+   */
+  abstract saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile>;
 }

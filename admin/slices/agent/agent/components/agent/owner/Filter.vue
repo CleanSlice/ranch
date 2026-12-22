@@ -16,6 +16,8 @@ defineProps<{
   /** How many agents the list holds, and how many of them are the viewer's. */
   total: number;
   mine: number;
+  /** The group's name for a screen reader; templates reuse it (RANCH-61). */
+  label?: string;
 }>();
 defineEmits<{ 'update:modelValue': [value: OwnerFilterTypes] }>();
 
@@ -26,7 +28,7 @@ const OPTIONS: readonly OwnerFilterTypes[] = ['all', 'mine'];
   <div
     class="agent-owner-filter inline-flex shrink-0 self-start rounded-full border bg-background p-[3px]"
     role="group"
-    aria-label="Which agents"
+    :aria-label="label ?? 'Which agents'"
     data-owner-filter
   >
     <button

@@ -1,14 +1,19 @@
-import { AgentLimitsService, AgentsService, PeersService } from '#api';
+import { AgentLimitsService, AgentsService, FilesService, PeersService } from '#api';
 import { BaseGateway } from '#common/data/BaseGateway';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { IAgentGateway } from '../domain/agent.gateway';
-import type {
-  IAgentCreateInput,
-  IAgentData,
-  IAgentLinkData,
-  IAgentToolState,
-  IAgentUpdateInput,
-  IClusterCapacityData,
+import {
+  CreateMineRefused,
+  type IAgentCreateInput,
+  type IAgentCreateMineInput,
+  type IAgentData,
+  type IAgentLinkData,
+  type IAgentOffer,
+  type IAgentToolState,
+  type IAgentUpdateInput,
+  IDENTITY_FILE_NAMES,
+  type IIdentityFile,
+  type IdentityFileName,
 } from '../domain/agent.types';
 import { AgentMapper } from './agent.mapper';
 
@@ -111,10 +116,12 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     return this.execute(async () => {
       // `wipeS3` is required by the SDK type; default to non-destructive so a
       // plain delete never wipes the agent's S3 data.
-      await AgentsService.agentControllerRemove({
+      // The client never throws (RANCH-69): a refusal is in `res.error`.
+      const res = await AgentsService.agentControllerRemove({
         path: { id },
         query: { wipeS3: 'false' },
       });
+      unwrapOrThrow(res);
     });
   }
 
@@ -139,13 +146,6 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
-  getCapacity(): Promise<IClusterCapacityData | null> {
-    return this.execute(async () => {
-      const res = await AgentsService.getClusterCapacity();
-      return this.mapper.toCapacity(unwrapEnvelope(res.data));
-    });
-  }
-
   getLinks(): Promise<IAgentLinkData[]> {
     return this.execute(async () => {
       const res = await PeersService.listAgentLinks();
@@ -165,6 +165,47 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
+  // A refused or unreachable offer throws: "nothing offered" is an answer
+  // the server gives (`no_templates`), never what a failure is read as.
+  getOffer(): Promise<IAgentOffer> {
+    return this.execute(async () => {
+      const res = await AgentsService.getMyAgentOffer();
+      const offer = this.mapper.toOffer(unwrapOrThrow(res as IHeyApiResult));
+      if (!offer) throw new Error('');
+      return offer;
+    });
+  }
+
+  // The generated client never throws: a refusal is `res.error`, the
+  // server's body, which carries `code` for a 409 (QUOTA_REACHED, NAME_TAKEN,
+  // NO_ROOM); a 404 is a template no longer offered, a 400 a name the server
+  // will not take. Each becomes one refusal the page knows how to tell.
+  createMine(input: IAgentCreateMineInput): Promise<IAgentData | null> {
+    return this.execute(async () => {
+      const res = (await AgentsService.createMyAgent({
+        body: this.mapper.toCreateMineDto(input),
+      })) as IHeyApiResult;
+      if (res.error !== undefined && res.error !== null) {
+        const body = res.error as { code?: unknown; message?: unknown };
+        const status = res.response?.status ?? null;
+        const message = typeof body.message === 'string' ? body.message : '';
+        const code =
+          body.code === 'QUOTA_REACHED' ||
+          body.code === 'NAME_TAKEN' ||
+          body.code === 'NO_ROOM'
+            ? body.code
+            : status === 404
+              ? 'TEMPLATE_GONE'
+              : status === 400
+                ? 'NAME_INVALID'
+                : 'FAILED';
+        throw new CreateMineRefused(code, message, status);
+      }
+      if (res.data === undefined) throw new CreateMineRefused('FAILED');
+      return this.mapper.toEntity(unwrapEnvelope(res.data));
+    });
+  }
+
   // Same reading as the limits: no answer is "not known", never "all fine".
   getToolState(id: string): Promise<IAgentToolState | null> {
     return this.execute(async () => {
@@ -172,4 +213,40 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
       return this.mapper.toToolState(unwrapEnvelope(res.data));
     });
   }
+
+  // RANCH-71: a refused or unreachable read is not three empty files.
+  listIdentity(id: string): Promise<IIdentityFile[]> {
+    return this.execute(async () => {
+      const res = await FilesService.identityControllerList({ path: { agentId: id } });
+      const rows = unwrapOrThrow<unknown[]>(res as IHeyApiResult) ?? [];
+      return rows.map((row) => toIdentityFile(row));
+    });
+  }
+
+  saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile> {
+    return this.execute(async () => {
+      const res = await FilesService.identityControllerSave({
+        path: { agentId: id, name },
+        body: { content, ...(ifUnmodifiedSince ? { ifUnmodifiedSince } : {}) },
+      });
+      return toIdentityFile(unwrapOrThrow<unknown>(res as IHeyApiResult));
+    });
+  }
+}
+
+function toIdentityFile(raw: unknown): IIdentityFile {
+  const row = (raw ?? {}) as Partial<Record<keyof IIdentityFile, unknown>>;
+  const name = IDENTITY_FILE_NAMES.find((n) => n === row.name) ?? 'SOUL.md';
+  return {
+    name,
+    content: typeof row.content === 'string' ? row.content : '',
+    updatedAt: typeof row.updatedAt === 'string' ? row.updatedAt : null,
+    limit: typeof row.limit === 'number' ? row.limit : null,
+    reserved: typeof row.reserved === 'number' ? row.reserved : 0,
+  };
 }

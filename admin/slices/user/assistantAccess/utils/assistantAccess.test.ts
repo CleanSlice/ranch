@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { IAbility, IAssistantCatalog } from '../domain/assistantAccess.types';
 import {
   accountCaption,
+  accountSummary,
   applyLevel,
   areaState,
   badgeCardShift,
@@ -250,5 +251,23 @@ describe('where the person’s own card hangs', () => {
     const shift = badgeCardShift(250, 320, width);
     expect(250 + shift).toBe(16);
     expect(250 + shift + width).toBe(320 - 16);
+  });
+});
+
+describe('the setting as one value (RANCH-65)', () => {
+  const base = { enabled: true, level: 'custom' as const, source: 'account' as const, offered: 37, available: 59 };
+
+  test('the level and how much of the role it offers', () => {
+    expect(accountSummary(base)).toBe('Custom · 37 of 59');
+    expect(accountSummary({ ...base, level: 'standard', source: 'role' })).toBe('Standard · 37 of 59');
+  });
+
+  test('off, and the Owner', () => {
+    expect(accountSummary({ ...base, enabled: false })).toBe('Off');
+    expect(accountSummary({ ...base, source: 'owner' })).toBe('Everything');
+  });
+
+  test('the counts through the formatter it is given', () => {
+    expect(accountSummary({ ...base, offered: 1200, available: 1500 }, (n) => `#${n}`)).toBe('Custom · #1200 of #1500');
   });
 });

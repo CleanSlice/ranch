@@ -28,6 +28,9 @@
       "revoked_title": "This link is no longer active",
       "invalid_hint": "Ask the person who shared it for a new link.",
       "unavailable": "The agent is unavailable right now. Messages will go through once it is back.",
+      "earlier_lost": "Your earlier conversation could not be reopened in this browser, so this is a new one. Nothing was deleted: the owner of this agent still has the earlier one.",
+      "unsupported_title": "This browser cannot open a private conversation",
+      "unsupported_hint": "It has no secure way to make the key that keeps a conversation yours. Try a current browser.",
       "powered_by": "Shared agent",
       "info_open": "About this agent"
     },

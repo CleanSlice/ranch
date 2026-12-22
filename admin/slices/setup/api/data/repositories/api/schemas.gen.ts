@@ -89,7 +89,8 @@ export const EmbedTokenDtoSchema = {
     },
     expiresIn: {
       type: "string",
-      description: "Duration string (s/m/h/d). Defaults to 15m.",
+      description:
+        "Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than 7d: a longer request is given 7d, and `expiresAt` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).",
       example: "15m",
     },
   },
@@ -266,6 +267,45 @@ export const CreateApiKeyDtoSchema = {
   required: ["name", "scopes"],
 } as const;
 
+export const StartReportLineDtoSchema = {
+  type: "object",
+  properties: {
+    kind: {
+      type: "string",
+      description: "Which rule the line is about, as a stable key.",
+      example: "short_signing_secret",
+    },
+    name: {
+      type: "string",
+      description:
+        "Which thing the line is about: the name of a setting or of a row. Never a value.",
+      example: "JWT_SECRET",
+    },
+    text: {
+      type: "string",
+      description: "The sentence of the kind, for a person.",
+    },
+  },
+  required: ["kind", "name", "text"],
+} as const;
+
+export const StartReportDtoSchema = {
+  type: "object",
+  properties: {
+    startedAt: {
+      type: "string",
+      description: "When the running API started, ISO 8601.",
+    },
+    lines: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/StartReportLineDto",
+      },
+    },
+  },
+  required: ["startedAt", "lines"],
+} as const;
+
 export const LlmCredentialDtoSchema = {
   type: "object",
   properties: {
@@ -434,6 +474,24 @@ export const LlmHealthCheckResultDtoSchema = {
   required: ["ok", "latencyMs", "provider", "model"],
 } as const;
 
+export const TemplateCreatorDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+    },
+    email: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["id", "name", "email"],
+} as const;
+
 export const TemplateDtoSchema = {
   type: "object",
   properties: {
@@ -489,6 +547,41 @@ export const TemplateDtoSchema = {
       description:
         "True when the Ranch assistant is built from this resource (CLEAN-271): only the Owner can change it, and a console shows it read-only to anybody else.",
     },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+      description: "Who sees the template (RANCH-61).",
+    },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.",
+    },
+    createdBy: {
+      nullable: true,
+      description:
+        "Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/TemplateCreatorDto",
+        },
+      ],
+    },
+    createdByMe: {
+      type: "boolean",
+      description: "True when the reader created it.",
+    },
+    createdByOwner: {
+      type: "boolean",
+      description:
+        "True when the creator holds the Owner role: the installation's own template, shown with no creator mark (RANCH-61).",
+    },
+    canManage: {
+      type: "boolean",
+      description:
+        "True when the reader may change it: its creator or the Owner (RANCH-61).",
+    },
     createdAt: {
       format: "date-time",
       type: "string",
@@ -510,6 +603,12 @@ export const TemplateDtoSchema = {
     "toolAllowlist",
     "mcpServerIds",
     "assistantDependency",
+    "audience",
+    "llmCredentialId",
+    "createdBy",
+    "createdByMe",
+    "createdByOwner",
+    "canManage",
     "createdAt",
     "updatedAt",
   ],
@@ -533,6 +632,8 @@ export const CreateTemplateDtoSchema = {
     },
     defaultResources: {
       type: "object",
+      description:
+        "CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.",
     },
     paddockConfig: {
       type: "object",
@@ -542,6 +643,18 @@ export const CreateTemplateDtoSchema = {
       items: {
         type: "string",
       },
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+      description:
+        "Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).",
+    },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.",
     },
   },
   required: ["name", "description", "image"],
@@ -565,6 +678,8 @@ export const UpdateTemplateDtoSchema = {
     },
     defaultResources: {
       type: "object",
+      description:
+        "CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.",
     },
     paddockConfig: {
       type: "object",
@@ -575,7 +690,35 @@ export const UpdateTemplateDtoSchema = {
         type: "string",
       },
     },
+    llmCredentialId: {
+      type: "string",
+      nullable: true,
+      description:
+        "The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.",
+    },
   },
+} as const;
+
+export const SetTemplateAudienceDtoSchema = {
+  type: "object",
+  properties: {
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    agents: {
+      type: "string",
+      enum: ["keep", "deny"],
+      description:
+        "Required after a 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS: keep the Users’ agents built from it, or deny each to its owner.",
+    },
+    version: {
+      type: "string",
+      description:
+        "The template’s updatedAt as read; a newer one answers 409 TEMPLATE_CHANGED.",
+    },
+  },
+  required: ["audience"],
 } as const;
 
 export const SetTemplateSkillsDtoSchema = {
@@ -622,6 +765,195 @@ export const SetTemplateToolsDtoSchema = {
     },
   },
   required: ["toolNames"],
+} as const;
+
+export const UserOriginTypesSchema = {
+  type: "string",
+  enum: ["self", "admin", "setup"],
+  description:
+    "How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.",
+} as const;
+
+export const UserCreatorDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+  },
+  required: ["id", "name"],
+} as const;
+
+export const AgentAccessOutcomeKindsSchema = {
+  type: "string",
+  enum: ["all", "all_except", "only", "none"],
+} as const;
+
+export const AgentAccessSummaryDtoSchema = {
+  type: "object",
+  properties: {
+    kind: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAccessOutcomeKinds",
+        },
+      ],
+    },
+    needsReview: {
+      type: "boolean",
+      description:
+        "True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.",
+    },
+  },
+  required: ["kind", "needsReview"],
+} as const;
+
+export const UserDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    email: {
+      type: "string",
+    },
+    role: {
+      example: "User",
+      allOf: [
+        {
+          $ref: "#/components/schemas/UserRoleTypes",
+        },
+      ],
+    },
+    status: {
+      type: "string",
+    },
+    origin: {
+      example: "self",
+      description:
+        "How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/UserOriginTypes",
+        },
+      ],
+    },
+    createdBy: {
+      nullable: true,
+      description:
+        "The person who created the account. Null for a sign-up, the setup Owner, an account older than the field, a creation by a trusted party, or when the creator was removed.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/UserCreatorDto",
+        },
+      ],
+    },
+    createdAt: {
+      format: "date-time",
+      type: "string",
+    },
+    updatedAt: {
+      format: "date-time",
+      type: "string",
+    },
+    agentAccess: {
+      description:
+        "What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAccessSummaryDto",
+        },
+      ],
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "email",
+    "role",
+    "status",
+    "origin",
+    "createdBy",
+    "createdAt",
+    "updatedAt",
+  ],
+} as const;
+
+export const AssignableUserRoleTypesSchema = {
+  type: "string",
+  enum: ["Admin", "User"],
+} as const;
+
+export const CreateUserDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      example: "Jane Doe",
+    },
+    email: {
+      type: "string",
+      example: "jane@example.com",
+    },
+    password: {
+      type: "string",
+      example: "strongPassword1",
+      minLength: 8,
+    },
+    role: {
+      example: "User",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AssignableUserRoleTypes",
+        },
+      ],
+    },
+  },
+  required: ["name", "email", "password"],
+} as const;
+
+export const UpdateUserDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      example: "Jane Doe",
+    },
+    email: {
+      type: "string",
+      example: "jane@example.com",
+    },
+    password: {
+      type: "string",
+      example: "strongPassword1",
+      minLength: 8,
+    },
+    status: {
+      type: "string",
+      enum: ["active", "invited", "disabled"],
+    },
+  },
+} as const;
+
+export const UpdateUserRoleDtoSchema = {
+  type: "object",
+  properties: {
+    role: {
+      example: "User",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AssignableUserRoleTypes",
+        },
+      ],
+    },
+  },
+  required: ["role"],
 } as const;
 
 export const AgentCreatorDtoSchema = {
@@ -733,7 +1065,7 @@ export const AgentDtoSchema = {
     isPublic: {
       type: "boolean",
       description:
-        "When true, the agent is visible on the public landing page to unauthenticated visitors.",
+        "When true, visitors on an allowed origin talk to the agent without signing in, and it is listed by GET /agents/public. The landing page shows only the featured one (isFeatured).",
     },
     isFeatured: {
       type: "boolean",
@@ -1289,7 +1621,13 @@ export const CreateAgentDtoSchema = {
       type: "object",
     },
     resources: {
-      $ref: "#/components/schemas/AgentResourcesDto",
+      description:
+        "The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentResourcesDto",
+        },
+      ],
     },
     isPublic: {
       type: "boolean",
@@ -1324,7 +1662,12 @@ export const CreateAgentDtoSchema = {
     isAdmin: {
       type: "boolean",
       description:
-        "When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.",
+        "When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.",
+    },
+    builtFromFingerprint: {
+      type: "string",
+      description:
+        "With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).",
     },
   },
   required: ["name", "templateId"],
@@ -1346,7 +1689,13 @@ export const UpdateAgentDtoSchema = {
       type: "object",
     },
     resources: {
-      $ref: "#/components/schemas/AgentResourcesDto",
+      description:
+        "The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentResourcesDto",
+        },
+      ],
     },
     isPublic: {
       type: "boolean",
@@ -1381,7 +1730,12 @@ export const UpdateAgentDtoSchema = {
     isAdmin: {
       type: "boolean",
       description:
-        "When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.",
+        "When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.",
+    },
+    builtFromFingerprint: {
+      type: "string",
+      description:
+        "With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).",
     },
     debugEnabled: {
       type: "boolean",
@@ -1394,6 +1748,322 @@ export const UpdateAgentDtoSchema = {
         "true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).",
     },
   },
+} as const;
+
+export const BuiltFromTemplateDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+      description: "Null when the template is gone.",
+    },
+    image: {
+      type: "string",
+      nullable: true,
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+    files: {
+      type: "number",
+      description: "Files the template copies into the agent at each restart.",
+    },
+  },
+  required: ["id", "name", "image", "version", "files"],
+} as const;
+
+export const BuiltFromSkillDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    title: {
+      type: "string",
+    },
+  },
+  required: ["id", "name", "title"],
+} as const;
+
+export const BuiltFromToolServerDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    url: {
+      type: "string",
+    },
+    transport: {
+      type: "string",
+    },
+    authType: {
+      type: "string",
+    },
+    hasCredential: {
+      type: "boolean",
+      description:
+        "Whether a credential is stored for it. Never the credential.",
+    },
+    enabled: {
+      type: "boolean",
+    },
+    builtIn: {
+      type: "boolean",
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "url",
+    "transport",
+    "authType",
+    "hasCredential",
+    "enabled",
+    "builtIn",
+  ],
+} as const;
+
+export const BuiltFromModelDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    label: {
+      type: "string",
+      nullable: true,
+    },
+    provider: {
+      type: "string",
+      nullable: true,
+    },
+    model: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["id", "label", "provider", "model"],
+} as const;
+
+export const BuiltFromKnowledgeDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+  },
+  required: ["id", "name"],
+} as const;
+
+export const BuiltFromChannelDtoSchema = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["type", "name"],
+} as const;
+
+export const BuiltFromFileDtoSchema = {
+  type: "object",
+  properties: {
+    path: {
+      type: "string",
+    },
+    size: {
+      type: "number",
+    },
+  },
+  required: ["path", "size"],
+} as const;
+
+export const BuiltFromStateDtoSchema = {
+  type: "object",
+  properties: {
+    folder: {
+      type: "string",
+    },
+    files: {
+      type: "number",
+    },
+  },
+  required: ["folder", "files"],
+} as const;
+
+export const BuiltFromWorkspaceDtoSchema = {
+  type: "object",
+  properties: {
+    kept: {
+      description:
+        "Files a restart keeps as they are: identity files of its own, skills that are not its template’s, and what its template does not bring. The first hundred by path.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromFileDto",
+      },
+    },
+    keptTotal: {
+      type: "number",
+      description: "How many such files there are in all.",
+    },
+    written: {
+      description:
+        "Files in the folders the runtime writes to (data, memory, sessions, workspace) that somebody wrote through Ranch instead: the console, a tool or an import. Part of the fingerprint. The first hundred by path.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromFileDto",
+      },
+    },
+    writtenTotal: {
+      type: "number",
+      description: "How many such files there are in all.",
+    },
+    state: {
+      description:
+        "What those folders hold, counted by folder. What the pod itself wrote there is not part of the fingerprint.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromStateDto",
+      },
+    },
+  },
+  required: ["kept", "keptTotal", "written", "writtenTotal", "state"],
+} as const;
+
+export const AgentBuiltFromDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      nullable: true,
+      description: "Null for an agent that is not created yet.",
+    },
+    name: {
+      type: "string",
+    },
+    isAssistant: {
+      type: "boolean",
+    },
+    fingerprint: {
+      type: "string",
+      description:
+        "One string for the whole build, more than is listed here included: the contents of the skills, every file of the template, every kept file, and row fields that are not lines of the list (the template’s manifest, its own model credential and default resources, the agent’s resources, its channel files with the groups a bot answers in, and the agents it is connected to). Not included: the contents of its knowledge bases, the files the pod itself wrote, and who has been given access to the agent. Sent back with the promotion.",
+    },
+    template: {
+      $ref: "#/components/schemas/BuiltFromTemplateDto",
+    },
+    skills: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromSkillDto",
+      },
+    },
+    toolServers: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromToolServerDto",
+      },
+    },
+    model: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/BuiltFromModelDto",
+        },
+      ],
+    },
+    knowledge: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromKnowledgeDto",
+      },
+    },
+    secrets: {
+      description: "Names of its secrets.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    channels: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/BuiltFromChannelDto",
+      },
+    },
+    workspace: {
+      $ref: "#/components/schemas/BuiltFromWorkspaceDto",
+    },
+  },
+  required: [
+    "agentId",
+    "name",
+    "isAssistant",
+    "fingerprint",
+    "template",
+    "skills",
+    "toolServers",
+    "model",
+    "knowledge",
+    "secrets",
+    "channels",
+    "workspace",
+  ],
+} as const;
+
+export const PromoteAdminDtoSchema = {
+  type: "object",
+  properties: {
+    fingerprint: {
+      type: "string",
+      description:
+        "The fingerprint of GET /agents/:id/built-from as the Owner read it. Without it, or with one that is not the build as it is now, the answer is a 409 that carries the list again.",
+    },
+  },
+} as const;
+
+export const AssistantBuildRefusalDtoSchema = {
+  type: "object",
+  properties: {
+    statusCode: {
+      type: "number",
+      example: 409,
+    },
+    error: {
+      type: "string",
+      example: "Conflict",
+    },
+    code: {
+      type: "string",
+      enum: ["ASSISTANT_BUILD_UNSEEN", "ASSISTANT_BUILD_CHANGED"],
+    },
+    message: {
+      type: "string",
+    },
+    builtFrom: {
+      $ref: "#/components/schemas/AgentBuiltFromDto",
+    },
+  },
+  required: ["statusCode", "error", "code", "message", "builtFrom"],
 } as const;
 
 export const FileNodeDtoSchema = {
@@ -2303,6 +2973,57 @@ export const ProposalRemoveConflictDtoSchema = {
   required: ["requiresConfirmation", "remove"],
 } as const;
 
+export const IdentityFileDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      enum: ["SOUL.md", "USER.md", "HEARTBEAT.md"],
+    },
+    content: {
+      type: "string",
+      description:
+        "The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.",
+    },
+    updatedAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description:
+        "When the stored file last changed; null when there is none.",
+    },
+    limit: {
+      type: "number",
+      nullable: true,
+      description:
+        "Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.",
+    },
+    reserved: {
+      type: "number",
+      description:
+        "Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).",
+    },
+  },
+  required: ["name", "content", "updatedAt", "limit", "reserved"],
+} as const;
+
+export const SaveIdentityFileDtoSchema = {
+  type: "object",
+  properties: {
+    content: {
+      type: "string",
+      description: "The person’s text, the whole of it.",
+    },
+    ifUnmodifiedSince: {
+      type: "string",
+      format: "date-time",
+      description:
+        "Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).",
+    },
+  },
+  required: ["content"],
+} as const;
+
 export const BridleTextPartDtoSchema = {
   type: "object",
   properties: {
@@ -2454,12 +3175,8 @@ export const BridleHealthDtoSchema = {
       type: "boolean",
       description: "Whether any agent runtime is connected via WebSocket",
     },
-    browserClients: {
-      type: "number",
-      description: "Number of browser clients connected",
-    },
   },
-  required: ["ok", "agentConnected", "browserClients"],
+  required: ["ok", "agentConnected"],
 } as const;
 
 export const BridleAgentHealthDtoSchema = {
@@ -2475,14 +3192,31 @@ export const BridleAgentHealthDtoSchema = {
     },
     browserClients: {
       type: "number",
-      description: "Number of browser clients connected to this agent",
+      description:
+        "Number of browser clients connected to this agent. Present only for a console session of a person who manages the agent.",
     },
     agentId: {
       type: "string",
       description: "Bot identifier",
     },
   },
-  required: ["ok", "agentConnected", "browserClients", "agentId"],
+  required: ["ok", "agentConnected", "agentId"],
+} as const;
+
+export const BridleConnectedAgentDtoSchema = {
+  type: "object",
+  properties: {
+    agentId: {
+      type: "string",
+      description: "Agent identifier",
+    },
+    clients: {
+      type: "number",
+      description:
+        "Number of browser clients connected to this agent. Present only on agents the caller manages, as a console session.",
+    },
+  },
+  required: ["agentId"],
 } as const;
 
 export const TranscriptAttachmentDtoSchema = {
@@ -2938,6 +3672,47 @@ export const ShareResolvedDtoSchema = {
   ],
 } as const;
 
+export const ShareVisitorRequestDtoSchema = {
+  type: "object",
+  properties: {
+    token: {
+      type: "string",
+      description:
+        "The share token from the link (`sl_` + 43 url-safe characters).",
+      pattern: "^sl_[A-Za-z0-9_-]{43}$",
+      example: "sl_mCV1jC5G3nre2dz7hEx7Y8PnbwfyZTVaTKJ8L2SAaDU",
+    },
+    proof: {
+      type: "string",
+      description:
+        "The visitor's proof: a random value the browser made and keeps, 22 to 64 url-safe characters. The same value is sent as `X-Share-Visitor` on the chat routes and as `shareVisitor` in the socket handshake. Only a hash of it is stored.",
+      pattern: "^[A-Za-z0-9_-]{22,64}$",
+      example: "q7ZrV0mJ4xw2Lk9sT1uYb3",
+    },
+    legacyId: {
+      type: "string",
+      description:
+        "The id this browser kept before visitors had a proof, when it has one. If it names a conversation of the agent, that conversation is given to the proof and the id opens nothing afterwards. Accepted for a limited number of days after the release that introduced the proof.",
+      pattern: "^[A-Za-z0-9_-]{1,64}$",
+      example: "Xk3nP8vQ2wLr5tYb7uZc9d",
+    },
+  },
+  required: ["token", "proof"],
+} as const;
+
+export const ShareVisitorDtoSchema = {
+  type: "object",
+  properties: {
+    conversation: {
+      type: "string",
+      description:
+        "The visible name of the visitor's conversation with the agent: the chat channel, as the chat list and the transcript routes name it. It is a name and not a key: presenting it opens nothing.",
+      example: "share-b0Xw5Jr2mT8qLz4nV6yKpA",
+    },
+  },
+  required: ["conversation"],
+} as const;
+
 export const AgentLimitSummaryDtoSchema = {
   type: "object",
   properties: {
@@ -3284,6 +4059,9 @@ export const CreateMcpServerDtoSchema = {
     },
     url: {
       type: "string",
+      example: "https://tools.example.com/mcp",
+      description:
+        "Address of the MCP endpoint: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.",
     },
     transport: {
       type: "string",
@@ -3314,6 +4092,8 @@ export const UpdateMcpServerDtoSchema = {
     },
     url: {
       type: "string",
+      description:
+        "A new address is held to the same rule as at registration (https, no credentials, public or an internal host the Owner listed): 400 OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is is not judged again.",
     },
     transport: {
       type: "string",
@@ -3706,9 +4486,9 @@ export const KnowledgeQueryResultDtoSchema = {
     },
     reason: {
       type: "string",
-      enum: ["no_relevant_content", "partial_refusal"],
+      enum: ["no_relevant_content", "partial_refusal", "shared_pool"],
       description:
-        "no_relevant_content: the base holds nothing relevant. partial_refusal: the retrieval model declined in its own words; the documents may still hold it.",
+        "no_relevant_content: the base holds nothing relevant. partial_refusal: the retrieval model declined in its own words; the documents may still hold it. shared_pool: the base still shares its index with other bases and the answer was not written from this base’s documents alone, so it is not shown.",
     },
     knowledgeId: {
       type: "string",
@@ -3747,6 +4527,11 @@ export const SourceDtoSchema = {
     url: {
       type: "string",
       nullable: true,
+    },
+    announcedBy: {
+      type: "string",
+      nullable: true,
+      description: `Who named the url: the address of the sitemap that listed it, "unknown" for a sitemap row older than this field, null for a url a person typed. A url a sitemap named is fetched without the Owner's internal host list, unless that sitemap is on a listed host and the page is on that same host.`,
     },
     mimeType: {
       type: "string",
@@ -3949,6 +4734,9 @@ export const CreateSourceDtoSchema = {
     },
     url: {
       type: "string",
+      example: "https://docs.example.com/returns",
+      description:
+        "For type=url: the page address. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.",
     },
     content: {
       type: "string",
@@ -3993,11 +4781,13 @@ export const AddFromSitemapDtoSchema = {
   properties: {
     sitemapUrl: {
       type: "string",
-      example: "https://developer.paypal.com/sitemap.xml",
+      example: "https://docs.example.com/sitemap.xml",
+      description:
+        "Address of the sitemap. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.",
     },
     urlPrefix: {
       type: "string",
-      example: "https://developer.paypal.com/docs/checkout/",
+      example: "https://docs.example.com/guide/",
     },
   },
   required: ["sitemapUrl"],
@@ -4014,8 +4804,14 @@ export const AddFromSitemapResultDtoSchema = {
       type: "number",
       example: 51,
     },
+    skipped: {
+      type: "number",
+      example: 2,
+      description:
+        "Pages the sitemap lists that are not accepted as a source (not https, credentials in the address, a host inside this installation). They are not stored and not counted in discovered.",
+    },
   },
-  required: ["added", "discovered"],
+  required: ["added", "discovered", "skipped"],
 } as const;
 
 export const AddFromArchiveResultDtoSchema = {
@@ -4234,7 +5030,7 @@ export const ImportSkillUrlDtoSchema = {
     url: {
       type: "string",
       description:
-        "GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.",
+        "GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.",
       example:
         "https://github.com/supabase/agent-skills/tree/main/skills/supabase-postgres-best-practices",
     },
@@ -4256,7 +5052,8 @@ export const ImportSkillDtoSchema = {
     repo: {
       type: "string",
       example: "anthropics/skills",
-      description: "GitHub owner/repo as returned by /skills/search",
+      description:
+        "GitHub owner/name as returned by /skills/search: two parts, letters, digits, dots, hyphens and underscores.",
     },
     path: {
       type: "string",
@@ -4338,145 +5135,6 @@ export const UpdateSkillDtoSchema = {
       ],
     },
   },
-} as const;
-
-export const AgentAccessOutcomeKindsSchema = {
-  type: "string",
-  enum: ["all", "all_except", "only", "none"],
-} as const;
-
-export const AgentAccessSummaryDtoSchema = {
-  type: "object",
-  properties: {
-    kind: {
-      allOf: [
-        {
-          $ref: "#/components/schemas/AgentAccessOutcomeKinds",
-        },
-      ],
-    },
-    needsReview: {
-      type: "boolean",
-      description:
-        "True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.",
-    },
-  },
-  required: ["kind", "needsReview"],
-} as const;
-
-export const UserDtoSchema = {
-  type: "object",
-  properties: {
-    id: {
-      type: "string",
-    },
-    name: {
-      type: "string",
-    },
-    email: {
-      type: "string",
-    },
-    role: {
-      example: "User",
-      allOf: [
-        {
-          $ref: "#/components/schemas/UserRoleTypes",
-        },
-      ],
-    },
-    status: {
-      type: "string",
-    },
-    createdAt: {
-      format: "date-time",
-      type: "string",
-    },
-    updatedAt: {
-      format: "date-time",
-      type: "string",
-    },
-    agentAccess: {
-      description:
-        "What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.",
-      allOf: [
-        {
-          $ref: "#/components/schemas/AgentAccessSummaryDto",
-        },
-      ],
-    },
-  },
-  required: ["id", "name", "email", "role", "status", "createdAt", "updatedAt"],
-} as const;
-
-export const AssignableUserRoleTypesSchema = {
-  type: "string",
-  enum: ["Admin", "User"],
-} as const;
-
-export const CreateUserDtoSchema = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      example: "Jane Doe",
-    },
-    email: {
-      type: "string",
-      example: "jane@example.com",
-    },
-    password: {
-      type: "string",
-      example: "strongPassword1",
-      minLength: 8,
-    },
-    role: {
-      example: "User",
-      allOf: [
-        {
-          $ref: "#/components/schemas/AssignableUserRoleTypes",
-        },
-      ],
-    },
-  },
-  required: ["name", "email", "password"],
-} as const;
-
-export const UpdateUserDtoSchema = {
-  type: "object",
-  properties: {
-    name: {
-      type: "string",
-      example: "Jane Doe",
-    },
-    email: {
-      type: "string",
-      example: "jane@example.com",
-    },
-    password: {
-      type: "string",
-      example: "strongPassword1",
-      minLength: 8,
-    },
-    status: {
-      type: "string",
-      enum: ["active", "invited", "disabled"],
-    },
-  },
-} as const;
-
-export const UpdateUserRoleDtoSchema = {
-  type: "object",
-  properties: {
-    role: {
-      example: "User",
-      allOf: [
-        {
-          $ref: "#/components/schemas/AssignableUserRoleTypes",
-        },
-      ],
-    },
-  },
-  required: ["role"],
 } as const;
 
 export const ChatPersonDtoSchema = {
@@ -5160,7 +5818,7 @@ export const InstallFromGitDtoSchema = {
     gitUrl: {
       type: "string",
       description:
-        "Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git",
+        "Address of the repository: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses (git@host:…, ssh://…) are accepted only by a run from source.",
       example: "https://github.com/CleanSlice/agent-templates.git",
     },
     gitRef: {
@@ -5180,6 +5838,12 @@ export const InstallFromGitDtoSchema = {
       description:
         'Operator-supplied secrets (e.g. {"MCP_RANCH_AUTH":"sk-..."}). Used to resolve $secret:NAME references in the manifest at install time (currently for mcp[].authValue). Never echoed back.',
       additionalProperties: true,
+    },
+    audience: {
+      type: "string",
+      description:
+        "Who sees the installed template (RANCH-61): private (the default), admins or users. Ignored on an upgrade, which keeps the audience it has.",
+      enum: ["private", "admins", "users"],
     },
   },
   required: ["gitUrl"],
@@ -5628,6 +6292,327 @@ export const SetAgentAccessDtoSchema = {
     },
   },
   required: ["allowed", "denied", "version"],
+} as const;
+
+export const OfferedTemplateRowDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    source: {
+      type: "string",
+      enum: ["role", "added"],
+      description: "Why the user gets it.",
+    },
+  },
+  required: ["id", "name", "audience", "source"],
+} as const;
+
+export const TemplateEntryRowDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    audience: {
+      type: "string",
+      enum: ["private", "admins", "users"],
+    },
+    needed: {
+      type: "boolean",
+      description:
+        "False when the exception no longer changes anything and may be cleared.",
+    },
+  },
+  required: ["id", "name", "audience", "needed"],
+} as const;
+
+export const TemplateAccessDtoSchema = {
+  type: "object",
+  properties: {
+    followsRole: {
+      type: "boolean",
+      description: "No exception inside the caller’s view.",
+    },
+    templates: {
+      description: "The templates the user gets, inside the caller’s view.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/OfferedTemplateRowDto",
+      },
+    },
+    added: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/TemplateEntryRowDto",
+      },
+    },
+    removed: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/TemplateEntryRowDto",
+      },
+    },
+    version: {
+      type: "string",
+      nullable: true,
+      description: "The optimistic version to send back with PUT.",
+    },
+  },
+  required: ["followsRole", "templates", "added", "removed", "version"],
+} as const;
+
+export const SetTemplateAccessDtoSchema = {
+  type: "object",
+  properties: {
+    added: {
+      description: "Templates added for this user, beyond the role’s.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    removed: {
+      description: "Templates the role gives that this user does not get.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    version: {
+      type: "string",
+      nullable: true,
+      description: "The version read; null when never edited.",
+    },
+    agents: {
+      type: "string",
+      enum: ["keep", "deny"],
+      description:
+        "Required after a 409 TEMPLATE_REMOVAL_HAS_AGENTS: keep the user’s agents built from the templates taken away, or deny them to the user.",
+    },
+  },
+  required: ["added", "removed"],
+} as const;
+
+export const AgentQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description: "How many agents the user may own.",
+    },
+    source: {
+      type: "string",
+      enum: ["role", "user"],
+      description: "From the User role, or set for this user.",
+    },
+    roleQuota: {
+      type: "number",
+      description: "The User role’s number.",
+    },
+    owned: {
+      type: "number",
+      description: "How many agents the user created.",
+    },
+    over: {
+      type: "number",
+      description: "How many more than the quota the user owns; 0 within it.",
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["quota", "source", "roleQuota", "owned", "over", "version"],
+} as const;
+
+export const SetAgentQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      minimum: 0,
+      maximum: 1000,
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: ["quota"],
+} as const;
+
+export const RoleOfferUserDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    email: {
+      type: "string",
+    },
+    quota: {
+      type: "number",
+      nullable: true,
+      description: "The user’s own number; null when they follow the role’s.",
+    },
+    added: {
+      type: "number",
+      description: "Templates added for the user.",
+    },
+    removed: {
+      type: "number",
+      description: "Templates taken away from the user.",
+    },
+  },
+  required: ["id", "name", "email", "quota", "added", "removed"],
+} as const;
+
+export const RoleOfferDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description:
+        "How many agents every user without their own number may own.",
+    },
+    version: {
+      type: "string",
+      nullable: true,
+    },
+    templatesForUsers: {
+      type: "number",
+      description: "How many templates have the Users audience.",
+    },
+    differing: {
+      description: "Every user whose quota or templates differ from the role.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/RoleOfferUserDto",
+      },
+    },
+  },
+  required: ["quota", "version", "templatesForUsers", "differing"],
+} as const;
+
+export const AgentOfferQuotaDtoSchema = {
+  type: "object",
+  properties: {
+    quota: {
+      type: "number",
+      description: "How many agents the account may own",
+    },
+    owned: {
+      type: "number",
+      description: "How many it owns now",
+    },
+  },
+  required: ["quota", "owned"],
+} as const;
+
+export const AgentOfferTemplateDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+    },
+    description: {
+      type: "string",
+    },
+    cpu: {
+      type: "string",
+      example: "1000m",
+    },
+    memory: {
+      type: "string",
+      example: "2Gi",
+    },
+    skills: {
+      type: "number",
+      description: "How many skills the template brings",
+    },
+    mcpServers: {
+      type: "number",
+      description: "How many tool servers the template brings",
+    },
+    knowledgeBases: {
+      type: "number",
+      description: "How many knowledge bases the template binds",
+    },
+  },
+  required: [
+    "id",
+    "name",
+    "description",
+    "cpu",
+    "memory",
+    "skills",
+    "mcpServers",
+    "knowledgeBases",
+  ],
+} as const;
+
+export const AgentOfferDtoSchema = {
+  type: "object",
+  properties: {
+    canCreate: {
+      type: "boolean",
+    },
+    reason: {
+      type: "string",
+      nullable: true,
+      enum: ["quota_zero", "quota_reached", "no_templates"],
+      description: "Why the form is closed; null when it is open.",
+    },
+    quota: {
+      nullable: true,
+      description: "Null for an Owner or Admin: their agents are not counted.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentOfferQuotaDto",
+        },
+      ],
+    },
+    templates: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentOfferTemplateDto",
+      },
+    },
+  },
+  required: ["canCreate", "reason", "quota", "templates"],
+} as const;
+
+export const CreateMyAgentDtoSchema = {
+  type: "object",
+  properties: {
+    templateId: {
+      type: "string",
+    },
+    name: {
+      type: "string",
+      minLength: 1,
+      maxLength: 64,
+    },
+  },
+  required: ["templateId", "name"],
 } as const;
 
 export const AssistantRefDtoSchema = {
@@ -8738,6 +9723,819 @@ export const InstallationStatsDtoSchema = {
   ],
 } as const;
 
+export const GrowthHeaderDtoSchema = {
+  type: "object",
+  properties: {
+    repo: {
+      type: "string",
+      nullable: true,
+      description: "The repository collected, owner/name.",
+    },
+    siteHost: {
+      type: "string",
+      nullable: true,
+      description: "The public site's host.",
+    },
+  },
+  required: ["repo", "siteHost"],
+} as const;
+
+export const GrowthGoalViewDtoSchema = {
+  type: "object",
+  properties: {
+    startDate: {
+      type: "string",
+      description: "First day counted.",
+      example: "2026-12-01",
+    },
+    endDate: {
+      type: "string",
+      description: "Last day of the goal.",
+      example: "2027-02-28",
+    },
+    target: {
+      type: "number",
+      description: "New stars to reach.",
+    },
+    timeZone: {
+      type: "string",
+      description: "IANA name; weeks and today follow it.",
+      example: "Europe/Kyiv",
+    },
+    today: {
+      type: "string",
+      description: "Today in the goal's zone.",
+    },
+    daysLeft: {
+      type: "number",
+      description: "Days from today to the end; the end day is not counted.",
+    },
+    weeks: {
+      type: "number",
+      description: "Weeks in the goal, Monday to Sunday.",
+    },
+  },
+  required: [
+    "startDate",
+    "endDate",
+    "target",
+    "timeZone",
+    "today",
+    "daysLeft",
+    "weeks",
+  ],
+} as const;
+
+export const GrowthHeadlineDtoSchema = {
+  type: "object",
+  properties: {
+    newStars: {
+      type: "number",
+      description: "Stars gained since the start date.",
+    },
+    starsBefore: {
+      type: "number",
+      description: "Stars before the start date.",
+    },
+    totalStars: {
+      type: "number",
+      description: "All stars today.",
+    },
+    planToDate: {
+      type: "number",
+      description: "The current week's cumulative plan.",
+    },
+    gap: {
+      type: "number",
+      description: "New stars minus the plan to date; negative is behind.",
+    },
+    neededPerWeek: {
+      type: "number",
+      nullable: true,
+      description:
+        "Stars a week needed to reach the target; null once it is reached or over.",
+    },
+  },
+  required: [
+    "newStars",
+    "starsBefore",
+    "totalStars",
+    "planToDate",
+    "gap",
+    "neededPerWeek",
+  ],
+} as const;
+
+export const GrowthThisWeekDtoSchema = {
+  type: "object",
+  properties: {
+    week: {
+      type: "string",
+      description: "Week label.",
+      example: "W4",
+    },
+    day: {
+      type: "number",
+      description: "Day of the week, 1 Monday … 7 Sunday.",
+    },
+    stars: {
+      type: "number",
+      description: "Stars gained this week so far.",
+    },
+    plan: {
+      type: "number",
+      description:
+        "This week's own plan: its cumulative plan minus last week's.",
+    },
+    diff: {
+      type: "number",
+      description: "Stars minus plan.",
+    },
+  },
+  required: ["week", "day", "stars", "plan", "diff"],
+} as const;
+
+export const GrowthGithubWeekDtoSchema = {
+  type: "object",
+  properties: {
+    uniques: {
+      type: "number",
+      nullable: true,
+      description: "Sum of daily unique visitors GitHub reports this week.",
+    },
+    through: {
+      type: "string",
+      nullable: true,
+      description:
+        "Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.",
+    },
+    conversion: {
+      type: "number",
+      nullable: true,
+      description:
+        "This week's new stars divided by those visitors, a fraction.",
+    },
+    lastWeekConversion: {
+      type: "number",
+      nullable: true,
+      description: "Last week's conversion.",
+    },
+  },
+  required: ["uniques", "through", "conversion", "lastWeekConversion"],
+} as const;
+
+export const GrowthFigureDtoSchema = {
+  type: "object",
+  properties: {
+    value: {
+      type: "number",
+      nullable: true,
+      description: "Over the selected period.",
+    },
+    lastWeek: {
+      type: "number",
+      nullable: true,
+      description: "Over last week, Monday to Sunday.",
+    },
+  },
+  required: ["value", "lastWeek"],
+} as const;
+
+export const GrowthFiguresDtoSchema = {
+  type: "object",
+  properties: {
+    siteVisitors: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    githubClicks: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    npmDownloads: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    installCopied: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+    demoQuestions: {
+      $ref: "#/components/schemas/GrowthFigureDto",
+    },
+  },
+  required: [
+    "siteVisitors",
+    "githubClicks",
+    "npmDownloads",
+    "installCopied",
+    "demoQuestions",
+  ],
+} as const;
+
+export const GrowthStarsWeekDtoSchema = {
+  type: "object",
+  properties: {
+    week: {
+      type: "string",
+      description: "Week label.",
+      example: "W1",
+    },
+    monday: {
+      type: "string",
+      description: "The week's Monday.",
+    },
+    plan: {
+      type: "number",
+      description: "Cumulative plan; a week without one carries the last.",
+    },
+    actual: {
+      type: "number",
+      nullable: true,
+      description:
+        "Cumulative new stars by the week's end, or by today; null before it starts.",
+    },
+  },
+  required: ["week", "monday", "plan", "actual"],
+} as const;
+
+export const GrowthChannelSchema = {
+  type: "string",
+  enum: [
+    "hacker_news",
+    "reddit",
+    "product_hunt",
+    "telegram",
+    "newsletter",
+    "article",
+    "release",
+    "youtube",
+    "x_linkedin",
+    "other",
+  ],
+} as const;
+
+export const GrowthActivityViewDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    date: {
+      type: "string",
+      description: "Calendar date.",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      description: "An http(s) address.",
+    },
+    note: {
+      type: "string",
+    },
+    planned: {
+      type: "boolean",
+      description: "Dated after today in the goal zone.",
+    },
+  },
+  required: ["id", "date", "channel", "link", "note", "planned"],
+} as const;
+
+export const GrowthDayDtoSchema = {
+  type: "object",
+  properties: {
+    date: {
+      type: "string",
+      description: "UTC date.",
+    },
+    uniques: {
+      type: "number",
+      nullable: true,
+      description: "Unique visitors GitHub reports that day.",
+    },
+    stars: {
+      type: "number",
+      nullable: true,
+      description: "New stars that day.",
+    },
+  },
+  required: ["date", "uniques", "stars"],
+} as const;
+
+export const GrowthClicksDtoSchema = {
+  type: "object",
+  properties: {
+    hero: {
+      type: "number",
+    },
+    header: {
+      type: "number",
+    },
+    closing: {
+      type: "number",
+    },
+    footer: {
+      type: "number",
+    },
+    menu: {
+      type: "number",
+    },
+  },
+  required: ["hero", "header", "closing", "footer", "menu"],
+} as const;
+
+export const GrowthFunnelDtoSchema = {
+  type: "object",
+  properties: {
+    visitors: {
+      type: "number",
+      nullable: true,
+    },
+    clicks: {
+      nullable: true,
+      description:
+        "Clicks on a GitHub link by place: hero, header, closing, footer, menu.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthClicksDto",
+        },
+      ],
+    },
+    newStars: {
+      type: "number",
+      description: "New stars from all sources in the period.",
+    },
+    videoOpened: {
+      type: "number",
+      nullable: true,
+    },
+    videoFinished: {
+      type: "number",
+      nullable: true,
+    },
+    demoQuestions: {
+      type: "number",
+      nullable: true,
+    },
+    installCopied: {
+      type: "number",
+      nullable: true,
+    },
+  },
+  required: [
+    "visitors",
+    "clicks",
+    "newStars",
+    "videoOpened",
+    "videoFinished",
+    "demoQuestions",
+    "installCopied",
+  ],
+} as const;
+
+export const GrowthReferrerDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+    },
+    uniques: {
+      type: "number",
+    },
+  },
+  required: ["name", "uniques"],
+} as const;
+
+export const GrowthReferrersDtoSchema = {
+  type: "object",
+  properties: {
+    asOf: {
+      type: "string",
+      nullable: true,
+      description: "UTC date GitHub answered the last 14 days on.",
+    },
+    rows: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthReferrerDto",
+      },
+    },
+  },
+  required: ["asOf", "rows"],
+} as const;
+
+export const GrowthSiteSourceDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+    },
+    visitors: {
+      type: "number",
+    },
+  },
+  required: ["name", "visitors"],
+} as const;
+
+export const GrowthWeekStatusSchema = {
+  type: "string",
+  enum: ["on_track", "behind", "in_progress"],
+} as const;
+
+export const GrowthTrackerRowDtoSchema = {
+  type: "object",
+  properties: {
+    week: {
+      type: "string",
+      description: "Week label.",
+      example: "W4",
+    },
+    monday: {
+      type: "string",
+    },
+    sunday: {
+      type: "string",
+    },
+    plan: {
+      type: "number",
+      nullable: true,
+      description:
+        "The week's own cumulative plan; null when none was entered.",
+    },
+    actual: {
+      type: "number",
+      nullable: true,
+    },
+    gained: {
+      type: "number",
+      nullable: true,
+      description: "Stars gained in the week.",
+    },
+    status: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthWeekStatus",
+        },
+      ],
+    },
+    ghUniques: {
+      type: "number",
+      nullable: true,
+    },
+    conversion: {
+      type: "number",
+      nullable: true,
+      description: "A fraction.",
+    },
+    siteVisitors: {
+      type: "number",
+      nullable: true,
+    },
+    clicks: {
+      type: "number",
+      nullable: true,
+    },
+    topSource: {
+      type: "string",
+      nullable: true,
+    },
+    npm: {
+      type: "number",
+      nullable: true,
+    },
+    note: {
+      type: "string",
+      nullable: true,
+    },
+  },
+  required: [
+    "week",
+    "monday",
+    "sunday",
+    "plan",
+    "actual",
+    "gained",
+    "status",
+    "ghUniques",
+    "conversion",
+    "siteVisitors",
+    "clicks",
+    "topSource",
+    "npm",
+    "note",
+  ],
+} as const;
+
+export const GrowthSourceSchema = {
+  type: "string",
+  enum: ["github_stars", "github_traffic", "site", "npm"],
+} as const;
+
+export const GrowthSourceStateDtoSchema = {
+  type: "object",
+  properties: {
+    source: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthSource",
+        },
+      ],
+    },
+    connected: {
+      type: "boolean",
+    },
+    lastOkAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description: "End of the last successful collection.",
+    },
+    failed: {
+      type: "boolean",
+      description: "The last collection failed.",
+    },
+    error: {
+      type: "string",
+      nullable: true,
+      description: "Why, in plain words.",
+    },
+    retryAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description: "When a rate limit lifts.",
+    },
+  },
+  required: ["source", "connected", "lastOkAt", "failed", "error", "retryAt"],
+} as const;
+
+export const GrowthPageDtoSchema = {
+  type: "object",
+  properties: {
+    header: {
+      $ref: "#/components/schemas/GrowthHeaderDto",
+    },
+    goal: {
+      nullable: true,
+      description: "Null: no goal yet.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthGoalViewDto",
+        },
+      ],
+    },
+    headline: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthHeadlineDto",
+        },
+      ],
+    },
+    thisWeek: {
+      nullable: true,
+      description: "Null outside the goal.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthThisWeekDto",
+        },
+      ],
+    },
+    githubWeek: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthGithubWeekDto",
+        },
+      ],
+    },
+    figures: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthFiguresDto",
+        },
+      ],
+    },
+    stars: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthStarsWeekDto",
+      },
+    },
+    activities: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthActivityViewDto",
+      },
+    },
+    days: {
+      description: "The last 14 UTC days, oldest first.",
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthDayDto",
+      },
+    },
+    funnel: {
+      nullable: true,
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthFunnelDto",
+        },
+      ],
+    },
+    githubReferrers: {
+      $ref: "#/components/schemas/GrowthReferrersDto",
+    },
+    siteSources: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthSiteSourceDto",
+      },
+    },
+    tracker: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthTrackerRowDto",
+      },
+    },
+    sources: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/GrowthSourceStateDto",
+      },
+    },
+    nextRunAt: {
+      type: "string",
+      format: "date-time",
+      nullable: true,
+      description: "Next scheduled collection; null when nothing is connected.",
+    },
+    collecting: {
+      type: "boolean",
+      description: "A collection is running.",
+    },
+  },
+  required: [
+    "header",
+    "goal",
+    "headline",
+    "thisWeek",
+    "githubWeek",
+    "figures",
+    "stars",
+    "activities",
+    "days",
+    "funnel",
+    "githubReferrers",
+    "siteSources",
+    "tracker",
+    "sources",
+    "nextRunAt",
+    "collecting",
+  ],
+} as const;
+
+export const GrowthGoalDtoSchema = {
+  type: "object",
+  properties: {
+    startDate: {
+      type: "string",
+      example: "2026-12-01",
+    },
+    endDate: {
+      type: "string",
+      example: "2027-02-28",
+    },
+    target: {
+      type: "number",
+      minimum: 1,
+      example: 1000,
+    },
+    timeZone: {
+      type: "string",
+      example: "Europe/Kyiv",
+    },
+  },
+  required: ["startDate", "endDate", "target", "timeZone"],
+} as const;
+
+export const GrowthWeekPatchDtoSchema = {
+  type: "object",
+  properties: {
+    plan: {
+      type: "number",
+      nullable: true,
+      minimum: 0,
+      description: "Cumulative; null clears it.",
+    },
+    note: {
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    },
+  },
+} as const;
+
+export const GrowthActivityInputDtoSchema = {
+  type: "object",
+  properties: {
+    date: {
+      type: "string",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    },
+    note: {
+      type: "string",
+      maxLength: 300,
+    },
+  },
+  required: ["date", "channel"],
+} as const;
+
+export const GrowthActivityDtoSchema = {
+  type: "object",
+  properties: {
+    id: {
+      type: "string",
+    },
+    date: {
+      type: "string",
+      description: "Calendar date.",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      description: "An http(s) address.",
+    },
+    note: {
+      type: "string",
+    },
+  },
+  required: ["id", "date", "channel", "link", "note"],
+} as const;
+
+export const GrowthActivityPatchDtoSchema = {
+  type: "object",
+  properties: {
+    date: {
+      type: "string",
+      example: "2026-12-21",
+    },
+    channel: {
+      allOf: [
+        {
+          $ref: "#/components/schemas/GrowthChannel",
+        },
+      ],
+    },
+    link: {
+      type: "string",
+      nullable: true,
+      maxLength: 500,
+    },
+    note: {
+      type: "string",
+      maxLength: 300,
+    },
+  },
+} as const;
+
+export const GrowthCollectDtoSchema = {
+  type: "object",
+  properties: {
+    collecting: {
+      type: "boolean",
+      description: "A collection is running now.",
+    },
+  },
+  required: ["collecting"],
+} as const;
+
 export const StartMcpOauthDtoSchema = {
   type: "object",
   properties: {
@@ -8902,16 +10700,11 @@ export const OpenSessionDtoSchema = {
   required: ["accountKey"],
 } as const;
 
-export const BrowserSessionConnectionDtoSchema = {
+export const BrowserSessionViewDtoSchema = {
   type: "object",
   properties: {
     session: {
       $ref: "#/components/schemas/BrowserSessionDto",
-    },
-    cdpUrl: {
-      type: "string",
-      description:
-        "CDP WebSocket URL. Carries a single-use launch payload and the pool token — never expose to UI, only to authenticated runtime calls.",
     },
     vncUrl: {
       type: "object",
@@ -8920,7 +10713,7 @@ export const BrowserSessionConnectionDtoSchema = {
       nullable: true,
     },
   },
-  required: ["session", "cdpUrl"],
+  required: ["session"],
 } as const;
 
 export const SetStatusDtoSchema = {
@@ -8951,7 +10744,7 @@ export const OpenInternalSessionDtoSchema = {
     userId: {
       type: "string",
       description:
-        "Owning user. Trusted only because the bridle key gates this endpoint — the runtime forwards ctx.from from the authenticated chat session.",
+        "Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came. With the hub key alone it is taken on the runtime’s word.",
     },
   },
   required: ["accountKey", "userId"],
@@ -8979,6 +10772,19 @@ export const InternalSessionRefDtoSchema = {
     },
   },
   required: ["userId"],
+} as const;
+
+export const CleanupSessionsDtoSchema = {
+  type: "object",
+  properties: {
+    idleMinutes: {
+      type: "number",
+      description:
+        "Sessions untouched for longer than this many minutes are marked expired. Default 30.",
+      minimum: 1,
+      maximum: 1440,
+    },
+  },
 } as const;
 
 export const IssueExtensionTokenDtoSchema = {
@@ -9112,9 +10918,15 @@ export const ImportStateResponseDtoSchema = {
     },
     cookies: {
       type: "number",
+      description: "Cookies stored.",
+    },
+    leftOut: {
+      type: "number",
+      description:
+        "Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.",
     },
   },
-  required: ["ok", "path", "cookies"],
+  required: ["ok", "path", "cookies", "leftOut"],
 } as const;
 
 export const CatalogueItemDtoSchema = {
@@ -9524,7 +11336,13 @@ export const ExtensionImportStateResponseDtoSchema = {
     },
     cookies: {
       type: "number",
+      description: "Cookies stored.",
+    },
+    leftOut: {
+      type: "number",
+      description:
+        "Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.",
     },
   },
-  required: ["ok", "accountId", "service", "accountKey", "cookies"],
+  required: ["ok", "accountId", "service", "accountKey", "cookies", "leftOut"],
 } as const;

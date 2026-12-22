@@ -11,6 +11,7 @@ import {
   BUILT_FROM_NOTE,
   builtFromRefusal,
   callerIsOperator,
+  callerIsOwner,
   CONFIRM_SENTENCE,
   isBuiltIntoAssistant,
   confirmed,
@@ -23,6 +24,7 @@ import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-list
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { ILlmGateway } from '#/llm/domain';
 import { KnowledgeService } from './domain/knowledge.service';
+import { FORCED_DELETE_OWNER_ONLY } from '../source/domain/indexDeletion';
 import { IKnowledgeConfigGateway } from '../config/domain/knowledgeConfig.gateway';
 import { ILightragClient } from '../lightrag/domain/lightrag.client';
 import { ILightragRuntimeConfig } from '../lightrag/domain/lightrag.types';
@@ -183,7 +185,9 @@ export class KnowledgeAdminTool implements IConditionallyListedTool {
       'The entity labels the index extracted from a knowledge base, with a ' +
       'case-insensitive filter and a cap. `total` counts every match and ' +
       '`truncated` says whether the cap cut the list. Empty labels on a ' +
-      'base with sources usually means it has not been indexed yet.',
+      'base with sources usually means it has not been indexed yet. A base ' +
+      'that still shares its search index with other bases has no graph of ' +
+      'its own yet, and the answer says so.',
     parameters: z.object({
       id: z.string().describe('Knowledge base id (list_knowledges has them)'),
       search: z
@@ -457,19 +461,33 @@ export class KnowledgeAdminTool implements IConditionallyListedTool {
       'Delete a knowledge base with all of its sources, its index and its ' +
       'retrieval instance. Not reversible: the stored files and the ' +
       'extracted graph are gone. Agents bound to it simply stop finding it ' +
-      '— bind them to another base afterwards if they need one. ' +
+      '— bind them to another base afterwards if they need one. The base ' +
+      'is deleted only when the index confirmed that it holds nothing of ' +
+      'it any more; otherwise the answer is an error that says why, the ' +
+      'base stays, and the same call a few minutes later finishes it (a ' +
+      'large base usually takes two calls). Relay that sentence as it is. ' +
+      'force: true deletes without the index’s confirmation and is the ' +
+      'Owner’s alone, for an index that will never answer again: what the ' +
+      'index still holds stays there. ' +
       BUILT_FROM_NOTE +
       ' ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       id: z.string().describe('Knowledge base id (list_knowledges has them)'),
+      force: z
+        .boolean()
+        .optional()
+        .describe(
+          'Owner only. Set true only after this tool answered that the ' +
+            'index did not confirm, and the Owner decided to delete anyway.',
+        ),
       confirm: z
         .boolean()
         .describe('Set true only after the person confirmed in the chat.'),
     }),
   })
   async deleteKnowledge(
-    args: { id: string; confirm?: boolean },
+    args: { id: string; force?: boolean; confirm?: boolean },
     _context: unknown,
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
@@ -477,27 +495,53 @@ export class KnowledgeAdminTool implements IConditionallyListedTool {
     const { id } = args;
     const builtFrom = await this.builtFrom(httpRequest, id);
     if (builtFrom) return builtFrom;
-    return this.whenConfigured(id, async () => {
+    // The forced delete is the Owner's (RANCH-79): refused before anything
+    // is read or anybody is asked to confirm. The service asks again.
+    const force = args.force === true;
+    const byOwner = callerIsOwner(httpRequest);
+    if (force && !byOwner) return err(FORCED_DELETE_OWNER_ONLY);
+    const run = async () => {
       // Resolved before the confirmation check, so a wrong id is reported as
       // "not found" instead of as a request for confirmation.
       const base = await this.service.get(id);
       const refusal = confirmed(
         args,
-        `delete the knowledge base «${base.name}» with its ${base.sourceCount} ` +
-          'source(s), its index and its retrieval instance',
+        force
+          ? `delete the knowledge base «${base.name}» with its ${base.sourceCount} ` +
+              "source(s) and its retrieval instance without the index's " +
+              'confirmation: whatever the index still holds of it stays there'
+          : `delete the knowledge base «${base.name}» with its ${base.sourceCount} ` +
+              'source(s), its index and its retrieval instance',
       );
       if (refusal) return refusal;
-      await this.service.delete(id);
+      // An index that did not confirm is a 503 from the service: its own
+      // sentence comes back as an error below, the base stays, and nothing
+      // here says "deleted" (RANCH-79).
+      const outcome = await this.service.delete(id, { force, byOwner });
       this.logger.log(
-        `Knowledge base deleted through MCP: id=${id} name=${base.name}`,
+        `Knowledge base deleted through MCP: id=${id} name=${base.name}${outcome.indexConfirmed ? '' : ' forced without the index’s confirmation'}`,
       );
+      if (!outcome.indexConfirmed) {
+        return ok(
+          `Knowledge base «${base.name}» (${id}) deleted with its ` +
+            `${base.sourceCount} source(s), but its index was not cleaned: ` +
+            `${outcome.reason ?? 'the index did not confirm'}. What that index ` +
+            'still holds of it stays there until the index is cleaned or ' +
+            'rebuilt. Agents that had it bound no longer search it.',
+        );
+      }
       return ok(
         `Knowledge base «${base.name}» (${id}) deleted, with its ` +
           `${base.sourceCount} source(s) and its index. Agents that had it ` +
           'bound no longer search it; use update_agent to bind them to ' +
           'another base if they need one.',
       );
-    });
+    };
+    // A knowledge service that is switched off is an index that will not
+    // answer: exactly what the forced delete is for.
+    return force
+      ? this.surfacingRefusals(run, id)
+      : this.whenConfigured(id, run);
   }
 
   // ─── Plumbing ────────────────────────────────────────────────────────

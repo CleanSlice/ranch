@@ -21,7 +21,7 @@ export const STARS_CACHE_MS = 60 * 60 * 1000;
 export const STARS_CACHE_KEY = 'ranch.githubStars';
 
 /** Where on the site a link to the repository stands; it travels as `utm_medium`. */
-export type RepoLinkPlace = 'hero' | 'header' | 'menu' | 'footer';
+export type RepoLinkPlace = 'hero' | 'header' | 'menu' | 'footer' | 'closing';
 
 /**
  * The repository's address with the place the visitor came from, so the

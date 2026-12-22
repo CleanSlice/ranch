@@ -53,7 +53,7 @@ const EXPECTED_PUBLIC_ROUTES: Record<string, number> = {
   'slices/bridle/bridle.controller.ts': 1,
   // Share-link visitors hold a link, not an account: the token in the body is
   // the credential and an unknown or revoked one is a 404 (CLEAN-66).
-  'slices/agent/shareLink/share.controller.ts': 1,
+  'slices/agent/shareLink/share.controller.ts': 2,
   // An open link to one agent file, meant to be pasted into a fresh tab that
   // carries no session. The signed token IS the credential (CLEAN-112).
   'slices/agent/file/file.controller.ts': 1,

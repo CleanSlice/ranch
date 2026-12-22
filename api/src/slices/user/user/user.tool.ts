@@ -5,6 +5,7 @@ import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   callerIsOperator,
   callerPerson,
+  callerSessionId,
   CONFIRM_SENTENCE,
   confirmed,
   err,
@@ -28,6 +29,8 @@ import {
 } from './domain';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { PASSWORD_MAX_LENGTH } from '#/user/auth/domain/passwordHash';
+import { SessionService } from '#/user/session/domain/session.service';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -37,6 +40,7 @@ const emailSchema = z.string().email().describe('Login email');
 const passwordSchema = z
   .string()
   .min(8)
+  .max(PASSWORD_MAX_LENGTH)
   .describe('Initial password, at least 8 chars — it is never shown again');
 const statusSchema = z
   .enum(['active', 'invited', 'disabled'])
@@ -78,6 +82,7 @@ export class UserTool implements IConditionallyListedTool {
     private readonly users: IUserGateway,
     private readonly access: AgentAccessService,
     private readonly pins: IAgentPinGateway,
+    private readonly sessions: SessionService,
   ) {}
 
   async isListedForRequest(httpRequest: Request): Promise<boolean> {
@@ -91,7 +96,10 @@ export class UserTool implements IConditionallyListedTool {
     title: 'List users',
     template: 'List the users of this Ranch',
     description:
-      'Every user account of this Ranch: id, name, email, role and status. ' +
+      'Every user account of this Ranch: id, name, email, role, status ' +
+      'and origin — self (signed up through the app), admin (created by an ' +
+      'Owner or Admin; createdBy names who, when known) or setup (the Owner ' +
+      'made at installation). ' +
       'Never a password. Read this to turn an email the person said into ' +
       'the id the other user tools take.',
   })
@@ -112,7 +120,8 @@ export class UserTool implements IConditionallyListedTool {
     title: 'Show a user',
     template: 'Show the user «email»',
     description:
-      'One user account by id: name, email, role, status and timestamps, ' +
+      'One user account by id: name, email, role, status, origin (self, ' +
+      'admin or setup), who created it (createdBy) and timestamps, ' +
       'never a password. Takes the user id — list_users turns an email into ' +
       'one.',
     parameters: z.object({
@@ -177,6 +186,8 @@ export class UserTool implements IConditionallyListedTool {
         within: async (tx, created) => {
           seeded = await this.access.seedCreated(tx, editor, created);
         },
+        // The person the agent acts for is the creator (RANCH-86).
+        createdById: person?.userId ?? null,
       },
     );
     // Log who was created, never with what — the API log is not a vault.
@@ -213,8 +224,11 @@ export class UserTool implements IConditionallyListedTool {
       'here — use set_user_role. The Owner account cannot be disabled or ' +
       'otherwise re-statused. An Admin can change accounts with the User ' +
       'role and their own name, email and password; the Owner account and ' +
-      "another Admin's are for the Owner to change. Returns the updated " +
-      'account, never a password.',
+      "another Admin's are for the Owner to change. A new password signs " +
+      'the account out everywhere, except in the session of a person who ' +
+      'changed their own; disabling it signs it out everywhere. Say so ' +
+      'before you change either. Returns the updated account, never a ' +
+      'password.',
     parameters: z.object({
       userId: z.string().describe('User id (list_users has them)'),
       name: nameSchema.optional(),
@@ -296,6 +310,20 @@ export class UserTool implements IConditionallyListedTool {
     const user = await this.users.update(userId, patch);
     // As UserController.update (RANCH-8, FR-009): what it holds open closes.
     if (status === 'disabled') this.access.accountDisabled(userId);
+    // And the same rule for its sessions, from the same method (RANCH-79).
+    // The session kept for a person who changed their own password is the
+    // one their message came from.
+    await this.sessions.endAfterAccountChange({
+      userId,
+      password: Boolean(password),
+      disabled: status === 'disabled',
+      by: person
+        ? {
+            userId: person.userId,
+            sessionId: callerSessionId(httpRequest) ?? undefined,
+          }
+        : null,
+    });
     this.logger.log(
       `User updated through MCP: id=${userId} fields=${Object.keys(patch).join(',')}`,
     );
@@ -314,7 +342,9 @@ export class UserTool implements IConditionallyListedTool {
       "Change a user's role to Admin or User. Owner is not assignable: it " +
       'exists once and the Owner account itself cannot be re-roled. Demoting ' +
       'an Admin to User takes away their console access to agents and ' +
-      'users, so it counts as destructive. Takes the user id (list_users). ' +
+      'users, so it counts as destructive. Either way the account is signed ' +
+      'out everywhere and holds the new role from its next sign-in. Takes ' +
+      'the user id (list_users). ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       userId: z.string().describe('User id (list_users has them)'),
@@ -358,6 +388,9 @@ export class UserTool implements IConditionallyListedTool {
     );
     if (refusal) return refusal;
     const user = await this.users.update(userId, { role });
+    // As UserController.updateRole (RANCH-79): no session goes on with a
+    // token that carries the old role.
+    await this.sessions.endAfterAccountChange({ userId, role: true });
     this.logger.log(
       `User role set through MCP: id=${userId} ${target.role}->${role}`,
     );
@@ -405,7 +438,13 @@ export class UserTool implements IConditionallyListedTool {
       `remove the user «${target.email}» (${target.name}, ${target.role}) — this cannot be undone`,
     );
     if (refusal) return refusal;
+    // As UserController.remove (RANCH-79): its sessions end, which is what
+    // this tool's description always said. Before the account goes, so a
+    // failure leaves something to remove again, and once more after it for
+    // a sign-in that slipped in between.
+    await this.sessions.endAfterAccountChange({ userId, removed: true });
     await this.users.delete(userId);
+    await this.sessions.endAfterAccountChange({ userId, removed: true });
     // As UserController.remove: the access lists and pins go with the
     // account (CLEAN-231).
     await this.access.removeUser(userId);

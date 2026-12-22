@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import type { ICreateTemplateData } from '#template/stores/template';
 import type { IKnowledge } from '#reins/stores/knowledge';
+import type { ILlmCredentialData } from '#llm/stores/llm';
+import { cpuProblem, memoryProblem } from '#agent/utils/agentResourceFloor';
 
 const props = defineProps<{
   knowledges: IKnowledge[];
+  /** The LLM credentials a template's model is picked from (RANCH-64). */
+  llms: ILlmCredentialData[];
   knowledgeServiceEnabled: boolean;
   initialValues?: ICreateTemplateData;
   submitLabel?: string;
@@ -17,12 +21,17 @@ const emit = defineEmits<{
   cancel: [];
 }>();
 
+// Reka UI disallows empty-string <SelectItem value="">, so "None" uses a
+// sentinel that is mapped to null on submit.
+const LLM_NONE = '__none__';
+
 const form = reactive<{
   name: string;
   description: string;
   image: string;
   defaultResources: { cpu: string; memory: string };
   defaultKnowledgeIds: string[];
+  llmCredentialId: string;
 }>({
   name: props.initialValues?.name ?? '',
   description: props.initialValues?.description ?? '',
@@ -32,14 +41,34 @@ const form = reactive<{
     memory: props.initialValues?.defaultResources?.memory ?? '2Gi',
   },
   defaultKnowledgeIds: [...(props.initialValues?.defaultKnowledgeIds ?? [])],
+  llmCredentialId: props.initialValues?.llmCredentialId ?? LLM_NONE,
 });
 
-const errors = reactive<Partial<Record<'name' | 'image', string>>>({});
+// The models an agent can run on: active ones that chat. The one the
+// template already names stays listed whatever its state, so an edit shows
+// it rather than an empty select.
+const modelOptions = computed(() =>
+  props.llms.filter(
+    (l) =>
+      l.supportsChat &&
+      (l.status === 'active' || l.id === props.initialValues?.llmCredentialId),
+  ),
+);
+
+function modelLabel(l: ILlmCredentialData): string {
+  const name = `${l.provider} · ${l.model}${l.label ? ` (${l.label})` : ''}`;
+  return l.status === 'active' ? name : `${name} — ${l.status}`;
+}
+
+const errors = reactive<Partial<Record<'name' | 'image' | 'cpu' | 'memory', string>>>({});
 
 function validate(): boolean {
   errors.name = form.name.trim() ? undefined : 'Name is required';
   errors.image = form.image.trim() ? undefined : 'Image is required';
-  return !errors.name && !errors.image;
+  // Below the pod's request an agent from it would never start (RANCH-67).
+  errors.cpu = cpuProblem(form.defaultResources.cpu) ?? undefined;
+  errors.memory = memoryProblem(form.defaultResources.memory) ?? undefined;
+  return !errors.name && !errors.image && !errors.cpu && !errors.memory;
 }
 
 function toggleKnowledge(id: string, checked: boolean | 'indeterminate'): void {
@@ -65,6 +94,10 @@ function onSubmit(): void {
       memory: form.defaultResources.memory.trim() || '2Gi',
     },
     defaultKnowledgeIds: [...form.defaultKnowledgeIds],
+    llmCredentialId:
+      form.llmCredentialId && form.llmCredentialId !== LLM_NONE
+        ? form.llmCredentialId
+        : null,
   });
 }
 </script>
@@ -100,15 +133,36 @@ function onSubmit(): void {
           <Input id="image" v-model="form.image" placeholder="ghcr.io/org/agent:tag" :aria-invalid="!!errors.image" />
           <p v-if="errors.image" class="text-xs text-destructive">{{ errors.image }}</p>
         </div>
-        <div class="grid gap-4 sm:grid-cols-2">
+        <div class="grid items-start gap-4 sm:grid-cols-2">
           <div class="grid gap-2">
             <Label for="cpu">Default CPU</Label>
-            <Input id="cpu" v-model="form.defaultResources.cpu" placeholder="500m" />
+            <Input id="cpu" v-model="form.defaultResources.cpu" placeholder="2000m" :aria-invalid="!!errors.cpu" />
+          <p v-if="errors.cpu" class="text-xs text-destructive" data-field-error="cpu">{{ errors.cpu }}</p>
           </div>
           <div class="grid gap-2">
             <Label for="memory">Default memory</Label>
-            <Input id="memory" v-model="form.defaultResources.memory" placeholder="512Mi" />
+            <Input id="memory" v-model="form.defaultResources.memory" placeholder="2Gi" :aria-invalid="!!errors.memory" />
+          <p v-if="errors.memory" class="text-xs text-destructive" data-field-error="memory">{{ errors.memory }}</p>
           </div>
+        </div>
+        <div class="grid gap-2">
+          <Label for="template-llm">Model</Label>
+          <Select v-model="form.llmCredentialId">
+            <SelectTrigger id="template-llm" data-template-llm-select>
+              <SelectValue placeholder="None — the agent picks one when it is created" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem :value="LLM_NONE">None — the agent picks one when it is created</SelectItem>
+              <SelectItem v-for="l in modelOptions" :key="l.id" :value="l.id">
+                {{ modelLabel(l) }}
+              </SelectItem>
+            </SelectContent>
+          </Select>
+          <p class="text-xs text-muted-foreground">
+            The LLM credential agents created from this template run on. With none, an agent gets
+            the Rancher's model, or the earliest active one. Manage entries in
+            <NuxtLink to="/llms" class="underline">LLMs</NuxtLink>.
+          </p>
         </div>
       </CardContent>
     </Card>

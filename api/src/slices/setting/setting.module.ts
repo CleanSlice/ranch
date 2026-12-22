@@ -12,6 +12,7 @@ import { SettingMapper } from './data/setting.mapper';
 import { SettingTool } from './setting.tool';
 import { GithubTokenTool } from './githubToken.tool';
 import { GithubTokenCheckService } from './domain/githubTokenCheck.service';
+import { RetiredSwitchStartCheckService } from './domain/retiredSwitchStartCheck.service';
 
 @Module({
   imports: [ConfigModule],
@@ -21,6 +22,7 @@ import { GithubTokenCheckService } from './domain/githubTokenCheck.service';
     SettingTool,
     GithubTokenCheckService,
     GithubTokenTool,
+    RetiredSwitchStartCheckService,
     {
       provide: ISettingGateway,
       useClass: SettingGateway,

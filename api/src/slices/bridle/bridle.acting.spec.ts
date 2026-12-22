@@ -1,4 +1,5 @@
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
+import { noSessionsEnded } from '#/user/session/domain/__fixtures__/sessions';
 import type { Socket } from 'socket.io';
 import { UserRoleTypes } from '#/user/user/domain';
 import {
@@ -72,6 +73,9 @@ function makeHub(assistant?: {
       Promise.resolve({ text, parts: [], attachments: [] }),
   } as unknown as BridleAttachmentService;
   const shareLinks = {
+    // No old share id was exchanged while these sockets connect (RANCH-79).
+    knownExchanged: () => false,
+    onLegacyExchanged: () => () => undefined,
     authorizeChat: (token: string, _agentId: string, visitorId: string) =>
       token === 'sl_live'
         ? Promise.resolve(`share-${visitorId}`)
@@ -98,6 +102,7 @@ function makeHub(assistant?: {
     access,
     agentGateway as never,
     permissionOver(agentGateway),
+    noSessionsEnded(),
   );
 
   const handler = new BridleClientWsHandler(
@@ -217,6 +222,8 @@ describe('the hub mints an acting token: a console person on the socket', () => 
       kind: 'person',
       userId: 'user-1',
       role: UserRoleTypes.User,
+      // The session the message was sent from (RANCH-79).
+      sid: 'sid-user-1',
     });
   });
 
@@ -264,6 +271,8 @@ describe('the hub mints an acting token: a console person on the socket', () => 
         kind: 'person',
         userId: 'user-a',
         role: UserRoleTypes.Admin,
+        // The session the message was sent from (RANCH-79).
+        sid: 'sid-user-a',
       });
     }
   });
@@ -550,6 +559,8 @@ describe('the hub mints an acting token: the HTTP message routes', () => {
       kind: 'person',
       userId: 'user-a',
       role: UserRoleTypes.Admin,
+      // The session the message was sent from (RANCH-79).
+      sid: 'sid-user-a',
     });
     expect(await h.resolve(message.acting?.token, 'agent-2')).toEqual({
       kind: 'guest',
@@ -572,6 +583,8 @@ describe('the hub mints an acting token: the HTTP message routes', () => {
       kind: 'person',
       userId: 'user-1',
       role: UserRoleTypes.User,
+      // The session the message was sent from (RANCH-79).
+      sid: 'sid-user-1',
     });
   });
 

@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '#/setup/prisma/prisma.service';
-import { IAgentGateway } from '../domain/agent.gateway';
+import { IAgentGateway, adminSinceNow } from '../domain/agent.gateway';
 import {
   IAgentData,
   ICreateAgentData,
@@ -55,6 +55,11 @@ export class AgentGateway extends IAgentGateway {
   async findByTemplateId(templateId: string): Promise<IAgentData[]> {
     const records = await this.prisma.agent.findMany({ where: { templateId } });
     return records.map((r) => this.mapper.toEntity(r));
+  }
+
+  async countOwnedBy(userId: string): Promise<number> {
+    if (!userId) return 0;
+    return this.prisma.agent.count({ where: { createdById: userId } });
   }
 
   async hasCreatedBy(userId: string): Promise<boolean> {
@@ -227,11 +232,15 @@ export class AgentGateway extends IAgentGateway {
     return this.mapper.toEntity(record);
   }
 
-  async setAdmin(id: string, enabled: boolean): Promise<IAgentData> {
+  async setAdmin(
+    id: string,
+    enabled: boolean,
+    since: Date | null = adminSinceNow(),
+  ): Promise<IAgentData> {
     if (!enabled) {
       const record = await this.prisma.agent.update({
         where: { id },
-        data: { isAdmin: false },
+        data: { isAdmin: false, adminSince: null },
       });
       return this.mapper.toEntity(record);
     }
@@ -239,11 +248,11 @@ export class AgentGateway extends IAgentGateway {
     const [, record] = await this.prisma.$transaction([
       this.prisma.agent.updateMany({
         where: { isAdmin: true, NOT: { id } },
-        data: { isAdmin: false },
+        data: { isAdmin: false, adminSince: null },
       }),
       this.prisma.agent.update({
         where: { id },
-        data: { isAdmin: true },
+        data: { isAdmin: true, adminSince: since },
       }),
     ]);
     return this.mapper.toEntity(record);

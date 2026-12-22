@@ -1,0 +1,111 @@
+# Product analytics of the app console on the Ranch production (RANCH-56).
+#
+# Writes the cluster secret `ranch-analytics` from two repository secrets,
+# makes sure the app deployment references it, and restarts the app. The
+# values never appear in a log: the report says which keys are present, not
+# what they are. See docs/operations/analytics.md.
+#
+# Repository secrets (Settings → Secrets and variables → Actions):
+#   ANALYTICS_HOST     the analytics service's address, https://…
+#   APP_ANALYTICS_KEY  the analytics project's ingest key, phc_…
+name: Ops - analytics (prod)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "status = look only; enable = write the secret and restart; disable = delete it and restart"
+        required: true
+        type: choice
+        options:
+          - status
+          - enable
+          - disable
+        default: status
+
+concurrency:
+  group: ops-analytics
+  cancel-in-progress: false
+
+env:
+  NS: platform
+  SECRET: ranch-analytics
+  DEPLOY: ranch-app
+
+jobs:
+  analytics:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure kubectl
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: Write the secret
+        if: inputs.action == 'enable'
+        env:
+          HOST: ${{ secrets.ANALYTICS_HOST }}
+          APP_KEY: ${{ secrets.APP_ANALYTICS_KEY }}
+        run: |
+          set -euo pipefail
+          # The console refuses anything else and stays off, so refuse it here
+          # too, where the reason can be read.
+          if ! printf '%s' "${HOST:-}" | grep -qE '^https://[A-Za-z0-9.-]+(:[0-9]+)?/?$'; then
+            echo "::error::repository secret ANALYTICS_HOST is missing or not an https address"
+            exit 1
+          fi
+          if ! printf '%s' "${APP_KEY:-}" | grep -qE '^phc_[A-Za-z0-9_-]+$'; then
+            echo "::error::repository secret APP_ANALYTICS_KEY is missing or not an ingest key (phc_…)"
+            exit 1
+          fi
+          dir="$(mktemp -d)"
+          chmod 700 "$dir"
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s' "$HOST" > "$dir/HOST"
+          printf '%s' "$APP_KEY" > "$dir/APP_KEY"
+          kubectl -n "$NS" create secret generic "$SECRET" \
+            --from-file=HOST="$dir/HOST" --from-file=APP_KEY="$dir/APP_KEY" \
+            --dry-run=client -o yaml | kubectl apply -f - > /dev/null
+          echo "secret $SECRET written"
+
+      - name: Delete the secret
+        if: inputs.action == 'disable'
+        run: |
+          kubectl -n "$NS" delete secret "$SECRET" --ignore-not-found
+          echo "secret $SECRET is gone — the reference on the deployment is optional and stays"
+
+      - name: Make sure the deployment references the secret
+        if: inputs.action == 'enable'
+        run: |
+          set -euo pipefail
+          if ! kubectl -n "$NS" get deploy "$DEPLOY" > /dev/null 2>&1; then
+            echo "::error::deployment $DEPLOY not found"
+            exit 1
+          fi
+          container="$(kubectl -n "$NS" get deploy "$DEPLOY" -o jsonpath='{.spec.template.spec.containers[0].name}')"
+          for pair in NUXT_PUBLIC_ANALYTICS_HOST:HOST NUXT_PUBLIC_ANALYTICS_KEY:APP_KEY; do
+            variable="${pair%%:*}"; key="${pair##*:}"
+            kubectl -n "$NS" patch deploy "$DEPLOY" --type strategic -p "{\"spec\":{\"template\":{\"spec\":{\"containers\":[{\"name\":\"$container\",\"env\":[{\"name\":\"$variable\",\"valueFrom\":{\"secretKeyRef\":{\"name\":\"$SECRET\",\"key\":\"$key\",\"optional\":true}}}]}]}}}}"
+          done
+
+      - name: Restart the app
+        if: inputs.action != 'status'
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" rollout restart deploy/"$DEPLOY"
+          kubectl -n "$NS" rollout status deploy/"$DEPLOY" --timeout=10m
+
+      - name: Report
+        if: always()
+        run: |
+          echo "== secret $SECRET"
+          if kubectl -n "$NS" get secret "$SECRET" > /dev/null 2>&1; then
+            kubectl -n "$NS" get secret "$SECRET" -o go-template='{{range $k, $v := .data}}{{$k}}: present{{"\n"}}{{end}}'
+          else
+            echo "absent — analytics is off"
+          fi
+          echo "== $DEPLOY"
+          kubectl -n "$NS" get deploy "$DEPLOY" -o jsonpath='{range .spec.template.spec.containers[0].env[*]}{.name}{"\n"}{end}' \
+            | grep -E '^NUXT_PUBLIC_ANALYTICS_' | sed 's/$/: referenced/' || echo "no analytics reference"
+          kubectl -n "$NS" get deploy "$DEPLOY" -o jsonpath='image: {.spec.template.spec.containers[0].image}{"\n"}'

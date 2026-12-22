@@ -22,6 +22,7 @@ import {
   ApiBearerAuth,
   ApiTags,
   ApiOperation,
+  ApiConflictResponse,
   ApiOkResponse,
 } from '@nestjs/swagger';
 import { Request } from 'express';
@@ -38,6 +39,7 @@ import { IAgentGateway } from './domain';
 import { AgentStatusTypes, IAgentData } from './domain/agent.types';
 import { ManagesAgent } from './guards';
 import { AgentStatusService } from './domain/agentStatus.service';
+import { AssistantPromotionService } from '#/agent/assistantBuild/domain/assistantPromotion.service';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { AgentPermissionService } from './domain/agentPermission.service';
 import { toReaderView } from './domain/agentReaderView';
@@ -51,6 +53,7 @@ import { AgentDeployService } from './domain/agentDeploy.service';
 import { AgentToolStateService } from './domain/agentToolState.service';
 import { detectMcpConfigDrift } from './domain/mcpConfigDrift';
 import {
+  AgentBuiltFromDto,
   AgentCreatorDto,
   AgentDto,
   AgentMcpDto,
@@ -60,7 +63,9 @@ import {
   AgentMetricsDto,
   AgentStatusDto,
   ClusterCapacityDto,
+  AssistantBuildRefusalDto,
   CreateAgentDto,
+  PromoteAdminDto,
   UpdateAgentDto,
 } from './dtos';
 import { WorkflowService } from '#/workflow/domain/workflow.service';
@@ -83,6 +88,7 @@ import { IUserGateway, UserRoleTypes } from '#/user/user/domain';
 import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { AgentScoped, accessCallerOf } from '#/user/agentAccess/guards';
+import { TemplateScoped } from '#/agent/template/guards';
 import { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { isPinnedFor } from '#/agent/pin/domain/pinRule';
 
@@ -175,6 +181,7 @@ export class AgentController {
     private pins: IAgentPinGateway,
     private toolState: AgentToolStateService,
     private build: AssistantBuildService,
+    private promotion: AssistantPromotionService,
   ) {}
 
   /** The agents of a list this caller reaches, in the order given (CLEAN-231). */
@@ -599,12 +606,17 @@ export class AgentController {
 
   @Post()
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
-  @ApiOperation({ summary: 'Create and deploy a new agent. Admin or Owner.' })
+  // Only from a template the caller can see (RANCH-61).
+  @TemplateScoped({ source: 'body.templateId', need: 'see' })
+  @ApiOperation({
+    summary:
+      'Create and deploy a new agent. Admin or Owner, from a template they can see.',
+  })
   async create(@Body() dto: CreateAgentDto, @Req() req: Request) {
     // Limits are not an agent column (see agentLimit.prisma), so they are
     // taken out of the payload and saved next to it. Checked BEFORE anything
     // is created: an agent born public needs its limit in the same request.
-    const { limits, ...data } = dto;
+    const { limits, isAdmin, builtFromFingerprint, ...data } = dto;
     // Making an agent the Ranch admin agent hands it Owner power, so it is
     // the Owner's decision here as on POST :id/promote-admin (CLEAN-232).
     if (
@@ -620,14 +632,22 @@ export class AgentController {
       { isPublic: false, limits: null },
       { isPublic: dto.isPublic, limits },
     );
-    // Full sequence (seed → skills → promote-before-deploy → deploy) lives in
+    // Full sequence (seed → skills → deploy) lives in
     // AgentDeployService.createAgent, shared with the rancher create_agent tool.
     // The creator is the console person behind this request; it is written
     // once, here, and no update carries it.
-    const agent = await this.agentDeployService.createAgent(
-      { ...data, createdById: creatorOf(req) },
-      { isAdmin: dto.isAdmin },
-    );
+    const input = { ...data, createdById: creatorOf(req) };
+    // Created as the assistant: the same acceptance as a promotion, on what
+    // the agent would be built from, and the same steps (RANCH-79). Refused
+    // before anything is created when the fingerprint is not the one of today.
+    const agent =
+      isAdmin === true
+        ? (
+            await this.promotion.createAsAssistant(input, {
+              fingerprint: builtFromFingerprint,
+            })
+          ).agent
+        : await this.agentDeployService.createAgent(input);
     if (agent && change.limitsTouched) {
       await this.agentLimits.setLimits(agent.id, change.limits, subOf(req));
     }
@@ -741,28 +761,35 @@ export class AgentController {
     return this.presentOne(agent, req);
   }
 
+  @Get(':id/built-from')
+  @Roles(UserRoleTypes.Owner)
+  @AgentScoped('id')
+  @ApiOperation({
+    summary:
+      'What this agent is built from, with a fingerprint of it: its template, skills, tool servers (address, and whether a credential is stored), model credential, knowledge bases, the names of its secrets, its channels and the files a restart keeps. Owner only: it is what the Owner reads before making the agent the Ranch assistant, and what POST :id/promote-admin takes back.',
+  })
+  @ApiOkResponse({ type: AgentBuiltFromDto })
+  async builtFrom(@Param('id') id: string): Promise<AgentBuiltFromDto> {
+    return this.promotion.builtFrom(id);
+  }
+
   @Post(':id/promote-admin')
   @Roles(UserRoleTypes.Owner)
   @AgentScoped('id')
   @ApiOperation({
     summary:
-      'Mark this agent as the Ranch admin. Owner only: the Ranch admin agent holds Owner power, so who it is is the Owner’s decision. Clears the flag from any other agent (single-admin invariant) and redeploys with RANCH_ADMIN=true + a service token. Any previous admin is redeployed without the flag.',
+      'Make this agent the Ranch assistant. Owner only: the assistant acts with the Owner’s standing, so who it is is the Owner’s decision, made on what the agent is built from. The body carries the fingerprint of GET :id/built-from; without it, or when the build changed since, the answer is a 409 with the list as it is now and nothing changes. Then the flag moves (one assistant at a time), the previous assistant is restarted as an ordinary agent and this one through the full restart path.',
   })
-  async promoteAdmin(@Param('id') id: string, @Req() req?: Request) {
-    const agent = await this.agentGateway.findById(id);
-    if (!agent) throw new NotFoundException('Agent not found');
-    const previous = await this.agentGateway.findAdmin();
-    await this.agentGateway.setAdmin(id, true);
-    if (previous && previous.id !== id) {
-      await this.agentDeployService.detachAndCancelWorkflow(
-        previous.id,
-        previous.workflowId,
-      );
-      await this.deploy(previous.id);
-    }
-    await this.agentDeployService.detachAndCancelWorkflow(id, agent.workflowId);
-    await this.deploy(id);
-    return this.presentOne(await this.agentGateway.findById(id), req);
+  @ApiOkResponse({ type: AgentDto })
+  @ApiConflictResponse({ type: AssistantBuildRefusalDto })
+  async promoteAdmin(
+    @Param('id') id: string,
+    @Body() dto: PromoteAdminDto,
+    @Req() req?: Request,
+  ) {
+    // One method for this route and for `set_agent_admin` (RANCH-79).
+    const { agent } = await this.promotion.promote(id, dto?.fingerprint);
+    return this.presentOne(agent, req);
   }
 
   @Delete(':id/promote-admin')
@@ -770,21 +797,21 @@ export class AgentController {
   @AgentScoped('id')
   @ApiOperation({
     summary:
-      'Demote this agent from Ranch admin. Owner only. Redeploys without RANCH_ADMIN.',
+      'Make the Ranch assistant an ordinary agent again. Owner only. Restarts it as one; the installation has no assistant afterwards.',
   })
   async demoteAdmin(@Param('id') id: string, @Req() req?: Request) {
-    const agent = await this.agentGateway.findById(id);
-    if (!agent) throw new NotFoundException('Agent not found');
-    await this.agentGateway.setAdmin(id, false);
-    await this.agentDeployService.detachAndCancelWorkflow(id, agent.workflowId);
-    await this.deploy(id);
-    return this.presentOne(await this.agentGateway.findById(id), req);
+    const { agent } = await this.promotion.demote(id);
+    return this.presentOne(agent, req);
   }
 
   @Post(':id/restart')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
-  @ApiOperation({ summary: 'Restart an agent. Admin or Owner.' })
+  @ApiOperation({
+    summary: 'Restart an agent. Admin or Owner, or a User who created it.',
+  })
   async restart(@Param('id') id: string, @Req() req?: Request) {
     const agent = await this.agentGateway.findById(id);
     if (!agent) throw new NotFoundException('Agent not found');
@@ -793,11 +820,13 @@ export class AgentController {
   }
 
   @Post(':id/stop')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     summary:
-      'Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner.',
+      'Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner, or a User who created it.',
   })
   async stop(@Param('id') id: string, @Req() req?: Request) {
     const agent = await this.agentGateway.findById(id);
@@ -807,11 +836,13 @@ export class AgentController {
   }
 
   @Post(':id/start')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     summary:
-      'Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner.',
+      'Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner, or a User who created it.',
   })
   async start(@Param('id') id: string, @Req() req?: Request) {
     const agent = await this.agentGateway.findById(id);
@@ -821,6 +852,8 @@ export class AgentController {
   }
 
   @Post('restart-by-template/:templateId')
+  // Restarting every agent of a template is changing it (RANCH-61).
+  @TemplateScoped({ source: 'templateId', need: 'manage' })
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({
     operationId: 'restartByTemplate',
@@ -876,11 +909,13 @@ export class AgentController {
   }
 
   @Delete(':id')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  // A User too, for an agent they created: @ManagesAgent lets in its
+  // creator and nobody else of that role (RANCH-69).
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     summary:
-      'Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner.',
+      'Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner, or a User who created it (which frees a place in their quota).',
   })
   async remove(@Param('id') id: string, @Query('wipeS3') wipeS3?: string) {
     const agent = await this.agentGateway.findById(id);

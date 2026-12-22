@@ -31,10 +31,14 @@ for _ in 1 2 3 4 5; do
   sleep 1
 done
 
-x11vnc -display :99 -shared -forever -nopw -bg -rfbport "${VNC_RFB_PORT:-5900}" \
+# x11vnc has no password and websockify asks for nothing, so both listen on
+# the pod itself only (RANCH-79): the auth-proxy is the one door to the
+# display, and it is the proxy that says whose link is honoured. Listening on
+# every interface, any pod of the cluster reached the display around it.
+x11vnc -display :99 -shared -forever -nopw -localhost -bg -rfbport "${VNC_RFB_PORT:-5900}" \
        -quiet -ncache 0 -noxdamage -repeat
 websockify --web="${NOVNC_DIR:-/usr/share/novnc}" \
-           "${WEBSOCKIFY_PORT:-6080}" "127.0.0.1:${VNC_RFB_PORT:-5900}" \
+           "127.0.0.1:${WEBSOCKIFY_PORT:-6080}" "127.0.0.1:${VNC_RFB_PORT:-5900}" \
            >/tmp/websockify.log 2>&1 &
 ws=$!
 

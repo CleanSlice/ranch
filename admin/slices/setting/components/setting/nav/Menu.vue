@@ -7,15 +7,17 @@ interface IMenuItem {
 
 const items: IMenuItem[] = [
   { title: 'Organization', description: 'Name shown across the admin UI.', to: '/settings/organization' },
-  { title: 'Agent defaults', description: 'Default CPU and memory for agents.', to: '/settings/agents' },
+  { title: 'Agents', description: 'What Users get, and agent-to-agent.', to: '/settings/agents' },
   { title: 'Authentication', description: 'Self-service registration toggle.', to: '/settings/auth' },
   { title: 'GitHub', description: 'Personal Access Token for private images.', to: '/settings/github' },
+  { title: 'Growth', description: 'Sources for the Growth page: GitHub, site analytics, npm.', to: '/settings/growth' },
   { title: 'Bridle', description: 'Chat hub URL agents connect to.', to: '/settings/bridle' },
   { title: 'Knowledge', description: 'External RAG / knowledge service.', to: '/settings/knowledge' },
   { title: 'Rancher', description: 'API URL the admin agent calls for ranch_* tools.', to: '/settings/rancher' },
   { title: 'MCP', description: 'Connect external agents to this Ranch as an MCP server.', to: '/settings/mcp' },
   { title: 'Storage', description: 'S3 / MinIO persistence.', to: '/settings/storage' },
   { title: 'Secrets', description: 'Where agents store user secrets.', to: '/settings/secrets' },
+  { title: 'Internal hosts', description: 'Hosts inside your network that Ranch may call.', to: '/settings/internal-hosts' },
   { title: 'Notifications', description: 'Where the team is told when an agent goes down.', to: '/settings/notifications' },
 ];
 </script>

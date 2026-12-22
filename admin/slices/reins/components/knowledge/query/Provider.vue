@@ -80,6 +80,16 @@ async function run() {
           narrower question.
         </div>
         <div
+          v-else-if="result.answer === null && result.reason === 'shared_pool'"
+          class="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground"
+          data-query-shared-pool
+        >
+          This base still shares its search index with other bases, and the
+          answer was not written from this base's documents alone, so it is
+          not shown. An agent's lookup returns only this base's passages. The
+          written answer comes back once the base has moved to its own index.
+        </div>
+        <div
           v-else-if="result.answer === null"
           class="rounded-md border border-dashed p-6 text-center text-sm text-muted-foreground"
         >

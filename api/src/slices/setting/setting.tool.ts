@@ -128,8 +128,9 @@ export class SettingTool implements IConditionallyListedTool {
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
     const { group, name } = args;
-    // The bookkeeping of the assistant's template is the Owner's
-    // (CLEAN-271): deleting it makes the next start reseed the template.
+    // The settings of `ownerOnlySettings.ts` are the Owner's: what the
+    // assistant is built from (CLEAN-271), the registration switch and the
+    // keys that name where stored secrets are sent (RANCH-79).
     const ownerOnly = ownerOnlySettingRefusal(group, name);
     if (ownerOnly && !callerIsOwner(httpRequest)) {
       return ok({ error: ownerOnly, reason: OWNER_ONLY_REASON });

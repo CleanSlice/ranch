@@ -16,6 +16,15 @@ import TemplateTile from '../Tile.vue';
 import TemplateItemOverview from './Overview.vue';
 import TemplateItemUnsavedBar from './UnsavedBar.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
+import { notYoursText, templateCreatorText, templateMark } from '#template/utils/templateAudience';
+import {
+  TemplateAudienceHasUserAgents,
+  type ITemplateUserAgent,
+  type TemplateAudienceTypes,
+} from '#template/stores/template';
+import TemplateAudienceBadge from '../AudienceBadge.vue';
+import TemplateAudienceChoice from '../AudienceChoice.vue';
+import TemplateAudienceWarning from '../AudienceWarning.vue';
 import { BUILT_FROM_SCENARIOS_TEXT } from '#agent/utils/agentAccess';
 import { partState } from '#common/utils/partState';
 
@@ -37,6 +46,7 @@ const skillStore = useSkillStore();
 const mcpServerStore = useMcpServerStore();
 const knowledgeStore = useKnowledgeStore();
 const rancherStore = useRancherStore();
+const llmStore = useLlmStore();
 const templateFileStore = useTemplateFileStore();
 const paddockScenarioStore = usePaddockScenarioStore();
 const confirmStore = useConfirmStore();
@@ -66,6 +76,10 @@ useAsyncData('admin-templates-agents', () => agentStore.fetchAll(), { lazy: true
 useAsyncData('admin-template-skills-list', () => skillStore.fetchAll(), { lazy: true });
 useAsyncData('admin-template-mcps-list', () => mcpServerStore.fetchAll(), { lazy: true });
 useAsyncData('admin-template-rancher-status', () => rancherStore.fetchStatus(), { lazy: true });
+// The template's model, named on the Overview (RANCH-64).
+const { status: llmsStatus } = useAsyncData('admin-template-llms', () => llmStore.fetchAll(), {
+  lazy: true,
+});
 const { status: filesStatus } = useAsyncData(
   `admin-template-files-count-${props.id}`,
   () => templateFileStore.fetchList(props.id),
@@ -97,7 +111,44 @@ const managed = computed(() => rancherStatus.value?.template?.id === props.id);
 // (CLEAN-271): its row, what it attaches and every file of it reach the
 // assistant at its next restart. For anybody else the page is the same page
 // to look at, with one line and no control the API would refuse.
-const { locked, note } = useBuiltFrom(template);
+const builtFrom = useBuiltFrom(template);
+// And a template somebody else created is theirs and the Owner's to change
+// (RANCH-61): the same read-only page, saying whose it is.
+const notYours = computed(() => !!template.value && !template.value.canManage);
+const locked = computed(() => builtFrom.locked.value || notYours.value);
+const note = computed(() =>
+  builtFrom.locked.value ? builtFrom.note.value : template.value ? notYoursText(template.value) : '',
+);
+
+// ------------------------------------------------------------------ who sees it
+
+const auth = useAuthStore();
+const mark = computed(() => (template.value ? templateMark(template.value, auth.user?.role) : null));
+const creatorLine = computed(() => (template.value ? templateCreatorText(template.value) : ''));
+const savingAudience = ref(false);
+const audienceError = ref<string | null>(null);
+// Lowering from users while Users own agents built from it: the API names
+// them and saves nothing until the person says keep or deny (RANCH-61).
+const pendingAudience = ref<{ audience: TemplateAudienceTypes; agents: ITemplateUserAgent[] } | null>(null);
+
+async function onAudience(audience: TemplateAudienceTypes, agents?: 'keep' | 'deny') {
+  const t = template.value;
+  if (!t || (audience === t.audience && !agents)) return;
+  savingAudience.value = true;
+  audienceError.value = null;
+  try {
+    await templateStore.setAudience(t.id, audience, { agents, version: t.updatedAt });
+    pendingAudience.value = null;
+  } catch (err: unknown) {
+    if (err instanceof TemplateAudienceHasUserAgents) {
+      pendingAudience.value = { audience, agents: err.agents };
+    } else {
+      audienceError.value = err instanceof Error ? err.message : 'Failed to change who sees the template.';
+    }
+  } finally {
+    savingAudience.value = false;
+  }
+}
 
 // ------------------------------------------------------------------ drafts
 
@@ -219,6 +270,14 @@ const tabs = computed<{ id: TabId; label: string; count: number | null | undefin
 const attachedSkills = computed(() => {
   const ids = new Set(template.value?.skillIds ?? []);
   return skillStore.items.filter((s) => ids.has(s.id));
+});
+// Undefined while the credentials load; null when the template names none
+// or one that is gone.
+const templateLlm = computed(() => {
+  const id = template.value?.llmCredentialId;
+  if (!id) return null;
+  if (llmsStatus.value !== 'success') return undefined;
+  return llmStore.items.find((l) => l.id === id) ?? null;
 });
 const attachedMcps = computed(() => {
   const ids = new Set(template.value?.mcpServerIds ?? []);
@@ -377,7 +436,10 @@ async function onRemove() {
 
     <template v-else-if="template">
       <div class="flex flex-wrap items-start gap-4">
-        <TemplateTile :id="template.id" :name="template.name" size="lg" />
+        <span class="relative shrink-0" style="--owner-mark-shift: -5px">
+          <TemplateTile :id="template.id" :name="template.name" size="lg" />
+          <AgentOwnerMark :mark="mark" />
+        </span>
         <div class="flex min-w-[280px] flex-1 flex-col gap-2">
           <div class="flex flex-wrap items-center gap-2.5">
             <h1 class="text-[26px] font-semibold tracking-tight">{{ template.name }}</h1>
@@ -391,7 +453,9 @@ async function onRemove() {
               <span class="size-1.5 rounded-full" :class="running ? 'bg-emerald-500' : 'bg-muted-foreground/40'" />
               {{ agentsLabel(running) }}
             </span>
+            <TemplateAudienceBadge :audience="template.audience" />
           </div>
+          <div class="text-[13px] text-muted-foreground" data-template-creator>{{ creatorLine }}</div>
           <p class="max-w-3xl text-sm leading-normal text-muted-foreground text-pretty">
             {{ template.description || 'No description.' }}
           </p>
@@ -417,7 +481,7 @@ async function onRemove() {
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="w-56">
-              <DropdownMenuItem @select="onRestartAgents">
+              <DropdownMenuItem v-if="!locked" @select="onRestartAgents">
                 <IconRefresh class="size-4" />
                 Restart {{ templateAgents.length }} agent{{ templateAgents.length === 1 ? '' : 's' }}
               </DropdownMenuItem>
@@ -439,7 +503,25 @@ async function onRemove() {
         </div>
       </div>
 
-      <AccessNote v-if="locked" data-built-from>{{ note }}</AccessNote>
+      <AccessNote v-if="locked" :data-built-from="builtFrom.locked.value ? '' : undefined" :data-not-yours="notYours ? '' : undefined">{{ note }}</AccessNote>
+
+      <div v-if="!locked" class="flex flex-col gap-1.5">
+        <TemplateAudienceChoice
+          :model-value="template.audience"
+          :disabled="savingAudience"
+          @update:model-value="onAudience($event)"
+        />
+        <p v-if="audienceError" class="text-sm text-destructive">{{ audienceError }}</p>
+      </div>
+
+      <TemplateAudienceWarning
+        :open="pendingAudience !== null"
+        :agents="pendingAudience?.agents ?? []"
+        :busy="savingAudience"
+        @cancel="pendingAudience = null"
+        @keep="pendingAudience && onAudience(pendingAudience.audience, 'keep')"
+        @deny="pendingAudience && onAudience(pendingAudience.audience, 'deny')"
+      />
 
       <div
         v-if="actionError"
@@ -483,6 +565,7 @@ async function onRemove() {
         :agents="templateAgents"
         :skills="attachedSkills"
         :mcps="attachedMcps"
+        :llm="templateLlm"
         :read-only="locked"
         @manage-skills="selectTab('skills')"
         @manage-mcps="selectTab('mcp')"
@@ -544,7 +627,7 @@ async function onRemove() {
         data-built-from-scenarios
         class="rounded-md border border-dashed p-6 text-sm text-muted-foreground"
       >
-        {{ BUILT_FROM_SCENARIOS_TEXT }}
+        {{ builtFrom.locked.value ? BUILT_FROM_SCENARIOS_TEXT : note }}
       </p>
 
       <div v-else-if="tab === 'evaluations'" class="flex flex-col gap-6">

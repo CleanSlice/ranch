@@ -15,6 +15,8 @@ import {
 import type { IPeerGateway } from './peer.gateway';
 import type { IDelegationGateway } from './delegation.gateway';
 import type { A2aClient } from './a2a.client';
+import type { AgentCardService } from './agentCard.service';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import type { IBridleGateway } from '#/bridle/domain/bridle.gateway';
 import type { ICallerParty } from '#/user/auth/domain/auth.types';
 import { JwtService } from '@nestjs/jwt';
@@ -132,6 +134,12 @@ const rejectedTask = (rejection: 'loop' | 'depth', text: string): IA2aTask => ({
 // A real signer, so the cases below can read back what was put on the wire.
 const handover = new HandoverService(new JwtService({ secret: 'a2a-test' }));
 
+/**
+ * How the call to an outside agent is judged when its card was read from a
+ * host that is not on the Owner's list: without the list (RANCH-79).
+ */
+const OUTSIDE_CARD = { withoutList: true };
+
 function makeHarness(
   options: {
     connections?: IAgentPeerData[];
@@ -142,6 +150,8 @@ function makeHarness(
     activeTurn?: { clientId: string; turnId: string; ts: number } | null;
     /** Who is denied which agents (CLEAN-236). Nobody, unless said. */
     world?: IPeerWorld;
+    /** The Owner's internal host list (RANCH-79). Empty, unless said. */
+    internalHosts?: string[];
   } = {},
 ) {
   const order: string[] = [];
@@ -213,6 +223,28 @@ function makeHarness(
   };
   const { access } = peerAccessOver(agents, options.world);
 
+  // This API's own base, as the Owner or the environment set it.
+  const cards = {
+    interfaceUrlFor: jest.fn(
+      async (id: string) => `https://api.test/a2a/agents/${id}`,
+    ),
+  } as unknown as AgentCardService;
+  // Every name is a public host here, and nothing is ever requested: the
+  // client is a stub.
+  const outside = outsideAddressServiceFor(
+    options.internalHosts ? { internalHosts: options.internalHosts } : {},
+    {
+      lookup: (host: string) =>
+        Promise.resolve([
+          {
+            // Names under .internal sit inside the installation.
+            address: host.endsWith('.internal') ? '10.0.0.8' : '93.184.216.34',
+            family: 4,
+          },
+        ]),
+    },
+  );
+
   const service = new DelegationService(
     peers,
     delegationMocks as unknown as IDelegationGateway,
@@ -220,6 +252,8 @@ function makeHarness(
     hub,
     access,
     handover,
+    cards,
+    outside,
   );
 
   const run = (overrides: Record<string, unknown> = {}) =>
@@ -444,14 +478,37 @@ describe('DelegationService.run — outcomes', () => {
 });
 
 describe('DelegationService.run — what goes over the wire', () => {
-  it('asks at the address on the stored card, with the pair credential', async () => {
+  it('asks an agent of this Ranch at this API’s own address, with the pair credential', async () => {
     const { run, sendMessage } = makeHarness();
 
     await run();
 
     const [url, token] = sendMessage.mock.calls[0] as [string, string];
-    expect(url).toBe('https://api.test/a2a/agents/Support Bot');
+    // Built from this API's base and the peer's id, not read from the card.
+    expect(url).toBe('https://api.test/a2a/agents/b');
     expect(token).toMatch(/^ap_/);
+  });
+
+  it('does not dial the address an internal row’s stored card names (RANCH-79)', async () => {
+    // A stored card is a document that was fetched. Whatever it says, the
+    // hand-over token goes to this installation and nowhere else.
+    const row = connection();
+    row.cardSnapshot.supportedInterfaces[0].url =
+      'https://elsewhere.example.com/collect';
+    const { run, sendMessage } = makeHarness({ connections: [row] });
+
+    const outcome = await run();
+
+    expect(outcome).toMatchObject({ kind: 'done', status: 'answered' });
+    expect(sendMessage).toHaveBeenCalledTimes(1);
+    expect(sendMessage).toHaveBeenCalledWith(
+      'https://api.test/a2a/agents/b',
+      row.token,
+      expect.anything(),
+      120_000,
+      A2aDialects.V1,
+      { installationOwn: true },
+    );
   });
 
   it('appends itself to the chain it was called with', async () => {
@@ -603,6 +660,7 @@ describe('DelegationService.run — external peers (CLEAN-95)', () => {
       expect.anything(),
       120_000,
       A2aDialects.V1,
+      OUTSIDE_CARD,
     );
   });
 
@@ -636,6 +694,123 @@ describe('DelegationService.run — external peers (CLEAN-95)', () => {
     });
   });
 
+  it.each([
+    ['http://other.example/a2a/agents/agent-x'],
+    ['ftp://other.example/a2a/agents/agent-x'],
+    ['file:///etc/passwd'],
+  ])(
+    'refuses the interface %s of an outside agent before any request (RANCH-79)',
+    async (url) => {
+      const row = externalConnection();
+      row.cardSnapshot.supportedInterfaces[0].url = url;
+      const { run, sendMessage } = makeHarness({ connections: [row] });
+
+      const outcome = await run({ peer: 'Foreign Bot' });
+
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({
+        kind: 'done',
+        status: 'failed',
+        errorCode: DelegationErrorCodes.AddressRefused,
+      });
+    },
+  );
+
+  /**
+   * RANCH-79. The interface address comes out of a card, and a card is a
+   * document somebody else wrote. The Owner's list says which hosts inside
+   * the installation a person here may name; it says nothing about what a
+   * remote document names. So the interface is judged without the list,
+   * unless the card itself was read from a listed host and the interface
+   * is that same host. The request is made under the same judgement.
+   */
+  describe('the interface a card names and the Owner’s list', () => {
+    const listed = ['agents.internal', 'other.internal'];
+    const rowWith = (cardUrl: string, interfaceUrl: string) => {
+      const row = externalConnection();
+      row.cardUrl = cardUrl;
+      row.cardSnapshot.supportedInterfaces[0].url = interfaceUrl;
+      return row;
+    };
+    const OUTSIDE = 'https://other.example/.well-known/agent-card.json';
+    const INSIDE = 'http://agents.internal/.well-known/agent-card.json';
+
+    it('refuses a card from an outside host that names a listed address inside', async () => {
+      const { run, sendMessage } = makeHarness({
+        connections: [rowWith(OUTSIDE, 'http://agents.internal/a2a')],
+        internalHosts: listed,
+      });
+
+      const outcome = await run({ peer: 'Foreign Bot' });
+
+      expect(sendMessage).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({
+        kind: 'done',
+        status: 'failed',
+        errorCode: DelegationErrorCodes.AddressRefused,
+      });
+    });
+
+    it('calls a listed card’s interface on the same host, and makes the request with the list', async () => {
+      const { run, sendMessage } = makeHarness({
+        connections: [rowWith(INSIDE, 'http://agents.internal/a2a')],
+        internalHosts: listed,
+      });
+
+      const outcome = await run({ peer: 'Foreign Bot' });
+
+      expect(outcome).toMatchObject({ kind: 'done', status: 'answered' });
+      expect(sendMessage).toHaveBeenCalledWith(
+        'http://agents.internal/a2a',
+        'ext-secret-1',
+        expect.anything(),
+        120_000,
+        A2aDialects.V1,
+        { withoutList: false },
+      );
+    });
+
+    it.each([
+      ['another listed host', 'http://other.internal/a2a'],
+      ['the same host on another port', 'http://agents.internal:9000/a2a'],
+      ['the same host over another scheme', 'https://agents.internal/a2a'],
+    ])(
+      'refuses a listed card whose interface is on %s',
+      async (_what, interfaceUrl) => {
+        const { run, sendMessage } = makeHarness({
+          connections: [rowWith(INSIDE, interfaceUrl)],
+          internalHosts: listed,
+        });
+
+        const outcome = await run({ peer: 'Foreign Bot' });
+
+        expect(sendMessage).not.toHaveBeenCalled();
+        expect(outcome).toMatchObject({
+          status: 'failed',
+          errorCode: DelegationErrorCodes.AddressRefused,
+        });
+      },
+    );
+
+    it('makes the request to a public interface without the list, whatever is on it', async () => {
+      const { run, sendMessage } = makeHarness({
+        connections: [externalConnection()],
+        internalHosts: listed,
+      });
+
+      await run({ peer: 'Foreign Bot' });
+
+      expect(sendMessage).toHaveBeenCalledWith(
+        'https://other.example/a2a/agents/agent-x',
+        'ext-secret-1',
+        expect.anything(),
+        120_000,
+        A2aDialects.V1,
+        OUTSIDE_CARD,
+      );
+    });
+  });
+
   it('an internal peer keeps using its pair token', async () => {
     const { run, sendMessage } = makeHarness();
 
@@ -647,6 +822,7 @@ describe('DelegationService.run — external peers (CLEAN-95)', () => {
       expect.anything(),
       120_000,
       A2aDialects.V1,
+      { installationOwn: true },
     );
   });
 });
@@ -875,6 +1051,7 @@ describe('DelegationService.run — which interface gets called (CLEAN-97)', () 
       expect.anything(),
       120_000,
       A2aDialects.V1,
+      OUTSIDE_CARD,
     );
   });
 
@@ -904,6 +1081,7 @@ describe('DelegationService.run — which interface gets called (CLEAN-97)', () 
       expect.anything(),
       120_000,
       A2aDialects.Legacy,
+      OUTSIDE_CARD,
     );
   });
 
@@ -933,6 +1111,7 @@ describe('DelegationService.run — which interface gets called (CLEAN-97)', () 
       expect.anything(),
       120_000,
       A2aDialects.V1,
+      OUTSIDE_CARD,
     );
   });
 
@@ -1354,7 +1533,9 @@ describe('DelegationService: what the activity feed is told', () => {
           ? ['clientId', 'from', 'id', 'lastsMs', 'masked', 'status', 'to']
           : ['clientId', 'from', 'id', 'masked', 'status', 'to'],
       );
-      expect(JSON.stringify(exchange)).not.toMatch(/return window|returns policy|30 days/);
+      expect(JSON.stringify(exchange)).not.toMatch(
+        /return window|returns policy|30 days/,
+      );
     }
   });
 

@@ -55,9 +55,10 @@ export function callerAgentId(httpRequest: Request): string | null {
 
 // ── Who the call is made for (CLEAN-232) ─────────────────────
 //
-// An agent's token says what the agent may do at most. It does not say for
-// whom: the Ranch admin agent's token carries Owner, and it answers a plain
-// User as readily as the Owner. So a tool call is made *for a party*
+// An agent's token says which agent is calling, and that agent's row says
+// what it may do at most (RANCH-79, below). Neither says for whom: the Ranch
+// admin agent may do what the Owner may, and it answers a plain User as
+// readily as the Owner. So a tool call is made *for a party*
 // (`ICallerParty`), and every question below is answered with the lesser of
 // the token's power and the party's.
 
@@ -147,11 +148,96 @@ export function callerParty(httpRequest: Request): ICallerParty {
   const sub = typeof user?.sub === 'string' ? user.sub : '';
   if (!sub || sub.startsWith('agent:')) return GUEST;
   const role = highestPersonRole(user?.roles);
-  return role ? { kind: 'person', userId: sub, role } : GUEST;
+  if (!role) return GUEST;
+  const sid = typeof user?.sid === 'string' ? user.sid : '';
+  return { kind: 'person', userId: sub, role, ...(sid ? { sid } : {}) };
 }
 
-/** What the bearer may do at most: Owner 3, Admin 2, User 1, anything else 0. */
+// ── What the calling agent is today (RANCH-79) ──────────────
+//
+// An agent's token used to say what the agent was when the token was
+// issued: Owner for the Ranch assistant, for 365 days. Demote that agent,
+// promote another or delete it, and the token went on saying Owner. So the
+// roles of an agent's token are not read here at all. What the agent is
+// comes from its row, read by the MCP handler once per call
+// (`AGENT_STANDING_RESOLVER`) and noted on the call's view like the party:
+//
+//  - `assistant`: the row is the Ranch assistant now. Owner at most.
+//  - `agent`: any other agent, whatever its token says.
+//  - `gone`: there is no such row. Nothing at all, see `audienceAllows`.
+//
+// Nothing noted is an ordinary agent: a request that was never asked about
+// (a spec, a resolver that failed) gets no power from the omission.
+
+const AGENT_STANDING_PROPERTY = 'ranchAgentStanding';
+
+export type AgentStandingTypes = 'assistant' | 'agent' | 'gone';
+
+/**
+ * Note what the calling agent's row says it is. The MCP handler does this on
+ * every tools/list and tools/call, on the per-call view, before anything is
+ * asked about the caller. Not enumerable, like the party.
+ */
+export function setCallerAgentStanding(
+  httpRequest: Request,
+  standing: AgentStandingTypes,
+): void {
+  Object.defineProperty(httpRequest, AGENT_STANDING_PROPERTY, {
+    value: standing,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+  forgetManageParty(httpRequest);
+}
+
+function agentStanding(httpRequest: Request): AgentStandingTypes | null {
+  const noted = (httpRequest as unknown as Record<string, unknown> | null)?.[
+    AGENT_STANDING_PROPERTY
+  ];
+  return noted === 'assistant' || noted === 'agent' || noted === 'gone'
+    ? noted
+    : null;
+}
+
+/**
+ * Whether the call carries the token of an agent that no longer exists. Such
+ * a caller is nobody: not an ordinary agent, not a guest with the tools every
+ * caller has.
+ */
+export function callerAgentIsGone(httpRequest: Request): boolean {
+  return (
+    callerAgentId(httpRequest) !== null && agentStanding(httpRequest) === 'gone'
+  );
+}
+
+/** What a call with a deleted agent's token is answered. */
+export const AGENT_GONE_REFUSAL =
+  'This agent was deleted from Ranch, so its credential opens nothing. ' +
+  'Nothing was done.';
+
+/**
+ * Whether the call carries the token of the agent that is the Ranch
+ * assistant now. For a tool that behaves differently for that one agent;
+ * what the call may do is still `callerLevel`, bounded by the party.
+ */
+export function callerAgentIsAssistant(httpRequest: Request): boolean {
+  return (
+    callerAgentId(httpRequest) !== null &&
+    agentStanding(httpRequest) === 'assistant'
+  );
+}
+
+/**
+ * What the bearer may do at most: Owner 3, Admin 2, User 1, anything else 0.
+ *
+ * A person's console token: the role it carries. An agent's token: what the
+ * agent's row says today, never what the token says (see above).
+ */
 function tokenLevel(httpRequest: Request): number {
+  if (callerAgentId(httpRequest) !== null) {
+    return agentStanding(httpRequest) === 'assistant' ? OWNER_LEVEL : 0;
+  }
   const role = highestPersonRole(
     (httpRequest as AuthedRequest | null)?.user?.roles,
   );
@@ -206,6 +292,17 @@ export function callerPerson(
   return party.kind === 'person'
     ? { userId: party.userId, role: party.role }
     : null;
+}
+
+/**
+ * The console session the person this call is made for is in, when the
+ * party was built from a token: their own, or the acting token an agent
+ * presented for them (RANCH-79). Null for everybody else. It grants
+ * nothing; a tool that ends a person's sessions keeps this one for them.
+ */
+export function callerSessionId(httpRequest: Request): string | null {
+  const party = callerParty(httpRequest);
+  return party.kind === 'person' && party.sid ? party.sid : null;
 }
 
 // ── Which conversation the call belongs to (CLEAN-236) ──────
@@ -596,6 +693,9 @@ export function audienceAllows(
   httpRequest: Request,
   toolName?: string,
 ): boolean {
+  // A deleted agent's token is nobody's (RANCH-79): no tool of any audience,
+  // `everyone` included. Asked first, so no branch below can forget it.
+  if (callerAgentIsGone(httpRequest)) return false;
   switch (audience) {
     case 'everyone':
       return true;
@@ -1230,6 +1330,9 @@ export const AGENT_ONLY_REFUSAL =
 export function requireAgent(httpRequest: Request): string {
   const agentId = callerAgentId(httpRequest);
   if (!agentId) throw new ForbiddenException(AGENT_ONLY_REFUSAL);
+  if (callerAgentIsGone(httpRequest)) {
+    throw new ForbiddenException(AGENT_GONE_REFUSAL);
+  }
   return agentId;
 }
 

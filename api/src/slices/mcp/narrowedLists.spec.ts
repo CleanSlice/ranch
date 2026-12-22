@@ -94,6 +94,7 @@ import {
 } from './decorators';
 import { ACTING_PARTY_RESOLVER } from './interfaces/acting-party.interface';
 import { AGENT_MANAGER_RESOLVER } from './interfaces/agent-manager.interface';
+import { AGENT_STANDING_RESOLVER } from './interfaces/agent-standing.interface';
 import { ASSISTANT_GRANT_RESOLVER } from './interfaces/assistant-grant.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
 import type { McpRegistryService } from './services/mcp-registry.service';
@@ -475,12 +476,35 @@ const linkReads = {
     ),
   ),
 };
+// A visitor is whoever holds the link and a proof (RANCH-79): one row per
+// proof, held in memory, and no conversation from before the change.
+const visitorRows = new Map<string, Record<string, unknown>>();
+const shareVisitors = {
+  findByProofHash: (proofHash: string) =>
+    Promise.resolve(visitorRows.get(proofHash) ?? null),
+  findByChannel: () => Promise.resolve(null),
+  create: (input: { linkId: string; proofHash: string; channel: string }) => {
+    const at = new Date().toISOString();
+    const row = {
+      id: `visitor-${visitorRows.size + 1}`,
+      linkId: input.linkId,
+      channel: input.channel,
+      legacy: false,
+      createdAt: at,
+      lastSeenAt: at,
+    };
+    visitorRows.set(input.proofHash, row);
+    return Promise.resolve(row);
+  },
+};
 const shareLinks = new ShareLinkService(
   { ...linkReads, ...linkWrites } as never,
   agents,
   { findById: () => Promise.resolve(null) } as never,
   { findByIds: () => Promise.resolve([]) } as never,
   { getLimits: () => null } as never,
+  shareVisitors as never,
+  { bridleConversationNamed: () => Promise.resolve(null) } as never,
 );
 
 const oauth = {
@@ -711,6 +735,8 @@ const actingParties = {
 const provided = new Map<unknown, unknown>([
   [ACTING_PARTY_RESOLVER, actingParties],
   [AGENT_MANAGER_RESOLVER, permission],
+  // What the calling agent is, from its row in this world (RANCH-79).
+  [AGENT_STANDING_RESOLVER, permission],
   [ASSISTANT_GRANT_RESOLVER, policy],
 ]);
 const moduleRef = {
@@ -819,7 +845,17 @@ function toolFiles(dir: string): string[] {
 }
 
 /**
- * The tools of one file whose method asks `reachableIds`, itself or through
+ * How code asks `AgentAccessService` for a caller's reach: the reach itself,
+ * and the two that hand it back already cut to the agents that still exist
+ * (RANCH-79). A reading that knew the first alone lost sight of a file the
+ * day it moved to one of the others.
+ */
+const ASKS_THE_REACH = ['reachableIds(', 'reachOverRecords(', 'recordsReach('];
+const asksTheReach = (source: string) =>
+  ASKS_THE_REACH.some((call) => source.includes(call));
+
+/**
+ * The tools of one file whose method asks the reach, itself or through
  * a method of its class that does. The code is formatted by prettier, so a
  * member of a class starts at two spaces and ends at a line that is `  }`.
  */
@@ -848,7 +884,7 @@ function reachTools(source: string): string[] {
       const name = nameOf(member);
       if (!name || asks.has(name)) continue;
       const calls =
-        member.includes('reachableIds(') ||
+        asksTheReach(member) ||
         [...asks].some((helper) => member.includes(`this.${helper}(`));
       if (calls) {
         asks.add(name);
@@ -1681,7 +1717,8 @@ describe('the public link of the assistant is the Owner’s to read and to chang
     regenerate_share_link: { confirm: true },
     revoke_share_link: { confirm: true },
   };
-  const VISITOR = 'visitor-1';
+  // What the visitor's browser holds: a proof, 22 characters or more.
+  const VISITOR = 'proof-of-the-visitor-1';
 
   it('walks every tool of the class', () => {
     expect(
@@ -1758,9 +1795,9 @@ describe('the public link of the assistant is the Owner’s to read and to chang
     const token = linkRows.get(RANCH)!.token;
 
     // The visitor's side asks the token and nobody's account.
-    expect(await shareLinks.authorizeChat(token, RANCH, VISITOR)).toBe(
-      `share-${VISITOR}`,
-    );
+    const conversation = await shareLinks.authorizeChat(token, RANCH, VISITOR);
+    expect(conversation).toMatch(/^share-/);
+    expect(conversation).not.toContain(VISITOR);
     expect(await shareLinks.resolveForVisitor(token)).toMatchObject({
       agentId: RANCH,
       agentName: 'Rancher',
@@ -1774,7 +1811,7 @@ describe('the public link of the assistant is the Owner’s to read and to chang
     }
     expect(linkRows.get(RANCH)).toMatchObject({ token, revokedAt: null });
     expect(await shareLinks.authorizeChat(token, RANCH, VISITOR)).toBe(
-      `share-${VISITOR}`,
+      conversation,
     );
 
     // And stops when the Owner says so.
@@ -1894,7 +1931,7 @@ function writesOutsideTheManageRule(source: string): string[] {
     return found;
   };
   const managing = calling(['manageable(', 'canManage(']);
-  const reaching = calling(['reachableIds(', '.reaches(']);
+  const reaching = calling([...ASKS_THE_REACH, '.reaches(']);
   return members
     .filter((member) => member.includes('  @Tool({'))
     .filter((member) => /effect: 'write'/.test(member))
@@ -1989,13 +2026,13 @@ function reachServices(dir: string): string[] {
     }
     if (!entry.name.endsWith('.ts')) return [];
     if (/\.(spec|tool|controller)\.ts$/.test(entry.name)) return [];
-    return readFileSync(path, 'utf8').includes('reachableIds(')
-      ? [entry.name]
-      : [];
+    return asksTheReach(readFileSync(path, 'utf8')) ? [entry.name] : [];
   });
 }
 
 const REACH_SERVICES: Record<string, string> = {
+  'apiKey.service.ts':
+    'create_api_key: no list of records. The reach of the person the key is for decides whether a key is issued at all (RANCH-79): one that hides an agent gets a refusal in its own sentence, never a narrowed answer',
   'agentAccess.service.ts':
     'the rule itself; get_user_agent_access and set_user_agent_access read their views through it, and ask the reach for `scope` in their own file, so they are filed above',
   'consoleReach.service.ts':

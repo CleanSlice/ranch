@@ -75,9 +75,12 @@ services:
       - '17900:7900'
     environment:
       TOKEN: dev-browser-pool-token-change-me
-      # The auth-proxy verifies VNC URL JWTs against this — must match
-      # JWT_SECRET in api/.env.dev so URLs minted by the local API verify.
-      JWT_SECRET: dev-secret-change-me
+      # The auth-proxy verifies VNC URL JWTs against this, so it must be the
+      # secret the local API signs with. Compose reads `JWT_SECRET` from
+      # api/.env (this file's directory), where a fresh clone gets a generated
+      # one; without it both sides use the development value, which is for a
+      # run from source only (a released API refuses to start on it).
+      JWT_SECRET: ${JWT_SECRET:-dev-secret-change-me}
       CONCURRENT: '4'
       QUEUED: '8'
       TIMEOUT: '600000'

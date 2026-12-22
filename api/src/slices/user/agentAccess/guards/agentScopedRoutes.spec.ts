@@ -57,7 +57,9 @@ const EXEMPT: Record<string, string> = {
   'GET /a2a/agents/:agentId/.well-known/agent-card.json':
     'agent to agent, peer guards',
   'POST /a2a/agents/:agentId': 'agent to agent, peer guards',
-  'POST /agents/:agentId/usage': 'agent runtime, BridleApiKeyGuard',
+  // With the agent's own token the path's agent must be the token's; with
+  // the hub key alone it is taken as named, until step B (RANCH-79, A8).
+  'POST /agents/:agentId/usage': 'agent runtime, AgentServiceGuard',
 
   // The chat surface resolves its own identity per route. A console person
   // is asked the lists inside that resolution (ConsoleReachService), a share
@@ -86,6 +88,8 @@ const SCOPED: Record<string, string> = {
   'GET /agents/:id/tools': 'id',
   // Owner only; the Owner is never restricted, the marker is for the day
   // the role changes.
+  // What the Owner reads before a promotion, and sends back with it (RANCH-79).
+  'GET /agents/:id/built-from': 'id',
   'POST /agents/:id/promote-admin': 'id',
   'DELETE /agents/:id/promote-admin': 'id',
   // Personal pins.

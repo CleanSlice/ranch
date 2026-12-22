@@ -1,12 +1,15 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
+import { trackEvent } from '#analytics/composables/useAnalytics';
 import type {
   AgentService,
   IAgentCreateInput,
+  IAgentCreateMineInput,
   IAgentData,
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
+  IIdentityFile,
+  IdentityFileName,
 } from '#agent/domain';
 
 // Re-export domain types so consumers importing them from `#agent/stores/agent`
@@ -28,7 +31,6 @@ export const useAgentStore = defineStore('agent', () => {
   // A separate projection on purpose: the landing page's public cards are a
   // different audience and a different query, not a view of `agents`.
   const publicAgents = ref<IAgentData[]>([]);
-  const capacity = ref<IClusterCapacityData | null>(null);
   // Agent-to-agent connections for the orbit map. Not part of an agent record:
   // a link belongs to a pair, so it lives beside the agents, once.
   const links = ref<IAgentLinkData[]>([]);
@@ -42,6 +44,9 @@ export const useAgentStore = defineStore('agent', () => {
   // only for a manager and only while the record's `toolState` says there is
   // something to name.
   const toolStates = ref<Record<string, IAgentToolState>>({});
+  // An agent's SOUL.md, USER.md and HEARTBEAT.md as the person may see them
+  // (RANCH-71), by agent id; the Personality editor renders from here.
+  const identityFiles = ref<Record<string, IIdentityFile[]>>({});
   const loading = ref(false);
   const error = ref<string | null>(null);
   // Agents whose last refresh did not get through, by agent id (CLEAN-260).
@@ -62,10 +67,10 @@ export const useAgentStore = defineStore('agent', () => {
   function resetForAccount() {
     accountGeneration += 1;
     agents.value = [];
-    capacity.value = null;
     links.value = [];
     limitsEnabled.value = {};
     toolStates.value = {};
+    identityFiles.value = {};
     refreshFailed.value = {};
     loading.value = false;
     error.value = null;
@@ -111,20 +116,7 @@ export const useAgentStore = defineStore('agent', () => {
     };
   }
 
-  // Silent degradation on purpose: 403 (non-admin), K8s unreachable, or
-  // network failure all mean "no number to show" — never an error banner.
-  async function fetchCapacity() {
-    const generation = accountGeneration;
-    try {
-      const next = await getService().getCapacity();
-      if (generation === accountGeneration) capacity.value = next;
-    } catch {
-      if (generation === accountGeneration) capacity.value = null;
-    }
-    return capacity.value;
-  }
-
-  // Same silent degradation as capacity: a regular user is refused (403) and
+  // Silent degradation on purpose: a regular user is refused (403) and
   // simply sees a map without connections. A failed refresh keeps the links
   // already drawn rather than blinking them off.
   async function fetchLinks() {
@@ -143,7 +135,7 @@ export const useAgentStore = defineStore('agent', () => {
     return limitsEnabled.value[id];
   }
 
-  // Same silent degradation as capacity and links: no answer leaves what we
+  // Same silent degradation as links: no answer leaves what we
   // have — a failed refresh must not flip "limits on" to nothing on screen.
   async function fetchLimitsEnabled(id: string) {
     const generation = accountGeneration;
@@ -174,6 +166,33 @@ export const useAgentStore = defineStore('agent', () => {
       // Keep what we have.
     }
     return toolStates.value[id];
+  }
+
+  function identityFor(id: string): IIdentityFile[] | undefined {
+    return identityFiles.value[id];
+  }
+
+  // Throws when the API refuses: the editor says so rather than show three
+  // empty files the person might save over the real ones.
+  async function loadIdentity(id: string): Promise<IIdentityFile[]> {
+    const generation = accountGeneration;
+    const files = await getService().listIdentity(id);
+    if (generation === accountGeneration) identityFiles.value[id] = files;
+    return files;
+  }
+
+  async function saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile> {
+    const saved = await getService().saveIdentity(id, name, content, ifUnmodifiedSince);
+    const files = identityFiles.value[id] ?? [];
+    identityFiles.value[id] = files.some((f) => f.name === name)
+      ? files.map((f) => (f.name === name ? saved : f))
+      : [...files, saved];
+    return saved;
   }
 
   async function fetchAll() {
@@ -248,10 +267,22 @@ export const useAgentStore = defineStore('agent', () => {
 
   async function create(input: IAgentCreateInput) {
     const created = await getService().create(input);
-    if (created) upsert(created);
-    // Fire-and-forget: the new agent reserves a slot server-side the moment
-    // create returns, so a refetch already sees the counter drop.
-    void fetchCapacity();
+    if (created) {
+      upsert(created);
+      trackEvent('agent_created'); // spec 047; a no-op with analytics off
+    }
+    return created;
+  }
+
+  // A person's own agent (RANCH-64): the server's answer is stored before it
+  // is handed back, like every create. A refusal is thrown as received
+  // (`CreateMineRefused`), for the page to tell.
+  async function createMine(input: IAgentCreateMineInput) {
+    const generation = accountGeneration;
+    const created = await getService().createMine(input);
+    if (!created || generation !== accountGeneration) return null;
+    upsert(created);
+    trackEvent('agent_created'); // spec 047; a no-op with analytics off
     return created;
   }
 
@@ -273,6 +304,7 @@ export const useAgentStore = defineStore('agent', () => {
     const rollback = patch(id, { pinned });
     try {
       await getService().setPinned(id, pinned);
+      if (pinned) trackEvent('agent_pinned'); // spec 047; unpinning is not counted
       return byId(id) ?? null;
     } catch (err) {
       rollback();
@@ -283,7 +315,6 @@ export const useAgentStore = defineStore('agent', () => {
   async function remove(id: string) {
     await getService().remove(id);
     agents.value = agents.value.filter((a) => a.id !== id);
-    void fetchCapacity();
   }
 
   // The API says this account does not reach the agent any more (the hub's
@@ -306,7 +337,6 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       const updated = await getService().restart(id);
       if (updated) upsert(updated);
-      void fetchCapacity();
       return updated;
     } catch (err) {
       rollback();
@@ -321,7 +351,6 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       const updated = await getService().stop(id);
       if (updated) upsert(updated);
-      void fetchCapacity();
       return updated;
     } catch (err) {
       rollback();
@@ -334,7 +363,6 @@ export const useAgentStore = defineStore('agent', () => {
     try {
       const updated = await getService().start(id);
       if (updated) upsert(updated);
-      void fetchCapacity();
       return updated;
     } catch (err) {
       rollback();
@@ -350,7 +378,6 @@ export const useAgentStore = defineStore('agent', () => {
     patch,
     forget,
     resetForAccount,
-    capacity,
     links,
     loading,
     error,
@@ -358,7 +385,6 @@ export const useAgentStore = defineStore('agent', () => {
     fetchPublic,
     fetchById,
     refreshFailedFor,
-    fetchCapacity,
     fetchLinks,
     limitsEnabled,
     limitsEnabledFor,
@@ -367,11 +393,16 @@ export const useAgentStore = defineStore('agent', () => {
     toolStateFor,
     fetchToolState,
     create,
+    createMine,
     update,
     setPinned,
     remove,
     restart,
     stop,
     start,
+    identityFiles,
+    identityFor,
+    loadIdentity,
+    saveIdentity,
   };
 });

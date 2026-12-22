@@ -39,7 +39,9 @@ import {
 } from './domain';
 import { RANGE_BYTES, fileLimits } from './domain/file.limits';
 import { TEXT_EXTENSIONS, kindFromPath } from './domain/fileKind';
-import { rawResponseHeaders } from './domain/rawHeaders';
+import { basenameOf } from './domain/importPath';
+import { sendDownload, sendStoredContent } from '#/setup/browserContent';
+import type { Readable } from 'stream';
 import {
   DeleteFileQueryDto,
   DeleteFilesBodyDto,
@@ -290,7 +292,11 @@ export class FileController {
   ): Promise<void> {
     await this.assertAgent(agentId);
     const { filename, buffer } = await this.fileGateway.exportZip(agentId);
-    this.sendZip(res, filename, buffer);
+    await sendDownload(res, {
+      contentType: 'application/zip',
+      filename,
+      body: buffer,
+    });
   }
 
   @Post('export')
@@ -309,7 +315,11 @@ export class FileController {
       agentId,
       body.paths,
     );
-    this.sendZip(res, filename, buffer);
+    await sendDownload(res, {
+      contentType: 'application/zip',
+      filename,
+      body: buffer,
+    });
   }
 
   @Post('open-link')
@@ -381,24 +391,19 @@ export class FileController {
       }
       throw err;
     }
-    for (const [name, value] of Object.entries(
-      rawResponseHeaders(
-        claims.path,
-        stream.kind,
-        stream.contentType,
-        stream.size,
-      ),
-    )) {
-      res.setHeader(name, value);
-    }
-    stream.body.pipe(res);
-  }
-
-  private sendZip(res: Response, filename: string, buffer: Buffer): void {
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-    res.setHeader('Content-Length', buffer.length.toString());
-    res.end(buffer);
+    // A workspace may hold an `.html`, `.js` or `.svg` an agent wrote, and no
+    // type is kept with a workspace file. One that reads as text goes out as
+    // plain text, whatever it is called, so it opens as its source; anything
+    // else is a download. The link carries the credential: it is not passed
+    // on to wherever the reader goes next.
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    await sendStoredContent(res, {
+      body: stream.body as Readable,
+      storedType: stream.kind === 'text' ? 'text/plain' : null,
+      filename: basenameOf(claims.path),
+      wantInline: stream.kind === 'text',
+      contentLength: stream.size,
+    });
   }
 
   private async assertAgent(agentId: string): Promise<void> {

@@ -24,9 +24,8 @@ import * as archiver from 'archiver';
 import { Request, Response } from 'express';
 import { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { JwtAuthGuard, Public } from '#/user/auth/guards';
-import { hasAtLeastRole, UserRoleTypes } from '#/user/user/domain/user.types';
-import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IntegrationService } from './domain/integration.service';
+import { IntegrationOwnerService } from './domain/integrationOwner.service';
 import {
   ExtensionImportStateDto,
   ExtensionImportStateResponseDto,
@@ -34,6 +33,8 @@ import {
   IssueIntegrationExtensionTokenResponseDto,
 } from './dtos';
 import { captureBackgroundError } from '#/setup/sentry';
+import { sendDownload } from '#/setup/browserContent';
+import { withoutRanchSessionCookies } from '#/user/session/domain/ranchSessionCookie';
 
 interface IIntegrationExtensionTokenPayload {
   /** Ranch user that minted the token (audit/replay). Owns the imported cookies. */
@@ -59,7 +60,7 @@ export class IntegrationExtensionController {
   constructor(
     private readonly service: IntegrationService,
     private readonly jwt: JwtService,
-    private readonly access: AgentAccessService,
+    private readonly owners: IntegrationOwnerService,
   ) {}
 
   @Post('token')
@@ -109,20 +110,31 @@ export class IntegrationExtensionController {
     // The token lives up to a year; what it was minted with was true on that
     // day only. Asked again on every use, as the browser import does: an
     // account that is gone, disabled, or no longer may mint the token
-    // imports nothing (CLEAN-243).
-    const owner = await this.access.liveAccount(payload.sub);
-    if (!owner || !hasAtLeastRole(owner.role, UserRoleTypes.Admin)) {
+    // imports nothing (CLEAN-243). The same question the runtime's lookups
+    // ask of a row's owner, through the same helper (RANCH-79).
+    if (!(await this.owners.usable(payload.sub))) {
       this.logger.warn(
         `Integration extension token refused: sub=${payload.sub} may no longer import`,
       );
       throw new UnauthorizedException('Invalid extension token');
     }
 
+    // Ranch's own sign-in is not a site's and is not stored with one
+    // (RANCH-79). The extension leaves it out since 0.7.0; a build from
+    // before still sends it, and the token is the only thing this route
+    // knows of its caller.
+    const { kept, leftOut } = withoutRanchSessionCookies(dto.cookies);
+    if (leftOut > 0) {
+      this.logger.warn(
+        `Integration import for ${dto.service}:${dto.accountKey} carried ${leftOut} of Ranch's own session cookie(s); left out. sub=${payload.sub} runs an extension older than 0.7.0.`,
+      );
+    }
+
     const account = await this.service.connectAndImport(
       payload.sub,
       dto.service,
       dto.accountKey,
-      dto.cookies,
+      kept,
       dto.origins as never,
       dto.userAgent,
     );
@@ -132,7 +144,8 @@ export class IntegrationExtensionController {
       accountId: account.id,
       service: account.service,
       accountKey: account.accountKey,
-      cookies: dto.cookies.length,
+      cookies: kept.length,
+      leftOut,
     };
   }
 
@@ -154,12 +167,6 @@ export class IntegrationExtensionController {
       );
     }
 
-    res.setHeader('Content-Type', 'application/zip');
-    res.setHeader(
-      'Content-Disposition',
-      'attachment; filename="ranch-cookies-extension.zip"',
-    );
-
     const archive = archiver('zip', { zlib: { level: 6 } });
     archive.on('error', (err) => {
       this.logger.error(`archive failed: ${err.message}`);
@@ -168,12 +175,18 @@ export class IntegrationExtensionController {
       if (!res.headersSent) res.status(500);
       res.end();
     });
-    archive.pipe(res);
-    // The `false` collapses the source dir into the zip root so users
-    // can load the unzipped folder directly without an extra nested
-    // directory step.
-    archive.directory(dir, false);
-    await archive.finalize();
+    await sendDownload(res, {
+      contentType: 'application/zip',
+      filename: 'ranch-cookies-extension.zip',
+      body: async (out) => {
+        archive.pipe(out);
+        // The `false` collapses the source dir into the zip root so users
+        // can load the unzipped folder directly without an extra nested
+        // directory step.
+        archive.directory(dir, false);
+        await archive.finalize();
+      },
+    });
   }
 
   private parseBearer(header: string | undefined): string {

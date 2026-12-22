@@ -10,6 +10,7 @@ import type {
   IUpdateMcpServerData,
 } from '../domain/mcpServer.types';
 import { McpServerMapper } from './mcpServer.mapper';
+import { throwIfMcpServerRefused } from './mcpServerRefusal';
 
 export class McpServerGateway extends BaseGateway implements IMcpServerGateway {
   private mapper = new McpServerMapper();
@@ -53,6 +54,7 @@ export class McpServerGateway extends BaseGateway implements IMcpServerGateway {
       const res = await McpServersService.mcpServerControllerCreate({
         body: this.mapper.toCreateDto(input),
       });
+      throwIfMcpServerRefused(res, 'Creating the MCP server');
       return this.entityOrThrow(res.data, 'MCP server create');
     });
   }
@@ -63,6 +65,7 @@ export class McpServerGateway extends BaseGateway implements IMcpServerGateway {
         path: { id },
         body: this.mapper.toUpdateDto(input),
       });
+      throwIfMcpServerRefused(res, 'Saving the MCP server');
       return this.entityOrThrow(res.data, 'MCP server update');
     });
   }

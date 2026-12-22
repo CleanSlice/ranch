@@ -29,7 +29,10 @@ export default defineNuxtRouteMiddleware(async (to) => {
   const { path } = stripLocale(to.path);
   const isProtected = matchRoute(path)?.access === 'signed-in';
 
-  if (isProtected && !authStore.isAuthenticated) {
+  // The API is being updated: the session may well be alive, it just could
+  // not be asked. The maintenance screen owns the page until the API is back,
+  // and then the console reloads into the session (RANCH-84).
+  if (isProtected && !authStore.isAuthenticated && !useMaintenanceStore().active) {
     return navigateTo({
       path: localePath('/login'),
       query: { redirect: to.fullPath },

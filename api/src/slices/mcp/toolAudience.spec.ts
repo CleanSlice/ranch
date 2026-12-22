@@ -66,6 +66,7 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'bridle/attachment.tool.ts': 'everyone',
   'browser/browser.tool.ts': 'person',
   'chat/chat.tool.ts': 'admin',
+  'growth/growth.tool.ts': 'admin',
   'integration/integration.tool.ts': 'person',
   'llm/llm.tool.ts': 'admin',
   'log/log.tool.ts': 'manage-agent',
@@ -82,6 +83,8 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'setting/setting.tool.ts': 'admin',
   // POST /settings/github/check: no role stated, so Admin (CLEAN-275).
   'setting/githubToken.tool.ts': 'admin',
+  // GET /start-report: @Roles(Owner) (RANCH-79).
+  'setup/startChecks/startReport.tool.ts': 'owner',
   'skill/skill.tool.ts': 'admin',
   // `GET me/stats` is `@Roles(User)`: a person's own statistics (CLEAN-258).
   // The installation's are `admin`, on the method (METHOD_AUDIENCE).
@@ -89,8 +92,10 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'upgrade/upgrade.tool.ts': 'admin',
   'usage/usage.tool.ts': 'admin',
   'user/agentAccess/agentAccess.tool.ts': 'admin',
+  'user/agentQuota/agentQuota.tool.ts': 'admin',
   'user/apiKey/apiKey.tool.ts': 'admin',
   'user/assistantAccess/assistantAccess.tool.ts': 'admin',
+  'user/templateAccess/templateAccess.tool.ts': 'admin',
   'user/user/user.tool.ts': 'admin',
 };
 
@@ -112,6 +117,8 @@ const METHOD_AUDIENCE: Record<string, ToolAudienceTypes> = {
   send_test_notification: 'owner',
   remove_notification_destination: 'owner',
   set_agent_admin: 'owner',
+  // The list the Owner says yes to with it (RANCH-79).
+  get_agent_built_from: 'owner',
   // What a whole role gets from the assistant is the Owner's decision
   // (CLEAN-240); an Admin sets it for single Users, with the class's audience.
   get_assistant_access: 'owner',

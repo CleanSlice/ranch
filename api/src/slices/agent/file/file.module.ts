@@ -4,9 +4,11 @@ import { JwtModule } from '@nestjs/jwt';
 import { AgentModule } from '#/agent/agent/agent.module';
 import { SettingModule } from '#/setting/setting.module';
 import { BridleModule } from '#/bridle/bridle.module';
+import { ranchJwtOptions } from '#/user/auth/ranchJwtOptions';
 import { FileController } from './file.controller';
 import { FileImportController } from './fileImport.controller';
 import { FileProposalController } from './fileProposal.controller';
+import { IdentityController } from './identity.controller';
 import { FileTool } from './file.tool';
 import { FileProposalRepository } from './data/fileProposal.repository';
 import { IFileProposalRepository } from './domain/fileProposal.types';
@@ -28,17 +30,21 @@ import { TranscriptReaderService } from './domain/transcriptReader.service';
     SettingModule,
     forwardRef(() => BridleModule),
     // "Open full" links (CLEAN-112): short-lived JWTs minted and verified
-    // here with the same secret every other slice uses.
+    // here with the same secret and algorithm every other slice uses.
     JwtModule.registerAsync({
       imports: [ConfigModule],
-      useFactory: (config: ConfigService) => ({
-        secret: config.get('JWT_SECRET', 'dev-secret-change-me'),
-        signOptions: { expiresIn: '24h' },
-      }),
+      useFactory: (config: ConfigService) =>
+        ranchJwtOptions(config, { expiresIn: '24h' }),
       inject: [ConfigService],
     }),
   ],
-  controllers: [FileController, FileImportController, FileProposalController],
+  controllers: [
+    FileController,
+    FileImportController,
+    FileProposalController,
+    // SOUL.md, USER.md, HEARTBEAT.md for the user console (RANCH-71).
+    IdentityController,
+  ],
   providers: [
     {
       provide: IFileGateway,

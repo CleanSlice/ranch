@@ -18,6 +18,7 @@ import {
 } from '@aws-sdk/client-s3';
 import * as archiver from 'archiver';
 import { ISettingGateway } from '#/setting/domain';
+import { templateKeyPrefix } from '#/agent/template/domain/templateId';
 import { IFileGateway, type IExportOptions } from '../domain/file.gateway';
 import {
   IFileChunk,
@@ -37,6 +38,12 @@ import {
   curatedOverLimit,
 } from '../domain/file.limits';
 import { IImportStageMeta } from '../domain/import.types';
+import { isSecretStorePath } from '../domain/secretStorePaths';
+import {
+  AGENT_OWNED_PREFIXES,
+  AGENT_OWNED_ROOT_FILES,
+  MANAGED_SKILL_MARKER,
+} from '../domain/workspaceOwnership';
 import {
   FileKind,
   SNIFF_BYTES,
@@ -126,23 +133,10 @@ export function sliceChunk(
   };
 }
 
-// Prefixes the runtime writes to at runtime (state that must survive restarts).
-// resyncFromTemplate refuses to overwrite anything under these — only template-
-// owned files (skills, instructions, etc.) get pushed on every restart.
-const AGENT_OWNED_PREFIXES = ['data/', 'memory/', 'sessions/', 'workspace/'];
-
-// Root-level identity files operators customize per agent (CLEAN-56: a
-// template resync on restart used to clobber an edited SOUL.md — the exact
-// "save + restart and my edit is gone" report). The template only PROVIDES
-// these to agents that don't have them yet; once present, the agent copy is
-// authoritative. Other root files (e.g. agent.config.json) keep template-wins
-// semantics so template updates still propagate on restart.
-const AGENT_OWNED_ROOT_FILES = new Set([
-  'SOUL.md',
-  'USER.md',
-  'HEARTBEAT.md',
-  'MEMORY.md',
-]);
+// Which files are the agent's own and which a restart brings from its
+// template: `AGENT_OWNED_PREFIXES`, `AGENT_OWNED_ROOT_FILES` and the marker
+// of a template-managed skill live in domain/workspaceOwnership.ts, where
+// "what is this agent built from" reads the same rules (RANCH-79).
 
 // Object metadata stamped on every write Ranch makes into an agent prefix
 // (CLEAN-115). The pod's S3 watcher uploads its own changes with no metadata
@@ -161,7 +155,7 @@ export class S3FileGateway extends IFileGateway {
   // Sentinel file written into every template-managed skill dir. syncSkills
   // wipes only dirs carrying it — agent-created skills (skill_write) never
   // get one and survive restarts.
-  static readonly MANAGED_MARKER = '.ranch-managed';
+  static readonly MANAGED_MARKER = MANAGED_SKILL_MARKER;
 
   constructor(private settings: ISettingGateway) {
     super();
@@ -566,9 +560,10 @@ export class S3FileGateway extends IFileGateway {
   // agents/{agentId}/. Skips agents that already have files (re-deploys
   // must not overwrite evolved state). Returns the number of files copied.
   async seedFromTemplate(agentId: string, templateId: string): Promise<number> {
+    // No key from an id that is not one path segment (RANCH-79).
+    const srcPrefix = templateKeyPrefix(templateId);
     const { client, bucket } = await this.connect();
     const destPrefix = this.prefix(agentId);
-    const srcPrefix = `templates/${templateId}/`;
 
     const existing = await client.send(
       new ListObjectsV2Command({
@@ -593,9 +588,17 @@ export class S3FileGateway extends IFileGateway {
         if (!obj.Key) continue;
         const rel = obj.Key.slice(srcPrefix.length);
         if (!rel) continue;
+        // The folders the pod writes to are the agent's own from its first
+        // start, as at every restart: a seeded copy would carry no stamp,
+        // and read as something the pod wrote itself (RANCH-79).
+        if (AGENT_OWNED_PREFIXES.some((p) => rel.startsWith(p))) continue;
         // Skip legacy `.agent/*` keys from old template installs — they
         // map to `.agent/.agent/*` on the pod and runtime ignores them.
         if (rel.startsWith('.agent/')) continue;
+        // A template brings nothing into an agent's secret stores, whatever
+        // it holds under those paths and however they are spelled: they are
+        // written through the Secrets and Channels settings only (RANCH-79).
+        if (isSecretStorePath(rel)) continue;
         await client.send(
           new CopyObjectCommand({
             Bucket: bucket,
@@ -621,9 +624,10 @@ export class S3FileGateway extends IFileGateway {
     agentId: string,
     templateId: string,
   ): Promise<number> {
+    // No key from an id that is not one path segment (RANCH-79).
+    const srcPrefix = templateKeyPrefix(templateId);
     const { client, bucket } = await this.connect();
     const destPrefix = this.prefix(agentId);
-    const srcPrefix = `templates/${templateId}/`;
 
     // One-time heal: drop any stray `agents/{id}/.agent/*` keys left over
     // from the legacy templateInstall layout. The runtime never reads them
@@ -666,6 +670,10 @@ export class S3FileGateway extends IFileGateway {
         // Skip legacy `.agent/*` keys from old template installs — they
         // map to `.agent/.agent/*` on the pod and runtime ignores them.
         if (rel.startsWith('.agent/')) continue;
+        // A template brings nothing into an agent's secret stores, whatever
+        // it holds under those paths and however they are spelled: they are
+        // written through the Secrets and Channels settings only (RANCH-79).
+        if (isSecretStorePath(rel)) continue;
         await client.send(
           new CopyObjectCommand({
             Bucket: bucket,
@@ -894,6 +902,8 @@ export class S3FileGateway extends IFileGateway {
         if (!rel) continue;
         if (rel.split('/').some((s) => s === '..' || s === '.')) continue;
         if (!selected(rel)) continue;
+        // Not part of an export at all: left out unread, and not counted.
+        if (opts.omit?.(rel)) continue;
         // Left out without being read (RANCH-8): a secret store's bytes never
         // reach the archive, nor this process.
         if (opts.skip?.(rel)) {

@@ -7,11 +7,9 @@ import { PeerAccessService } from './peerAccess';
 import { matchRoster, rosterFor } from './peerRoster';
 import { HandoverService } from './handover';
 import { IDelegationGateway } from './delegation.gateway';
-import {
-  A2aClient,
-  assertPublicPeerAddress,
-  assertResolvesPublic,
-} from './a2a.client';
+import { OutsideAddressService } from '#/setup/outsideAddress';
+import { A2aClient, type IA2aCallOptions } from './a2a.client';
+import { AgentCardService } from './agentCard.service';
 import { buildDelegationStep, causeText } from './delegationStep';
 import {
   A2aRoles,
@@ -103,6 +101,8 @@ export class DelegationService {
     private readonly hub: IBridleGateway,
     private readonly access: PeerAccessService,
     private readonly handover: HandoverService,
+    private readonly cards: AgentCardService,
+    private readonly outside: OutsideAddressService,
   ) {}
 
   async run(
@@ -205,7 +205,22 @@ export class DelegationService {
           'its card offers no JSON-RPC interface Ranch can call',
         );
       }
-      const interfaceUrl = callable.iface.url;
+      // Where the request goes (RANCH-79). A stored card is a document
+      // that was fetched, so for an agent of this Ranch its address is not
+      // taken from the card at all: it is built from this API's own base
+      // (an Owner-only setting or the environment) and the peer's id, and
+      // the hand-over token below never leaves for an address a card named.
+      // An outside agent has no other address than the one its card names,
+      // and that one is held to the outside-address rule, without the
+      // Owner's internal host list: the list is about addresses a person
+      // here typed, not about what a remote document names. The one
+      // exception is a card that was itself read from a listed host and
+      // names that same host.
+      const internal =
+        peer.origin === PeerOrigins.Internal && Boolean(peer.peerAgentId);
+      const interfaceUrl = internal
+        ? await this.cards.interfaceUrlFor(peer.peerAgentId as string)
+        : callable.iface.url;
       // The hand-over token: for an agent of this Ranch, and for it alone.
       // An outside agent is told nothing of who asked, and is never handed a
       // token this API signed.
@@ -222,13 +237,21 @@ export class DelegationService {
               Math.ceil(timeoutMs / 1000) + HANDOVER_SLACK_SECONDS,
             )
           : null;
-      if (peer.origin === PeerOrigins.External) {
+      const judged: IA2aCallOptions = internal
+        ? { installationOwn: true }
+        : await this.outside.announced(peer.cardUrl, interfaceUrl);
+      if (!internal) {
         // The interface URL inside a foreign card is remote content — never
-        // let it point the platform at a private address (SSRF, CLEAN-95).
-        // Import vets it too; rows saved before that check land here.
+        // let it point the platform at a private address (SSRF, CLEAN-95),
+        // or at anything that is not an https address (RANCH-79). Import
+        // vets it too; rows saved before that check land here. The client
+        // holds the request itself to the same rule, under the same
+        // judgement: this is the refusal said early, before a row of the
+        // exchange is lit.
         try {
-          assertPublicPeerAddress(interfaceUrl);
-          await assertResolvesPublic(interfaceUrl);
+          await this.outside.assertCallable(interfaceUrl, {
+            withoutList: judged.withoutList,
+          });
         } catch (err) {
           throw new DelegationError(
             DelegationErrorCodes.AddressRefused,
@@ -262,6 +285,7 @@ export class DelegationService {
         },
         timeoutMs,
         callable.dialect,
+        judged,
       );
 
       ({ status, errorCode, text } = readReply(reply));

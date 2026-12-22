@@ -48,13 +48,19 @@ export interface IAgentLink {
 /**
  * Persistence for directed peer connections (CLEAN-74).
  *
- * `findByToken` is the one read on the hot path of every inbound A2A request,
- * which is why the credential is a unique column rather than a hashed one:
- * a lookup, not a scan.
+ * `findByToken` is the one read on the hot path of every inbound A2A request:
+ * a lookup on a unique column, not a scan. The column is the hash of the
+ * credential (RANCH-79); the credential itself is kept beside it, sealed
+ * once the installation has a key, because the API presents it again.
  */
 export abstract class IPeerGateway {
   /** Peers of this caller, oldest first. Never the connections pointing AT it. */
   abstract listByAgent(agentId: string): Promise<IAgentPeerData[]>;
+  /**
+   * Every connection to an agent outside this installation. For the start
+   * report (RANCH-79): rows whose address the outside-address rule refuses.
+   */
+  abstract listExternal(): Promise<IAgentPeerData[]>;
   /** Every internal connection of the installation as a directed pair. */
   abstract listInternalLinks(): Promise<IAgentLink[]>;
   abstract findById(id: string): Promise<IAgentPeerData | null>;

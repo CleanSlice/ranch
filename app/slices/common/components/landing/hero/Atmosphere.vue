@@ -130,8 +130,8 @@ onBeforeUnmount(() => {
       <!-- 1440 for screens that would show more than ~1700 device pixels across
            (1920 at 1x, 1024 at 2x), 1080 otherwise; chosen once, when the
            video mounts after load. -->
-      <source :src="`/landing/hero-loop-${hd ? 1440 : 1080}.webm`" type='video/webm; codecs="av01.0.08M.10"' />
-      <source :src="`/landing/hero-loop-${hd ? 1440 : 1080}.mp4`" type="video/mp4" />
+      <source :src="`/media/hero-loop-${hd ? 1440 : 1080}.webm`" type='video/webm; codecs="av01.0.08M.10"' />
+      <source :src="`/media/hero-loop-${hd ? 1440 : 1080}.mp4`" type="video/mp4" />
     </video>
     <div class="land-atmo__veil" />
     <div class="land-atmo__vignette" />

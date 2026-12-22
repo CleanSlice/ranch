@@ -5,7 +5,8 @@ import type { IBridleGateway } from '#/bridle/domain';
 import type { IFileGateway, SyncGuardService } from './domain';
 import { WorkspaceFiles } from './domain/workspaceFiles';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
+import { setCalledTool, setCallerAssistantGrant } from '#/mcp/tooling';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 
 /**
@@ -128,7 +129,12 @@ function harness(): Harness {
   const archive = {
     validate: jest.fn().mockResolvedValue({
       entries: [
-        { path: 'SOUL.md', size: 3, md5: 'x', bytes: Buffer.from('new') },
+        {
+          path: 'SOUL.md',
+          size: 3,
+          etagChecksum: 'x',
+          bytes: Buffer.from('new'),
+        },
       ],
       wrapperStripped: null,
     }),
@@ -414,5 +420,320 @@ describe('export_agent_files', () => {
     );
     expect(textOf(result)).toContain('not found');
     expect(files.list).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79: the transcript folders hold what other people said to the
+ * agent. A person who manages the agent only because the assistant setting
+ * gave them a file ability is not an operator: they get the workspace
+ * without those folders. The agent's creator and an operator get them as
+ * before.
+ */
+describe('conversation transcripts and a person who was only given a file ability', () => {
+  const PERSON = 'user-9';
+  /** The assistant's runtime, answering a User whose setting holds `toolName`. */
+  const granted = (toolName: string): Request => {
+    const req = asPerson(
+      request([UserRoleTypes.Owner]),
+      UserRoleTypes.User,
+      PERSON,
+    );
+    setCallerAssistantGrant(req, [toolName]);
+    setCalledTool(req, toolName);
+    return req;
+  };
+  const node = (path: string) => ({
+    path,
+    size: 10,
+    updatedAt: new Date('2026-09-17T09:00:00.000Z'),
+    kind: 'text',
+    editable: true,
+  });
+  const WORKSPACE = [
+    node('SOUL.md'),
+    node('data/notes.md'),
+    node('data/sessions/chat-1.jsonl'),
+    node('sessions/chat-2.jsonl'),
+  ];
+  const NOT_PART =
+    'is for an Owner or Admin, and is not part of what was included for this account.';
+  const withWorkspace = () => {
+    const h = harness();
+    h.files.list.mockResolvedValue(WORKSPACE);
+    return h;
+  };
+  const createdByThem = (h: Harness) =>
+    h.agents.findById.mockResolvedValue(agentRow({ createdById: PERSON }));
+  const pathsOf = (result: { content: { text: string }[] }) =>
+    (JSON.parse(textOf(result)) as { files: { path: string }[] }).files.map(
+      (f) => f.path,
+    );
+
+  it('list_agent_files leaves the transcript folders out, and says that it did', async () => {
+    const { tool } = withWorkspace();
+    const result = await tool.listAgentFiles(
+      { agentId: 'agent-a' },
+      null,
+      granted('list_agent_files'),
+    );
+    expect(pathsOf(result)).toEqual(['SOUL.md', 'data/notes.md']);
+    const body = JSON.parse(textOf(result)) as {
+      count: number;
+      leftOut: string;
+    };
+    expect(body.count).toBe(2);
+    expect(body.leftOut).toBe(
+      'Conversation transcripts (sessions/, data/sessions/) are for an ' +
+        'Owner or Admin and are not listed here.',
+    );
+
+    // Asked for the folder by name, the answer is the same: nothing of it.
+    const inside = await tool.listAgentFiles(
+      { agentId: 'agent-a', prefix: 'data/sessions' },
+      null,
+      granted('list_agent_files'),
+    );
+    expect(pathsOf(inside)).toEqual([]);
+  });
+
+  it.each([
+    'data/sessions/chat-1.jsonl',
+    'sessions/chat-2.jsonl',
+    './Data//Sessions\\chat-1.jsonl',
+    'data%2Fsessions%2Fchat-1.jsonl',
+    'sessions',
+  ])('read_agent_file refuses «%s» and reads nothing', async (path) => {
+    const { tool, files } = withWorkspace();
+    const result = await tool.readAgentFile(
+      { agentId: 'agent-a', path },
+      null,
+      granted('read_agent_file'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(
+      `Reading a conversation transcript ${NOT_PART}`,
+    );
+    expect(files.readRange).not.toHaveBeenCalled();
+  });
+
+  it('read_agent_file still reads any other file for them', async () => {
+    const { tool, files } = withWorkspace();
+    const result = await tool.readAgentFile(
+      { agentId: 'agent-a', path: 'SOUL.md' },
+      null,
+      granted('read_agent_file'),
+    );
+    expect(result.isError).toBeUndefined();
+    expect(files.readRange).toHaveBeenCalled();
+  });
+
+  it('write_agent_file and create_agent_file refuse a transcript before a proposal is made: its card would show the present text', async () => {
+    const { tool, proposals } = withWorkspace();
+    const written = await tool.writeAgentFile(
+      { agentId: 'agent-a', path: 'data/sessions/chat-1.jsonl', content: '' },
+      null,
+      granted('write_agent_file'),
+    );
+    const created = await tool.createAgentFile(
+      { agentId: 'agent-a', path: 'sessions/new.jsonl' },
+      null,
+      granted('create_agent_file'),
+    );
+    for (const result of [written, created]) {
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain(
+        `Changing a conversation transcript ${NOT_PART}`,
+      );
+    }
+    expect(proposals.propose).not.toHaveBeenCalled();
+  });
+
+  it('accepting a proposal is judged by what the proposal changes, not by the path the call names', async () => {
+    const { tool, proposals } = withWorkspace();
+    // Somebody who may proposed a change to a transcript; it is pending.
+    proposals.get.mockResolvedValue(
+      pendingRow({ path: 'data/sessions/chat-1.jsonl' }),
+    );
+    const result = await tool.writeAgentFile(
+      {
+        agentId: 'agent-a',
+        path: 'SOUL.md',
+        content: 'x',
+        confirm: true,
+        proposalId: 'prop-1',
+      },
+      null,
+      granted('write_agent_file'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(NOT_PART);
+    expect(proposals.apply).not.toHaveBeenCalled();
+
+    // An import that carries transcripts is the same thing in a set.
+    proposals.get.mockResolvedValue(
+      pendingRow({
+        kind: 'set',
+        op: 'import',
+        path: null,
+        includeSessions: true,
+      }),
+    );
+    const imported = await tool.importAgentFiles(
+      { agentId: 'agent-a', confirm: true, proposalId: 'prop-1' },
+      null,
+      granted('import_agent_files'),
+    );
+    expect(imported.isError).toBe(true);
+    expect(proposals.apply).not.toHaveBeenCalled();
+  });
+
+  it('import_agent_files refuses includeSessions before anything is fetched or staged', async () => {
+    const { tool, attachments, files, proposals } = withWorkspace();
+    const result = await tool.importAgentFiles(
+      { agentId: 'agent-a', attachmentId: 'att-1', includeSessions: true },
+      null,
+      granted('import_agent_files'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(
+      `Importing conversation transcripts (includeSessions) ${NOT_PART}`,
+    );
+    expect(attachments.fetch).not.toHaveBeenCalled();
+    expect(files.putStage).not.toHaveBeenCalled();
+    expect(proposals.proposeImport).not.toHaveBeenCalled();
+
+    // Without it the import goes on: the plan skips those folders by itself.
+    const plain = await tool.importAgentFiles(
+      { agentId: 'agent-a', attachmentId: 'att-1' },
+      null,
+      granted('import_agent_files'),
+    );
+    expect(plain.isError).toBeUndefined();
+  });
+
+  it.each([
+    ['data/sessions/chat-1.jsonl', false, 'Deleting a conversation transcript'],
+    ['sessions', true, 'Deleting a folder that holds conversation transcripts'],
+    ['data', true, 'Deleting a folder that holds conversation transcripts'],
+    [
+      'Data/Sessions',
+      true,
+      'Deleting a folder that holds conversation transcripts',
+    ],
+  ])(
+    'delete_agent_file refuses «%s» (recursive: %s) before asking for a yes',
+    async (path, recursive, what) => {
+      const { tool, files } = withWorkspace();
+      const result = await tool.deleteAgentFile(
+        { agentId: 'agent-a', path, recursive, confirm: true },
+        null,
+        granted('delete_agent_file'),
+      );
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain(`${what} ${NOT_PART}`);
+      expect(files.delete).not.toHaveBeenCalled();
+      expect(files.deletePrefix).not.toHaveBeenCalled();
+    },
+  );
+
+  it('delete_agent_file still deletes a file and a folder that hold none', async () => {
+    const { tool, files } = withWorkspace();
+    await tool.deleteAgentFile(
+      { agentId: 'agent-a', path: 'data/notes.md', confirm: true },
+      null,
+      granted('delete_agent_file'),
+    );
+    await tool.deleteAgentFile(
+      { agentId: 'agent-a', path: 'skills/x', recursive: true, confirm: true },
+      null,
+      granted('delete_agent_file'),
+    );
+    expect(files.delete).toHaveBeenCalledWith('agent-a', 'data/notes.md');
+    expect(files.deletePrefix).toHaveBeenCalledWith('agent-a', 'skills/x');
+  });
+
+  it('sync_agent_files counts a transcript at risk without naming it', async () => {
+    const { tool, syncGuard, bridle } = withWorkspace();
+    syncGuard.assess.mockResolvedValue({
+      baseline: new Date('2026-09-17T10:00:00.000Z'),
+      atRisk: [node('SOUL.md'), node('data/sessions/chat-1.jsonl')],
+    });
+    const result = await tool.syncAgentFiles(
+      { agentId: 'agent-a' },
+      null,
+      granted('sync_agent_files'),
+    );
+    const body = JSON.parse(textOf(result)) as {
+      requiresConfirmation: boolean;
+      atRisk: { path: string }[];
+      transcriptsAtRisk: number;
+    };
+    expect(body.requiresConfirmation).toBe(true);
+    expect(body.atRisk.map((n) => n.path)).toEqual(['SOUL.md']);
+    expect(body.transcriptsAtRisk).toBe(1);
+    expect(textOf(result)).not.toContain('chat-1');
+    expect(bridle.syncAgent).not.toHaveBeenCalled();
+  });
+
+  it('export_agent_files counts the workspace without them', async () => {
+    const { tool } = withWorkspace();
+    const body = JSON.parse(
+      textOf(
+        await tool.exportAgentFiles(
+          { agentId: 'agent-a' },
+          null,
+          granted('export_agent_files'),
+        ),
+      ),
+    ) as { fileCount: number };
+    expect(body.fileCount).toBe(2);
+  });
+
+  it('the agent’s creator and an operator list, read and delete them as before', async () => {
+    for (const who of ['creator', 'operator'] as const) {
+      const h = withWorkspace();
+      if (who === 'creator') createdByThem(h);
+      const caller = (toolName: string) =>
+        who === 'creator' ? granted(toolName) : operator();
+
+      const listed = await h.tool.listAgentFiles(
+        { agentId: 'agent-a' },
+        null,
+        caller('list_agent_files'),
+      );
+      expect(pathsOf(listed)).toEqual(WORKSPACE.map((n) => n.path));
+      expect(textOf(listed)).not.toContain('leftOut');
+
+      const read = await h.tool.readAgentFile(
+        { agentId: 'agent-a', path: 'data/sessions/chat-1.jsonl' },
+        null,
+        caller('read_agent_file'),
+      );
+      expect(read.isError).toBeUndefined();
+
+      await h.tool.deleteAgentFile(
+        {
+          agentId: 'agent-a',
+          path: 'sessions',
+          recursive: true,
+          confirm: true,
+        },
+        null,
+        caller('delete_agent_file'),
+      );
+      expect(h.files.deletePrefix).toHaveBeenCalledWith('agent-a', 'sessions');
+
+      const exported = JSON.parse(
+        textOf(
+          await h.tool.exportAgentFiles(
+            { agentId: 'agent-a' },
+            null,
+            caller('export_agent_files'),
+          ),
+        ),
+      ) as { fileCount: number };
+      expect(exported.fileCount).toBe(4);
+    }
   });
 });

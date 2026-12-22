@@ -13,9 +13,6 @@
     "poll": "polled every 30 s",
     "agents": "agents | agent | agents",
     "running": "running",
-    "slots_free": "slots free | slot free | slots free",
-    "slots_used": "cluster slots: {used} of {total} in use",
-    "scale_label": "Cluster slots: {used} in use, {free} free, {total} in total",
     "back": "back of the pass",
     "name": "Name",
     "email": "Email",
@@ -30,7 +27,6 @@
     "cap": {
       "create": "Create agents",
       "control": "Start, stop and restart agents",
-      "slots": "See free cluster slots",
       "share": "Share an agent by link and start conversations",
       "users": "Assign roles and delete users"
     },

@@ -2141,7 +2141,7 @@ describe('ChatGateway: what a person has seen (CLEAN-285)', () => {
     return { gateway, updateMany, findMany };
   }
 
-  it('marks only the caller\'s own current conversation, and only forward', async () => {
+  it("marks only the caller's own current conversation, and only forward", async () => {
     const { gateway, updateMany } = build();
     const at = new Date('2026-11-30T10:00:00Z');
 
@@ -2154,7 +2154,10 @@ describe('ChatGateway: what a person has seen (CLEAN-285)', () => {
       externalUserId: 'user-1',
       archived: false,
     });
-    expect(where.OR).toEqual([{ lastSeenAt: null }, { lastSeenAt: { lt: at } }]);
+    expect(where.OR).toEqual([
+      { lastSeenAt: null },
+      { lastSeenAt: { lt: at } },
+    ]);
     expect(data).toEqual({ lastSeenAt: at });
   });
 
@@ -2168,19 +2171,40 @@ describe('ChatGateway: what a person has seen (CLEAN-285)', () => {
     const still = build([], 0);
     const quiet: unknown[] = [];
     still.gateway.chatChanges$.subscribe((change) => quiet.push(change));
-    expect(await still.gateway.markSeen('agent-1', 'user-1', new Date())).toBe(false);
+    expect(await still.gateway.markSeen('agent-1', 'user-1', new Date())).toBe(
+      false,
+    );
     expect(quiet).toEqual([]);
   });
 
   it('lists the conversations whose last message is later than the mark, or never seen', async () => {
     const t = (iso: string) => new Date(iso);
     const { gateway, findMany } = build([
-      { agentId: 'seen', lastRole: 'assistant', lastMessageAt: t('2026-11-30T10:00:00Z'), lastSeenAt: t('2026-11-30T10:05:00Z') },
-      { agentId: 'unseen', lastRole: 'assistant', lastMessageAt: t('2026-11-30T10:10:00Z'), lastSeenAt: t('2026-11-30T10:05:00Z') },
-      { agentId: 'never', lastRole: 'user', lastMessageAt: t('2026-11-30T09:00:00Z'), lastSeenAt: null },
+      {
+        agentId: 'seen',
+        lastRole: 'assistant',
+        lastMessageAt: t('2026-11-30T10:00:00Z'),
+        lastSeenAt: t('2026-11-30T10:05:00Z'),
+      },
+      {
+        agentId: 'unseen',
+        lastRole: 'assistant',
+        lastMessageAt: t('2026-11-30T10:10:00Z'),
+        lastSeenAt: t('2026-11-30T10:05:00Z'),
+      },
+      {
+        agentId: 'never',
+        lastRole: 'user',
+        lastMessageAt: t('2026-11-30T09:00:00Z'),
+        lastSeenAt: null,
+      },
     ]);
 
-    const unseen = await gateway.unseenFor('user-1', ['seen', 'unseen', 'never']);
+    const unseen = await gateway.unseenFor('user-1', [
+      'seen',
+      'unseen',
+      'never',
+    ]);
 
     expect(unseen.map((row) => row.agentId)).toEqual(['unseen', 'never']);
     expect(findMany.mock.calls[0][0].where).toMatchObject({
@@ -2189,5 +2213,62 @@ describe('ChatGateway: what a person has seen (CLEAN-285)', () => {
       archived: false,
       agentId: { in: ['seen', 'unseen', 'never'] },
     });
+  });
+});
+
+describe('ChatGateway: the conversation under a name (RANCH-79)', () => {
+  function build(
+    found: {
+      id: string;
+      archived: boolean;
+      createdAt: Date;
+      lastMessageAt: Date;
+    } | null,
+  ) {
+    const findFirst = jest.fn().mockResolvedValue(found);
+    const gateway = new ChatGateway(
+      { chatSession: { findFirst } } as never,
+      {} as never,
+    );
+    return { gateway, findFirst };
+  }
+
+  it('asks for the conversation of this agent under this bridle client id, the open one first, and reads nothing that was said', async () => {
+    const times = {
+      id: 'c1',
+      archived: false,
+      createdAt: new Date('2026-11-02T09:00:00.000Z'),
+      lastMessageAt: new Date('2026-12-19T16:30:00.000Z'),
+    };
+    const { gateway, findFirst } = build(times);
+
+    expect(
+      await gateway.bridleConversationNamed('agent-1', 'share-abc'),
+    ).toEqual(times);
+
+    expect(findFirst).toHaveBeenCalledWith({
+      // No `archived` in the filter: a conversation closed with New chat
+      // keeps the client id, and its name is still a name.
+      where: {
+        agentId: 'agent-1',
+        channel: 'bridle',
+        externalUserId: 'share-abc',
+      },
+      orderBy: { archived: 'asc' },
+      select: {
+        id: true,
+        archived: true,
+        createdAt: true,
+        lastMessageAt: true,
+      },
+    });
+  });
+
+  it('answers nothing when the index has none', async () => {
+    const { gateway } = build(null);
+
+    expect(
+      await gateway.bridleConversationNamed('agent-1', 'share-abc'),
+    ).toBeNull();
   });
 });

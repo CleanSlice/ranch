@@ -38,7 +38,20 @@ import type { IAgentData } from '#/agent/agent/domain/agent.types';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
-import { ITemplateGateway } from '#/agent/template/domain';
+import {
+  AssistantBuildRefusal,
+  AssistantPromotionService,
+} from '#/agent/assistantBuild/domain/assistantPromotion.service';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
+import { agentResourceProblems } from '#/agent/pod/domain';
+import {
+  templateForTool,
+  templatesForTool,
+} from '#/agent/template/templateToolAccess';
+import {
+  ITemplateGateway,
+  templateModelRefusal,
+} from '#/agent/template/domain';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { ILlmGateway, llmAsRead } from '#/llm/domain';
 import { ISkillGateway, SKILL_GROUPS, type SkillGroup } from '#/skill/domain';
@@ -51,6 +64,8 @@ import {
   ownerOnlySettingRefusal,
   readingSettingsAsShown,
   settingAsRead,
+  settingValueRefusal,
+  SETTING_VALUE_REFUSED_REASON,
   writeSettingBy,
 } from '#/setting/domain';
 import { IUsageGateway } from '#/usage/domain';
@@ -113,7 +128,33 @@ export class RancherTool {
     private readonly permission: AgentPermissionService,
     private readonly access: AgentAccessService,
     private readonly pins: IAgentPinGateway,
+    // Who sees and who changes a template (RANCH-61). Optional only so the
+    // specs that build this tool by hand keep compiling; Nest injects it.
+    private readonly templateVisibility?: TemplateVisibilityService,
+    // Which agent is the assistant (RANCH-79). Optional for the same reason.
+    private readonly promotion?: AssistantPromotionService,
   ) {}
+
+  private promotionService(): AssistantPromotionService {
+    if (!this.promotion) throw new Error('AssistantPromotionService missing');
+    return this.promotion;
+  }
+
+  /** A template for this call's party, or the refusal to return (RANCH-61). */
+  private templateFor(
+    httpRequest: Request,
+    id: string,
+    need: 'see' | 'manage',
+  ) {
+    return templateForTool(
+      this.templateVisibility,
+      httpRequest,
+      id,
+      need,
+      (missing) => this.templates.findById(missing),
+      (missing) => ok({ error: `Template ${missing} not found` }),
+    );
+  }
 
   /**
    * Agents as this caller reads them through `list_agents` and `get_agent`
@@ -357,7 +398,19 @@ export class RancherTool {
         .boolean()
         .optional()
         .describe(
-          'Promote to Ranch admin (single-admin invariant: demotes the current one)',
+          'Create it as the Ranch assistant (Owner only; the current one becomes an ordinary agent). The first call answers what it would be built from, with a fingerprint: show that to the Owner, then call again with fingerprint and confirm: true.',
+        ),
+      fingerprint: z
+        .string()
+        .optional()
+        .describe(
+          'With isAdmin: the fingerprint of the list the Owner was shown',
+        ),
+      confirm: z
+        .boolean()
+        .optional()
+        .describe(
+          'With isAdmin: true only after the Owner agreed in the chat.',
         ),
     }),
   })
@@ -368,12 +421,16 @@ export class RancherTool {
       llmCredentialId,
       knowledgeIds,
       isAdmin,
+      fingerprint,
+      confirm,
     }: {
       name: string;
       templateId: string;
       llmCredentialId?: string;
       knowledgeIds?: string[];
       isAdmin?: boolean;
+      fingerprint?: string;
+      confirm?: boolean;
     },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },
@@ -389,26 +446,56 @@ export class RancherTool {
       });
     }
     // Friendly precheck — a bad templateId would otherwise surface as an
-    // opaque foreign-key error from the DB layer.
-    const template = await this.templates.findById(templateId);
-    if (!template) {
-      return ok({
-        error: `Template ${templateId} not found — pick one from list_templates`,
-      });
-    }
+    // opaque foreign-key error from the DB layer. Only a template this party
+    // can see (RANCH-61); any other reads as missing.
+    const { refusal } = await templateForTool(
+      this.templateVisibility,
+      httpRequest,
+      templateId,
+      'see',
+      (id) => this.templates.findById(id),
+      (id) =>
+        ok({
+          error: `Template ${id} not found — pick one from list_templates`,
+        }),
+    );
+    if (refusal) return refusal;
     // The creator is the person this call is made for, as the acting token
     // proved them; a trusted party (the agent on its own schedule) leaves
     // none. Written once, here: update_agent cannot change it.
-    const created = await this.agentDeploy.createAgent(
-      {
-        name,
-        templateId,
-        llmCredentialId,
-        knowledgeIds,
-        createdById: callerPerson(httpRequest)?.userId ?? null,
-      },
-      { isAdmin },
-    );
+    const input = {
+      name,
+      templateId,
+      llmCredentialId,
+      knowledgeIds,
+      createdById: callerPerson(httpRequest)?.userId ?? null,
+    };
+    if (isAdmin === true) {
+      // The same acceptance and the same steps as set_agent_admin (RANCH-79).
+      if (fingerprint) {
+        const unconfirmed = confirmed(
+          { confirm },
+          `create «${name}» as the Ranch assistant, with the standing of the Owner; the current assistant becomes an ordinary agent and is restarted`,
+        );
+        if (unconfirmed) return unconfirmed;
+      }
+      try {
+        const change = await this.promotionService().createAsAssistant(input, {
+          fingerprint,
+        });
+        return ok({
+          ok: true,
+          agent: change.agent,
+          previousId: change.previousId,
+          ...(change.notice && { notice: change.notice }),
+          message:
+            'Agent created as the Ranch assistant; its first start began.',
+        });
+      } catch (e) {
+        return buildRefusal(e);
+      }
+    }
+    const created = await this.agentDeploy.createAgent(input);
     return ok({
       ok: true,
       agent: created,
@@ -530,26 +617,90 @@ export class RancherTool {
 
   @ToolAudience('owner')
   @Tool({
+    name: 'get_agent_built_from',
+    topic: ToolTopics.Agents,
+    effect: 'read',
+    title: 'See what an agent is built from',
+    template: 'Show what «name» is built from',
+    description:
+      'What an agent is built from, with a fingerprint of it: its template, skills, tool servers (address, and whether a credential is stored), model credential, knowledge bases, the names of its secrets, its channels and the files a restart keeps. Owner only. Show it to the Owner before set_agent_admin, which takes the fingerprint back. Never holds a secret.',
+    parameters: z.object({
+      id: z.string().describe('Agent id'),
+    }),
+  })
+  async getAgentBuiltFrom(
+    { id }: { id: string },
+    _context: unknown,
+    httpRequest: Request & { user?: IAuthTokenPayload },
+  ) {
+    requireOwner(httpRequest);
+    return ok(await this.promotionService().builtFrom(id));
+  }
+
+  @ToolAudience('owner')
+  @Tool({
     name: 'set_agent_admin',
     topic: ToolTopics.Agents,
     effect: 'write',
     title: 'Make an agent the Ranch admin',
     template: 'Make «name» the Ranch admin agent',
+    destructive: true,
     description:
-      'Promote or demote an agent to/from Ranch admin. Owner only: the Ranch admin agent holds Owner power. Single-admin invariant: enabling clears the flag from any other agent.',
+      'Make an agent the Ranch assistant (enabled: true) or an ordinary agent again (enabled: false). Owner only: the assistant acts with the standing of the Owner. One assistant at a time: the previous one becomes an ordinary agent, and both are restarted. Promotion needs the fingerprint of get_agent_built_from as the Owner was shown it; without it, or when the build changed since, the answer carries the list as it is now and nothing changes. ' +
+      CONFIRM_SENTENCE,
     parameters: z.object({
       id: z.string(),
       enabled: z.boolean(),
+      fingerprint: z
+        .string()
+        .optional()
+        .describe(
+          'With enabled: true, the fingerprint of the list the Owner was shown',
+        ),
+      confirm: z
+        .boolean()
+        .describe('Set true only after the person confirmed in the chat.'),
     }),
   })
   async setAgentAdmin(
-    { id, enabled }: { id: string; enabled: boolean },
+    args: {
+      id: string;
+      enabled: boolean;
+      fingerprint?: string;
+      confirm?: boolean;
+    },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOwner(httpRequest);
-    const updated = await this.agents.setAdmin(id, enabled);
-    return ok(updated);
+    const { id, enabled, fingerprint } = args;
+    const promotion = this.promotionService();
+    const agent = await this.agents.findById(id);
+    if (!agent) return ok({ error: `Agent ${id} not found` });
+    // The same method as the console routes, so both leave the same state
+    // (RANCH-79). A promotion that names no fingerprint is answered with the
+    // list before any confirmation: there is nothing to say yes to yet.
+    if (!enabled || fingerprint) {
+      const unconfirmed = confirmed(
+        args,
+        enabled
+          ? `make «${agent.name}» the Ranch assistant, with the standing of the Owner, and restart it; the current assistant becomes an ordinary agent and is restarted too`
+          : `make «${agent.name}» an ordinary agent again and restart it; Ranch has no assistant until another agent is promoted`,
+      );
+      if (unconfirmed) return unconfirmed;
+    }
+    try {
+      const change = enabled
+        ? await promotion.promote(id, fingerprint)
+        : await promotion.demote(id);
+      return ok({
+        agent: change.agent,
+        previousId: change.previousId,
+        ...(change.notice && { notice: change.notice }),
+      });
+    } catch (e) {
+      return buildRefusal(e);
+    }
   }
 
   // ─── Templates ───────────────────────────────────────────────────────
@@ -570,7 +721,12 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    return ok(await this.templates.findAll());
+    // Only what this party sees, with its audience and creator (RANCH-61).
+    return ok(
+      await templatesForTool(this.templateVisibility, httpRequest, () =>
+        this.templates.findAll(),
+      ),
+    );
   }
 
   @Tool({
@@ -589,8 +745,20 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    return ok(template ?? { error: `Template ${id} not found` });
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'see',
+    );
+    if (refusal) return refusal;
+    return ok(
+      this.templateVisibility
+        ? await this.templateVisibility.presentOne(
+            callerParty(httpRequest),
+            template,
+          )
+        : template,
+    );
   }
 
   @Tool({
@@ -619,6 +787,8 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
+    const owned = await this.templateFor(httpRequest, id, 'manage');
+    if (owned.refusal) return owned.refusal;
     // Which skills the assistant's template ships is what the assistant is
     // told at its next restart (CLEAN-271): attaching one is as much a
     // change as editing one.
@@ -642,7 +812,9 @@ export class RancherTool {
     description:
       'Update template fields in place. Pass only the fields you want to change. ' +
       'Useful for editing defaultConfig, paddockConfig (passThreshold, scenarios, ' +
-      'maxIterations, etc.), name, description, image, or defaultResources. ' +
+      'maxIterations, etc.), name, description, image, defaultResources, or ' +
+      'llmCredentialId (the model agents created from it run on; null lets ' +
+      'each creation pick one). ' +
       BUILT_FROM_NOTE,
     parameters: z.object({
       id: z.string(),
@@ -652,8 +824,16 @@ export class RancherTool {
       defaultConfig: z.record(z.unknown()).optional(),
       defaultResources: z
         .object({ cpu: z.string(), memory: z.string() })
-        .optional(),
+        .optional()
+        .describe(
+          'CPU and memory as Kubernetes quantities, at least 100m and 512Mi; an agent that uses the browser needs about 2Gi',
+        ),
       paddockConfig: z.record(z.unknown()).optional(),
+      llmCredentialId: z
+        .string()
+        .nullable()
+        .optional()
+        .describe('LLM credential id — pick from list_llms; null clears it'),
     }),
   })
   async updateTemplate(
@@ -668,13 +848,18 @@ export class RancherTool {
       defaultConfig?: Record<string, unknown>;
       defaultResources?: { cpu: string; memory: string };
       paddockConfig?: Record<string, unknown>;
+      llmCredentialId?: string | null;
     },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'manage',
+    );
+    if (refusal) return refusal;
     const builtFrom = builtFromRefusal(
       httpRequest,
       'template',
@@ -682,6 +867,18 @@ export class RancherTool {
       template.name,
     );
     if (builtFrom) return builtFrom;
+    // A pod set below the request floor would never start (RANCH-67).
+    const resourceProblems = patch.defaultResources
+      ? agentResourceProblems(patch.defaultResources)
+      : [];
+    if (resourceProblems.length > 0) {
+      return ok({ error: resourceProblems.join(' ') });
+    }
+    const modelRefusal = await templateModelRefusal(
+      this.llms,
+      patch.llmCredentialId,
+    );
+    if (modelRefusal) return ok({ error: modelRefusal });
     const updated = await this.templates.update(id, patch);
     return ok(updated);
   }
@@ -703,8 +900,8 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { refusal } = await this.templateFor(httpRequest, id, 'see');
+    if (refusal) return refusal;
     return ok(await this.templateFiles.list(id));
   }
 
@@ -730,8 +927,8 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { refusal } = await this.templateFor(httpRequest, id, 'see');
+    if (refusal) return refusal;
     return ok(await this.templateFiles.read(id, path));
   }
 
@@ -766,8 +963,12 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    const template = await this.templates.findById(id);
-    if (!template) return ok({ error: `Template ${id} not found` });
+    const { template, refusal } = await this.templateFor(
+      httpRequest,
+      id,
+      'manage',
+    );
+    if (refusal) return refusal;
     // A template's files are copied over its agents' own at every restart:
     // the assistant's SOUL.md is whatever its template holds (CLEAN-271).
     const builtFrom = builtFromRefusal(
@@ -1120,14 +1321,24 @@ export class RancherTool {
     httpRequest: Request & { user?: IAuthTokenPayload },
   ) {
     requireOperator(httpRequest);
-    // The bookkeeping of the assistant's template is the Owner's
-    // (CLEAN-271): rewriting it makes the next start reseed the template.
+    // The settings of `ownerOnlySettings.ts` are the Owner's: what the
+    // assistant is built from (CLEAN-271), the registration switch and the
+    // keys that name where stored secrets are sent (RANCH-79).
     const ownerOnly = ownerOnlySettingRefusal(group, name);
     if (ownerOnly && !callerIsOwner(httpRequest)) {
       return ok({ error: ownerOnly, reason: OWNER_ONLY_REASON });
     }
     // When it is not the Owner who writes, the Ranch assistant keeps the
     // value this setting had until the Owner applies the change (CLEAN-271).
+    // A value the key does not take (the internal host list is a list of
+    // hosts) is said in its own words, and nothing is stored (RANCH-79).
+    const valueRefusal = settingValueRefusal(group, name, {
+      value,
+      valueType: valueType ?? 'string',
+    });
+    if (valueRefusal) {
+      return ok({ error: valueRefusal, reason: SETTING_VALUE_REFUSED_REASON });
+    }
     const saved = (await writeSettingBy(
       this.settings,
       group,
@@ -1151,4 +1362,18 @@ export class RancherTool {
         : `«${group}.${name}» is not a key the platform reads; it is saved but nothing uses it.`,
     });
   }
+}
+
+/**
+ * A promotion refused for its fingerprint, as a tool answers it: the
+ * sentence, the code, and the list as it is now (RANCH-79). The tools that
+ * call this are the Owner's. Anything else is thrown on.
+ */
+function buildRefusal(e: unknown) {
+  if (!(e instanceof AssistantBuildRefusal)) throw e;
+  return ok({
+    error: (e.getResponse() as { message: string }).message,
+    code: e.code,
+    builtFrom: e.builtFrom,
+  });
 }

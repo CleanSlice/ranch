@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Inject,
   Injectable,
   Logger,
@@ -10,6 +9,8 @@ import {
   forwardRef,
 } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import type { McpOauthState } from '@prisma/client';
+import { servingAgentId } from '#/setting/domain';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { ISecretGateway } from '#/agent/secret/domain';
@@ -26,10 +27,15 @@ import { ownerOnlyText } from '#/mcp/tooling';
 import { IMcpServerGateway } from '../../domain/mcpServer.gateway';
 import { McpOauthClient } from '../data/mcpOauth.client';
 import {
+  McpOauthCallbackForbidden,
+  McpOauthCallbackRefused,
+} from './mcpOauthCallbackRefusal';
+import {
   IMcpOauthBundle,
   isEphemeralSubject,
   mcpOauthSecretKey,
   parseMcpOauthSecretKey,
+  SUBJECT_NOT_YOURS,
 } from './mcpOauth.types';
 
 const base64url = (buf: Buffer): string => buf.toString('base64url');
@@ -46,13 +52,9 @@ export const EPHEMERAL_BUNDLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const SWEEP_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const SWEEP_INITIAL_DELAY_MS = 5 * 60 * 1000;
 
-/**
- * A person may connect only their own account, or the agent-wide connection
- * of an agent they manage (RANCH-8, owner decision C11).
- */
-export const SUBJECT_NOT_YOURS =
-  'You can connect only your own account, or the agent-wide connection of ' +
-  'an agent you manage. Only the Owner connects an account for another person.';
+// The sentence lives with the names it is about, so the agent secret store
+// can say it without importing this service (RANCH-79).
+export { SUBJECT_NOT_YOURS };
 
 /** The callback's answer when whoever started a sign-in may no longer finish it. */
 export const SIGNIN_NO_LONGER_ALLOWED =
@@ -281,6 +283,7 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
         meta.registration_endpoint,
         'Ranch',
         redirectUri,
+        server.url,
       );
       // Not `update`: that bumps updatedAt and the drift check then asks
       // for a restart the pod does not need (CLEAN-118).
@@ -344,15 +347,36 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
   }> {
     const st = await this.prisma.mcpOauthState.findUnique({ where: { state } });
     if (!st || st.mcpServerId !== serverId) {
-      throw new BadRequestException('Unknown or mismatched OAuth state');
+      throw new McpOauthCallbackRefused('Unknown or mismatched OAuth state');
     }
     // Single-use: drop it whatever happens next.
     await this.prisma.mcpOauthState
       .delete({ where: { state } })
       .catch(() => undefined);
     if (Date.now() - st.createdAt.getTime() > STATE_TTL_MS) {
-      throw new BadRequestException('OAuth handshake expired — start again');
+      throw new McpOauthCallbackRefused(
+        'OAuth handshake expired — start again',
+      );
     }
+    // The provider's redirect carries no bearer and names no agent; the
+    // state does. What follows reads the address the sign-in returns to and
+    // writes the agent's secret store, so it is done with that agent's
+    // settings: the Owner-approved ones for the Ranch assistant (RANCH-79).
+    return servingAgentId(st.agentId, () =>
+      this.completeCallback(serverId, code, st),
+    );
+  }
+
+  private async completeCallback(
+    serverId: string,
+    code: string,
+    st: McpOauthState,
+  ): Promise<{
+    agentId: string;
+    serverName: string;
+    subject: string;
+    redirectBack: string | null;
+  }> {
     // Who started it is asked again, as they are now (RANCH-8, FR-021):
     // before the code is exchanged, so a refused sign-in costs no call to
     // the provider and stores nothing. The state is already gone.
@@ -362,11 +386,13 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
           ? await this.personRefusal(st.startedById, st.agentId, st.subject)
           : null
         : await this.runtimeRefusal(st.agentId, st.subject);
-    if (refusal) throw new ForbiddenException(refusal);
+    if (refusal) throw new McpOauthCallbackForbidden(refusal);
 
     const server = await this.servers.findById(serverId);
     if (!server || !server.oauthClientId) {
-      throw new BadRequestException('MCP server is not registered for OAuth');
+      throw new McpOauthCallbackRefused(
+        'MCP server is not registered for OAuth',
+      );
     }
 
     const { metadata: meta, resource } = await this.client.discover(server.url);
@@ -377,6 +403,7 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
       clientId: server.oauthClientId,
       redirectUri: await this.callbackUri(serverId),
       resource,
+      serverUrl: server.url,
     });
 
     const subject = st.subject ?? undefined;
@@ -465,10 +492,26 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
    * EPHEMERAL_BUNDLE_TTL_MS, revoking the refresh token first when the
    * provider told us where (RFC 7009). Best-effort throughout: one agent's
    * unreadable store must not stop the others, and a failed revoke still
-   * deletes — a token we cannot revoke is not a reason to keep it.
+   * deletes — a token we cannot revoke is not a reason to keep it. That
+   * holds for a revocation endpoint the outside-address rule refuses too:
+   * nothing is sent to it, and the bundle goes.
    */
   async sweepEphemeral(now = Date.now()): Promise<number> {
     let dropped = 0;
+    // The tool server a bundle belongs to, looked up once a sweep: the
+    // client judges a stored revocation endpoint by it (RANCH-79).
+    const serverUrls = new Map<string, Promise<string | undefined>>();
+    const serverUrlOf = (serverId: string) => {
+      let known = serverUrls.get(serverId);
+      if (!known) {
+        known = this.servers
+          .findById(serverId)
+          .then((server) => server?.url ?? undefined)
+          .catch(() => undefined);
+        serverUrls.set(serverId, known);
+      }
+      return known;
+    };
     let agents: Array<{ id: string }>;
     try {
       agents = await this.agents.findAll();
@@ -500,6 +543,7 @@ export class McpOauthService implements OnModuleInit, OnModuleDestroy {
               bundle.revocationEndpoint,
               bundle.refreshToken,
               bundle.clientId,
+              await serverUrlOf(key.serverId),
             )
             .catch((error: unknown) =>
               this.logger.debug(

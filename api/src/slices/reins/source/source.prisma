@@ -13,6 +13,17 @@ model Source {
   content       String?
   sizeBytes     Int?
   lightragDocId String?
+  // The handle this source held in the shared pool when its base began to
+  // move to its own index (RANCH-79). The re-ingest overwrites lightragDocId
+  // with the own index's handle; this one is what lets a deletion still name
+  // the shared copy. Null outside a move.
+  sharedPoolHandle String?
+  // Who named this url (RANCH-79). Null: a person typed it, and the Owner's
+  // internal host list applies. Set: the address of the sitemap that named
+  // it (or 'unknown' for a sitemap row older than this column); the page is
+  // then fetched without the list, unless that sitemap is on a listed host
+  // and the page is on that same host. Only ever read for type 'url'.
+  announcedBy   String?
   // Honest per-source ingestion state (queued | processing | indexed |
   // failed). lightragDocId only means "handed over"; this means what it says.
   indexState    String    @default("queued")

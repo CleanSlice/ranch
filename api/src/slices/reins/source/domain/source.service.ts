@@ -25,7 +25,17 @@ import {
   ISourceSelection,
   ISourceBreakdown,
 } from './source.types';
-import { fetchSitemapUrls, SitemapError } from '../data/sitemap.fetcher';
+import {
+  OutsideAddressRefused,
+  OutsideAddressService,
+  outsideAddressRefusal,
+} from '#/setup/outsideAddress';
+import {
+  fetchSitemapUrls,
+  SITEMAP_REFUSED_PREFIX,
+  SitemapError,
+  type ISitemapPages,
+} from '../data/sitemap.fetcher';
 import { writeSourceArchive } from '../data/sourceArchive.writer';
 import {
   ArchiveEntry,
@@ -34,11 +44,29 @@ import {
   listIngestableEntries,
 } from '../data/archive.extractor';
 import { captureBackgroundError } from '#/setup/sentry';
+import { IIndexDeleteResult } from '../../lightrag/domain/lightrag.types';
+import {
+  assertMayForceDelete,
+  IDeleteKnowledgeOptions,
+  IDeleteKnowledgeOutcome,
+  indexDeleteUnconfirmed,
+  unconfirmedBecause,
+} from './indexDeletion';
 
 export interface IAddFromSitemapResult {
   added: number;
   discovered: number;
+  /**
+   * Pages the sitemap lists that are not accepted as a source (not https,
+   * credentials in the address, a host inside the installation). They are
+   * not stored and not counted in `discovered`.
+   */
+  skipped: number;
 }
+
+/** What a refused url source is told, before the rule's own sentence. */
+export const URL_SOURCE_REFUSED_PREFIX =
+  'This address cannot be added as a source. ';
 
 export interface IUploadedFile {
   name: string;
@@ -65,6 +93,7 @@ export class SourceService {
     private readonly imports: ImportJobRegistry,
     @Inject(forwardRef(() => TextExtractionService))
     private readonly extraction: TextExtractionService,
+    private readonly outside: OutsideAddressService,
   ) {}
 
   findByKnowledge(knowledgeId: string): Promise<ISourceData[]> {
@@ -221,10 +250,27 @@ export class SourceService {
     await this.extraction.schedule(source);
   }
 
-  addUrl(
+  /**
+   * A url source is an address this API fetches and quotes from, so it is
+   * held to the outside-address rule before it is stored (RANCH-79): https,
+   * no credentials, not a host inside the installation unless the Owner
+   * listed it. This is what can be told without the network; the page is
+   * held to the whole rule at every fetch
+   * (`LightragHttpClient.fetchAsCleanText`). The route and the tool both
+   * come through here.
+   */
+  async addUrl(
     knowledgeId: string,
     data: { name: string; url: string },
   ): Promise<ISourceData> {
+    try {
+      await this.outside.assertSaveable(data.url);
+    } catch (e) {
+      if (e instanceof OutsideAddressRefused) {
+        throw outsideAddressRefusal(e, URL_SOURCE_REFUSED_PREFIX);
+      }
+      throw e;
+    }
     return this.gateway.create({
       knowledgeId,
       type: 'url',
@@ -250,27 +296,80 @@ export class SourceService {
    * is not found. The route names the base in its path and the access rule
    * is asked about that base (CLEAN-271), so the two must agree.
    */
-  async deleteIn(knowledgeId: string, sourceId: string): Promise<void> {
+  async deleteIn(
+    knowledgeId: string,
+    sourceId: string,
+    options: IDeleteKnowledgeOptions = {},
+  ): Promise<IDeleteKnowledgeOutcome> {
+    assertMayForceDelete(options);
     const source = await this.gateway.findById(sourceId);
     if (!source || source.knowledgeId !== knowledgeId) {
       throw new NotFoundException(`Source ${sourceId} not found`);
     }
-    await this.delete(sourceId);
+    return this.delete(sourceId, options);
   }
 
-  async delete(id: string): Promise<void> {
+  /**
+   * The index first, and the row only when the index confirmed (RANCH-79).
+   * A failed removal used to be a log line under a row that was deleted
+   * anyway, which left text agents could still find and nothing in the
+   * console to delete it by. Now the row and its file stay, and the refusal
+   * says why and what to do. Asking again later finishes the deletion: a
+   * handle the index no longer knows counts as confirmed.
+   *
+   * `force` is the Owner's way out for an index that will never answer
+   * again. The index is still asked, since it may have answered this time;
+   * the row then goes whatever it said, and the outcome and the log say
+   * that the index was not cleaned.
+   */
+  async delete(
+    id: string,
+    options: IDeleteKnowledgeOptions = {},
+  ): Promise<IDeleteKnowledgeOutcome> {
+    assertMayForceDelete(options);
     const source = await this.gateway.findById(id);
     if (!source) throw new NotFoundException(`Source ${id} not found`);
+    // Held from before the index is asked until the row is gone: an index
+    // run or a retry that picked the source up in between would put back
+    // what the index had just confirmed removing. A refused deletion lets
+    // go of it again.
+    const release = this.gateway.holdSourceForRemoval(id);
     try {
-      // No-ops when the source was never handed to the retrieval service.
-      await this.gateway.removeFromIndex(source);
+      const removed = await this.removeFromIndex(source);
+      if (!removed.confirmed) {
+        if (options.force !== true) {
+          throw indexDeleteUnconfirmed(
+            `The source «${source.name}»`,
+            removed.reason,
+          );
+        }
+        this.logger.warn(
+          `Source ${id} («${source.name}», knowledge ${source.knowledgeId}) deleted by the Owner without the index's confirmation: ${removed.reason ?? 'no reason given'}. What the index still holds of it stays there.`,
+        );
+      }
+      // The row before its files: a file that could not be removed is a log
+      // line, a row pointing at a removed file is a broken source.
+      await this.gateway.delete(id);
+      if (source.type === 'file' && source.url) {
+        await this.deleteStoredFiles(source);
+      }
+      return { indexConfirmed: removed.confirmed, reason: removed.reason };
+    } finally {
+      release();
+    }
+  }
+
+  /** The gateway's answer; a call that threw is an answer too, never "done". */
+  private async removeFromIndex(
+    source: ISourceData,
+  ): Promise<IIndexDeleteResult> {
+    try {
+      return await this.gateway.removeFromIndex(source);
     } catch (err) {
-      this.logger.warn(`removeFromIndex(${id}) failed: ${errorMessage(err)}`);
+      return unconfirmedBecause(
+        `the index could not be asked (${errorMessage(err)})`,
+      );
     }
-    if (source.type === 'file' && source.url) {
-      await this.deleteStoredFiles(source);
-    }
-    await this.gateway.delete(id);
   }
 
   /** The file and, for a scanned PDF, the recognised text stored next to it. */
@@ -462,8 +561,20 @@ export class SourceService {
     );
   }
 
-  indexSources(sources: ISourceData[]): Promise<ISourceIndexOutcome[]> {
-    return this.gateway.indexSources(sources);
+  indexSources(
+    sources: ISourceData[],
+    signal?: AbortSignal,
+  ): Promise<ISourceIndexOutcome[]> {
+    return this.gateway.indexSources(sources, signal);
+  }
+
+  /**
+   * Keep every source of the base out of the index until the returned
+   * function is called. The deletion of a base holds it for its whole
+   * length (RANCH-79).
+   */
+  holdBaseForRemoval(knowledgeId: string): () => void {
+    return this.gateway.holdBaseForRemoval(knowledgeId);
   }
 
   findUnconfirmed(): Promise<ISourceData[]> {
@@ -490,6 +601,17 @@ export class SourceService {
   async indexSourceAndWait(source: ISourceData): Promise<ISourceData> {
     await this.gateway.indexSource(source);
     return this.gateway.waitForSourceIndexed(source.id);
+  }
+
+  /**
+   * `requeueSource` for a base that begins to move off the shared pool.
+   * The handle of the copy in the shared pool is put aside first: the
+   * re-ingest overwrites the row's handle, and a deletion during the move
+   * has to reach both copies (RANCH-79).
+   */
+  async requeueForMove(sourceId: string): Promise<void> {
+    await this.gateway.keepSharedPoolHandle(sourceId);
+    await this.requeueSource(sourceId);
   }
 
   requeueSource(sourceId: string): Promise<void> {
@@ -546,21 +668,34 @@ export class SourceService {
    * sources. Existing url sources with the same URL are skipped so calling
    * this twice doesn't duplicate them (useful as a manual refresh until
    * scheduled refresh lands).
+   *
+   * The sitemap is fetched under the outside-address rule, and the pages it
+   * lists are held to it as the sitemap's word, not the person's
+   * (RANCH-79, `sitemap.fetcher.ts`): the ones that fail are left out and
+   * counted in `skipped`, so the person sees why fewer rows arrived.
    */
   async addFromSitemap(
     knowledgeId: string,
     sitemapUrl: string,
     urlPrefix?: string,
   ): Promise<IAddFromSitemapResult> {
-    let urls: string[];
+    let pages: ISitemapPages;
     try {
-      urls = await fetchSitemapUrls(sitemapUrl, { urlPrefix });
+      pages = await fetchSitemapUrls(sitemapUrl, {
+        urlPrefix,
+        outside: this.outside,
+      });
     } catch (e) {
       if (e instanceof SitemapError) {
-        throw new BadRequestException(e.message);
+        throw e.refused
+          ? outsideAddressRefusal(e.refused, SITEMAP_REFUSED_PREFIX)
+          : new BadRequestException(e.message);
       }
       throw e;
     }
+
+    const { urls, skipped } = pages;
+    const ownPages = new Set(pages.ownPages);
 
     const existing = await this.gateway.findByKnowledgeId(knowledgeId);
     const existingUrls = new Set(
@@ -581,24 +716,49 @@ export class SourceService {
         type: 'url' as const,
         name: url,
         url,
+        // The row keeps who named it: the page is fetched later under the
+        // judgement it is stored under, never a wider one.
+        announcedBy: sitemapUrl,
       }));
 
     if (toCreate.length > 0) {
       await this.gateway.createMany(toCreate);
     }
 
-    return { added: toCreate.length, discovered: urls.length };
+    // Rows that exist already are not created twice. The ones this sitemap
+    // may speak for (it is on a listed host, and so are they, the same
+    // one) are now named by it: that is how a person vouches again for
+    // pages stored before the rule. A sitemap on any other host changes
+    // nothing about a row that exists.
+    const again = uniqueUrls.filter(
+      (url) => existingUrls.has(url) && ownPages.has(url),
+    );
+    if (again.length > 0) {
+      await this.gateway.vouchAnnounced(knowledgeId, again, sitemapUrl);
+    }
+
+    return { added: toCreate.length, discovered: urls.length, skipped };
   }
 
-  async removeAllByKnowledge(knowledgeId: string): Promise<void> {
-    const sources = await this.gateway.findByKnowledgeId(knowledgeId);
+  /**
+   * Ask the index to remove every source of a base, and hand back what it
+   * said (RANCH-79). It used to log a failure, remove the stored files and
+   * return as if done. Nothing else is touched here: the caller removes the
+   * base only when this is confirmed, and the stored files after it
+   * (`deleteStoredFilesOf`).
+   */
+  async removeAllByKnowledge(knowledgeId: string): Promise<IIndexDeleteResult> {
     try {
-      await this.gateway.removeAllByKnowledge(knowledgeId);
+      return await this.gateway.removeAllByKnowledge(knowledgeId);
     } catch (err) {
-      this.logger.warn(
-        `removeAllByKnowledge(${knowledgeId}) lightrag cleanup failed: ${errorMessage(err)}`,
+      return unconfirmedBecause(
+        `the index could not be asked (${errorMessage(err)})`,
       );
     }
+  }
+
+  /** The stored files of sources whose rows are gone. Best effort, logged. */
+  async deleteStoredFilesOf(sources: ISourceData[]): Promise<void> {
     for (const source of sources) {
       if (source.type === 'file' && source.url) {
         await this.deleteStoredFiles(source);

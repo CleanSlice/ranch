@@ -53,15 +53,22 @@ import {
   ShareLinkErrorCodes,
   ShareLinkService,
 } from '#/agent/shareLink/domain';
+import type { IShareLegacyExchange } from '#/agent/shareLink/domain';
 
 /**
  * The share-link pair a visitor's socket was admitted with. Kept on
  * `client.data` so every message re-checks the link the way the HTTP routes
  * do — a revoked link must stop a live socket too, not only the next page load.
+ *
+ * `proof` is what the browser presented as `shareVisitor` (RANCH-79): the
+ * visitor's proof, or, from a page loaded before the release, the id it
+ * kept before visitors had one. Either is a secret of that browser: it
+ * stays in memory here and is never logged. The conversation's name is
+ * `client.data.clientId`, which the service answered.
  */
 interface IShareSocketAuth {
   token: string;
-  visitorId: string;
+  proof: string;
 }
 
 /**
@@ -70,6 +77,13 @@ interface IShareSocketAuth {
  * `client.data`, like the share pair: it belongs to this one socket, and two
  * admins on the shared `admin` conversation must never mint for each other.
  */
+/**
+ * What a socket of an ended console session is told (RANCH-79): the code
+ * both consoles renew on. A code of its own would be shown as an unknown
+ * error by one console and ignored by the other.
+ */
+const SESSION_ENDED_SOCKET_CODE = 'TOKEN_EXPIRED';
+
 interface IConsoleSocketAuth extends IConsoleSession {
   /** Which console this is, as the socket declared it. Display only. */
   surface?: BridleSurfaceTypes;
@@ -85,7 +99,9 @@ interface IConsoleSocketAuth extends IConsoleSession {
  *      public path so a token-carrying embed keeps its stable per-user channel
  *      even on a public agent + whitelisted origin.
  *   2. Share link — `shareToken` + `shareVisitor` in the handshake (the socket
- *      twin of the `X-Share-Token` / `X-Share-Visitor` headers). Checked
+ *      twin of the `X-Share-Token` / `X-Share-Visitor` headers).
+ *      `shareVisitor` is the visitor's proof; which conversation it opens is
+ *      the service's answer, never a name built from it (RANCH-79). Checked
  *      against the agent on connect AND on every message, so a revoked link
  *      drops the socket with `SHARE_LINK_INVALID`. An unusable JWT next to a
  *      share pair is ignored, not fatal: a console user whose session expired
@@ -139,6 +155,8 @@ export class BridleClientWsHandler
 
   private stopListening: (() => void) | undefined;
   private stopListeningRemoved: (() => void) | undefined;
+  private stopListeningEnded: (() => void) | undefined;
+  private stopListeningExchanged: (() => void) | undefined;
 
   onModuleInit(): void {
     // A change of somebody's access applies to their very next action
@@ -152,11 +170,72 @@ export class BridleClientWsHandler
     this.stopListeningRemoved = this.reach.onRemoved((userId) => {
       this.dropAll(userId);
     });
+    // A session that was ended (RANCH-79): a sign-out, a new password, a
+    // new role. The account is still there, and so may be its other
+    // sessions; only the sockets of the ended one are closed.
+    this.stopListeningEnded = this.reach.onSessionsEnded((sessionIds) => {
+      this.dropEnded(sessionIds);
+    });
+    // A visitor from before the change came back, and their old id was
+    // exchanged for a proof (RANCH-79). The id was the name on display, and
+    // a socket admitted on it alone may be anybody's: it would go on
+    // receiving the conversation the proof has just closed.
+    this.stopListeningExchanged = this.shareLinks.onLegacyExchanged(
+      (exchange) => {
+        this.dropExchanged(exchange);
+      },
+    );
   }
 
   onModuleDestroy(): void {
     this.stopListening?.();
     this.stopListeningRemoved?.();
+    this.stopListeningEnded?.();
+    this.stopListeningExchanged?.();
+  }
+
+  /**
+   * Close every socket of this conversation that was admitted on the old id
+   * alone. Each is told `SHARE_VISITOR_REPLACED` first, the code a request
+   * with that id gets from now on. The socket of the browser that made the
+   * exchange is not among them: it presents the proof, and connects after.
+   */
+  private dropExchanged(exchange: IShareLegacyExchange): void {
+    for (const client of this.openSockets()) {
+      const share = client.data?.share as IShareSocketAuth | undefined;
+      if (!share || share.proof !== exchange.legacyId) continue;
+      if (client.data?.agentId !== exchange.agentId) continue;
+      this.logger.log(
+        `Browser dropped, share conversation has a proof now: agentId=${exchange.agentId}`,
+      );
+      client.emit('bridle_error', {
+        code: ShareLinkErrorCodes.VisitorReplaced,
+        agentId: exchange.agentId,
+      });
+      client.disconnect();
+    }
+  }
+
+  /**
+   * Close every socket of the console sessions that have just ended, on
+   * whatever agent, without asking anything. Each is told `TOKEN_EXPIRED`
+   * first, the code both consoles renew on: the renewal is refused for an
+   * ended session, and the console then says the session is over instead of
+   * reconnecting for ever. A socket of another session of the same person
+   * is not touched: the tab a password was changed in stays connected.
+   */
+  private dropEnded(sessionIds: readonly string[]): void {
+    const ended = new Set(sessionIds);
+    for (const client of this.openSockets()) {
+      const session = client.data?.console as IConsoleSocketAuth | undefined;
+      if (!session || !ended.has(session.sid)) continue;
+      const agentId = client.data?.agentId as string | undefined;
+      this.logger.log(
+        `Browser dropped, session ended: clientId=${String(client.data?.clientId)} agentId=${String(agentId)}`,
+      );
+      client.emit('bridle_error', { code: SESSION_ENDED_SOCKET_CODE, agentId });
+      client.disconnect();
+    }
   }
 
   /**
@@ -186,6 +265,22 @@ export class BridleClientWsHandler
   }
 
   /**
+   * Whether this console person may use this agent's chat from here. Their
+   * lists first; when those leave the agent out, a public agent opened from
+   * one of its allowed addresses still admits them (RANCH-85): the landing's
+   * demo is for everyone, and the same person signed out would be let in as
+   * an anonymous visitor anyway. An ended session or a removed account is
+   * never let in.
+   */
+  private reachesHere(
+    session: IConsoleSocketAuth,
+    agentId: string,
+    origin: string | string[] | undefined,
+  ): Promise<boolean> {
+    return this.reach.admitsFrom(session, agentId, origin);
+  }
+
+  /**
    * Close this person's sockets on agents they no longer reach. Each gets
    * the reason first, the same one a refused handshake gets, so the console
    * shows its not-found state instead of reconnecting.
@@ -196,7 +291,15 @@ export class BridleClientWsHandler
       const agentId = client.data?.agentId as string | undefined;
       if (!session || session.userId !== userId || !agentId) continue;
       try {
-        if (await this.reach.admits(session, agentId)) continue;
+        if (
+          await this.reachesHere(
+            session,
+            agentId,
+            client.handshake?.headers?.origin,
+          )
+        ) {
+          continue;
+        }
       } catch (err) {
         this.logger.warn(
           `Access re-check failed, socket kept: agentId=${agentId}: ${
@@ -284,6 +387,8 @@ export class BridleClientWsHandler
     let share: IShareSocketAuth | undefined;
     let user: IBridleUserIdentity | undefined;
     let consoleAuth: IConsoleSocketAuth | undefined;
+    // The token verified and names a console session that was ended.
+    let sessionOver = false;
 
     if (auth.token) {
       // Authenticated path takes PRECEDENCE over the public/anon path: a
@@ -299,6 +404,16 @@ export class BridleClientWsHandler
       } catch (err) {
         payload = null;
         verifyError = err;
+      }
+      // A console session that was ended (RANCH-79) is a dead token from
+      // that moment, though it still verifies, and is treated as one below:
+      // refused, or left to a share pair or a public embed to decide. A
+      // question that cannot be answered counts as a yes: nobody connects
+      // on a guess, and the console's one renewal is the retry.
+      const tokenSession = consoleSessionOf(payload);
+      if (tokenSession) {
+        sessionOver = await this.reach.ended(tokenSession).catch(() => true);
+        if (sessionOver) payload = null;
       }
 
       // A signed token with neither an admin role nor a `sub` proves nothing
@@ -338,9 +453,10 @@ export class BridleClientWsHandler
         // `INVALID_TOKEN` keeps its historical name for the embed SDK.
         // follow-up: embed SDK refresh path (the public-agent branch above
         // still degrades a dead token to anonymous for that reason).
-        const code =
-          verifyError &&
-          classifyJwtError(verifyError) === AuthErrorCodes.TokenExpired
+        const code = sessionOver
+          ? SESSION_ENDED_SOCKET_CODE
+          : verifyError &&
+              classifyJwtError(verifyError) === AuthErrorCodes.TokenExpired
             ? 'TOKEN_EXPIRED'
             : 'INVALID_TOKEN';
         this.logger.warn(`Browser connection rejected: ${code}`);
@@ -352,7 +468,10 @@ export class BridleClientWsHandler
     // as from an agent that does not exist (CLEAN-231). Only they are
     // asked: a share visitor, an embed token and an anonymous visitor have
     // no console session.
-    if (consoleAuth && !(await this.reach.admits(consoleAuth, agentId))) {
+    if (
+      consoleAuth &&
+      !(await this.reachesHere(consoleAuth, agentId, origin))
+    ) {
       this.logger.warn(
         `Browser connection rejected: ${CHAT_AGENT_NOT_FOUND_CODE} (agentId=${agentId})`,
       );
@@ -364,17 +483,18 @@ export class BridleClientWsHandler
       // own `agentId`, which is what this socket is bound to — a visitor can
       // never authorize against one agent and then talk to another. The
       // service's 403 code travels as-is so the page can tell a dead link
-      // from a malformed visitor id. The token is a secret: never logged.
+      // from a refused visitor. The token and the proof are secrets: never
+      // logged. The client id is the service's answer (RANCH-79): the name
+      // of the conversation the proof opens, never one built from it.
       const candidate: IShareSocketAuth = {
         token: typeof auth.shareToken === 'string' ? auth.shareToken : '',
-        visitorId:
-          typeof auth.shareVisitor === 'string' ? auth.shareVisitor : '',
+        proof: typeof auth.shareVisitor === 'string' ? auth.shareVisitor : '',
       };
       try {
         clientId = await this.shareLinks.authorizeChat(
           candidate.token,
           agentId,
-          candidate.visitorId,
+          candidate.proof,
         );
       } catch (err) {
         const code = shareRejectCode(err);
@@ -408,6 +528,32 @@ export class BridleClientWsHandler
         );
         return reject(code);
       }
+    }
+
+    // The session was asked about at the top, and the handshake has waited
+    // for other answers since. A session that ended in that wait passed the
+    // first question, and `dropEnded` could not see this socket: it carried
+    // no session yet. So it is asked once more here, of memory, and NOTHING
+    // may be awaited between this question and the end of the handshake:
+    // an ending either landed before this line, and is seen by it, or lands
+    // after the socket has its session below, and `dropEnded` finds it
+    // (RANCH-79).
+    if (consoleAuth && this.reach.knownEnded(consoleAuth)) {
+      this.logger.warn(
+        `Browser connection rejected: session ended during the handshake (agentId=${agentId})`,
+      );
+      return reject(SESSION_ENDED_SOCKET_CODE);
+    }
+    // The same question for a share socket admitted on an id from before
+    // the change, and under the same rule: nothing awaited from here to the
+    // end. The id was exchanged for a proof while this handshake waited, so
+    // `dropExchanged` could not see the socket; from the line below it can
+    // (RANCH-79).
+    if (share && this.shareLinks.knownExchanged(agentId, share.proof)) {
+      this.logger.warn(
+        `Browser connection rejected: ${ShareLinkErrorCodes.VisitorReplaced} during the handshake (agentId=${agentId})`,
+      );
+      return reject(ShareLinkErrorCodes.VisitorReplaced);
     }
 
     client.data = {
@@ -539,16 +685,27 @@ export class BridleClientWsHandler
     // revoked link must stop a socket that is already open, not only the next
     // page load. The rejection goes out as `bridle_error` so the share page
     // can switch to its revoked state, then the socket is dropped.
+    //
+    // The answer is used, as the routes use it: it is the conversation the
+    // proof opens now. One that is not this socket's means the holder
+    // changed while the socket was open (a claim on an old conversation
+    // deleted by hand, or a browser that took its old conversation back,
+    // RANCH-79), and the socket is closed like one whose id was exchanged:
+    // the page enters again and gets the conversation that is its own.
     const share = client.data?.share as IShareSocketAuth | undefined;
     if (share) {
+      let code: string | null = null;
       try {
-        await this.shareLinks.authorizeChat(
+        const opens = await this.shareLinks.authorizeChat(
           share.token,
           agentId,
-          share.visitorId,
+          share.proof,
         );
+        if (opens !== clientId) code = ShareLinkErrorCodes.VisitorReplaced;
       } catch (err) {
-        const code = shareRejectCode(err);
+        code = shareRejectCode(err);
+      }
+      if (code) {
         this.logger.warn(
           `Share message rejected: ${code} (clientId=${clientId} agentId=${agentId})`,
         );
@@ -561,7 +718,14 @@ export class BridleClientWsHandler
     // The access lists are asked again on every message: the handshake may
     // be hours old, and access can be taken away in between (CLEAN-231).
     const session = client.data?.console as IConsoleSocketAuth | undefined;
-    if (session && !(await this.reach.admits(session, agentId))) {
+    if (
+      session &&
+      !(await this.reachesHere(
+        session,
+        agentId,
+        client.handshake?.headers?.origin,
+      ))
+    ) {
       this.logger.warn(
         `Message rejected: ${CHAT_AGENT_NOT_FOUND_CODE} (clientId=${clientId} agentId=${agentId})`,
       );
@@ -593,6 +757,10 @@ export class BridleClientWsHandler
         {
           clientId,
           kind,
+          // Who is asking, when it is a person: reading somebody else's
+          // file takes managing the agent, here as on the HTTP routes
+          // (RANCH-79).
+          ...(session ? { console: session } : {}),
         },
       );
     } catch (err) {

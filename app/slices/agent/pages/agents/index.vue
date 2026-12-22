@@ -5,12 +5,13 @@ const localePath = useLocalePath();
 // can be linked, shared and reached with the back button. It only renders
 // when there is nothing to open.
 const agentStore = useAgentStore();
-const authStore = useAuthStore();
 const { resolveLanding } = useLastAgent();
 
-const canCreate = computed(() =>
-  authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin),
-);
+// New agent follows the person's offer (RANCH-64): operators as before, a
+// User with room gets it, at the limit it is shown unavailable with the
+// reason, at a quota of 0 it is not offered.
+const newAgent = useNewAgentEntry();
+const canCreate = computed(() => newAgent.value.state !== 'hidden');
 
 // Awaited for its loading state; the list itself is read from the store like
 // everywhere else (docs/state.md).
@@ -35,9 +36,9 @@ watchEffect(() => {
     <div class="h-64 w-full animate-pulse rounded-xl bg-muted/70" />
   </div>
 
-  <!-- A person who reaches no agents (CLEAN-231): nothing here is theirs to
-       create, and "spin up your first" would send them looking for a button
-       they do not have. Owner and Admin keep the state below. Only when the
+  <!-- A person who reaches no agents (CLEAN-231) and may create none
+       (RANCH-64): "spin up your first" would send them looking for a button
+       they do not have. Whoever is offered New agent gets the state below. Only when the
        list really came back empty: a list that could not be read leaves an
        error in the store and is not "no access". -->
   <div
@@ -69,14 +70,14 @@ watchEffect(() => {
     <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
       {{ $t('list.empty_hint') }}
     </p>
-    <NuxtLinkLocale
-      v-if="canCreate"
-      to="/agents/create"
-      class="mt-5 inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-95"
-    >
-      <Icon name="plus" :size="14" />
-      {{ $t('list.empty_cta') }}
-    </NuxtLinkLocale>
+    <div v-if="canCreate" class="mt-5 flex justify-center">
+      <AgentCreateEntry
+        :entry="newAgent"
+        label-key="list.empty_cta"
+        :icon-size="14"
+        button-class="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-95"
+      />
+    </div>
     <p v-else class="mt-5 text-xs text-muted-foreground/70">
       {{ $t('list.empty_no_permission') }}
     </p>

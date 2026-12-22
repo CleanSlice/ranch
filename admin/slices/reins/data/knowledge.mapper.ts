@@ -361,10 +361,14 @@ export class KnowledgeMapper {
     if (raw && typeof raw === 'object') {
       const o = raw as Record<string, unknown>;
       if (typeof o.added === 'number' && typeof o.discovered === 'number') {
-        return { added: o.added, discovered: o.discovered };
+        return {
+          added: o.added,
+          discovered: o.discovered,
+          skipped: typeof o.skipped === 'number' ? o.skipped : 0,
+        };
       }
     }
-    return { added: 0, discovered: 0 };
+    return { added: 0, discovered: 0, skipped: 0 };
   }
 
   toLabelsResult(raw: unknown): IGraphLabels {

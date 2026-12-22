@@ -1,11 +1,14 @@
 import type { IAgentGateway } from './agent.gateway';
 import type {
   IAgentCreateInput,
+  IAgentCreateMineInput,
   IAgentData,
+  IAgentOffer,
   IAgentLinkData,
   IAgentToolState,
   IAgentUpdateInput,
-  IClusterCapacityData,
+  IIdentityFile,
+  IdentityFileName,
 } from './agent.types';
 
 /**
@@ -55,10 +58,6 @@ export class AgentService {
     return this.gateway.start(id);
   }
 
-  getCapacity(): Promise<IClusterCapacityData | null> {
-    return this.gateway.getCapacity();
-  }
-
   getLinks(): Promise<IAgentLinkData[]> {
     return this.gateway.getLinks();
   }
@@ -69,5 +68,31 @@ export class AgentService {
 
   getToolState(id: string): Promise<IAgentToolState | null> {
     return this.gateway.getToolState(id);
+  }
+
+  getOffer(): Promise<IAgentOffer> {
+    return this.gateway.getOffer();
+  }
+
+  // The name is trimmed here as the API trims it, so the clash and the
+  // length the person is told about are the ones the server checks.
+  createMine(input: IAgentCreateMineInput): Promise<IAgentData | null> {
+    return this.gateway.createMine({
+      templateId: input.templateId,
+      name: input.name.trim(),
+    });
+  }
+
+  listIdentity(id: string): Promise<IIdentityFile[]> {
+    return this.gateway.listIdentity(id);
+  }
+
+  saveIdentity(
+    id: string,
+    name: IdentityFileName,
+    content: string,
+    ifUnmodifiedSince: string | null,
+  ): Promise<IIdentityFile> {
+    return this.gateway.saveIdentity(id, name, content, ifUnmodifiedSince);
   }
 }

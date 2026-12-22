@@ -33,7 +33,7 @@ useHead({
 });
 
 // Which agent the page shows, and the page's own origin (`useFeaturedAgent`).
-const { featured, origin, ready } = useFeaturedAgent();
+const { featured, origin, ready, settled } = useFeaturedAgent();
 await ready;
 
 const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
@@ -86,6 +86,7 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
             v-else
             as="a"
             :href="repoLink('hero')"
+            @click="trackEvent('github_clicked', { place: 'hero' })"
             target="_blank"
             rel="noopener"
             class="land-btn land-btn--primary"
@@ -98,6 +99,7 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
           <a
             v-if="signedIn"
             :href="repoLink('hero')"
+            @click="trackEvent('github_clicked', { place: 'hero' })"
             target="_blank"
             rel="noopener"
             class="land-btn land-btn--ghost"
@@ -128,7 +130,7 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
           <span v-for="i in 2" :key="i" class="land-hero__beam-spark" :style="{ '--i': i - 1 }" />
           <span class="land-hero__beam-pool" />
         </span>
-        <LandingHeroStage :agent="featured" :origin="origin" />
+        <LandingHeroStage :agent="featured" :origin="origin" :settled="settled" />
       </div>
 
       <ol class="land-hero__strip land-enter" style="--enter-delay: 800ms">

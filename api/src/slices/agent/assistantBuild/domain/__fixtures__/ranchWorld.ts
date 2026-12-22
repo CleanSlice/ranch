@@ -1,6 +1,20 @@
+import { createHash } from 'crypto';
 import { NotFoundException } from '@nestjs/common';
+import { IAgentChannelGateway } from '#/agent/agentChannel/domain';
+import { IPeerGateway } from '#/agent/peer/domain/peer.gateway';
+import { IFileGateway } from '#/agent/file/domain/file.gateway';
+import { ISecretGateway } from '#/agent/secret/domain/secret.gateway';
+import { ITemplateFileGateway as TemplateFiles } from '#/agent/templateFile/domain';
+import { ILlmGateway as Llms } from '#/llm/domain';
+import { IMcpServerGateway as Servers } from '#/mcpServer/domain/mcpServer.gateway';
+import { IKnowledgeGateway } from '#/reins/knowledge/domain/knowledge.gateway';
+import { ISkillGateway as Skills } from '#/skill/domain';
+import { AssistantPromotionService } from '../assistantPromotion.service';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
-import type { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import {
+  adminSinceNow,
+  type IAgentGateway,
+} from '#/agent/agent/domain/agent.gateway';
 import type { IAgentData } from '#/agent/agent/domain/agent.types';
 import type { ITemplateGateway } from '#/agent/template/domain';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
@@ -163,6 +177,9 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     skillIds: [of.skill],
     mcpServerIds: [of.mcpServer],
     toolAllowlist: null,
+    createdById: null,
+    audience: 'admins',
+    llmCredentialId: null,
     createdAt: AT,
     updatedAt: AT,
     ...extra,
@@ -207,6 +224,18 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     settings: new Map<
       string,
       { group: string; name: string; value: unknown }
+    >(),
+    /** What each agent holds in storage: path to content. */
+    workspaces: new Map<string, Map<string, string>>(),
+    /** The files written through Ranch's file routes, not by the pod. */
+    stamped: new Map<string, string[]>(),
+    /** The agents each agent is connected to, as `IPeerGateway` lists them. */
+    peers: new Map<string, object[]>(),
+    /** The names of each agent's secrets; a value is never part of this. */
+    secrets: new Map<string, string[]>(),
+    channels: new Map<
+      string,
+      { type: 'telegram'; config: { botToken: string; botName?: string } }[]
     >(),
   };
 
@@ -324,6 +353,44 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       [OF_RANCH.source, source(OF_RANCH.source, OF_RANCH.knowledge)],
       [OF_ALPHA.source, source(OF_ALPHA.source, OF_ALPHA.knowledge)],
     ]);
+    state.workspaces = new Map([
+      [
+        RANCH,
+        new Map([
+          ['SOUL.md', 'You are Rancher. You act for the Owner.'],
+          ['HEARTBEAT.md', 'Every hour: check the fleet.'],
+          ['data/usage.json', '{}'],
+        ]),
+      ],
+      [
+        ALPHA,
+        new Map([
+          // Its own copy of an identity file: a restart keeps it.
+          ['SOUL.md', 'You are a support agent. Be brief.'],
+          ['notes/handover.md', 'What the last shift left.'],
+          ['skills/support-replies/.ranch-managed', ''],
+          ['skills/support-replies/SKILL.md', '# support-replies'],
+          ['skills/own-trick/SKILL.md', '# a skill it wrote itself'],
+          ['memory/2026-11-19.md', 'A customer asked about refunds.'],
+          ['sessions/chat-1.jsonl', '{}'],
+          ['data/usage.json', '{}'],
+        ]),
+      ],
+    ]);
+    state.stamped = new Map();
+    state.peers = new Map();
+    state.secrets = new Map([[ALPHA, ['HELPDESK_TOKEN']]]);
+    state.channels = new Map([
+      [
+        ALPHA,
+        [
+          {
+            type: 'telegram' as const,
+            config: { botToken: 'bot-token-of-alpha', botName: 'alpha_bot' },
+          },
+        ],
+      ],
+    ]);
     state.settings = new Map([
       [
         'integrations/bridle_url',
@@ -377,6 +444,58 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     markDeployStarted: () => Promise.resolve(),
     setFirstDeployedAt: () => Promise.resolve(),
     setWorkflowId: () => Promise.resolve(),
+    delete: (id: string) => {
+      state.agents.delete(id);
+      return Promise.resolve();
+    },
+    // One assistant at a time, as the gateway's transaction keeps it.
+    setAdmin: (
+      id: string,
+      enabled: boolean,
+      since: Date | null = adminSinceNow(),
+    ) => {
+      const row = state.agents.get(id);
+      if (!row) throw missing('Agent', id);
+      if (enabled) {
+        for (const [otherId, other] of state.agents) {
+          if (other.isAdmin) {
+            state.agents.set(otherId, {
+              ...other,
+              isAdmin: false,
+              adminSince: null,
+            });
+          }
+        }
+      }
+      const next = {
+        ...state.agents.get(id)!,
+        isAdmin: enabled,
+        adminSince: enabled ? since : null,
+      };
+      state.agents.set(id, next);
+      return Promise.resolve(next);
+    },
+    create: (data: Partial<IAgentData> & { name: string }) => {
+      const id = `agent-new-${state.agents.size}`;
+      const row = {
+        ...agent(
+          id,
+          data.name,
+          {
+            template: data.templateId ?? '',
+            llmCredential: '',
+            knowledge: '',
+          },
+          false,
+        ),
+        llmCredentialId: data.llmCredentialId ?? null,
+        knowledgeIds: data.knowledgeIds ?? [],
+        firstDeployedAt: null,
+        status: 'pending',
+      } as unknown as IAgentData;
+      state.agents.set(id, row);
+      return Promise.resolve(row);
+    },
   } as unknown as IAgentGateway;
 
   const patchTemplate = (id: string, data: Partial<ITemplateData>) => {
@@ -426,6 +545,8 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
       state.templates.set(id, { ...row, toolAllowlist });
       return Promise.resolve(state.templates.get(id)!);
     },
+    setAudience: (id: string, audience: ITemplateData['audience']) =>
+      patchTemplate(id, { audience }),
     touch: (id: string) => Promise.resolve(state.templates.get(id)!),
     countAgents: (id: string) =>
       Promise.resolve(
@@ -910,9 +1031,82 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     );
   }
 
+  // ── what an agent holds in storage, and who becomes the assistant ──
+
+  const workspaceFiles = {
+    listWithEtags: (agentId: string) =>
+      Promise.resolve(
+        [...(state.workspaces.get(agentId) ?? new Map<string, string>())].map(
+          ([path, content]) => ({
+            path,
+            size: content.length,
+            etag: createHash('sha256').update(content).digest('hex'),
+          }),
+        ),
+      ),
+  };
+  Object.assign(workspaceFiles, {
+    wasWrittenByRanch: (agentId: string, path: string) =>
+      Promise.resolve((state.stamped.get(agentId) ?? []).includes(path)),
+    wipe: (agentId: string) => {
+      state.workspaces.delete(agentId);
+      return Promise.resolve(0);
+    },
+  });
+  const secretNames = {
+    list: (agentId: string) =>
+      Promise.resolve({
+        provider: 'file',
+        secrets: (state.secrets.get(agentId) ?? []).map((name) => ({
+          name,
+          value: `value-of-${name}`,
+          updatedAt: null,
+        })),
+      }),
+  };
+  const channelRows = {
+    getForAgent: (agentId: string) =>
+      Promise.resolve(state.channels.get(agentId) ?? []),
+  };
+
+  /**
+   * `AssistantPromotionService` over these stores (RANCH-79). `deploy` is
+   * what it restarts and creates through: a spec passes one that records.
+   */
+  function promotionWith(deploy: {
+    restartAgent: (agentId: string) => Promise<void>;
+    createAgent?: AgentDeployService['createAgent'];
+  }): AssistantPromotionService {
+    const found = new Map<unknown, unknown>([
+      [AgentDeployService, deploy],
+      [Skills, skills],
+      [Servers, servers],
+      [Llms, llms],
+      [IKnowledgeGateway, knowledgeRecords],
+      [IFileGateway, workspaceFiles],
+      [TemplateFiles, templateFiles],
+      [ISecretGateway, secretNames],
+      [IAgentChannelGateway, channelRows],
+      [
+        IPeerGateway,
+        {
+          listByAgent: (agentId: string) =>
+            Promise.resolve(state.peers.get(agentId) ?? []),
+        },
+      ],
+    ]);
+    return new AssistantPromotionService(agents, templates, build, {
+      get: (token: unknown) => {
+        if (!found.has(token)) throw new Error('no such provider');
+        return found.get(token);
+      },
+    } as never);
+  }
+
   return {
     state,
     reset,
+    promotionWith,
     agents,
     templates,
     templateFiles,

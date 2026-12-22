@@ -14,6 +14,13 @@ export interface IIngestUrlInput {
   url: string;
   /** Recorded as the document's file_source; defaults to the url. */
   fileSource?: string;
+  /**
+   * Who named the url (RANCH-79): the sitemap that listed it, or nothing
+   * when a person typed it. A url a sitemap named is fetched without the
+   * Owner's internal host list, unless that sitemap is on a listed host and
+   * the page is on that same host.
+   */
+  announcedBy?: string | null;
 }
 
 export interface IIngestFileInput {
@@ -211,4 +218,44 @@ export class LightragTimeoutError extends LightragClientError {
     super(`LightRAG ${path} timed out after ${waitedMs / 1000} s`, 504, path);
     this.name = 'LightragTimeoutError';
   }
+}
+
+/**
+ * Where a base's documents can be: the pool every base shared before bases
+ * had instances of their own, and the base's own instance. During a move
+ * off the shared pool a base has documents in both.
+ */
+export type IndexPoolTypes = 'shared' | 'own';
+
+/** What one pool answered to a deletion. */
+export interface IIndexPoolDeleteResult {
+  pool: IndexPoolTypes;
+  /** The pool holds nothing under the handles any more. */
+  confirmed: boolean;
+  /** Why not, in words an operator can act on; null when confirmed. */
+  reason: string | null;
+}
+
+/**
+ * Whether the index still holds anything of what it was asked to delete
+ * (RANCH-79). `confirmed` is true only when every pool that still answers
+ * for the base said it holds nothing any more: an accepted request, a 200
+ * with "busy" in it, a status call that failed and a pool that is switched
+ * off are all "not confirmed", each with its reason. Deleting is never an
+ * exception to catch and log: the caller gets this and decides what stays.
+ */
+/**
+ * Narrows a deletion to the pool the base's writes go to. For a claim that
+ * is being replaced, not removed: the copy the base still answers from
+ * during a move stays where it is.
+ */
+export interface IIndexDeleteScope {
+  only: 'writes';
+}
+
+export interface IIndexDeleteResult {
+  confirmed: boolean;
+  /** The reasons of the pools that did not confirm; null when confirmed. */
+  reason: string | null;
+  pools: IIndexPoolDeleteResult[];
 }

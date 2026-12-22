@@ -143,10 +143,19 @@ function build(
   const { repo, rows } = memoryRepo();
   const { files, objects, proposals } = memoryFiles(initial);
   const sent: unknown[] = [];
+  /** Each send with the conversation it was addressed to. */
+  const addressed: Array<{ clientId: string; agentId: string; data: unknown }> =
+    [];
+  // Whatever a wide send to every conversation of an agent would carry. The
+  // hub has no such method any more (RANCH-79); the stub keeps one so that a
+  // service that reached for it again is caught here by what it sent.
   const broadcast: unknown[] = [];
   const hub = {
     findActiveTurn: () => (turn ? { ...turn, ts: 1 } : null),
-    sendToClient: (_c: string, _a: string, data: unknown) => sent.push(data),
+    sendToClient: (clientId: string, agentId: string, data: unknown) => {
+      sent.push(data);
+      addressed.push({ clientId, agentId, data });
+    },
     sendToAgentClients: (_a: string, data: unknown) => broadcast.push(data),
   };
   const agents = {
@@ -168,7 +177,16 @@ function build(
     hub as never,
     agents as never,
   );
-  return { service, rows, objects, proposals, sent, broadcast, archive };
+  return {
+    service,
+    rows,
+    objects,
+    proposals,
+    sent,
+    addressed,
+    broadcast,
+    archive,
+  };
 }
 
 // ── computeDiff caps ─────────────────────────────────────────
@@ -325,15 +343,32 @@ describe('FileProposalService.apply', () => {
     return { ...ctx, row };
   };
 
-  it('writes exactly once on Apply and broadcasts the update', async () => {
-    const { service, row, objects, broadcast, proposals } = await setup();
+  /** The outcomes sent, each with the conversation it went to. */
+  const updates = (
+    addressed: Array<{ clientId: string; agentId: string; data: unknown }>,
+  ) =>
+    addressed
+      .filter((s) => (s.data as { type: string }).type === 'proposal_update')
+      .map((s) => ({
+        clientId: s.clientId,
+        agentId: s.agentId,
+        status: (s.data as { status: string }).status,
+      }));
+
+  it('writes exactly once on Apply and tells the conversation it was made in', async () => {
+    const { service, row, objects, addressed, broadcast, proposals } =
+      await setup();
     const applied = await service.apply(row.id, { actor: 'u1', via: 'card' });
     expect(applied.status).toBe('applied');
     expect(objects.get('SOUL.md')).toBe('new\n');
     expect(proposals.has(row.id)).toBe(false);
-    expect(broadcast.map((e) => (e as { status: string }).status)).toEqual([
-      'applied',
+    // To the channel recorded on the proposal, and to no other conversation
+    // of the agent: a share visitor talking to it is not told what a manager
+    // decided about its files (RANCH-79).
+    expect(updates(addressed)).toEqual([
+      { clientId: 'admin', agentId: 'rancher', status: 'applied' },
     ]);
+    expect(broadcast).toHaveLength(0);
     await expect(
       service.apply(row.id, { actor: 'u1', via: 'card' }),
     ).rejects.toBeInstanceOf(ProposalNotPendingError);
@@ -358,11 +393,51 @@ describe('FileProposalService.apply', () => {
   });
 
   it('skips without writing', async () => {
-    const { service, row, objects, broadcast } = await setup();
+    const { service, row, objects, addressed, broadcast } = await setup();
     const res = await service.skip(row.id, 'u1');
     expect(res.status).toBe('skipped');
     expect(objects.get('SOUL.md')).toBe('old\n');
-    expect(broadcast).toHaveLength(1);
+    expect(updates(addressed)).toEqual([
+      { clientId: 'admin', agentId: 'rancher', status: 'skipped' },
+    ]);
+    expect(broadcast).toHaveLength(0);
+  });
+
+  it('sends the outcome to another person’s conversation when the proposal was made there', async () => {
+    const ctx = build(
+      { 'SOUL.md': 'old\n' },
+      { clientId: 'user-7', turnId: 't' },
+    );
+    const row = await ctx.service.propose({
+      agentId: 'a1',
+      chatAgentId: 'rancher',
+      path: 'SOUL.md',
+      content: 'new\n',
+      op: 'write',
+    });
+    await ctx.service.apply(row.id, { actor: 'u1', via: 'editor' });
+    expect(updates(ctx.addressed)).toEqual([
+      { clientId: 'user-7', agentId: 'rancher', status: 'applied' },
+    ]);
+    expect(ctx.broadcast).toHaveLength(0);
+  });
+
+  it('sends the outcome nowhere when the proposal was made outside a conversation', async () => {
+    // No turn was running: the row carries the default channel name and no
+    // client. Nobody is watching a card, so there is nobody to tell; the
+    // state is read on the next fetch.
+    const ctx = build({ 'SOUL.md': 'old\n' }, null);
+    const row = await ctx.service.propose({
+      agentId: 'a1',
+      chatAgentId: 'rancher',
+      path: 'SOUL.md',
+      content: 'new\n',
+      op: 'write',
+    });
+    expect(row.clientId).toBeNull();
+    await ctx.service.apply(row.id, { actor: 'u1', via: 'editor' });
+    expect(updates(ctx.addressed)).toHaveLength(0);
+    expect(ctx.broadcast).toHaveLength(0);
   });
 
   it('marks sibling proposals for the same file stale once one is applied', async () => {

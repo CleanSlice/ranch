@@ -80,10 +80,42 @@ export default defineNuxtConfig({
     // The console and the share page, in every language, render in the
     // browser; which pages those are is the route manifest's call.
     ...clientRouteRules(LANGUAGE_CODES.map(localePrefix)),
-    '/**': { headers: { 'Cache-Control': 'no-cache' } },
+    '/**': {
+      headers: {
+        'Cache-Control': 'no-cache',
+        // HTTPS only, for a year, from the first visit on (RANCH-75). A
+        // browser ignores the header over plain http, so an install without
+        // TLS is not locked out. No includeSubDomains: an install does not
+        // speak for the other hosts of its domain.
+        'Strict-Transport-Security': 'max-age=31536000',
+      },
+    },
     '/_nuxt/**': {
       headers: { 'Cache-Control': 'public, max-age=31536000, immutable' },
     },
+    // The landing's images, video and fonts, the icons and the link preview
+    // (RANCH-75). Their names carry no hash, so not `immutable`: a day before
+    // the browser asks again, and a week more of serving the copy it has
+    // while it asks. A file that changes in place reaches everyone within a
+    // day; one that must reach them at once gets a new name.
+    ...Object.fromEntries(
+      [
+        '/landing/**',
+        '/fonts/**',
+        '/favicon.ico',
+        '/favicon-48.png',
+        '/favicon-96.png',
+        '/apple-touch-icon.png',
+        '/icon-192.png',
+        '/icon-512.png',
+        '/icon-maskable-512.png',
+        '/logo-512.png',
+        '/og-image.jpg',
+      ].map((path) => [
+        path,
+        { headers: { 'Cache-Control': 'public, max-age=86400, stale-while-revalidate=604800' } },
+      ]),
+    ),
   },
   vite: {
     define: {

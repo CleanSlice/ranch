@@ -6,6 +6,7 @@ import type {
   IInstallSecretValues,
   TemplateInstallService,
 } from '#templateInstall/domain';
+import type { TemplateAudienceTypes } from '#template/domain';
 
 // Re-export the domain types so `templateInstall/Provider.vue` (and any future
 // consumer importing from `#templateInstall/stores/templateInstall`) keeps
@@ -39,8 +40,9 @@ export const useTemplateInstallStore = defineStore('templateInstall', () => {
     archive: File,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult> {
-    return getService().installFromZip(archive, params, secrets);
+    return getService().installFromZip(archive, params, secrets, audience);
   }
 
   function previewFromGit(
@@ -56,8 +58,9 @@ export const useTemplateInstallStore = defineStore('templateInstall', () => {
     gitRef: string | undefined,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult> {
-    return getService().installFromGit(gitUrl, gitRef, params, secrets);
+    return getService().installFromGit(gitUrl, gitRef, params, secrets, audience);
   }
 
   return {

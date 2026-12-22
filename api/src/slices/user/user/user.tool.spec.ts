@@ -3,11 +3,16 @@ import type { Request } from 'express';
 import { UserTool } from './user.tool';
 import type { IUserGateway } from './domain';
 import { UserRoleTypes } from './domain';
-import { asPerson, asTrustedAgent } from '#/mcp/testing';
+import { asAgentRowSays, asPerson, asTrustedAgent } from '#/mcp/testing';
 import { audienceAllows } from '#/mcp/tooling';
 import { toolAudienceOf } from '#/mcp/decorators';
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { setCallerParty } from '#/mcp/tooling';
+import {
+  sessionHarness,
+  type ISessionHarness,
+} from '#/user/session/domain/__fixtures__/sessions';
 
 /**
  * These tools put user accounts within a model's reach. Two properties are
@@ -59,6 +64,7 @@ interface Harness {
   };
   removeAccess: jest.SpyInstance;
   pins: { removeUser: jest.Mock };
+  sessions: ISessionHarness;
 }
 
 function harness(): Harness {
@@ -87,12 +93,15 @@ function harness(): Harness {
     pinnedIds: jest.fn().mockResolvedValue(new Set()),
     removeUser: jest.fn().mockResolvedValue(undefined),
   };
+  // The real session service over rows in memory (RANCH-79).
+  const sessions = sessionHarness();
   const tool = new UserTool(
     users as unknown as IUserGateway,
     access,
     pins as unknown as IAgentPinGateway,
+    sessions.service,
   );
-  return { tool, users, removeAccess, pins };
+  return { tool, users, removeAccess, pins, sessions };
 }
 
 const textOf = (result: { content: { text: string }[] }) =>
@@ -710,5 +719,128 @@ describe('UserTool — who may change which account', () => {
       expect.objectContaining({ role: UserRoleTypes.Admin }),
       expect.objectContaining({ within: expect.any(Function) }),
     );
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036; FR-054: the same rule on both doors). What the
+ * routes do to an account's sessions, the tools do: one method of the
+ * session service decides for both.
+ */
+describe('UserTool — what a change does to the account’s sessions (RANCH-79)', () => {
+  /** The Ranch assistant answering the Owner, who is signed in as `sid`. */
+  const forOwnerIn = (sid: string) => {
+    const req = request([UserRoleTypes.Owner]);
+    setCallerParty(req, {
+      kind: 'person',
+      userId: owner.id,
+      role: UserRoleTypes.Owner,
+      sid,
+    });
+    return asAgentRowSays(req);
+  };
+
+  it('a password set through the tool ends every session of that account', async () => {
+    const { tool, sessions } = harness();
+    await sessions.open(jane.id, 'app');
+    await sessions.open(jane.id, 'admin');
+
+    await tool.updateUser(
+      { userId: jane.id, password: SENTINEL },
+      null,
+      operator(),
+    );
+
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+  });
+
+  it('a person who changes their own password through the assistant keeps the session they asked from', async () => {
+    const { tool, sessions } = harness();
+    const here = await sessions.open(owner.id, 'admin');
+    const elsewhere = await sessions.open(owner.id, 'app');
+
+    await tool.updateUser(
+      { userId: owner.id, password: SENTINEL },
+      null,
+      forOwnerIn(here),
+    );
+
+    expect(sessions.liveOf(owner.id)).toEqual([here]);
+    expect(sessions.service.isEnded(elsewhere)).toBe(true);
+  });
+
+  it('the agent acting for itself keeps no session of the account it changes', async () => {
+    const { tool, sessions } = harness();
+    await sessions.open(owner.id, 'admin');
+
+    await tool.updateUser(
+      { userId: owner.id, password: SENTINEL },
+      null,
+      operator(),
+    );
+
+    expect(sessions.liveOf(owner.id)).toEqual([]);
+  });
+
+  it('disabling through the tool ends every session of the account', async () => {
+    const { tool, sessions } = harness();
+    await sessions.open(jane.id, 'app');
+
+    await tool.updateUser(
+      { userId: jane.id, status: 'disabled' },
+      null,
+      operator(),
+    );
+
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+  });
+
+  it('a new name ends nothing, and neither does a call that is refused', async () => {
+    const { tool, sessions } = harness();
+    const janes = await sessions.open(jane.id, 'app');
+    const owners = await sessions.open(owner.id);
+
+    await tool.updateUser(
+      { userId: jane.id, name: 'Jane Smith' },
+      null,
+      operator(),
+    );
+    await tool.updateUser(
+      { userId: owner.id, status: 'disabled', password: SENTINEL },
+      null,
+      operator(),
+    );
+
+    expect(sessions.liveOf(jane.id)).toEqual([janes]);
+    expect(sessions.liveOf(owner.id)).toEqual([owners]);
+  });
+
+  it('a new role ends every session of the account, once confirmed and not before', async () => {
+    const { tool, sessions } = harness();
+    const session = await sessions.open(jane.id, 'app');
+
+    await tool.setUserRole(
+      { userId: jane.id, role: UserRoleTypes.Admin },
+      null,
+      operator(),
+    );
+    expect(sessions.liveOf(jane.id)).toEqual([session]);
+
+    await tool.setUserRole(
+      { userId: jane.id, role: UserRoleTypes.Admin, confirm: true },
+      null,
+      operator(),
+    );
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+  });
+
+  it('removing an account ends every session of it: the tool says so, and now it is so', async () => {
+    const { tool, sessions } = harness();
+    const session = await sessions.open(jane.id, 'app');
+
+    await tool.deleteUser({ userId: jane.id, confirm: true }, null, operator());
+
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+    expect(sessions.service.isEnded(session)).toBe(true);
   });
 });

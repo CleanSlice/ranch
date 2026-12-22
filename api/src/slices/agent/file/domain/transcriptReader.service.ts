@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
+import { isAttachmentId } from '#/bridle/domain/attachment.constants';
 import { splitAttachmentBlocks } from '#/bridle/domain/attachmentBlocks';
+import { servingAgentId } from '#/setting/domain';
 import { IFileGateway } from './file.gateway';
 
 /**
@@ -133,6 +135,9 @@ function sanitizeBubbles(
  * The JSONL is runtime-authored but still external input to this API —
  * filter each entry down to the exact replayable shape and drop anything
  * malformed rather than propagating it into the transcript DTO.
+ *
+ * The id is the address a console then asks the attachment route for, so
+ * only the shape an upload gives out is kept.
  */
 function sanitizeAttachments(raw: unknown): ITranscriptAttachment[] {
   if (!Array.isArray(raw)) return [];
@@ -140,7 +145,7 @@ function sanitizeAttachments(raw: unknown): ITranscriptAttachment[] {
   for (const entry of raw) {
     const a = entry as Record<string, unknown>;
     if (
-      typeof a?.id !== 'string' ||
+      !isAttachmentId(a?.id) ||
       typeof a?.name !== 'string' ||
       typeof a?.mimeType !== 'string' ||
       typeof a?.kind !== 'string' ||
@@ -281,7 +286,14 @@ export class TranscriptReaderService {
     return Math.min(parsed, total);
   }
 
-  private async readRaw(agentId: string, path: string): Promise<string> {
+  // A caller that came by a conversation's id named no agent, so here, where
+  // the agent is known, is where it is said whose transcript this is: the
+  // Ranch assistant's is read from the storage the Owner approved (RANCH-79).
+  private readRaw(agentId: string, path: string): Promise<string> {
+    return servingAgentId(agentId, () => this.readRawFrom(agentId, path));
+  }
+
+  private async readRawFrom(agentId: string, path: string): Promise<string> {
     let content = '';
     let offset = 0;
     for (;;) {

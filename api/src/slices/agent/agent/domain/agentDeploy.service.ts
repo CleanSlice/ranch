@@ -1,4 +1,9 @@
-import { Injectable, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { IAgentGateway } from './agent.gateway';
 import {
   IAgentData,
@@ -12,6 +17,9 @@ import { AuthService } from '#/user/auth/domain';
 import { ISkillGateway } from '#/skill/domain';
 import { IPodGateway } from '#/agent/pod/domain';
 import { DeployTracker } from './deployTracker';
+import { RUNTIME_ACCESS_PATH, storeWithCreatorActive } from './creatorAccess';
+import { carriesOwnAgentGuard, OWN_AGENT_GUARD_SKILL } from './ownAgentGuard';
+import { IUserGateway } from '#/user/user/domain/user.gateway';
 import { captureBackgroundError } from '#/setup/sentry';
 import { servingAssistant } from '#/setting/domain';
 
@@ -28,6 +36,10 @@ export class AgentDeployService {
     private readonly skillGateway: ISkillGateway,
     private readonly podGateway: IPodGateway,
     private readonly deployTracker: DeployTracker,
+    // Who created an agent, for the limits of a User's own agent (RANCH-71).
+    // Optional so a bench that builds the service by hand needs no user
+    // store: without one, no agent gets the limits.
+    @Optional() private readonly users?: IUserGateway,
   ) {}
 
   // Full restart sequence: pull latest template-owned files, cancel the
@@ -72,7 +84,11 @@ export class AgentDeployService {
       );
     }
 
-    await this.syncSkillsFromTemplate(agentId, agent.templateId);
+    await this.syncSkillsFromTemplate(
+      agentId,
+      agent.templateId,
+      agent.createdById,
+    );
 
     await this.detachAndCancelWorkflow(agentId, agent.workflowId);
 
@@ -81,19 +97,22 @@ export class AgentDeployService {
 
   // Full creation sequence, shared by the REST controller and the rancher
   // create_agent tool: DB row → template file seed (best-effort) → skills
-  // sync → optional admin promotion → first deploy. Promotion happens BEFORE
-  // the first deploy so the workflow boots the pod with RANCH_ADMIN=true on
-  // the first try — avoids the "create deploys non-admin → promote cancels +
-  // redeploys" race where the cancel sometimes doesn't replace the running
-  // pod fast enough.
+  // sync → first deploy.
+  //
+  // `asAssistant` stops before the deploy: the agent is about to become the
+  // Ranch assistant, and `AssistantPromotionService` sets the flag and starts
+  // it (RANCH-79). The flag comes BEFORE the first pod, as it always did, so
+  // the pod boots as the assistant on the first try and there is no "create
+  // deploys an ordinary agent → promote cancels and redeploys" race, where
+  // the cancel sometimes did not replace the running pod fast enough.
   async createAgent(
     input: ICreateAgentData,
-    opts: { isAdmin?: boolean } = {},
+    opts: { asAssistant?: boolean } = {},
   ): Promise<IAgentData | null> {
     const agent = await this.agentGateway.create(input);
     // An agent created AS the assistant is seeded where the assistant will
     // be deployed from: the approved settings, not the live ones.
-    await servingAssistant(opts.isAdmin === true, async () => {
+    await servingAssistant(opts.asAssistant === true, async () => {
       try {
         const copied = await this.fileGateway.seedFromTemplate(
           agent.id,
@@ -109,17 +128,13 @@ export class AgentDeployService {
           `Template seed skipped for agent ${agent.id}: ${(err as Error).message}`,
         );
       }
-      await this.syncSkillsFromTemplate(agent.id, agent.templateId);
+      await this.syncSkillsFromTemplate(
+        agent.id,
+        agent.templateId,
+        agent.createdById,
+      );
     });
-    if (opts.isAdmin === true) {
-      const previous = await this.agentGateway.findAdmin();
-      if (previous && previous.id !== agent.id) {
-        await this.agentGateway.setAdmin(previous.id, false);
-        await this.detachAndCancelWorkflow(previous.id, previous.workflowId);
-        await this.deploy(previous.id);
-      }
-      await this.agentGateway.setAdmin(agent.id, true);
-    }
+    if (opts.asAssistant === true) return this.agentGateway.findById(agent.id);
     await this.deploy(agent.id);
     return this.agentGateway.findById(agent.id);
   }
@@ -186,6 +201,39 @@ export class AgentDeployService {
     }
   }
 
+  /**
+   * The agent's creator active in the runtime's access store (RANCH-68), so
+   * a User who created it is not asked for a code. Operators arrive as
+   * `admin` and need nothing; the assistant has no creator to admit.
+   * Best-effort, like the template resync: the deploy runs whatever happens.
+   */
+  private async admitCreator(agent: IAgentData): Promise<void> {
+    if (!agent.createdById || agent.isAdmin) return;
+    try {
+      let current: string | null = null;
+      try {
+        current = (await this.fileGateway.read(agent.id, RUNTIME_ACCESS_PATH))
+          .content;
+      } catch (err) {
+        if (!(err instanceof NotFoundException)) throw err;
+      }
+      const next = storeWithCreatorActive(
+        current,
+        agent.createdById,
+        Date.now(),
+      );
+      if (next === null) return;
+      await this.fileGateway.saveRaw(agent.id, RUNTIME_ACCESS_PATH, next);
+      this.logger.log(
+        `Agent ${agent.id}: its creator is let in without a code`,
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Creator access skipped for agent ${agent.id}: ${(err as Error).message}`,
+      );
+    }
+  }
+
   async deploy(agentId: string): Promise<void> {
     const agent = await this.agentGateway.findById(agentId);
     if (!agent) return;
@@ -214,6 +262,9 @@ export class AgentDeployService {
     // Idempotent — restartAgent already marked it, but cold deploys (initial
     // create) call deploy() directly without going through restartAgent.
     this.deployTracker.mark(agentId);
+    // Before the pod pulls its files: the creator writes to it without a
+    // code (RANCH-68). A restart has cancelled the old pod by now.
+    await this.admitCreator(agent);
     // 'initial' iff this agent has never been deployed — persisted so the UI
     // can tell a first start from a restart even after a page reload.
     // 'start' when it held no instance at this moment (stopped or failed):
@@ -250,12 +301,12 @@ export class AgentDeployService {
       );
     }
     try {
-      // Every agent gets a JWT scoped to its own id. Admin agents get Owner
-      // (full Ranch control), non-admins get the Agent role (self-only
-      // endpoints — needed so the runtime can fetch its MCP list at boot).
+      // Every agent gets a JWT scoped to its own id, with the role Agent
+      // (self-only endpoints — needed so the runtime can fetch its MCP list
+      // at boot). The assistant's is no different (RANCH-79): what it may do
+      // at the tools is read from its row on every call, not from the token.
       const ranchApiToken = await this.authService.issueAgentServiceToken(
         agent.id,
-        agent.isAdmin,
       );
       const workflowId = await this.workflowService.submitAgentWorkflow(
         agent,
@@ -289,9 +340,17 @@ export class AgentDeployService {
   // agent's S3 prefix as `.agent/skills/<name>/`. Always wipes the prefix
   // first so detached skills disappear too. Best-effort — a failure here
   // shouldn't block deploy / restart.
+  /** Whether the agent's creator is, today, a person of the User role. */
+  private async isUsersOwn(createdById?: string | null): Promise<boolean> {
+    if (!createdById || !this.users) return false;
+    const creator = await this.users.findById(createdById);
+    return carriesOwnAgentGuard(creator?.role);
+  }
+
   async syncSkillsFromTemplate(
     agentId: string,
     templateId: string,
+    createdById?: string | null,
   ): Promise<void> {
     try {
       const template = await this.templateGateway.findById(templateId);
@@ -305,6 +364,11 @@ export class AgentDeployService {
         body: s.body,
         files: s.files,
       }));
+      // A User's own agent carries its limits with its template's skills,
+      // written again on every create and start (RANCH-71).
+      if (await this.isUsersOwn(createdById)) {
+        bundles.push(OWN_AGENT_GUARD_SKILL);
+      }
       const written = await this.fileGateway.syncSkills(agentId, bundles);
       this.logger.log(
         `Synced ${skills.length} skill(s) into agent ${agentId} (${written} file(s) written)`,

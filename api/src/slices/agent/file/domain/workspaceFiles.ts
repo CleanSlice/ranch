@@ -1,4 +1,5 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
+import { ATTACHMENT_STORE_PATH } from '#/bridle/domain/attachment.constants';
 import { IFileGateway } from './file.gateway';
 import type {
   IFileChunk,
@@ -37,6 +38,11 @@ import {
  * wipe, seed and resync) keep `IFileGateway`. The write-only census fails
  * a controller or tool that holds `IFileGateway` without being filed.
  */
+/** A stored chat attachment, by its path under the agent's prefix. */
+function isAttachmentPath(path: string): boolean {
+  return path.startsWith(ATTACHMENT_STORE_PATH);
+}
+
 @Injectable()
 export class WorkspaceFiles {
   constructor(private readonly files: IFileGateway) {}
@@ -147,6 +153,12 @@ export class WorkspaceFiles {
    * The workspace, or a selection of it, as a zip without the secret
    * stores. When any was left out the archive carries a note saying so; an
    * agent that holds nothing else exports the note alone.
+   *
+   * Chat attachments are left out as well, with no note: an archive is
+   * loaded back through the workspace path, which cannot write what an
+   * upload records, so the copy would be a file the attachment route does
+   * not serve. An attachment is read through the conversation it was sent
+   * in.
    */
   exportZip(
     agentId: string,
@@ -155,6 +167,7 @@ export class WorkspaceFiles {
     return this.files.exportZip(agentId, paths, {
       skip: isSecretStorePath,
       note: { path: SECRET_STORES_NOTE_PATH, content: SECRET_STORES_NOTE },
+      omit: isAttachmentPath,
     });
   }
 

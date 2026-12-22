@@ -7,6 +7,28 @@
  * actually governs is enforced here.
  */
 
+/**
+ * Where attachments sit, relative to the agent's own prefix
+ * (`agents/<agentId>/`). The folder is part of the agent's workspace, so an
+ * object can land in it by a workspace write as well as by an upload; what
+ * an upload leaves is told apart on read (`BridleAttachmentGateway.fetch`).
+ */
+export const ATTACHMENT_STORE_PATH = 'data/attachments/';
+
+/** The id an upload gives out: a UUID, as `randomUUID()` writes it. */
+const ATTACHMENT_ID =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/**
+ * Whether a string has the shape of an id an upload gave out. An id becomes
+ * the last segment of a storage key and the address a console asks for, and
+ * it arrives from outside (a route parameter, a transcript the agent's
+ * runtime wrote), so anything else is not an attachment.
+ */
+export function isAttachmentId(id: unknown): id is string {
+  return typeof id === 'string' && ATTACHMENT_ID.test(id);
+}
+
 /** Largest single file we accept. Also fed to multer's `limits.fileSize`. */
 export const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
 

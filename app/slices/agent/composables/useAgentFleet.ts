@@ -1,6 +1,6 @@
 /**
  * The installation's fleet for a page that shows all of it: the agent list
- * and, for Owner / Admin, cluster capacity and the agent-to-agent links,
+ * and, for Owner / Admin, the agent-to-agent links,
  * all kept fresh while the page is
  * mounted (CLEAN-217; moved out of the workspace provider so the profile page
  * shares it instead of copying the timers).
@@ -15,7 +15,7 @@
  * they have to keep up with agents other people start and stop. The app
  * console has no status stream of its own (admin's SSE feed is public, but
  * porting the client is a separate piece of work), so this polls every 30 s,
- * the cadence the cards screen already polled capacity at. An open agent
+ * the cadence the cards screen polled at. An open agent
  * keeps its own 3 s poll while it is transitioning.
  *
  * Not `async`: the lifecycle hooks have to be registered before the first
@@ -26,36 +26,31 @@ export function useAgentFleet() {
   const agentStore = useAgentStore();
   const authStore = useAuthStore();
 
-  // Capacity is an operator's number: everyone else gets no request at all,
-  // which is the rule the cards screen already applied.
+  // The links are an operator's read: everyone else gets no request at all.
+  // Cluster capacity is not asked for in the app (RANCH-62): free slots are
+  // the cluster's, and a User's own limit is their agent quota.
   const canManage = computed(() =>
     authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin),
   );
 
   const request = useAsyncData('agents', () => agentStore.fetchAll());
   const { agents } = storeToRefs(agentStore);
-  const capacity = computed(() => agentStore.capacity);
-  // Who can ask whom, for the lines on the orbit map: an operator read like
-  // capacity, and refreshed with it.
+  // Who can ask whom, for the lines on the orbit map.
   const links = computed(() => agentStore.links);
 
   const POLL_MS = 30_000;
   let listTimer: ReturnType<typeof setInterval> | null = null;
-  let capacityTimer: ReturnType<typeof setInterval> | null = null;
+  let linksTimer: ReturnType<typeof setInterval> | null = null;
 
   onMounted(() => {
     listTimer = setInterval(() => void request.refresh(), POLL_MS);
     if (!canManage.value) return;
-    void agentStore.fetchCapacity();
     void agentStore.fetchLinks();
-    capacityTimer = setInterval(() => {
-      void agentStore.fetchCapacity();
-      void agentStore.fetchLinks();
-    }, POLL_MS);
+    linksTimer = setInterval(() => void agentStore.fetchLinks(), POLL_MS);
   });
   onUnmounted(() => {
     if (listTimer) clearInterval(listTimer);
-    if (capacityTimer) clearInterval(capacityTimer);
+    if (linksTimer) clearInterval(linksTimer);
   });
 
   return {
@@ -64,7 +59,6 @@ export function useAgentFleet() {
     pending: request.pending,
     refresh: request.refresh,
     agents,
-    capacity,
     links,
     canManage,
   };

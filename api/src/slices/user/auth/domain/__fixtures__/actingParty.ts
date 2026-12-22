@@ -102,7 +102,13 @@ export function makeActingParty(secret: string = ACTING_TEST_SECRET) {
   return { service, jwt, sessions, users, addUser, addSession, signIn };
 }
 
-/** The bearer an agent runtime presents: `issueAgentServiceToken`'s shape. */
+/**
+ * The bearer an agent runtime presents. `isAdmin` is what the agent was when
+ * the token was issued, as tokens issued before RANCH-79 say it: Owner for
+ * the Ranch assistant. `issueAgentServiceToken` writes Agent for every agent
+ * since, and such old tokens are still out there for up to a year. Nothing
+ * reads the role: what the agent is today comes from its row.
+ */
 export function agentBearer(agentId: string, isAdmin: boolean) {
   return {
     sub: `agent:${agentId}`,

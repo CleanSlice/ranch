@@ -15,6 +15,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBody, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ITemplateGateway } from '#/agent/template/domain';
 import { ChangesAssistantIngredient } from '#/agent/assistantBuild/guards';
+import { TemplateScoped } from '#/agent/template/guards';
 import { ITemplateFileGateway } from './domain';
 import { ITemplateFileUpload } from './domain/templateFile.types';
 import { SaveTemplateFileDto } from './dtos';
@@ -37,6 +38,7 @@ export class TemplateFileController {
   ) {}
 
   @Get()
+  @TemplateScoped({ source: 'id', need: 'see' })
   @ApiOperation({ summary: 'List files for a template' })
   async list(@Param('id') id: string) {
     await this.assertTemplate(id);
@@ -44,6 +46,7 @@ export class TemplateFileController {
   }
 
   @Get('content')
+  @TemplateScoped({ source: 'id', need: 'see' })
   @ApiOperation({ summary: 'Read a template file' })
   async read(@Param('id') id: string, @Query('path') path: string) {
     await this.assertTemplate(id);
@@ -51,6 +54,7 @@ export class TemplateFileController {
   }
 
   @Put('content')
+  @TemplateScoped({ source: 'id', need: 'manage' })
   @ChangesAssistantIngredient('template', 'id')
   @ApiOperation({
     summary:
@@ -68,6 +72,7 @@ export class TemplateFileController {
   }
 
   @Post('upload')
+  @TemplateScoped({ source: 'id', need: 'manage' })
   @ChangesAssistantIngredient('template', 'id')
   @ApiOperation({
     summary:
@@ -116,6 +121,10 @@ export class TemplateFileController {
       contentType: file.mimetype,
     }));
 
+    // Asked before the wipe: a folder that is refused (a path that climbs
+    // out, a file on a secret-store path, a file too large) leaves the
+    // template's files as they were (RANCH-79).
+    this.fileGateway.checkUploads(uploads);
     await this.fileGateway.wipe(id);
     await this.fileGateway.uploadMany(id, uploads);
     await this.templateGateway.touch(id);

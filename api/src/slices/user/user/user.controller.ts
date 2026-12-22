@@ -35,6 +35,7 @@ import {
 } from './dtos';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { SessionService } from '#/user/session/domain/session.service';
 import { JwtAuthGuard, Roles, RolesGuard } from '../auth/guards';
 import {
   highestPersonRole,
@@ -71,6 +72,7 @@ export class UserController {
     private userGateway: IUserGateway,
     private access: AgentAccessService,
     private pins: IAgentPinGateway,
+    private sessions: SessionService,
   ) {}
 
   /**
@@ -127,6 +129,13 @@ export class UserController {
     // agent, and the Admin would manage them all through it.
     const user = await this.userGateway.create(dto, {
       within: (tx, created) => this.access.seedCreated(tx, editor, created),
+      // Kept as the account's creator (RANCH-86).
+      createdById:
+        editor.kind === 'person' &&
+        editor.role !== UserRoleTypes.Agent &&
+        editor.userId
+          ? editor.userId
+          : null,
     });
     return this.presentOne(user);
   }
@@ -134,7 +143,7 @@ export class UserController {
   @Put(':id')
   @ApiOperation({
     summary:
-      'Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403).',
+      'Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403). A new password ends every session of the account, except the one it was changed in when the person changed their own; disabling the account ends all of them.',
   })
   async update(
     @Param('id') id: string,
@@ -169,31 +178,60 @@ export class UserController {
     // A disabled account's open chat sockets close now; its console token
     // is refused on the chat paths from the next request (RANCH-8, FR-009).
     if (dto.status === 'disabled') this.access.accountDisabled(target.id);
+    // And its sessions end, as they do for a new password: all of them, or
+    // all but the one a person changed their own password in (RANCH-79).
+    await this.sessions.endAfterAccountChange({
+      userId: target.id,
+      password: Boolean(dto.password),
+      disabled: dto.status === 'disabled',
+      by: {
+        userId: editor.kind === 'person' ? editor.userId : '',
+        sessionId: req?.user?.sid,
+      },
+    });
     return this.presentOne(updated);
   }
 
   @Put(':id/role')
   @Roles(UserRoleTypes.Owner)
-  @ApiOperation({ summary: "Set the user's role. Owner only." })
+  @ApiOperation({
+    summary:
+      "Set the user's role. Owner only. A role that differs from the one the account has ends every session of the account: it signs in again and holds the new role from then on.",
+  })
   async updateRole(@Param('id') id: string, @Body() dto: UpdateUserRoleDto) {
     const target = await this.getTargetOrThrow(id);
     if (target.role === UserRoleTypes.Owner) {
       throw new ForbiddenException('The Owner role cannot be changed');
     }
-    return this.presentOne(
-      await this.userGateway.update(id, { role: dto.role }),
-    );
+    const updated = await this.userGateway.update(id, { role: dto.role });
+    // An access token carries the role it was signed with (RANCH-79): the
+    // sessions of the account end, so none of them goes on with the old one.
+    await this.sessions.endAfterAccountChange({
+      userId: target.id,
+      role: updated.role !== target.role,
+    });
+    return this.presentOne(updated);
   }
 
   @Delete(':id')
   @Roles(UserRoleTypes.Owner)
-  @ApiOperation({ summary: 'Remove user. Owner only.' })
+  @ApiOperation({
+    summary: 'Remove user. Owner only. Every session of the account ends.',
+  })
   async remove(@Param('id') id: string) {
     const target = await this.getTargetOrThrow(id);
     if (target.role === UserRoleTypes.Owner) {
       throw new ForbiddenException('The Owner account cannot be removed');
     }
+    // Its sessions end before the account goes (RANCH-79): the rows name
+    // the account by a bare id, so they outlive it, and so would every
+    // access token it holds. Before, so that a failure here leaves an
+    // account that can be removed again, not a removed account whose
+    // sessions nobody can reach any more.
+    await this.sessions.endAfterAccountChange({ userId: id, removed: true });
     await this.userGateway.delete(id);
+    // And once more for a sign-in that slipped in between the two.
+    await this.sessions.endAfterAccountChange({ userId: id, removed: true });
     // The account's access lists and pins go with it (CLEAN-231). `userId`
     // is a bare id on those rows, so nothing cascades for us.
     await this.access.removeUser(id);

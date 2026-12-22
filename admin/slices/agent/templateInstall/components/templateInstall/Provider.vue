@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import type { TemplateAudienceTypes } from '#template/domain';
+import TemplateAudienceChoice from '#template/components/template/AudienceChoice.vue';
+// Who sees a newly installed template (RANCH-61); an upgrade keeps its own.
+const audience = ref<TemplateAudienceTypes>('private');
 import { computed, ref } from 'vue';
 import {
   useTemplateInstallStore,
@@ -113,6 +117,7 @@ async function runInstall() {
             gitRef.value || undefined,
             paramValues.value,
             secretValues.value,
+            audience.value,
           );
     result.value = r;
     step.value = 'result';
@@ -129,6 +134,7 @@ async function installZip(): Promise<IInstallResult> {
     zipFile.value,
     paramValues.value,
     secretValues.value,
+    audience.value,
   );
 }
 
@@ -282,6 +288,8 @@ function onZipDropped(e: DragEvent) {
         </p>
       </CardHeader>
       <CardContent class="flex flex-col gap-6">
+        <!-- who sees it: only a new install chooses; an upgrade keeps its audience (RANCH-61) -->
+        <TemplateAudienceChoice v-if="preview?.willCreate !== false" v-model="audience" :disabled="busy" />
         <!-- params -->
         <div v-if="params.length > 0" class="flex flex-col gap-4">
           <h3 class="text-sm font-medium">Parameters</h3>

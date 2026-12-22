@@ -42,12 +42,9 @@ const KEYS = {
     default: 'agents',
     parse: (s: string) => s,
   } as KeySpec<string>,
-  kube_skip_tls_verify: {
-    setting: 'kube_skip_tls_verify',
-    env: 'KUBE_INSECURE',
-    default: false,
-    parse: (s: string) => s.toLowerCase() === 'true',
-  } as KeySpec<boolean>,
+  // No key for the certificate check of the cluster API (RANCH-79, K6):
+  // it is not a setting, and `KUBE_INSECURE` is not copied into one. See
+  // `setup/kube/kubeConfig.ts`.
   lightrag_url: {
     setting: 'lightrag_url',
     env: 'LIGHTRAG_URL',
@@ -124,9 +121,6 @@ export class InfraConfigGateway
   }
   getAgentsNamespace(): Promise<string> {
     return this.resolve('agents_namespace');
-  }
-  getKubeSkipTlsVerify(): Promise<boolean> {
-    return this.resolve('kube_skip_tls_verify');
   }
   getLightragUrl(): Promise<string> {
     return this.resolve('lightrag_url');

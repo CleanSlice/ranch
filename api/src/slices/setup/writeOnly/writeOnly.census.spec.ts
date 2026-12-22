@@ -17,7 +17,12 @@
  *     answers its rows through a presenter, never as the gateway gave them.
  *  6. A route or a tool that holds the raw workspace gateway is filed with
  *     the fixed paths it touches; the file surfaces hold `WorkspaceFiles`,
- *     through which the secret stores are write-only (RANCH-8).
+ *     through which the secret stores are write-only (RANCH-8). A template's
+ *     files are copied into its agents' workspaces, so nothing is written
+ *     to a template on those paths and the copy skips them (RANCH-79).
+ *  7. A template's row is reached in one file and leaves it through one
+ *     mapper, which is where a credential a manifest or a repository address
+ *     spelled out stops; what is kept is kept in that form too (RANCH-79).
  *
  * And the helpers themselves: what `writeOnly`, `secretWrite`,
  * `envAsRead`, `runtimeServersAsRead` and `scrubSecrets` promise.
@@ -76,6 +81,11 @@ const COUNT = 'a count of tokens, not a token';
 const REF = 'the id of a credential row, not its key';
 
 const DTO_FILED: Record<string, DtoFiling> = {
+  // What an agent is built from, as the Owner reads it (RANCH-79).
+  'BuiltFromToolServerDto.hasCredential': flag,
+  'AgentBuiltFromDto.secrets': notSecret(
+    'the names of the agent’s secrets, as the Secrets tab lists them; never a value',
+  ),
   // Inputs: a value goes in and is never read back.
   'CreateLlmCredentialDto.apiKey': input,
   'UpdateLlmCredentialDto.apiKey': input,
@@ -90,6 +100,7 @@ const DTO_FILED: Record<string, DtoFiling> = {
   'ImportStateDto.cookies': input,
   'ImportCookiesDto.cookies': input,
   'ShareResolveRequestDto.token': input,
+  'ShareVisitorRequestDto.token': input,
   'CreateOwnerDto.password': input,
   'LoginDto.password': input,
   'RegisterDto.password': input,
@@ -117,6 +128,8 @@ const DTO_FILED: Record<string, DtoFiling> = {
   ),
   'AgentDto.llmCredentialId': notSecret(REF),
   'CreateAgentDto.llmCredentialId': notSecret(REF),
+  'TemplateDto.llmCredentialId': notSecret(REF),
+  'CreateTemplateDto.llmCredentialId': notSecret(REF),
   'PaddockJudgeConfigDto.credentialIds': notSecret(REF),
   'RunPaddockJudgeOverrideDto.credentialIds': notSecret(REF),
   'GeneratePaddockScenarioDto.credentialId': notSecret(REF),
@@ -511,6 +524,192 @@ describe('6. a route or a tool that holds the raw workspace gateway is filed', (
       (file) => !holdsRaw(join(SLICES, file)),
     );
     expect(stale).toEqual([]);
+  });
+});
+
+// ── 6, continued: template files (RANCH-79) ──────────────────
+
+/**
+ * A template's files are copied to the same paths in the workspace of every
+ * agent made from it, so a file a template holds under a secret-store path
+ * would become that agent's stored secrets. Two places keep it out, and
+ * both are read here so that a new writer or a new copy is noticed:
+ *
+ *  - every write to a template goes through `ITemplateFileGateway`, whose
+ *    writing methods refuse a secret-store path; a route or a tool that
+ *    holds the gateway is filed with what it writes;
+ *  - the copy from a template into an agent (`seedFromTemplate` at the
+ *    first deploy, `resyncFromTemplate` at every restart) skips such paths,
+ *    which is the half that protects an installation whose templates
+ *    already hold them.
+ */
+const TEMPLATE_FILE_HOLDERS: Record<string, string> = {
+  'agent/templateFile/templateFile.controller.ts':
+    'save() and uploadMany(), which refuse a secret-store path; checkUploads() is asked before the wipe of an upload',
+  'rancher/rancher.tool.ts':
+    'write_template_file goes through save(); the other two tools list and read',
+};
+
+/** The text of a method of a class, from its declaration to its closing brace. */
+function methodBody(source: string, declaration: string): string {
+  const start = source.indexOf(declaration);
+  if (start < 0) return '';
+  const end = source.indexOf('\n  }\n', start);
+  return source.slice(start, end < 0 ? undefined : end);
+}
+
+describe('6. template files never reach a secret store', () => {
+  const sources = files(
+    SLICES,
+    (p) => p.endsWith('.controller.ts') || p.endsWith('.tool.ts'),
+  );
+  const holdsTemplateFiles = (file: string) =>
+    /(?:private|readonly|public)[\s\w]*?\s\w+\??:\s*ITemplateFileGateway\b/.test(
+      read(file),
+    );
+
+  it('every route or tool that holds the template file gateway is filed', () => {
+    const holders = sources.filter(holdsTemplateFiles).map(rel);
+    expect(holders.sort()).toEqual(Object.keys(TEMPLATE_FILE_HOLDERS).sort());
+  });
+
+  it('every write of the gateway refuses a secret-store path first', () => {
+    const gateway = read(
+      join(SLICES, 'agent/templateFile/data/templateFile.gateway.ts'),
+    );
+    const refuses = methodBody(gateway, '  private assertNotSecretStore(');
+    expect(refuses).toContain('isSecretStorePath(path)');
+    expect(refuses).toContain('SECRET_STORE_REFUSAL');
+
+    // The only two methods that send a write.
+    expect(gateway.match(/new PutObjectCommand\(/g)).toHaveLength(2);
+    const save = methodBody(gateway, '  async save(');
+    const uploadMany = methodBody(gateway, '  async uploadMany(');
+    const check = methodBody(gateway, '  checkUploads(');
+    expect(save).toContain('new PutObjectCommand(');
+    expect(uploadMany).toContain('new PutObjectCommand(');
+    expect(check).toContain('this.assertNotSecretStore(file.path)');
+    // The refusal stands before the write in each.
+    expect(save.indexOf('this.assertNotSecretStore(path)')).toBeGreaterThan(-1);
+    expect(save.indexOf('this.assertNotSecretStore(path)')).toBeLessThan(
+      save.indexOf('new PutObjectCommand('),
+    );
+    expect(uploadMany.indexOf('this.checkUploads(files)')).toBeGreaterThan(-1);
+    expect(uploadMany.indexOf('this.checkUploads(files)')).toBeLessThan(
+      uploadMany.indexOf('new PutObjectCommand('),
+    );
+  });
+
+  it('an upload asks before it wipes', () => {
+    const upload = methodBody(
+      read(join(SLICES, 'agent/templateFile/templateFile.controller.ts')),
+      '  async upload(',
+    );
+    const asked = upload.indexOf('this.fileGateway.checkUploads(');
+    expect(asked).toBeGreaterThan(-1);
+    expect(asked).toBeLessThan(upload.indexOf('this.fileGateway.wipe('));
+  });
+
+  it('the copy from a template into an agent skips a secret-store path, at the first deploy and at every restart', () => {
+    const gateway = read(join(SLICES, 'agent/file/data/file.gateway.ts'));
+    for (const copy of [
+      '  async seedFromTemplate(',
+      '  async resyncFromTemplate(',
+    ]) {
+      const body = methodBody(gateway, copy);
+      const skipped = body.indexOf('if (isSecretStorePath(rel)) continue;');
+      expect(skipped).toBeGreaterThan(-1);
+      expect(skipped).toBeLessThan(body.indexOf('new CopyObjectCommand('));
+    }
+    // And nothing else copies an object: these two loops are all of it.
+    expect(gateway.match(/new CopyObjectCommand\(/g)).toHaveLength(2);
+  });
+});
+
+// ── 7: a template's row (RANCH-79) ───────────────────────────
+
+/**
+ * A template keeps the manifest it was installed from and the address it
+ * came from. Both are somebody else's document: a manifest may spell a
+ * credential out, an address may carry what the repository was cloned with.
+ * Many routes and tools answer a template, and no presenter stands in each:
+ * the row is made safe once, where it becomes an entity. That holds only
+ * while the table has one reader and the reader one way out, so both are
+ * read here.
+ */
+const TEMPLATE_DATA = 'agent/template/data/';
+
+describe('7. a template’s row leaves its table through one mapper', () => {
+  const TABLE_CALL =
+    /\.template\s*\.\s*(?:find\w*|create\w*|update\w*|upsert|delete\w*|count|aggregate|groupBy)\(/g;
+  const gateway = read(join(SLICES, TEMPLATE_DATA, 'template.gateway.ts'));
+  const mapper = read(join(SLICES, TEMPLATE_DATA, 'template.mapper.ts'));
+
+  it('only the template gateway reaches the table', () => {
+    const others = files(
+      SLICES,
+      (p) => p.endsWith('.ts') && !p.endsWith('.spec.ts'),
+    )
+      .filter((file) => !rel(file).startsWith(TEMPLATE_DATA))
+      .filter((file) => {
+        const source = read(file);
+        return (
+          (source.match(TABLE_CALL) ?? []).length > 0 ||
+          // A query of another table that brings whole template rows along.
+          (/[/\\]data[/\\]/.test(file) &&
+            /\btemplate:\s*(?:true|\{)/.test(source))
+        );
+      })
+      .map(rel);
+    expect(others).toEqual([]);
+  });
+
+  it('every row the gateway returns has passed the mapper', () => {
+    const startPass = methodBody(gateway, '  async findHoldingCredential(');
+    expect(startPass).not.toBe('');
+    const answering = gateway.replace(startPass, '');
+    const rows = answering.match(
+      /\.template\s*\.\s*(?:find\w*|create\w*|update\w*|upsert)\(/g,
+    );
+    const mapped = answering.match(/this\.mapper\.toEntity\(/g);
+    expect(rows?.length).toBeGreaterThan(0);
+    expect(mapped).toHaveLength(rows?.length ?? -1);
+    // The one method that reads the columns as stored answers ids and names.
+    expect(startPass).toContain('Promise<{ id: string; name: string }[]>');
+    expect(startPass).not.toContain('toEntity(');
+    expect(startPass.match(/\.map\(\(record\) => \(([^)]*)\)\)/)?.[1]).toBe(
+      '{ id: record.id, name: record.name }',
+    );
+  });
+
+  it('the mapper answers the manifest and the address in their read form, and nothing else of them', () => {
+    const toEntity = methodBody(mapper, '  toEntity(');
+    expect(toEntity).toContain(
+      'manifestJson: this.manifestAsStored(record.manifestJson)',
+    );
+    expect(toEntity).toContain('sourceUrl: sourceUrlAsRead(record.sourceUrl)');
+    expect(methodBody(mapper, '  manifestAsStored(')).toContain(
+      'return manifestAsRead(manifest);',
+    );
+    expect(mapper.match(/record\.manifestJson/g)).toHaveLength(1);
+    expect(mapper.match(/record\.sourceUrl/g)).toHaveLength(1);
+  });
+
+  it('a row is written in the same form: nothing is kept that a read withholds', () => {
+    const toCreate = methodBody(mapper, '  toCreate(');
+    expect(toCreate).toContain('sourceUrl: sourceUrlAsRead(data.sourceUrl)');
+    expect(toCreate).toMatch(
+      /manifestJson: manifestAsRead\(\s*data\.manifestJson/,
+    );
+    const update = methodBody(gateway, '  async update(');
+    expect(update).toContain('sourceUrl: sourceUrlAsRead(data.sourceUrl)');
+    expect(update).toMatch(/manifestAsRead\(\s*data\.manifestJson/);
+    // And no other use of either column, but the start pass that reads them
+    // to name a template and returns neither.
+    const startPass = methodBody(gateway, '  async findHoldingCredential(');
+    expect(startPass).not.toMatch(/\.(?:update|create|upsert)\w*\(/);
+    const elsewhere = gateway.replace(update, '').replace(startPass, '');
+    expect(elsewhere).not.toMatch(/\b(?:manifestJson|sourceUrl)\b/);
   });
 });
 

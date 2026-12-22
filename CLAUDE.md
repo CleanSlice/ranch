@@ -20,7 +20,9 @@ to run Ranch on this machine, follow "Run Ranch locally" in `AGENTS.md`. Changes
 pull request into `main`.
 
 Whoever you are: never write a customer's name, an internal address or a key
-into this repository. It is public, history included.
+into this repository. It is public, history included. A link to a task on the
+team's tracker (`https://tasks.dreamvention.com/dreamvention/browse/RANCH-<n>/`)
+is not an internal address: it may go into a pull request or a spec.
 
 ## Engineering rules
 
@@ -85,6 +87,20 @@ real DSN anywhere in the repo: destinations live in a cluster secret, so a
 fork that merges this code reports nowhere. Never print a DSN into a file, a
 ticket or a PR.
 
+**Product analytics (`app`):** read `docs/operations/analytics.md` before
+counting anything new. A new event is one line in the closed catalogue
+`app/slices/analytics/domain/events.ts`, sent with `trackEvent()` from the
+store action that owns it, with no free-text property; no analytics host or
+key is ever committed (`bun run test:scripts` fails on one). An agent is not a
+visitor: UI checks run on a local console, where analytics is off; whether
+production is up is checked with `curl` or an HTTP check, which runs no script;
+when production must be opened in a browser, the first address is
+`/?analytics=off`, which keeps that browser out of the numbers for good; and
+nobody signs up or creates test data on production. The Playwright browser
+reports itself as an ordinary Chrome, so the analytics service's own bot filter
+does not catch it (`docs/operations/analytics.md`, *Keeping agents and the team
+out*).
+
 **Agent tools (`api`):** read `docs/agent-tools.md` before adding or changing
 any admin-console capability. The console is a window, the chat is the hands:
 a module is not done until the Ranch agent has a tool for what the console
@@ -101,7 +117,11 @@ hand-over, an incident, a day of spend) is read where it is and never copied
 into a counter; only what nothing keeps by time gets a table (`ChatActivityHour`,
 `AgentLoadDay`), written in the same transaction as its fact and repaired by a
 pass that only ever raises. A page view never counts conversations and never
-opens a transcript. A new figure is one definition in
+opens a transcript. A record that outlives its agent (spend, an incident, a
+hand-over) is read through the reach over records
+(`AgentAccessService.recordsReach` or `reachOverRecords`), never
+`reachableIds` alone: an account that has access lists on record is shown no
+removed agent. A new figure is one definition in
 `api/src/slices/stats/domain/figures/`, and its interval, cap or retention
 carries the reason where it is defined.
 
@@ -129,6 +149,33 @@ a row there first for a client that has none. There is no automatic check,
 because a list of forbidden names would publish them; the reviewer holds the
 rule. Why: `docs/adr/no-real-names.md`.
 
+**Stored secrets (`api`):** a column that holds a secret is listed in
+`SECRET_COLUMNS` (`api/src/slices/setup/prisma/secretColumns/`, with a
+README): the Prisma client then seals it on every write and opens it on
+every read, when the installation has a `RANCH_SECRETS_KEY`. Never look a
+row up by such a column, sort by it or read it with raw SQL: the stored
+form is different in every row. A lookup by a secret goes through a hash
+column filled with `secretValueHash`. Nothing may make an installation
+without a key refuse to start, and whether a database is sealed is decided
+by the record the sealing pass wrote, never by what a value looks like.
+Why: `api/src/slices/setup/prisma/secretColumns/ADR.md`; for operators:
+`docs/operations/sealed-secrets.md`.
+
+**Start rules (`api`):** "released build" is one predicate, the baked
+`RANCH_VERSION` (`api/src/slices/setup/releasedBuild.ts`); never gate on
+`NODE_ENV`, which is `dev` on real installations. A released build refuses to
+start only on a state that is unsafe already (a printed signing secret, a
+sealed database without its key). A setting your change introduces is opt-in:
+the API starts without it and names what is missing in the start report
+(`api/src/slices/setup/startChecks/`), by kind and name, never by value.
+Why: `docs/adr/upgrade-start-rules.md`.
+
+**Outside addresses (`api`):** a call to an address that a person typed or a
+fetched document named goes through `api/src/slices/setup/outsideAddress/`:
+https, public, no redirects followed unchecked. Do not write another check in
+a slice, and do not add a switch that turns this one off; the Owner's
+internal host list is the only exception. Why: `docs/adr/outside-addresses.md`.
+
 **Decision records:** a decision that outlives its pull request is written
 down as an ADR: about one slice, in that slice as `ADR.md`; about the whole
 repository, in `docs/adr/` (`docs/adr/README.md` says how). The rule itself
@@ -142,6 +189,67 @@ way, as part of other work: that is a decision by CleanSlice, made in a pull
 request of its own. A new dependency whose licence is not permissive (GPL,
 AGPL, SSPL, a source-available licence) is not added to the core without the
 same kind of decision. Why: `docs/adr/open-core-licence.md`.
+
+**Pull request descriptions:** write for a teammate who did not follow the
+work and has a minute. Two or three short paragraphs of plain language, then a
+short tail. That is the whole description.
+
+1. What changed and why: the problem, in the words of the product or the team,
+   not of the code.
+2. How it was done, and which practice or pattern it follows, in plain words.
+3. Optional and short: why this way beats the obvious alternative, and what the
+   reviewer must know (a risk, a migration, a follow-up).
+
+The tail, one line each: `Task: RANCH-<n>` (team work only); `Checked:` the
+commands that ran and the visual check, or "no UI change"; and, when a twin
+slice was touched, `Twin consoles:` which console changed and, if only one
+did, why the other needed nothing. No file-by-file lists, no type or interface
+listings, no heading trees, no retelling of the diff, no jargon a newcomer
+would have to look up: the diff is one click away. Name code only where the
+reader needs it to find the change.
+
+A change that shows on screen gets a Before | After pair right after the
+paragraphs: the affected route on `main` and on the branch, same viewport,
+taken with Playwright. Screenshots are never committed. Once the PR has its
+number, attach them to the prerelease `pr-screenshots`, which stores images
+and ships nothing (`gh release upload pr-screenshots pr-<number>-before.png
+pr-<number>-after.png --clobber`), and link them from
+`https://github.com/CleanSlice/ranch/releases/download/pr-screenshots/<file>`.
+Without write access to the repository, drag them into the description on
+github.com instead. No UI change: no screenshots, and `Checked:` says so.
+
+An example of the shape:
+
+```text
+fix(chat): keep an unsent message when switching agents (RANCH-123)
+
+People lost a half-written message whenever they opened another agent and
+came back: the chat box was empty again. Now it keeps what they typed until
+they send it or clear it.
+
+The draft lives in the chat store next to the conversation it belongs to, the
+way the conversation's messages already do, so leaving the page no longer
+throws it away. It stays in memory and never goes to the server.
+
+Saving it in the browser would also survive a reload, but on a shared computer
+the next person would see someone else's draft. Nothing to migrate.
+
+| Before | After |
+| --- | --- |
+| ![](…/pr-screenshots/pr-412-before.png) | ![](…/pr-screenshots/pr-412-after.png) |
+
+Task: RANCH-123
+Checked: cd app && bun test slices/chat; the chat at 390 and 1440 px.
+Twin consoles: the same change in admin and app.
+```
+
+**Releases:** a release is the version in the root `package.json`; after a
+merge into `main`, *Release Platform* tags `v<version>` and publishes it. The
+bump is a commit in a pull request, never a push or a web-editor edit on
+`main`: either in the feature's own PR, or in a PR of its own (team work:
+branch `chore/RANCH-<n>-release`, commit `chore(release): <version> (RANCH-<n>)`).
+`bun run release patch` (or `minor`) changes the file only; push no `v*` tag
+yourself, since a pushed tag releases whatever commit it points at.
 
 **Plans (`SpecKit`):** `.specify/memory/constitution.md` holds the principles a
 plan is checked against at its Constitution Check gate — slice boundaries, twin

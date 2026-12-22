@@ -7,6 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
+import { SessionService } from '#/user/session/domain/session.service';
 import {
   AuthErrorCodes,
   classifyJwtError,
@@ -14,6 +15,7 @@ import {
   isCallToken,
   isEmbedToken,
   isPurposeToken,
+  sessionEnded,
   unauthorized,
 } from '../domain/auth.types';
 import { PUBLIC_METADATA_KEY } from './public.decorator';
@@ -25,9 +27,22 @@ import { PUBLIC_METADATA_KEY } from './public.decorator';
  * `TOKEN_MISSING`, `TOKEN_EXPIRED` (consoles renew and retry once) or
  * `TOKEN_INVALID` (consoles renew once, then end the session).
  *
- * Stateless on purpose: the `sid` claim is never looked up here, so agent
- * service tokens (no session) keep passing and ordinary requests cost no
- * database work. Revocation lands at the next refresh (research R3).
+ * No database work on an ordinary request, on purpose: agent service tokens
+ * (no session) keep passing and a request costs nothing. What is asked is
+ * whether the session was ended, and that is answered from the API's own
+ * memory (RANCH-79): a sign-out, a new password, a disabled or deleted
+ * account and a new role all end sessions, and a token of an ended session
+ * is refused here from that moment, with `TOKEN_INVALID`, not when it runs
+ * out. Why memory is enough, how long it remembers and what a restart does
+ * are written in `#/user/session/domain/endedSessions.ts`.
+ *
+ * The one exception: when the sessions ended before this start could not be
+ * read back, the memory is incomplete, and until the read succeeds in the
+ * background a token that names a session is checked against that session's
+ * row (`SessionService.wasEnded`), one read by id per request. A token with
+ * no session is never looked up. When the row cannot be read either, the
+ * answer is 503 `SESSION_CHECK_UNAVAILABLE`: nobody is let through on a
+ * guess, and nobody is told their session ended when it may not have.
  *
  * Embed tokens (`typ: 'embed'`, minted for the browser widget through
  * `POST /auth/embed/token`) verify like any other JWT but are refused here
@@ -50,9 +65,10 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private jwt: JwtService,
     private reflector: Reflector,
+    private sessions: SessionService,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  canActivate(context: ExecutionContext): boolean | Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(
       PUBLIC_METADATA_KEY,
       [context.getHandler(), context.getClass()],
@@ -104,6 +120,25 @@ export class JwtAuthGuard implements CanActivate {
         `Rejected ${String(payload.typ)} token as a bearer ${req.method} ${req.url}`,
       );
       throw unauthorized(AuthErrorCodes.TokenInvalid);
+    }
+    const refuseEnded = () => {
+      // The signature is good and the session is over. Nothing is stored on
+      // the request, and the console is told to renew, which it cannot.
+      this.logger.warn(
+        `Rejected bearer of an ended session sub=${payload.sub} ${req.method} ${req.url}`,
+      );
+      return sessionEnded();
+    };
+    const sid = typeof payload.sid === 'string' ? payload.sid : '';
+    if (sid && this.sessions.isEnded(sid)) throw refuseEnded();
+    if (sid && !this.sessions.endedKnown) {
+      // The memory is incomplete (see the class note): the session's own
+      // row answers. Rejects with a 503 when that cannot be read either.
+      return this.sessions.wasEnded(sid).then((ended) => {
+        if (ended) throw refuseEnded();
+        req.user = payload;
+        return true;
+      });
     }
     req.user = payload;
     return true;

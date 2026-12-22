@@ -8,7 +8,7 @@ import {
   ITemplateFileUpload,
 } from '#/agent/templateFile/domain';
 import { IAgentGateway, IAgentData } from '#/agent/agent/domain';
-import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
+import { AssistantPromotionService } from '#/agent/assistantBuild/domain/assistantPromotion.service';
 import { ILlmGateway } from '#/llm/domain';
 import { ISettingGateway } from '#/setting/domain';
 import { IMcpServerGateway } from '#/mcpServer/domain';
@@ -43,7 +43,7 @@ export class RancherService implements OnApplicationBootstrap {
     private mcpServerGateway: IMcpServerGateway,
     private scenarioGateway: IPaddockScenarioGateway,
     private scenarioService: PaddockScenarioService,
-    private agentDeploy: AgentDeployService,
+    private promotion: AssistantPromotionService,
   ) {}
 
   // One run at a time, shared by whoever asks while it lasts (RANCH-31).
@@ -169,14 +169,17 @@ export class RancherService implements OnApplicationBootstrap {
       );
     }
 
-    const agent = await this.agentDeploy.createAgent(
+    // The same steps as any promotion (RANCH-79). No list is shown here: the
+    // built-in template is the Owner's before an assistant exists, and this
+    // path is taken only while there is none.
+    const { agent } = await this.promotion.createAsAssistant(
       {
         name: RANCHER_AGENT_NAME,
         templateId: template.id,
         llmCredentialId: llm.id,
         createdById: creatorId,
       },
-      { isAdmin: true },
+      { setup: true },
     );
     if (!agent)
       throw new Error('The Rancher was created and could not be read back');
@@ -242,6 +245,9 @@ export class RancherService implements OnApplicationBootstrap {
       description: RANCHER_TEMPLATE_DEFAULTS.description,
       image: overrideImage || RANCHER_TEMPLATE_DEFAULTS.image,
       defaultResources: RANCHER_TEMPLATE_DEFAULTS.defaultResources,
+      // Everybody's before RANCH-61, and the Owner's to change anyway
+      // (CLEAN-271): every Administrator still sees it.
+      audience: 'admins',
     });
 
     // Auto-attach the built-in Ranch MCP so a freshly created Rancher agent

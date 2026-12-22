@@ -2,6 +2,7 @@
 import { IconChevronDown } from '@tabler/icons-vue';
 import type { ICreateAgentData } from '#agent/stores/agent';
 import type { ICreateNotice } from '#agent/utils/createNotices';
+import { cpuProblem, memoryProblem } from '#agent/utils/agentResourceFloor';
 import type { ITemplateData } from '#template/stores/template';
 import type { IKnowledge } from '#reins/stores/knowledge';
 
@@ -132,12 +133,17 @@ const resourcesLine = computed(
   () => `${form.resources.cpu || '500m'} CPU · ${form.resources.memory || '512Mi'}`,
 );
 
-const errors = reactive<Partial<Record<'name' | 'templateId', string>>>({});
+const errors = reactive<Partial<Record<'name' | 'templateId' | 'cpu' | 'memory', string>>>({});
 
 function validate() {
   errors.name = form.name.trim() ? undefined : 'Name is required';
   errors.templateId = form.templateId ? undefined : 'Template is required';
-  return !errors.name && !errors.templateId;
+  // Below the pod's request the agent would never start (RANCH-67).
+  errors.cpu = cpuProblem(form.resources.cpu) ?? undefined;
+  errors.memory = memoryProblem(form.resources.memory) ?? undefined;
+  // A refusal inside the folded resources is shown, not hidden.
+  if (errors.cpu || errors.memory) open.resources = true;
+  return !errors.name && !errors.templateId && !errors.cpu && !errors.memory;
 }
 
 function onSubmit() {
@@ -363,14 +369,16 @@ function onSubmit() {
           <span class="min-w-0 flex-1 truncate text-muted-foreground" data-fold-value>{{ resourcesLine }}</span>
           <IconChevronDown class="size-4 shrink-0 transition-transform" :class="open.resources ? 'rotate-180' : ''" />
         </button>
-        <div v-if="open.resources" class="grid max-w-xl gap-4 px-4 pb-4 sm:grid-cols-2">
+        <div v-if="open.resources" class="grid max-w-xl items-start gap-4 px-4 pb-4 sm:grid-cols-2">
           <div class="grid gap-2">
             <Label for="cpu">CPU</Label>
-            <Input id="cpu" v-model="form.resources.cpu" placeholder="500m" />
+            <Input id="cpu" v-model="form.resources.cpu" placeholder="500m" :aria-invalid="!!errors.cpu" />
+          <p v-if="errors.cpu" class="text-xs text-destructive" data-field-error="cpu">{{ errors.cpu }}</p>
           </div>
           <div class="grid gap-2">
             <Label for="memory">Memory</Label>
-            <Input id="memory" v-model="form.resources.memory" placeholder="512Mi" />
+            <Input id="memory" v-model="form.resources.memory" placeholder="512Mi" :aria-invalid="!!errors.memory" />
+          <p v-if="errors.memory" class="text-xs text-destructive" data-field-error="memory">{{ errors.memory }}</p>
           </div>
         </div>
       </div>
@@ -417,14 +425,16 @@ function onSubmit() {
         <CardTitle>Resources</CardTitle>
         <CardDescription>Overrides the template defaults.</CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4 sm:grid-cols-2">
+      <CardContent class="grid max-w-xl items-start gap-4 sm:grid-cols-2">
         <div class="grid gap-2">
           <Label for="cpu">CPU</Label>
-          <Input id="cpu" v-model="form.resources.cpu" placeholder="500m" />
+          <Input id="cpu" v-model="form.resources.cpu" placeholder="500m" :aria-invalid="!!errors.cpu" />
+          <p v-if="errors.cpu" class="text-xs text-destructive" data-field-error="cpu">{{ errors.cpu }}</p>
         </div>
         <div class="grid gap-2">
           <Label for="memory">Memory</Label>
-          <Input id="memory" v-model="form.resources.memory" placeholder="512Mi" />
+          <Input id="memory" v-model="form.resources.memory" placeholder="512Mi" :aria-invalid="!!errors.memory" />
+          <p v-if="errors.memory" class="text-xs text-destructive" data-field-error="memory">{{ errors.memory }}</p>
         </div>
         <p v-if="capacity" class="sm:col-span-2 text-xs text-muted-foreground">
           These are burst limits — scheduling always reserves

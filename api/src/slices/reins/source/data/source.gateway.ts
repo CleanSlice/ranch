@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,6 +15,7 @@ import { ILightragClient } from '../../lightrag/domain/lightrag.client';
 import {
   IDocumentProcessingStatus,
   IDocumentRecord,
+  IIndexDeleteResult,
   LightragTimeoutError,
 } from '../../lightrag/domain/lightrag.types';
 import { ISourceGateway } from '../domain/source.gateway';
@@ -38,6 +40,12 @@ import {
   SourceTypes,
 } from '../domain/source.types';
 import { indexBudgetMs, pollIntervalMs } from '../domain/indexBudget';
+import {
+  DELETION_WAIT_MS,
+  STILL_BEING_SENT,
+  settledWithin,
+  unconfirmedBecause,
+} from '../domain/indexDeletion';
 import { classifyIndexFailure, nextRetryAt } from '../domain/indexFailure';
 import { isTabularSource, tabularRowsText } from '../domain/tabularText';
 import { SourceMapper } from './source.mapper';
@@ -53,10 +61,51 @@ import { SourceMapper } from './source.mapper';
 const TRACK_POLL_INTERVAL_MS = 3_000;
 /** Failed rows one reconcile pass retries at most; see findDueForRetry. */
 const RETRY_BATCH = 50;
+/** Addresses named in one statement when a sitemap vouches for its rows. */
+const VOUCH_CHUNK = 500;
 const TRACK_POLL_TIMEOUT_MS = 15 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** A sleep that a stopped run does not sit out. */
+function pause(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal === undefined) return sleep(ms);
+  return new Promise((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done, { once: true });
+  });
+}
+
+/**
+ * A write that found no row: the source was deleted while something still
+ * held it in memory. Not a failure of the index, and there is nowhere left
+ * to record one.
+ */
+function isRowGone(err: unknown): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    (err as { code?: unknown }).code === 'P2025'
+  );
+}
+
+/** An upload that has been sent and has not been answered yet. */
+interface IUploadInFlight {
+  sourceId: string;
+  knowledgeId: string;
+  /** Resolves when the upload ended, either way, and its handle is stored. */
+  settled: Promise<void>;
 }
 
 function errorMessage(err: unknown): string {
@@ -91,6 +140,8 @@ type IExistingIndexCheck =
   // row pending with a handle, and this is where it finally becomes indexed.
   | { kind: 'indexed'; docId: string }
   | { kind: 'inFlight'; trackId: string }
+  // The row was deleted since the run read its list: nothing to do for it.
+  | { kind: 'gone' }
   // LightRAG holds the document and gave up on it. `failedAt` is LightRAG's
   // own timestamp for that verdict, so a caller can tell a fresh failure from
   // one the row was already re-queued over.
@@ -127,6 +178,42 @@ interface IDocumentSnapshot {
    * run over a few hundred sources would take a day to fail.
    */
   hung: string | null;
+}
+
+/** A deletion with nothing to ask the index about: confirmed as it stands. */
+const NOTHING_IN_THE_INDEX: IIndexDeleteResult = {
+  confirmed: true,
+  reason: null,
+  pools: [],
+};
+
+/** A base that answers from the shared pool and has no instance of its own. */
+const SHARED_POOL_ALONE: Prisma.KnowledgeWhereInput = {
+  migrationState: { not: 'done' },
+  instanceState: 'absent',
+};
+
+/** A base that has not finished moving: the shared pool still holds its copy. */
+const STILL_IN_THE_SHARED_POOL: Prisma.KnowledgeWhereInput = {
+  migrationState: { not: 'done' },
+};
+
+/** Every handle a row holds: its current one and the shared pool's. */
+function handlesOf(
+  rows: Array<{
+    lightragDocId: string | null;
+    sharedPoolHandle: string | null;
+  }>,
+): string[] {
+  const handles = rows
+    .flatMap((r) => [r.lightragDocId, r.sharedPoolHandle])
+    .filter((v): v is string => v !== null && v.length > 0);
+  return [...new Set(handles)];
+}
+
+/** The shared pool was asked and holds nothing of what was named any more. */
+function sharedPoolConfirmed(result: IIndexDeleteResult): boolean {
+  return result.pools.some((p) => p.pool === 'shared' && p.confirmed);
 }
 
 function normalizeName(name: string): string {
@@ -201,6 +288,14 @@ function whereForFilter(
 export class SourceGateway extends ISourceGateway {
   private readonly logger = new Logger(SourceGateway.name);
   private lastLoggedBucket = '';
+  /**
+   * What is on its way into the index right now, and what a deletion has
+   * asked to keep out of it (RANCH-79). In memory, which is enough: uploads
+   * and deletions both run in this one API process.
+   */
+  private readonly uploads = new Set<IUploadInFlight>();
+  private readonly heldSources = new Map<string, number>();
+  private readonly heldBases = new Map<string, number>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -217,6 +312,106 @@ export class SourceGateway extends ISourceGateway {
    * `agents/{agent-id}` layout, so the knowledge bucket can be shared with
    * agent data without either scattering folders across the bucket root.
    */
+  holdSourceForRemoval(sourceId: string): () => void {
+    return SourceGateway.hold(this.heldSources, sourceId);
+  }
+
+  holdBaseForRemoval(knowledgeId: string): () => void {
+    return SourceGateway.hold(this.heldBases, knowledgeId);
+  }
+
+  /** Counted, so two deletions of one item do not release each other's hold. */
+  private static hold(held: Map<string, number>, key: string): () => void {
+    held.set(key, (held.get(key) ?? 0) + 1);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      const left = (held.get(key) ?? 1) - 1;
+      if (left > 0) held.set(key, left);
+      else held.delete(key);
+    };
+  }
+
+  private isHeld(source: ISourceData): boolean {
+    return (
+      this.heldSources.has(source.id) || this.heldBases.has(source.knowledgeId)
+    );
+  }
+
+  /**
+   * The one way a source goes into the index. Null when nothing is left to
+   * wait for: the source is held for removal and was not sent, or its row
+   * was deleted while it was being sent.
+   *
+   * The held check and the registration are one synchronous step. A deletion
+   * that holds the source after it finds this upload in the registry and
+   * waits for it; one that held it before stops the upload here. Without
+   * that, a deletion read "no handle" off a row whose upload had not been
+   * answered yet, deleted the row, and the document arrived in the index
+   * under no source.
+   */
+  private async upload(source: ISourceData): Promise<string | null> {
+    if (this.isHeld(source)) return null;
+    let done: () => void = () => undefined;
+    const entry: IUploadInFlight = {
+      sourceId: source.id,
+      knowledgeId: source.knowledgeId,
+      settled: new Promise<void>((resolve) => {
+        done = resolve;
+      }),
+    };
+    this.uploads.add(entry);
+    try {
+      const handle = await this.ingestByType(source);
+      try {
+        // Persist the handle before waiting on it. If this run dies (deploy,
+        // crash, budget) the next one resumes from here instead of uploading
+        // the same file again.
+        await this.rememberHandle(source.id, handle);
+      } catch (err) {
+        if (!isRowGone(err)) throw err;
+        await this.takeBack(source, handle);
+        return null;
+      }
+      return handle;
+    } finally {
+      this.uploads.delete(entry);
+      done();
+    }
+  }
+
+  /**
+   * The row went while its document was being sent, which only the Owner's
+   * forced delete does: it does not wait for an upload. The document is
+   * asked back at once; an index still busy with it will refuse, and then
+   * the log is the only place that names what stayed.
+   */
+  private async takeBack(source: ISourceData, handle: string): Promise<void> {
+    let reason: string | null;
+    try {
+      const removed = await this.lightrag.deleteDocuments(source.knowledgeId, [
+        handle,
+      ]);
+      if (removed.confirmed) return;
+      reason = removed.reason;
+    } catch (err) {
+      reason = errorMessage(err);
+    }
+    this.logger.warn(
+      `Source ${source.id} («${source.name}») was deleted while it was being sent to the index, and the index did not confirm taking it back (${reason ?? 'no reason given'}): ${handle} of knowledge ${source.knowledgeId} stays in the index under no source`,
+    );
+  }
+
+  /** False when an upload this deletion has to wait for outlasted the bound. */
+  private uploadsSettled(
+    of: (upload: IUploadInFlight) => boolean,
+  ): Promise<boolean> {
+    const pending = [...this.uploads].filter(of).map((u) => u.settled);
+    if (pending.length === 0) return Promise.resolve(true);
+    return settledWithin(Promise.all(pending), DELETION_WAIT_MS);
+  }
+
   private static keyFor(knowledgeId: string, filename: string): string {
     return `knowledges/${knowledgeId}/${crypto.randomUUID()}-${filename}`;
   }
@@ -468,6 +663,32 @@ export class SourceGateway extends ISourceGateway {
     return [];
   }
 
+  /**
+   * A sitemap a person added again vouches for the rows it names
+   * (RANCH-79): they are judged by this sitemap from now on. Only rows a
+   * sitemap created; a url a person typed is theirs and stays so.
+   */
+  async vouchAnnounced(
+    knowledgeId: string,
+    urls: string[],
+    sitemapUrl: string,
+  ): Promise<number> {
+    let vouched = 0;
+    for (let at = 0; at < urls.length; at += VOUCH_CHUNK) {
+      const res = await this.prisma.source.updateMany({
+        where: {
+          knowledgeId,
+          type: 'url',
+          url: { in: urls.slice(at, at + VOUCH_CHUNK) },
+          announcedBy: { not: null },
+        },
+        data: { announcedBy: sitemapUrl },
+      });
+      vouched += res.count;
+    }
+    return vouched;
+  }
+
   async delete(id: string): Promise<void> {
     await this.prisma.source.delete({ where: { id } });
   }
@@ -569,7 +790,10 @@ export class SourceGateway extends ISourceGateway {
    * is safe: LightRAG addresses documents by content hash, so resubmitting the
    * same source converges on the same document instead of duplicating it.
    */
-  async indexSources(sources: ISourceData[]): Promise<ISourceIndexOutcome[]> {
+  async indexSources(
+    sources: ISourceData[],
+    signal?: AbortSignal,
+  ): Promise<ISourceIndexOutcome[]> {
     const outcomes = new Map<string, ISourceIndexOutcome>();
     const inFlight = new Map<string, ISourceData>();
 
@@ -588,126 +812,176 @@ export class SourceGateway extends ISourceGateway {
       return snapshot;
     };
 
+    // Sources this run has nothing to say about: held for a deletion,
+    // deleted under the run, or not reached before it was stopped. Nothing
+    // failed there and there may be no row left to write to, so they get no
+    // outcome at all (RANCH-79).
+    const dropped = new Set<string>();
+
     for (const source of sources) {
-      const known = await snapshotFor(source.knowledgeId);
-      if (known.hung !== null) {
-        // Reported for this run only; the rows keep whatever they held.
-        outcomes.set(source.id, this.failed(source, known.hung));
+      if (signal?.aborted) break;
+      if (this.isHeld(source)) {
+        dropped.add(source.id);
         continue;
       }
-      const existing = await this.checkExistingIndex(source, known.byId);
-
-      if (existing.kind === 'indexed') {
-        // A row that never got its stamp is the whole reason this branch
-        // writes at all. When a run stops waiting it leaves the source pending
-        // with a handle; LightRAG finishes minutes later; and every run after
-        // that recognised the document as processed but recorded nothing, so
-        // the source sat at `pending` forever and the base never reached
-        // "N of N". Stamping here is what makes the count converge.
-        // A row that is already stamped and clean needs no write - on a base
-        // of a few hundred sources that would be a few hundred pointless
-        // updates per run.
-        const needsStamp =
-          source.indexedAt === null || source.indexError !== null;
-        outcomes.set(
-          source.id,
-          needsStamp
-            ? await this.succeed(source, existing.docId)
-            : this.indexed(source),
-        );
-        continue;
-      }
-      if (existing.kind === 'inFlight') {
-        // Already moving through the pipeline. Re-uploading here is what made
-        // LightRAG answer 409 "Document storage already contains ..." for
-        // every source when an index run overlapped a reprocess.
-        inFlight.set(existing.trackId, source);
-        continue;
-      }
-      if (existing.kind === 'unknown') {
-        // Could not reach LightRAG to verify a claim we still hold. The row
-        // keeps its doc id (it may well be fine), so writing an error here
-        // would be invisible behind an "indexed" status; report it for this
-        // run's summary only.
-        outcomes.set(source.id, this.failed(source, existing.error));
-        continue;
-      }
-      if (existing.kind === 'failed') {
-        // LightRAG gave up on the copy it holds. If the reconciler already
-        // owes this row a retry, uploading now would only collect the
-        // duplicate refusal and spend one of its attempts: report and leave
-        // it. Otherwise drop the claim and send it again, as for a document
-        // LightRAG lost.
-        if (source.indexRetryAt !== null) {
-          outcomes.set(
-            source.id,
-            this.failed(
-              source,
-              existing.error ?? 'LightRAG failed to process it',
-              source.indexRetryAt,
-            ),
-          );
-          continue;
-        }
-        await this.forgetDocId(source.id);
-      }
-
-      // A scanned PDF is only worth sending once its text exists. Sending the
-      // file itself would fail inside LightRAG with "only whitespace", which
-      // is the message this whole slice exists to replace.
-      const block = textExtractionBlock(source);
-      if (block !== null) {
-        outcomes.set(
-          source.id,
-          block.wait
-            ? this.stillProcessing(source, block.reason)
-            : await this.recordFailure(source, block.reason),
-        );
-        continue;
-      }
-
       try {
-        const trackId = await this.ingestByType(source);
-        // Persist the handle before waiting on it. If this run dies (deploy,
-        // crash, budget) the next one resumes from here instead of uploading
-        // the same file again.
-        await this.rememberHandle(source.id, trackId);
-        inFlight.set(trackId, source);
+        await this.startOne(
+          source,
+          await snapshotFor(source.knowledgeId),
+          outcomes,
+          inFlight,
+          dropped,
+        );
       } catch (err) {
-        const message = errorMessage(err);
-
-        // LightRAG refuses an upload whose filename it already stores, and
-        // says so with the filename only. Whether that is good news depends on
-        // the stored document: processed means the content is searchable and
-        // Ranch merely lost the id, still-moving means we should wait for it
-        // rather than call the source broken.
-        const stored = this.resolveStoredByName(message, known.byName);
-        if (stored?.status === 'processed') {
-          outcomes.set(source.id, await this.succeed(source, stored.id));
-          continue;
-        }
-        if (stored !== null && stored.status !== 'failed') {
-          inFlight.set(stored.id, source);
-          continue;
-        }
-
-        outcomes.set(source.id, await this.recordFailure(source, message));
+        if (!isRowGone(err)) throw err;
+        outcomes.delete(source.id);
+        dropped.add(source.id);
       }
     }
 
-    await this.awaitProcessing(inFlight, outcomes);
+    await this.awaitProcessing(inFlight, outcomes, dropped, signal);
 
     const results: ISourceIndexOutcome[] = [];
     for (const s of sources) {
-      results.push(
-        outcomes.get(s.id) ??
-          (await this.recordFailure(
+      const outcome = outcomes.get(s.id);
+      if (outcome && !dropped.has(s.id)) {
+        results.push(outcome);
+        continue;
+      }
+      if (dropped.has(s.id) || signal?.aborted) continue;
+      try {
+        results.push(
+          await this.recordFailure(
             s,
             'LightRAG reported no state for this document',
-          )),
-      );
+          ),
+        );
+      } catch (err) {
+        if (!isRowGone(err)) throw err;
+      }
     }
     return results;
+  }
+
+  /**
+   * One source of a batch run, up to the point where it either has an
+   * outcome or is in flight. A write that finds no row throws through to the
+   * run, which drops the source.
+   */
+  private async startOne(
+    source: ISourceData,
+    known: IDocumentSnapshot,
+    outcomes: Map<string, ISourceIndexOutcome>,
+    inFlight: Map<string, ISourceData>,
+    dropped: Set<string>,
+  ): Promise<void> {
+    if (known.hung !== null) {
+      // Reported for this run only; the rows keep whatever they held.
+      outcomes.set(source.id, this.failed(source, known.hung));
+      return;
+    }
+    const existing = await this.checkExistingIndex(source, known.byId);
+    if (existing.kind === 'gone') {
+      dropped.add(source.id);
+      return;
+    }
+
+    if (existing.kind === 'indexed') {
+      // A row that never got its stamp is the whole reason this branch
+      // writes at all. When a run stops waiting it leaves the source pending
+      // with a handle; LightRAG finishes minutes later; and every run after
+      // that recognised the document as processed but recorded nothing, so
+      // the source sat at `pending` forever and the base never reached
+      // "N of N". Stamping here is what makes the count converge.
+      // A row that is already stamped and clean needs no write - on a base
+      // of a few hundred sources that would be a few hundred pointless
+      // updates per run.
+      const needsStamp =
+        source.indexedAt === null || source.indexError !== null;
+      outcomes.set(
+        source.id,
+        needsStamp
+          ? await this.succeed(source, existing.docId)
+          : this.indexed(source),
+      );
+      return;
+    }
+    if (existing.kind === 'inFlight') {
+      // Already moving through the pipeline. Re-uploading here is what made
+      // LightRAG answer 409 "Document storage already contains ..." for
+      // every source when an index run overlapped a reprocess.
+      inFlight.set(existing.trackId, source);
+      return;
+    }
+    if (existing.kind === 'unknown') {
+      // Could not reach LightRAG to verify a claim we still hold. The row
+      // keeps its doc id (it may well be fine), so writing an error here
+      // would be invisible behind an "indexed" status; report it for this
+      // run's summary only.
+      outcomes.set(source.id, this.failed(source, existing.error));
+      return;
+    }
+    if (existing.kind === 'failed') {
+      // LightRAG gave up on the copy it holds. If the reconciler already
+      // owes this row a retry, uploading now would only collect the
+      // duplicate refusal and spend one of its attempts: report and leave
+      // it. Otherwise drop the claim and send it again, as for a document
+      // LightRAG lost.
+      if (source.indexRetryAt !== null) {
+        outcomes.set(
+          source.id,
+          this.failed(
+            source,
+            existing.error ?? 'LightRAG failed to process it',
+            source.indexRetryAt,
+          ),
+        );
+        return;
+      }
+      await this.forgetDocId(source.id);
+    }
+
+    // A scanned PDF is only worth sending once its text exists. Sending the
+    // file itself would fail inside LightRAG with "only whitespace", which
+    // is the message this whole slice exists to replace.
+    const block = textExtractionBlock(source);
+    if (block !== null) {
+      outcomes.set(
+        source.id,
+        block.wait
+          ? this.stillProcessing(source, block.reason)
+          : await this.recordFailure(source, block.reason),
+      );
+      return;
+    }
+
+    try {
+      const trackId = await this.upload(source);
+      if (trackId === null) {
+        dropped.add(source.id);
+        return;
+      }
+      inFlight.set(trackId, source);
+    } catch (err) {
+      const message = errorMessage(err);
+
+      // LightRAG refuses an upload whose filename it already stores, and
+      // says so with the filename only. Whether that is good news depends on
+      // the stored document: processed means the content is searchable and
+      // Ranch merely lost the id, still-moving means we should wait for it
+      // rather than call the source broken.
+      const stored = this.resolveStoredByName(message, known.byName);
+      if (stored?.status === 'processed') {
+        outcomes.set(source.id, await this.succeed(source, stored.id));
+        return;
+      }
+      if (stored !== null && stored.status !== 'failed') {
+        inFlight.set(stored.id, source);
+        return;
+      }
+
+      outcomes.set(source.id, await this.recordFailure(source, message));
+    }
   }
 
   async findUnconfirmed(): Promise<ISourceData[]> {
@@ -1010,6 +1284,12 @@ export class SourceGateway extends ISourceGateway {
    * wait.
    */
   async indexSource(source: ISourceData): Promise<void> {
+    // Before the row is touched: a source on its way out is not claimed.
+    if (this.isHeld(source)) {
+      throw new ConflictException(
+        `Source ${source.id} is being deleted; it was not sent to the index.`,
+      );
+    }
     const block = textExtractionBlock(source);
     if (block?.wait) {
       // Not a fault of the row: the run after the extraction picks it up.
@@ -1024,14 +1304,25 @@ export class SourceGateway extends ISourceGateway {
       indexError: null,
       indexRetryAt: null,
     });
-    let docId: string;
+    let handle: string | null;
     try {
-      docId = await this.ingestByType(source);
+      handle = await this.upload(source);
     } catch (err) {
       await this.recordFailure(source, errorMessage(err));
       throw err;
     }
-    await this.rememberHandle(source.id, docId);
+    if (handle !== null) return;
+    // Not sent after all: a deletion took hold of it between the check above
+    // and the upload, or its row went meanwhile. A row that is still there
+    // (the deletion may yet be refused) goes back to waiting for a run.
+    try {
+      await this.updateIndexState(source.id, {
+        indexState: 'queued',
+        indexError: null,
+      });
+    } catch (err) {
+      if (!isRowGone(err)) throw err;
+    }
   }
 
   /**
@@ -1218,7 +1509,8 @@ export class SourceGateway extends ISourceGateway {
       where: { id: source.id },
       select: { lightragDocId: true },
     });
-    const storedId = record?.lightragDocId ?? null;
+    if (record === null) return { kind: 'gone' };
+    const storedId = record.lightragDocId ?? null;
     if (storedId === null) return { kind: 'stale' };
 
     try {
@@ -1281,16 +1573,19 @@ export class SourceGateway extends ISourceGateway {
   private async awaitProcessing(
     inFlight: Map<string, ISourceData>,
     outcomes: Map<string, ISourceIndexOutcome>,
+    dropped: Set<string>,
+    signal?: AbortSignal,
   ): Promise<void> {
     if (inFlight.size === 0) return;
 
     const budgetMs = indexBudgetMs([...inFlight.values()]);
     const deadline = Date.now() + budgetMs;
 
-    while (inFlight.size > 0 && Date.now() < deadline) {
+    while (inFlight.size > 0 && Date.now() < deadline && !signal?.aborted) {
       // Recomputed each tick: the batch shrinks as documents land, so a run
       // speeds back up towards the 3 s floor as it nears the end.
-      await sleep(pollIntervalMs(inFlight.size));
+      await pause(pollIntervalMs(inFlight.size), signal);
+      if (signal?.aborted) break;
 
       for (const [trackId, source] of [...inFlight]) {
         try {
@@ -1330,6 +1625,13 @@ export class SourceGateway extends ISourceGateway {
             outcomes.set(source.id, await this.succeed(source, trackId));
           }
         } catch (err) {
+          if (isRowGone(err)) {
+            // Deleted while the run waited for it: nothing left to wait for.
+            inFlight.delete(trackId);
+            outcomes.delete(source.id);
+            dropped.add(source.id);
+            continue;
+          }
           // Transient read failure. Leave it in flight and retry next tick;
           // the deadline is what stops an endlessly unreachable LightRAG.
           this.logger.warn(
@@ -1339,16 +1641,28 @@ export class SourceGateway extends ISourceGateway {
       }
     }
 
+    if (signal?.aborted) {
+      // A stopped run leaves the rows as they are. Each keeps its handle,
+      // which is what the deletion that stopped the run asks the index about.
+      for (const source of inFlight.values()) dropped.add(source.id);
+      return;
+    }
+
     const waitedMinutes = Math.round(budgetMs / 60000);
     for (const [handle, source] of inFlight) {
-      outcomes.set(
-        source.id,
-        await this.markInFlight(
-          source,
-          handle,
-          `still processing after ${waitedMinutes} min - the next index run will pick it up`,
-        ),
-      );
+      try {
+        outcomes.set(
+          source.id,
+          await this.markInFlight(
+            source,
+            handle,
+            `still processing after ${waitedMinutes} min - the next index run will pick it up`,
+          ),
+        );
+      } catch (err) {
+        if (!isRowGone(err)) throw err;
+        dropped.add(source.id);
+      }
     }
   }
 
@@ -1458,15 +1772,157 @@ export class SourceGateway extends ISourceGateway {
     return this.mapper.toEntity(record);
   }
 
-  async removeFromIndex(source: ISourceData): Promise<void> {
+  async removeFromIndex(source: ISourceData): Promise<IIndexDeleteResult> {
+    // The handle below is only the whole truth once nothing is on its way.
+    if (!(await this.uploadsSettled((u) => u.sourceId === source.id))) {
+      return unconfirmedBecause(STILL_BEING_SENT);
+    }
     const record = await this.prisma.source.findUnique({
       where: { id: source.id },
-      select: { lightragDocId: true },
+      select: { lightragDocId: true, sharedPoolHandle: true },
     });
-    if (!record?.lightragDocId) return;
-    await this.lightrag.deleteDocumentsByTrackIds(source.knowledgeId, [
-      record.lightragDocId,
-    ]);
+    // Both handles, to every pool that still answers for the base: during
+    // the move off the shared pool the row's own handle names the copy in
+    // the base's instance, and the copy the base still answers from is the
+    // other one.
+    const held = record === null ? [] : handlesOf([record]);
+    // Never handed over: there is nothing to ask the index about.
+    if (held.length === 0) return NOTHING_IN_THE_INDEX;
+    const handles = await this.claimedByNoOther(
+      held,
+      source.knowledgeId,
+      source.id,
+    );
+    // Another source answers from the same document: it stays.
+    if (handles.length === 0) return NOTHING_IN_THE_INDEX;
+    const result = await this.lightrag.deleteDocuments(
+      source.knowledgeId,
+      handles,
+    );
+    if (
+      !result.confirmed &&
+      record?.sharedPoolHandle &&
+      sharedPoolConfirmed(result)
+    ) {
+      // The row stays, the shared copy is gone: nothing to name there now.
+      try {
+        await this.prisma.source.update({
+          where: { id: source.id },
+          data: { sharedPoolHandle: null },
+        });
+      } catch (err) {
+        if (!isRowGone(err)) throw err;
+      }
+    }
+    return result;
+  }
+
+  /**
+   * The handles no other row holds: only these leave the index.
+   *
+   * The index keeps one document for a text it was handed twice and answers
+   * the second hand-over with the first one's handle, so two sources with
+   * the same content hold the same handle. Deleting it for one of them
+   * would leave the other listed as indexed over nothing. The document goes
+   * with the last source that holds it.
+   *
+   * Only a source that can share the document counts. In the same base it
+   * always can: the same pools. In another base it can only in the shared
+   * pool, so another base counts only while this one answers from the
+   * shared pool and from nothing else: then leaving the document is safe
+   * here. The other source holds it there by either handle while its base
+   * has no instance of its own, and by the handle kept for the shared pool
+   * while its base is moving. A handle in a base's own instance is never
+   * counted: an equal one there (a document id is made from the text) is
+   * another copy, and counting it would leave this base's copy in its index
+   * with no row to show it.
+   *
+   * A base that has an instance of its own counts no other base, and its
+   * deletion removes its documents from the shared pool as it always did.
+   *
+   * `exceptSourceId` is the source being deleted; null when the whole base
+   * goes, and then no source of the base counts.
+   */
+  private async claimedByNoOther(
+    handles: string[],
+    knowledgeId: string,
+    exceptSourceId: string | null,
+  ): Promise<string[]> {
+    if (handles.length === 0) return handles;
+    const holders: Prisma.SourceWhereInput[] = [];
+    if (exceptSourceId !== null) {
+      holders.push({ knowledgeId, id: { not: exceptSourceId } });
+    }
+    const base = await this.prisma.knowledge.findUnique({
+      where: { id: knowledgeId },
+      select: { migrationState: true, instanceState: true },
+    });
+    if (
+      base !== null &&
+      base.migrationState !== 'done' &&
+      base.instanceState === 'absent'
+    ) {
+      holders.push({
+        knowledgeId: { not: knowledgeId },
+        OR: [
+          { knowledge: { is: SHARED_POOL_ALONE } },
+          {
+            knowledge: { is: STILL_IN_THE_SHARED_POOL },
+            sharedPoolHandle: { in: handles },
+          },
+        ],
+      });
+    }
+    if (holders.length === 0) return handles;
+    const rows = await this.prisma.source.findMany({
+      where: {
+        AND: [
+          { OR: holders },
+          {
+            OR: [
+              { lightragDocId: { in: handles } },
+              { sharedPoolHandle: { in: handles } },
+            ],
+          },
+        ],
+      },
+      select: {
+        knowledgeId: true,
+        lightragDocId: true,
+        sharedPoolHandle: true,
+        knowledge: { select: { migrationState: true, instanceState: true } },
+      },
+    });
+    // Which of a row's handles name a document this base can share with it:
+    // both in the same base and in a base alone in the shared pool; of a
+    // moving base, the one kept for the shared pool and not the one in its
+    // own instance.
+    const claimed = new Set(
+      rows.flatMap((row) =>
+        row.knowledgeId === knowledgeId ||
+        (row.knowledge.migrationState !== 'done' &&
+          row.knowledge.instanceState === 'absent')
+          ? handlesOf([row])
+          : handlesOf([
+              { lightragDocId: null, sharedPoolHandle: row.sharedPoolHandle },
+            ]),
+      ),
+    );
+    return handles.filter((handle) => !claimed.has(handle));
+  }
+
+  async keepSharedPoolHandle(sourceId: string): Promise<void> {
+    const record = await this.prisma.source.findUnique({
+      where: { id: sourceId },
+      select: { lightragDocId: true, sharedPoolHandle: true },
+    });
+    // Kept once. A move that restarts after some sources were re-ingested
+    // must not take the own instance's handle for the shared pool's.
+    if (!record?.lightragDocId || record.sharedPoolHandle) return;
+    await this.prisma.source.update({
+      where: { id: sourceId },
+      data: { sharedPoolHandle: record.lightragDocId },
+    });
   }
 
   async resetIndexClaim(source: ISourceData): Promise<void> {
@@ -1487,23 +1943,57 @@ export class SourceGateway extends ISourceGateway {
       indexRetryAt: null,
       indexRequeuedOverAt: null,
     });
-    if (docId !== null) {
-      await this.lightrag.deleteDocumentsByTrackIds(source.knowledgeId, [
-        docId,
-      ]);
+    const unshared =
+      docId === null
+        ? []
+        : await this.claimedByNoOther([docId], source.knowledgeId, source.id);
+    if (docId !== null && unshared.length > 0) {
+      // Where the writes go, and nowhere else: the claim is being replaced,
+      // not removed. During a move the copy in the shared pool is what the
+      // base still answers from, and the row keeps that handle
+      // (sharedPoolHandle is not touched here) for the deletion that comes.
+      const removed = await this.lightrag.deleteDocuments(
+        source.knowledgeId,
+        [docId],
+        { only: 'writes' },
+      );
+      if (!removed.confirmed) {
+        // The row is already back in the queue, which is what this is for.
+        // What the index kept is said here, since no row points at it now.
+        this.logger.warn(
+          `resetIndexClaim(${source.id}): the index did not confirm removing ${docId} of knowledge ${source.knowledgeId}: ${removed.reason ?? 'no reason given'}`,
+        );
+      }
     }
   }
 
-  async removeAllByKnowledge(knowledgeId: string): Promise<void> {
+  async removeAllByKnowledge(knowledgeId: string): Promise<IIndexDeleteResult> {
+    if (!(await this.uploadsSettled((u) => u.knowledgeId === knowledgeId))) {
+      return unconfirmedBecause(STILL_BEING_SENT);
+    }
     const records = await this.prisma.source.findMany({
-      where: { knowledgeId, lightragDocId: { not: null } },
-      select: { lightragDocId: true },
+      where: {
+        knowledgeId,
+        OR: [
+          { lightragDocId: { not: null } },
+          { sharedPoolHandle: { not: null } },
+        ],
+      },
+      select: { lightragDocId: true, sharedPoolHandle: true },
     });
-    const trackIds = records
-      .map((r) => r.lightragDocId)
-      .filter((v): v is string => v !== null);
-    if (trackIds.length === 0) return;
-    await this.lightrag.deleteDocumentsByTrackIds(knowledgeId, trackIds);
+    const held = handlesOf(records);
+    if (held.length === 0) return NOTHING_IN_THE_INDEX;
+    // What a source of another base also holds stays for that source.
+    const handles = await this.claimedByNoOther(held, knowledgeId, null);
+    if (handles.length === 0) return NOTHING_IN_THE_INDEX;
+    const result = await this.lightrag.deleteDocuments(knowledgeId, handles);
+    if (!result.confirmed && sharedPoolConfirmed(result)) {
+      await this.prisma.source.updateMany({
+        where: { knowledgeId, sharedPoolHandle: { not: null } },
+        data: { sharedPoolHandle: null },
+      });
+    }
+    return result;
   }
 
   private async ingestByType(source: ISourceData): Promise<string> {
@@ -1531,6 +2021,9 @@ export class SourceGateway extends ISourceGateway {
         knowledgeId,
         url: source.url,
         fileSource: source.id,
+        // The page is fetched under the judgement the row was stored
+        // under: a url a sitemap named is not one a person typed.
+        announcedBy: source.announcedBy ?? null,
       });
       return res.docId;
     }

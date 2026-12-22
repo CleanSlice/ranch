@@ -10,6 +10,7 @@ import {
   MaxLength,
 } from 'class-validator';
 import { UserRoleTypes } from '../../user/domain';
+import { EMBED_MAX_TTL } from '../domain/auth.types';
 
 /**
  * `sub` becomes the chat client id, the transcript channel and part of the
@@ -59,7 +60,7 @@ export class EmbedTokenDto {
   roles?: UserRoleTypes[];
 
   @ApiPropertyOptional({
-    description: 'Duration string (s/m/h/d). Defaults to 15m.',
+    description: `Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than ${EMBED_MAX_TTL}: a longer request is given ${EMBED_MAX_TTL}, and \`expiresAt\` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).`,
     example: '15m',
   })
   @IsOptional()

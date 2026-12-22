@@ -223,10 +223,35 @@ deploy: ## Deploy app-of-apps to cluster
 	kubectl apply -f k8s/argocd/app-of-apps.yaml
 	@echo "Deployed. ArgoCD will sync the rest."
 
+# JWT_SECRET signs every token the API issues, and a released API does not
+# start without a private one. The target generates it the first time and
+# keeps the one the cluster holds on every later run, byte for byte: a new
+# secret would end every token the old one signed, the agents' included. It
+# goes through a temporary file, so it is never an argument or a line of
+# output.
+#
+# RANCH_SECRETS_KEY seals the stored secrets in the database
+# (docs/operations/sealed-secrets.md). A NEW installation gets one, in a
+# secret of its own (ranch-secrets-key). An installation that already runs
+# is left as it is, with or without a key: adding one to a running
+# installation seals its database, and that is the operator's decision.
 k8s-secrets: ## Create API secrets in cluster (interactive)
 	@echo "Creating ranch-api-env secret in platform namespace..."
 	@read -p "DATABASE_URL: " db_url; \
 	kubectl create namespace platform --dry-run=client -o yaml | kubectl apply -f -; \
+	held="$$(kubectl -n platform get secret ranch-api-env --ignore-not-found -o jsonpath='{.data.JWT_SECRET}')" \
+		|| { echo "Could not read ranch-api-env: the secret was not changed."; exit 1; }; \
+	jwt_file="$$(mktemp)" || exit 1; \
+	trap 'rm -f "$$jwt_file"' EXIT; \
+	if [ -n "$$held" ]; then \
+		printf '%s' "$$held" | base64 -d > "$$jwt_file"; \
+		echo "JWT_SECRET: kept the one the cluster holds."; \
+	else \
+		openssl rand -hex 32 | tr -d '\r\n' > "$$jwt_file"; \
+		echo "JWT_SECRET: generated."; \
+	fi; \
+	[ -s "$$jwt_file" ] \
+		|| { echo "No signing secret could be written (is openssl installed?): the secret was not changed."; exit 1; }; \
 	kubectl create secret generic ranch-api-env \
 		--namespace platform \
 		--from-literal=NODE_ENV=production \
@@ -234,7 +259,22 @@ k8s-secrets: ## Create API secrets in cluster (interactive)
 		--from-literal=CORS_ORIGIN="https://app.ranch.example.com,https://admin.ranch.example.com" \
 		--from-literal=DATABASE_URL="$$db_url" \
 		--from-literal=ARGO_WORKFLOWS_URL="http://argo-workflows-server.argo:2746" \
-		--dry-run=client -o yaml | kubectl apply -f -
+		--from-file=JWT_SECRET="$$jwt_file" \
+		--dry-run=client -o yaml | kubectl apply -f - || exit 1; \
+	if kubectl -n platform get secret ranch-secrets-key > /dev/null 2>&1; then \
+		echo "RANCH_SECRETS_KEY: kept the one the cluster holds."; \
+	elif [ -n "$$held" ]; then \
+		echo "RANCH_SECRETS_KEY: not set, this installation already runs. To seal its stored secrets: docs/operations/sealed-secrets.md."; \
+	else \
+		key_file="$$(mktemp)" || exit 1; \
+		trap 'rm -f "$$jwt_file" "$$key_file"' EXIT; \
+		openssl rand -base64 32 | tr -d '\r\n' > "$$key_file"; \
+		[ -s "$$key_file" ] \
+			|| { echo "No key could be written (is openssl installed?): ranch-secrets-key was not created."; exit 1; }; \
+		kubectl -n platform create secret generic ranch-secrets-key \
+			--from-file=RANCH_SECRETS_KEY="$$key_file" || exit 1; \
+		echo "RANCH_SECRETS_KEY: generated, in the secret ranch-secrets-key. Keep a copy of it where the database backup is not: docs/operations/sealed-secrets.md."; \
+	fi
 	@echo "Secret created."
 	@echo "Creating lightrag-api secret in platform namespace..."
 	@read -s -p "LightRAG API key: " LIGHTRAG_API_KEY; echo; \

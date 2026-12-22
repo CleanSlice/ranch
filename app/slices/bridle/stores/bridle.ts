@@ -41,6 +41,7 @@ import type {
   IBridleWelcome,
 } from '#bridle/domain';
 import { nextSeq, numberLegacy } from '#bridle/utils/chatFlow';
+import { isViewableType } from '#bridle/utils/viewableTypes';
 import {
   INTERIM_TURN,
   foldReplayedInterim,
@@ -83,6 +84,7 @@ import {
   type IDraftStorage,
 } from '#bridle/utils/composerDraft';
 import type { ITurnFacts, ITurnStepFact } from '#bridle/utils/turnPhase';
+import { trackEvent } from '#analytics/composables/useAnalytics';
 import {
   canTake,
   held as queueHeld,
@@ -223,9 +225,6 @@ function statusOf(err: unknown): number | undefined {
   return (err as { response?: { status?: number } } | null)?.response?.status;
 }
 
-/** Types a browser shows on its own; anything else is handed over as a download. */
-const VIEWABLE_TYPES = /^(application\/pdf|image\/|text\/plain|text\/markdown|text\/csv)/i;
-
 /**
  * A blob navigated to in a new tab is decoded by the charset in its type.
  * The one the response carried does not always survive the trip into the
@@ -241,10 +240,14 @@ export function withTextCharset(blob: Blob): Blob {
  * Show or save a cited document (CLEAN-138). A viewable type opens in a new
  * tab; the rest trigger a download with the name the API gave. The object
  * URL is released once the browser has had time to take it.
+ *
+ * Viewable is the explicit list in `#bridle/utils/viewableTypes`: the tab
+ * shows the blob as a page of this console's origin, so an SVG or an HTML
+ * page is saved, whatever family its type is in.
  */
 export function openDocument(doc: { blob: Blob; filename: string | null }): void {
   const url = URL.createObjectURL(withTextCharset(doc.blob));
-  if (VIEWABLE_TYPES.test(doc.blob.type)) {
+  if (isViewableType(doc.blob.type)) {
     window.open(url, '_blank', 'noopener');
   } else {
     const a = document.createElement('a');
@@ -408,8 +411,8 @@ export const useBridleStore = defineStore('bridle', () => {
   /**
    * The chat identity the hub resolved for this conversation (`welcome`). It
    * is also the transcript channel the agent writes to — `admin` for owners
-   * and admins, the user id otherwise, `share-<visitorId>` for a visitor — and
-   * the hub is the only side that knows which.
+   * and admins, the user id otherwise, a `share-…` name the API keeps for a
+   * visitor's proof (RANCH-79) — and the hub is the only side that knows which.
    */
   const hubClientIds = new Map<string, string>();
   /** "Still sending…" timers, keyed by message id. */
@@ -2984,6 +2987,7 @@ export const useBridleStore = defineStore('bridle', () => {
       // answer and has done the work; emptying twice could take a message
       // sent in between with it.
       if (epochFor(key) === epoch) applyReset(conv);
+      trackEvent('chat_started'); // spec 047; a no-op with analytics off
     } catch (err) {
       if (generation !== accountGeneration) return;
       const response = (

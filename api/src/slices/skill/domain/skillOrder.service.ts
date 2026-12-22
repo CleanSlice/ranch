@@ -16,11 +16,24 @@ export const ORDER_CHANGED = {
 } as const;
 
 /**
+ * What two reads of the same order have in common and two different orders
+ * do not. It tells orders apart and protects nothing: it is never stored, and
+ * knowing or forging one gives no more than the save the caller may already
+ * make. SHA-256 because nothing here asks for a weaker digest (RANCH-79); a
+ * save from a page loaded before that change is refused once as
+ * `ORDER_CHANGED`, and the console reloads the list as it does for any other.
+ */
+function orderFingerprint(lines: string): string {
+  return createHash('sha256').update(lines).digest('hex');
+}
+
+/**
  * The shared display order of the Skills page (CLEAN-205): read it with a
  * version, save it whole, refuse a save made against a version that has
- * moved on. The version is a hash of the positions themselves, so there is
- * no counter to keep and nothing to migrate — two reads of the same order
- * give the same version whatever the row order of the query.
+ * moved on. The version is a fingerprint of the positions themselves
+ * (`orderFingerprint`), so there is no counter to keep and nothing to
+ * migrate — two reads of the same order give the same version whatever the
+ * row order of the query.
  *
  * The controller and the `reorder_skills` tool both go through `save`; the
  * row lock and the guard live in the gateway's transaction, so a console
@@ -35,7 +48,7 @@ export class SkillOrderService {
       .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
       .map((i) => `${i.id}:${i.sortOrder}`)
       .join('\n');
-    return createHash('sha1').update(lines).digest('hex');
+    return orderFingerprint(lines);
   }
 
   async read(): Promise<ISkillOrder> {
@@ -71,9 +84,7 @@ export class SkillOrderService {
    * given, everything else keeps its relative order after them. Unknown
    * names are reported, not fatal, so "put X and Y first" still does X.
    */
-  async reorderByNames(
-    names: string[],
-  ): Promise<{
+  async reorderByNames(names: string[]): Promise<{
     order: { name: string; position: number }[];
     unknown: string[];
   }> {

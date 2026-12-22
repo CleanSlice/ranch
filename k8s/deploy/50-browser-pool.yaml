@@ -17,10 +17,12 @@
 # `replicas` once /browser/sessions consistently hits CONCURRENT cap; profiles
 # are pinned to a pod ordinal via the API slice's consistent-hash scheduler.
 #
-# Tenancy note: all sessions on a pod share one Xvfb, so a valid VNC JWT
-# sees every active Chrome window in that pod. Acceptable while the pool is
-# effectively single-tenant; per-session viewport isolation requires
-# per-session Xvfb (out of scope here).
+# Tenancy note: all sessions on a pod share one Xvfb, so a view is the whole
+# display. Until the image has a display per session the pool is a queue:
+# ranch-api lets one person's session hold the display at a time, and the
+# proxy honours only the link of the session that took it last
+# (k8s/browser-pool-image/README.md, "Tenancy"). Both rely on ONE pod here
+# and one API process: do not raise `replicas` while that holds.
 #
 # Secrets:
 #   BROWSER_POOL_TOKEN — browserless's own auth, for CDP connects.

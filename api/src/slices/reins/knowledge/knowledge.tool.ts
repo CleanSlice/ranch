@@ -163,17 +163,13 @@ export class KnowledgeTool implements IDynamicallyDescribedTool {
       const bases = await this.knowledgeGateway.findExistingByIds(targetIds);
       const nameOf = new Map(bases.map((b) => [b.id, b.name]));
 
-      // Bases still on the shared pool answer from one index: fanning out
-      // over them would return N copies of the same passages and pay for N
-      // retrievals — the exact defect the pre-isolation code collapsed. So
-      // fan out only across bases with their own instance, and ask the
-      // shared-pool group once through its first id.
-      const doneOf = new Map(
-        bases.map((b) => [b.id, b.migrationState === 'done']),
-      );
-      const migrated = targetIds.filter((id) => doneOf.get(id) === true);
-      const sharedPool = targetIds.filter((id) => doneOf.get(id) !== true);
-      const queryIds = [...migrated, ...sharedPool.slice(0, 1)];
+      // Every bound base is asked by its own id. Bases still on the shared
+      // pool answer from one index, and used to be asked once through the
+      // first of them; the service now keeps only the passages of the base
+      // it was asked for (RANCH-79), so one question through the first would
+      // silently lose what the others hold. The price is one retrieval per
+      // pooled base until they have moved to their own index.
+      const queryIds = targetIds;
 
       // The whole result must stay inside the runtime's window; with several
       // bases each gets a share, never less than a readable minimum.

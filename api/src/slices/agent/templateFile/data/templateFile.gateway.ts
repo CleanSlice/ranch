@@ -1,6 +1,7 @@
 import {
   Injectable,
   BadRequestException,
+  ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -13,6 +14,11 @@ import {
   S3ServiceException,
 } from '@aws-sdk/client-s3';
 import { ISettingGateway } from '#/setting/domain';
+import { templateKeyPrefix } from '#/agent/template/domain/templateId';
+import {
+  SECRET_STORE_REFUSAL,
+  isSecretStorePath,
+} from '#/agent/file/domain/secretStorePaths';
 import { ITemplateFileGateway } from '../domain/templateFile.gateway';
 import {
   ITemplateFileContent,
@@ -32,8 +38,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
   }
 
   async list(templateId: string): Promise<ITemplateFileNode[]> {
-    const { client, bucket } = await this.connect();
     const prefix = this.prefix(templateId);
+    const { client, bucket } = await this.connect();
 
     const out: ITemplateFileNode[] = [];
     let continuationToken: string | undefined;
@@ -64,8 +70,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
 
   async read(templateId: string, path: string): Promise<ITemplateFileContent> {
     this.assertSafePath(path);
-    const { client, bucket } = await this.connect();
     const key = this.prefix(templateId) + path;
+    const { client, bucket } = await this.connect();
 
     let head;
     try {
@@ -99,6 +105,7 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
 
   async save(templateId: string, path: string, content: string): Promise<void> {
     this.assertSafePath(path);
+    this.assertNotSecretStore(path);
     this.assertWritableExt(path);
 
     const bytes = Buffer.byteLength(content, 'utf-8');
@@ -118,8 +125,8 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
       }
     }
 
-    const { client, bucket } = await this.connect();
     const key = this.prefix(templateId) + path;
+    const { client, bucket } = await this.connect();
 
     await client.send(
       new PutObjectCommand({
@@ -135,17 +142,9 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     templateId: string,
     files: ITemplateFileUpload[],
   ): Promise<void> {
-    const { client, bucket } = await this.connect();
     const prefix = this.prefix(templateId);
-
-    for (const file of files) {
-      this.assertSafePath(file.path);
-      if (file.buffer.byteLength > MAX_BYTES) {
-        throw new BadRequestException(
-          `File ${file.path} too large (${file.buffer.byteLength} > ${MAX_BYTES} bytes)`,
-        );
-      }
-    }
+    this.checkUploads(files);
+    const { client, bucket } = await this.connect();
 
     for (const file of files) {
       await client.send(
@@ -159,9 +158,21 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     }
   }
 
+  checkUploads(files: ITemplateFileUpload[]): void {
+    for (const file of files) {
+      this.assertSafePath(file.path);
+      this.assertNotSecretStore(file.path);
+      if (file.buffer.byteLength > MAX_BYTES) {
+        throw new BadRequestException(
+          `File ${file.path} too large (${file.buffer.byteLength} > ${MAX_BYTES} bytes)`,
+        );
+      }
+    }
+  }
+
   async wipe(templateId: string): Promise<void> {
-    const { client, bucket } = await this.connect();
     const prefix = this.prefix(templateId);
+    const { client, bucket } = await this.connect();
 
     let continuationToken: string | undefined;
     do {
@@ -189,8 +200,11 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     } while (continuationToken);
   }
 
+  // Every key of this gateway starts here, and an id that is not one path
+  // segment builds none (RANCH-79): `support/skills` would otherwise list,
+  // write and wipe inside the files of `support`.
   private prefix(templateId: string): string {
-    return `templates/${templateId}/`;
+    return templateKeyPrefix(templateId);
   }
 
   private assertSafePath(path: string): void {
@@ -201,6 +215,17 @@ export class S3TemplateFileGateway extends ITemplateFileGateway {
     const segments = path.split('/');
     if (segments.some((s) => s === '..' || s === '.')) {
       throw new BadRequestException('Path traversal not allowed');
+    }
+  }
+
+  // A template's files are copied to the same paths in the workspace of
+  // every agent made from it, and these paths are where an agent keeps its
+  // secrets, its bot token and its people's browser sessions. Nothing is
+  // written there, whoever asks and by whichever route, tool or install:
+  // every write to a template passes `save` or `uploadMany` (RANCH-79).
+  private assertNotSecretStore(path: string): void {
+    if (isSecretStorePath(path)) {
+      throw new ForbiddenException(SECRET_STORE_REFUSAL);
     }
   }
 

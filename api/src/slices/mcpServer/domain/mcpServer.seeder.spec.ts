@@ -10,6 +10,11 @@ import {
 } from './mcpServer.seeder';
 import { IMcpServerGateway } from './mcpServer.gateway';
 import type { IMcpServerData } from './mcpServer.types';
+import type { ISettingGateway } from '#/setting/domain/setting.gateway';
+import {
+  OutsideAddressService,
+  outsideAddressServiceFor,
+} from '#/setup/outsideAddress';
 
 /**
  * The built-in rows are the only MCP servers an operator cannot repair by
@@ -48,6 +53,9 @@ function build(env: Record<string, string | undefined> = {}) {
   const seeder = new McpServerSeeder(
     gateway as unknown as IMcpServerGateway,
     config,
+    // The list exists here, so these cases write no setting: the first
+    // start is covered at the end of the file.
+    outsideAddressServiceFor({ internalHosts: [] }),
   );
   return { gateway, seeder };
 }
@@ -241,5 +249,190 @@ describe('McpServerSeeder meeting a hand-corrected row', () => {
     expect(gateway.rows.get(CLEANSLICE_MCP_ID)?.url).toBe(
       'https://mcp.cleanslice.org/mcp',
     );
+  });
+});
+
+/**
+ * A local install seeded before RANCH_MCP_URL was set: its rows hold the
+ * in-cluster default, which resolves nowhere outside the cluster. Setting the
+ * variable has to be enough to recover it, without an edit to the database
+ * (RANCH-58).
+ */
+describe('McpServerSeeder given RANCH_MCP_URL after the default was seeded', () => {
+  const LOCAL = 'http://host.k3d.internal:3333/mcp/mcp';
+  const HAND_FIXED = 'http://ranch-api.platform.svc.cluster.local:8080/mcp/mcp';
+
+  function seeded(env: Record<string, string | undefined>, url: string) {
+    const { gateway, seeder } = build(env);
+    for (const id of API_HOSTED) {
+      gateway.rows.set(id, {
+        id,
+        url,
+        builtIn: true,
+        enabled: true,
+      } as IMcpServerData);
+    }
+    return { gateway, seeder };
+  }
+
+  it('moves every api-hosted row off the default onto the configured address', async () => {
+    const { gateway, seeder } = seeded(
+      { RANCH_MCP_URL: LOCAL },
+      DEFAULT_RANCH_MCP_URL,
+    );
+    await seeder.onApplicationBootstrap();
+
+    for (const id of API_HOSTED) {
+      expect(gateway.rows.get(id)?.url).toBe(LOCAL);
+    }
+  });
+
+  it('still leaves a row an operator corrected by hand', async () => {
+    const { gateway, seeder } = seeded({ RANCH_MCP_URL: LOCAL }, HAND_FIXED);
+    await seeder.onApplicationBootstrap();
+
+    for (const id of API_HOSTED) {
+      expect(gateway.rows.get(id)?.url).toBe(HAND_FIXED);
+    }
+    expect(gateway.updates).toEqual([]);
+  });
+
+  it('without the variable, a row on the default stays where it is', async () => {
+    const { gateway, seeder } = seeded({}, DEFAULT_RANCH_MCP_URL);
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.updates).toEqual([]);
+  });
+});
+
+/**
+ * RANCH-79, K7. The built-in rows point at this API's own tool endpoint
+ * inside the cluster, over plain http: exactly what the outside-address rule
+ * refuses. So at first start, when the Owner has no internal host list yet,
+ * the seeder puts the hosts the installation itself is made of on it: the
+ * built-in rows as they stand, and the addresses the environment names.
+ * Nothing a person can write is read for it, and a list that exists is the
+ * Owner's.
+ */
+describe('McpServerSeeder: the internal host list at first start', () => {
+  function seeded(
+    env: Record<string, string | undefined> = {},
+    existingList: string[] | null = null,
+  ) {
+    const gateway = new FakeGateway();
+    const upsert = jest.fn((_group: string, _name: string, _data: unknown) =>
+      Promise.resolve(),
+    );
+    const settings = {
+      findByKey: () =>
+        Promise.resolve(existingList ? { value: existingList } : null),
+      upsert,
+    } as unknown as ISettingGateway;
+    const outside = new OutsideAddressService(settings, {
+      env: { RANCH_VERSION: '0.0.0-spec' },
+      lookup: (host) =>
+        Promise.resolve([
+          {
+            address:
+              host.endsWith('.internal') || host.endsWith('.local')
+                ? '10.0.0.8'
+                : '93.184.216.34',
+            family: 4,
+          },
+        ]),
+    });
+    const config = {
+      get: (key: string) => env[key],
+    } as unknown as ConfigService;
+    const seeder = new McpServerSeeder(
+      gateway as unknown as IMcpServerGateway,
+      config,
+      outside,
+    );
+    const written = (): string[] | null =>
+      upsert.mock.calls.length
+        ? (upsert.mock.calls[0][2] as { value: string[] }).value
+        : null;
+    return { gateway, seeder, outside, upsert, written };
+  }
+
+  it('lists the host of its own tool endpoint on a fresh database', async () => {
+    const { seeder, written, upsert } = seeded();
+
+    await seeder.onApplicationBootstrap();
+
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert.mock.calls[0].slice(0, 2)).toEqual([
+      'security',
+      'internal_hosts',
+    ]);
+    // The public documentation server needs no entry.
+    expect(written()).toEqual(['ranch-api.platform.svc.cluster.local']);
+  });
+
+  it('lists the addresses the environment names, when they are not public https', async () => {
+    const { seeder, written } = seeded({
+      RANCH_MCP_URL: 'http://host.k3d.internal:3333/mcp/mcp',
+      PUBLIC_API_URL: 'http://ranch.internal:8080',
+      CLEANSLICE_MCP_URL: 'https://docs.example.com/mcp',
+    });
+
+    await seeder.onApplicationBootstrap();
+
+    expect(written()).toEqual([
+      'host.k3d.internal:3333',
+      'ranch.internal:8080',
+    ]);
+  });
+
+  it('writes nothing when everything it is made of is public https', async () => {
+    const { seeder, upsert } = seeded({
+      RANCH_MCP_URL: 'https://api.example.com/mcp/mcp',
+      PUBLIC_API_URL: 'https://api.example.com',
+    });
+
+    await seeder.onApplicationBootstrap();
+
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('takes a built-in row as it stands, corrected by hand included', async () => {
+    const { gateway, seeder, written } = seeded();
+    gateway.rows.set(RANCH_MCP_ID, {
+      id: RANCH_MCP_ID,
+      url: 'http://ranch-api.platform.svc.cluster.local:3000/mcp/mcp',
+      builtIn: true,
+    } as IMcpServerData);
+
+    await seeder.onApplicationBootstrap();
+
+    expect(written()).toEqual([
+      'ranch-api.platform.svc.cluster.local',
+      'ranch-api.platform.svc.cluster.local:3000',
+    ]);
+  });
+
+  it('never touches a list that exists, an empty one included', async () => {
+    const { seeder, upsert } = seeded({}, []);
+
+    await seeder.onApplicationBootstrap();
+
+    expect(upsert).not.toHaveBeenCalled();
+  });
+
+  it('lets what waits for the list go on even when the rows could not be written', async () => {
+    const { gateway, seeder, outside } = seeded();
+    gateway.create = () => Promise.reject(new Error('database is away'));
+
+    await expect(seeder.onApplicationBootstrap()).rejects.toThrow(
+      'database is away',
+    );
+    // Resolves at once: the seed ran, with what the environment names.
+    await expect(
+      Promise.race([
+        outside.whenSeeded().then(() => 'seeded'),
+        new Promise((resolve) => setTimeout(() => resolve('waiting'), 50)),
+      ]),
+    ).resolves.toBe('seeded');
   });
 });

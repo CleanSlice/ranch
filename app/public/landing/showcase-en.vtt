@@ -1,0 +1,49 @@
+WEBVTT
+
+1
+00:00:01.000 --> 00:00:04.083
+Your AI workforce. One control plane.
+
+2
+00:00:05.500 --> 00:00:09.310
+Every agent your team uses lives in one console.
+
+3
+00:00:10.400 --> 00:00:13.507
+Ask a question, and the agent answers live.
+
+4
+00:00:15.300 --> 00:00:20.088
+Pick a template, and Ranch deploys the agent as its own pod in Kubernetes.
+
+5
+00:00:20.200 --> 00:00:21.857
+It's running in seconds.
+
+6
+00:00:22.700 --> 00:00:27.853
+Give it a model, skills, MCP tools, knowledge, and other agents to call.
+
+7
+00:00:30.400 --> 00:00:36.351
+People chat in the console. You see agents, usage and evaluations in the admin.
+
+8
+00:00:40.500 --> 00:00:42.814
+The Owner controls the whole ranch.
+
+9
+00:00:43.300 --> 00:00:46.268
+Admins manage only the agents on their list.
+
+10
+00:00:46.300 --> 00:00:49.068
+Users chat with the agents they're allowed.
+
+11
+00:00:50.500 --> 00:00:55.111
+Underneath, Argo Workflows runs every agent on Kubernetes.
+
+12
+00:00:55.400 --> 00:00:58.060
+Ranch. Your AI team, under control.

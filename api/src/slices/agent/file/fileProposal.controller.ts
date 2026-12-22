@@ -23,6 +23,7 @@ import {
 import type { Request, Response } from 'express';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { ManagesAgent } from '#/agent/agent/guards';
+import { sendDownload, sendStoredContent } from '#/setup/browserContent';
 import type { IAuthTokenPayload } from '#/user/auth/domain';
 import {
   FileProposalService,
@@ -112,9 +113,12 @@ export class FileProposalController {
   ): Promise<void> {
     await this.owned(agentId, proposalId);
     const text = await this.proposals.content(proposalId);
-    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.end(text);
+    await sendStoredContent(res, {
+      body: text,
+      storedType: 'text/plain',
+      filename: 'proposal.txt',
+      wantInline: true,
+    });
   }
 
   @Get(':proposalId/diff')
@@ -136,9 +140,11 @@ export class FileProposalController {
     await this.owned(agentId, proposalId);
     try {
       const text = await this.proposals.diffFor(proposalId, query.path);
-      res.setHeader('Content-Type', 'text/x-diff; charset=utf-8');
-      res.setHeader('Cache-Control', 'private, no-store');
-      res.end(text);
+      await sendDownload(res, {
+        body: text,
+        contentType: 'text/x-diff; charset=utf-8',
+        filename: 'proposal.diff',
+      });
     } catch (err) {
       if (err instanceof PayloadTooLarge) {
         res.status(HttpStatus.PAYLOAD_TOO_LARGE);

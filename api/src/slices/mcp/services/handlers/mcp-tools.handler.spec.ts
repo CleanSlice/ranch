@@ -26,8 +26,18 @@ import {
   PEER_PARTY_RESOLVER,
   type IPeerPartyResolver,
 } from '../../interfaces/peer-party.interface';
+import {
+  AGENT_STANDING_RESOLVER,
+  type AgentRowStandingTypes,
+} from '../../interfaces/agent-standing.interface';
 import type { ToolAudienceTypes } from '../../decorators';
-import { callerParty, callerTurnClient, manageCaller } from '../../tooling';
+import {
+  AGENT_GONE_REFUSAL,
+  callerParty,
+  callerTurnClient,
+  confirmed,
+  manageCaller,
+} from '../../tooling';
 import type { ICallerParty } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 
@@ -49,6 +59,8 @@ interface FakeTool {
   resolveThrows?: boolean;
   /** Defaults to `everyone`, so the per-caller rules below stand alone. */
   audience?: ToolAudienceTypes;
+  /** What the tool declares it takes. Defaults to nothing: `z.object({})`. */
+  parameters?: z.ZodTypeAny;
 }
 
 interface HarnessOptions {
@@ -62,6 +74,15 @@ interface HarnessOptions {
   peers?: IPeerPartyResolver;
   /** What the assistant setting gave a person (CLEAN-254). None wired: nothing. */
   grants?: IAssistantGrantResolver;
+  /**
+   * The agents of the installation, as their rows read now (RANCH-79):
+   * `true` for the Ranch assistant, `false` for an ordinary agent, `null`
+   * for one that was deleted. An id that is not named is `ranch` the
+   * assistant and anything else an ordinary agent, which is what these specs
+   * meant when a token's role still said it. `'unreadable'` makes the read
+   * throw.
+   */
+  agents?: Record<string, boolean | null> | 'unreadable';
   /** The application's catalogue, built over the harness's own registry. */
   sharedCatalog?: (
     moduleRef: ModuleRef,
@@ -106,7 +127,7 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
     metadata: {
       name: t.name,
       description: `static description of ${t.name}`,
-      parameters: z.object({}),
+      parameters: t.parameters ?? z.object({}),
     },
     providerClass: t.name as unknown as symbol,
     methodName: 'run',
@@ -118,6 +139,21 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
     findTool: (name: string) =>
       discovered.find((d) => d.metadata.name === name),
   } as unknown as McpRegistryService;
+
+  // What the handler reads the calling agent's standing from: its row, by
+  // id, never the roles of the token the harness was given.
+  const standingOf = jest.fn(
+    (agentId: string): Promise<AgentRowStandingTypes | null> => {
+      if (options.agents === 'unreadable') {
+        return Promise.reject(new Error('database is down'));
+      }
+      const row =
+        options.agents && agentId in options.agents
+          ? options.agents[agentId]
+          : agentId === 'ranch';
+      return Promise.resolve(row === null ? null : row ? 'assistant' : 'agent');
+    },
+  );
 
   const moduleRef = {
     registerRequestByContextId: jest.fn(),
@@ -132,6 +168,7 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
     get: jest.fn((token: unknown) => {
       if (token === TOOL_LISTING_RECORDER) return options.recorder;
       if (token === ACTING_PARTY_RESOLVER) return options.resolver;
+      if (token === AGENT_STANDING_RESOLVER) return { standingOf };
       if (token === AGENT_MANAGER_RESOLVER && options.manager) {
         return options.manager;
       }
@@ -177,8 +214,13 @@ function makeHarness(tools: FakeTool[], options: HarnessOptions = {}) {
     handlers.get(CallToolRequestSchema)!({
       params: { name, arguments: {}, ...meta(actor, turn) },
     });
+  /** A call with the arguments a caller sent; `undefined` sends none. */
+  const callWith = (name: string, args: unknown) =>
+    handlers.get(CallToolRequestSchema)!({
+      params: { name, ...(args === undefined ? {} : { arguments: args }) },
+    });
 
-  return { list, call, httpRequest, moduleRef, registry };
+  return { list, call, callWith, httpRequest, moduleRef, registry, standingOf };
 }
 
 const ok = (text: string) => ({ content: [{ type: 'text', text }] });
@@ -1236,5 +1278,546 @@ describe('McpToolsHandler — the catalogue it lists from (CLEAN-254)', () => {
   it('builds its own only where no application provides one', async () => {
     const { list } = makeHarness(tools());
     expect((await list()).tools).toHaveLength(2);
+  });
+});
+
+/**
+ * RANCH-79. A tool is handed what its own schema declares and nothing else:
+ * the handler parses the arguments of a call with the schema the tool was
+ * registered with, before the tool's method runs. A key the schema does not
+ * declare never reaches the method, a declared one of the wrong shape refuses
+ * the call, and the refusal names the argument without repeating what was
+ * sent. `tool-arguments.spec.ts` holds the same rule for every real tool.
+ */
+describe('McpToolsHandler — a tool receives what its schema declares (RANCH-79)', () => {
+  const run = jest.fn(async (_args: unknown) => ok('ran'));
+  const receivedBy = (fn: jest.Mock) => fn.mock.calls[0][0] as unknown;
+  const tool = (parameters: z.ZodTypeAny, method = run): FakeTool => ({
+    name: 'update_thing',
+    instance: { run: method },
+    parameters,
+  });
+
+  beforeEach(() => run.mockClear());
+
+  it('drops a key the schema does not declare before the method runs', async () => {
+    const { callWith } = makeHarness([
+      tool(z.object({ id: z.string(), label: z.string().optional() })),
+    ]);
+
+    const result = await callWith('update_thing', {
+      id: 'thing-1',
+      role: 'Owner',
+      ownerId: 'user-2',
+    });
+
+    expect(result.content[0].text).toBe('ran');
+    expect(receivedBy(run)).toEqual({ id: 'thing-1' });
+  });
+
+  it('drops an undeclared key inside a declared object too', async () => {
+    const { callWith } = makeHarness([
+      tool(
+        z.object({
+          id: z.string(),
+          setup: z.object({ image: z.string() }).optional(),
+        }),
+      ),
+    ]);
+
+    await callWith('update_thing', {
+      id: 'thing-1',
+      setup: { image: 'bakery:1', privileged: true },
+    });
+
+    expect(receivedBy(run)).toEqual({
+      id: 'thing-1',
+      setup: { image: 'bakery:1' },
+    });
+  });
+
+  it('keeps every entry of an argument declared as open-ended', async () => {
+    const { callWith } = makeHarness([
+      tool(
+        z.object({
+          id: z.string(),
+          env: z.record(z.string(), z.string()).optional(),
+          config: z.record(z.unknown()).optional(),
+        }),
+      ),
+    ]);
+    const args = {
+      id: 'thing-1',
+      env: { REGION: 'north', TIER: 'two' },
+      config: { retries: 3, nested: { anything: ['goes', 1] } },
+    };
+
+    await callWith('update_thing', args);
+
+    expect(receivedBy(run)).toEqual(args);
+  });
+
+  it('refuses a declared argument of the wrong type and names it', async () => {
+    const { callWith } = makeHarness([
+      tool(z.object({ id: z.string(), limit: z.number().int().optional() })),
+    ]);
+
+    const result = await callWith('update_thing', {
+      id: 'thing-1',
+      limit: 'twenty',
+    });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('update_thing');
+    expect(result.content[0].text).toContain(
+      '`limit`: expected number, received string',
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('refuses a call that leaves a required argument out and names it', async () => {
+    const { callWith } = makeHarness([
+      tool(z.object({ id: z.string(), label: z.string() })),
+    ]);
+
+    const result = await callWith('update_thing', { label: 'Bakery' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('`id`: required, expected string');
+    expect(result.content[0].text).not.toContain('`label`');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('says what was expected without repeating what was sent', async () => {
+    const { callWith } = makeHarness([
+      tool(
+        z.object({
+          kind: z.enum(['string', 'json']),
+          secrets: z.record(z.string(), z.string()).optional(),
+        }),
+      ),
+    ]);
+
+    const result = await callWith('update_thing', {
+      kind: 'made-up-secret-value',
+      secrets: { 'made-up-secret-name': 42 },
+    });
+
+    const text = result.content[0].text as string;
+    expect(result.isError).toBe(true);
+    expect(text).toContain('`kind`: expected one of "string", "json"');
+    expect(text).toContain(
+      '`secrets[entry]`: expected string, received number',
+    );
+    expect(text).not.toContain('made-up-secret');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('runs a tool called with no arguments at all on an empty object', async () => {
+    const { callWith } = makeHarness([
+      tool(z.object({ label: z.string().optional() })),
+    ]);
+
+    await callWith('update_thing', undefined);
+
+    expect(receivedBy(run)).toEqual({});
+  });
+
+  it('applies a default the schema declares', async () => {
+    const { callWith } = makeHarness([
+      tool(
+        z.object({
+          id: z.string(),
+          kind: z.enum(['string', 'json']).optional().default('string'),
+        }),
+      ),
+    ]);
+
+    await callWith('update_thing', { id: 'thing-1' });
+
+    expect(receivedBy(run)).toEqual({ id: 'thing-1', kind: 'string' });
+  });
+
+  describe('a `null` sent for "nothing"', () => {
+    it('reaches the tool as an argument that was not sent, when the argument is optional', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            label: z.string().optional(),
+            limit: z.number().int().optional(),
+          }),
+        ),
+      ]);
+
+      const result = await callWith('update_thing', {
+        id: 'thing-1',
+        label: null,
+        limit: null,
+      });
+
+      expect(result.content[0].text).toBe('ran');
+      expect(receivedBy(run)).toEqual({ id: 'thing-1' });
+    });
+
+    it('lets a default the schema declares fill in', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            kind: z.enum(['string', 'json']).optional().default('string'),
+          }),
+        ),
+      ]);
+
+      await callWith('update_thing', { id: 'thing-1', kind: null });
+
+      expect(receivedBy(run)).toEqual({ id: 'thing-1', kind: 'string' });
+    });
+
+    it('arrives as null where the schema says null means something', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            description: z.string().nullable().optional(),
+          }),
+        ),
+      ]);
+
+      await callWith('update_thing', { id: 'thing-1', description: null });
+
+      expect(receivedBy(run)).toEqual({ id: 'thing-1', description: null });
+    });
+
+    it('refuses the call when the argument is required', async () => {
+      const { callWith } = makeHarness([
+        tool(z.object({ id: z.string(), label: z.string().optional() })),
+      ]);
+
+      const result = await callWith('update_thing', { id: null, label: null });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        '`id`: expected string, received null',
+      );
+      expect(result.content[0].text).not.toContain('`label`');
+      expect(run).not.toHaveBeenCalled();
+    });
+
+    it('is dropped inside a declared object and inside a list of them', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            setup: z
+              .object({ image: z.string(), tag: z.string().optional() })
+              .optional(),
+            ranges: z
+              .array(z.object({ sheet: z.string(), to: z.string().optional() }))
+              .optional(),
+          }),
+        ),
+      ]);
+
+      await callWith('update_thing', {
+        id: 'thing-1',
+        setup: { image: 'bakery', tag: null },
+        ranges: [
+          { sheet: 'first', to: null },
+          { sheet: 'second', to: 'B2' },
+        ],
+      });
+
+      expect(receivedBy(run)).toEqual({
+        id: 'thing-1',
+        setup: { image: 'bakery' },
+        ranges: [{ sheet: 'first' }, { sheet: 'second', to: 'B2' }],
+      });
+    });
+
+    it('is kept inside an argument declared as open-ended', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({
+            id: z.string(),
+            config: z.record(z.unknown()).optional(),
+            value: z.unknown(),
+          }),
+        ),
+      ]);
+      const args = {
+        id: 'thing-1',
+        config: { retries: null, nested: { also: null } },
+        value: null,
+      };
+
+      await callWith('update_thing', args);
+
+      expect(receivedBy(run)).toEqual(args);
+    });
+
+    it('does not turn a number sent as text into a number', async () => {
+      const { callWith } = makeHarness([
+        tool(z.object({ id: z.string(), limit: z.number().optional() })),
+      ]);
+
+      const result = await callWith('update_thing', {
+        id: 'thing-1',
+        limit: '20',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        '`limit`: expected number, received string',
+      );
+      expect(run).not.toHaveBeenCalled();
+    });
+  });
+
+  it('reads a declared argument from the call itself, never from a `__proto__` key in it', async () => {
+    const { callWith } = makeHarness([
+      tool(z.object({ id: z.string(), force: z.boolean().optional() })),
+    ]);
+
+    await callWith(
+      'update_thing',
+      JSON.parse('{"id":"thing-1","label":null,"__proto__":{"force":true}}'),
+    );
+
+    const received = receivedBy(run) as { force?: boolean };
+    expect(received).toEqual({ id: 'thing-1' });
+    expect(received.force).toBeUndefined();
+  });
+
+  it('refuses a tool whose declaration is not a schema, rather than run it unparsed', async () => {
+    const { callWith } = makeHarness([
+      tool({ type: 'object' } as unknown as z.ZodTypeAny),
+    ]);
+
+    const result = await callWith('update_thing', { id: 'thing-1' });
+
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('update_thing');
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('answers a caller the tool is not for before it says anything about arguments', async () => {
+    const { callWith } = makeHarness([
+      { ...tool(z.object({ id: z.string() })), audience: 'admin' },
+    ]);
+
+    const result = await callWith('update_thing', {});
+
+    expect(result.content[0].text).toBe(
+      'Tool "update_thing" is not available to this caller.',
+    );
+  });
+
+  describe('a destructive tool called without `confirm`', () => {
+    /** The way a real tool does it: look the thing up, then ask. */
+    const remove = jest.fn(async (args: { id: string; confirm: boolean }) => {
+      const refusal = confirmed(args, 'delete the agent «Docs Helper»');
+      if (refusal) return refusal;
+      return ok('deleted');
+    });
+    const parameters = z.object({ id: z.string(), confirm: z.boolean() });
+
+    beforeEach(() => remove.mockClear());
+
+    it('answers the sentence the tool has always answered, with what it is about to do', async () => {
+      const { callWith } = makeHarness([tool(parameters, remove)]);
+
+      const result = await callWith('update_thing', { id: 'agent-1' });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toBe(
+        'This will delete the agent «Docs Helper». Ask the person to confirm, then call again with confirm: true.',
+      );
+      // The tool was told "not confirmed" in the type it declares.
+      expect(receivedBy(remove)).toEqual({ id: 'agent-1', confirm: false });
+    });
+
+    it('runs once the person has said yes', async () => {
+      const { callWith } = makeHarness([tool(parameters, remove)]);
+
+      const result = await callWith('update_thing', {
+        id: 'agent-1',
+        confirm: true,
+      });
+
+      expect(result.content[0].text).toBe('deleted');
+    });
+
+    it('still names an argument that is missing beside it', async () => {
+      const { callWith } = makeHarness([tool(parameters, remove)]);
+
+      const result = await callWith('update_thing', {});
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        '`id`: required, expected string',
+      );
+      expect(result.content[0].text).not.toContain('`confirm`');
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('refuses a `confirm` that is not a yes or a no', async () => {
+      const { callWith } = makeHarness([tool(parameters, remove)]);
+
+      const result = await callWith('update_thing', {
+        id: 'agent-1',
+        confirm: 'yes',
+      });
+
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain(
+        '`confirm`: expected boolean, received string',
+      );
+      expect(remove).not.toHaveBeenCalled();
+    });
+
+    it('leaves an optional `confirm` for the tool to read as absent', async () => {
+      const { callWith } = makeHarness([
+        tool(
+          z.object({ id: z.string(), confirm: z.boolean().optional() }),
+          remove,
+        ),
+      ]);
+
+      await callWith('update_thing', { id: 'agent-1' });
+
+      expect(receivedBy(remove)).toEqual({ id: 'agent-1' });
+    });
+  });
+});
+
+/**
+ * RANCH-79. An agent's token lives a year and used to carry the role it was
+ * issued with: Owner for the Ranch assistant. Demoted, replaced by another
+ * agent or deleted, it kept the Owner's standing at the tools for as long
+ * as the token verified. What an agent may do is now what its row says at
+ * the moment of the call. The handler reads the row once for a tools/list
+ * and once for a tools/call, whatever the number of tools, and a row that
+ * is gone is nobody at all.
+ */
+describe('McpToolsHandler — the calling agent’s standing is its row (RANCH-79)', () => {
+  // The token `ranch` was deployed with while it was the assistant.
+  const OLD_ASSISTANT_TOKEN = {
+    user: { sub: 'agent:ranch', email: '', roles: [UserRoleTypes.Owner] },
+  };
+  // The token an ordinary agent is deployed with.
+  const PLAIN_TOKEN = {
+    user: { sub: 'agent:helper', email: '', roles: [UserRoleTypes.Agent] },
+  };
+  const tools = (run: jest.Mock) => [
+    {
+      name: 'query_knowledge',
+      instance: { run },
+      audience: 'everyone' as const,
+    },
+    { name: 'agent_secret_set', instance: { run }, audience: 'agent' as const },
+    { name: 'delete_agent', instance: { run }, audience: 'admin' as const },
+    { name: 'delete_user', instance: { run }, audience: 'owner' as const },
+  ];
+  const namesOf = (result: { tools: { name: string }[] }) =>
+    result.tools.map((t) => t.name);
+  const make = (
+    request: object,
+    agents?: Record<string, boolean | null> | 'unreadable',
+  ) => {
+    const run = jest.fn(async () => ok('done'));
+    return {
+      run,
+      ...makeHarness(tools(run), {
+        request,
+        resolver: partyResolver(),
+        ...(agents ? { agents } : {}),
+      }),
+    };
+  };
+
+  it('reads the row once for a listing and once for a call, not once per tool', async () => {
+    const { list, call, standingOf } = make(OLD_ASSISTANT_TOKEN);
+
+    expect(namesOf(await list(TRUSTED))).toHaveLength(4);
+    expect(standingOf).toHaveBeenCalledTimes(1);
+    expect(standingOf).toHaveBeenCalledWith('ranch', undefined);
+
+    await call('delete_user', TRUSTED);
+    expect(standingOf).toHaveBeenCalledTimes(2);
+  });
+
+  it('says when the token was issued, so the row can be held against it', async () => {
+    const { list, standingOf } = make({
+      user: { ...OLD_ASSISTANT_TOKEN.user, iat: 1_797_847_200 },
+    });
+    await list(TRUSTED);
+    expect(standingOf).toHaveBeenCalledWith('ranch', 1_797_847_200);
+  });
+
+  it('a token that says Owner, for an agent that is no longer the assistant: an ordinary agent’s tools', async () => {
+    const { list, call, run } = make(OLD_ASSISTANT_TOKEN, { ranch: false });
+
+    expect(namesOf(await list(TRUSTED))).toEqual([
+      'query_knowledge',
+      'agent_secret_set',
+    ]);
+    for (const name of ['delete_agent', 'delete_user']) {
+      const refused = await call(name, TRUSTED);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toBe(
+        `Tool "${name}" is not available to this caller.`,
+      );
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('a token that says Agent, for the agent that is the assistant now: the Owner’s tools', async () => {
+    const { list, call, run } = make(PLAIN_TOKEN, { helper: true });
+
+    expect(namesOf(await list(TRUSTED))).toHaveLength(4);
+    expect((await call('delete_user', TRUSTED)).isError).toBeUndefined();
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('a deleted agent’s token lists nothing and runs nothing, and is told why', async () => {
+    const { list, call, run } = make(OLD_ASSISTANT_TOKEN, { ranch: null });
+
+    expect(namesOf(await list(TRUSTED))).toEqual([]);
+    expect(namesOf(await list())).toEqual([]);
+    // Not even a tool everybody has, and not the agent's own self-service.
+    for (const name of ['query_knowledge', 'agent_secret_set', 'delete_user']) {
+      const refused = await call(name, TRUSTED);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0].text).toBe(AGENT_GONE_REFUSAL);
+    }
+    expect(run).not.toHaveBeenCalled();
+  });
+
+  it('a row that cannot be read leaves an ordinary agent: the failure hands out nothing', async () => {
+    const { list, call, run } = make(OLD_ASSISTANT_TOKEN, 'unreadable');
+
+    expect(namesOf(await list(TRUSTED))).toEqual([
+      'query_knowledge',
+      'agent_secret_set',
+    ]);
+    expect((await call('delete_user', TRUSTED)).isError).toBe(true);
+    expect(run).not.toHaveBeenCalled();
+    // And nothing was taken for a deletion either: the agent keeps its own.
+    expect((await call('agent_secret_set', TRUSTED)).isError).toBeUndefined();
+  });
+
+  it('asks nothing about a person’s console token', async () => {
+    const { list, standingOf } = make({
+      user: { sub: 'user-o', email: '', roles: [UserRoleTypes.Owner] },
+    });
+
+    expect(namesOf(await list())).toEqual([
+      'query_knowledge',
+      'delete_agent',
+      'delete_user',
+    ]);
+    expect(standingOf).not.toHaveBeenCalled();
   });
 });

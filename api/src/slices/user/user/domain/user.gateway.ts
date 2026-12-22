@@ -8,6 +8,11 @@ export interface IUserCreateOptions {
    * limited Admin's new account gets its creator's ceiling (RANCH-8).
    */
   within?: (tx: unknown, user: IUserData) => Promise<unknown>;
+  /**
+   * The person creating the account (RANCH-86), kept as its creator. Null
+   * or absent when no person is behind the call (a trusted party).
+   */
+  createdById?: string | null;
 }
 
 export abstract class IUserGateway {

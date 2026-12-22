@@ -5,6 +5,7 @@ import {
   readFileSync,
   readdirSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from 'fs';
 import { tmpdir } from 'os';
@@ -182,6 +183,16 @@ describe('BunCliPaddockRunner — what an evaluation runs with (CLEAN-281)', () 
           }),
         );
         writeFileSync(join(reports, `${stamp}.md`), '# report\n');
+        // The runner keeps only reports written after it started. A real CLI
+        // writes its report seconds later; this fake one writes it in the
+        // same millisecond, and on Linux a file's mtime comes from the
+        // kernel's coarse clock, a few milliseconds behind Date.now(), so the
+        // report could look older than the run (RANCH-78). Date it a second
+        // ahead, as a real run would be.
+        const written = (Date.now() + 1000) / 1000;
+        for (const ext of ['json', 'md']) {
+          utimesSync(join(reports, `${stamp}.${ext}`), written, written);
+        }
 
         const proc = Object.assign(new EventEmitter(), {
           stdout: new EventEmitter(),
@@ -344,7 +355,7 @@ describe('BunCliPaddockRunner — what an evaluation runs with (CLEAN-281)', () 
       ]),
     );
     const yaml = Object.values(spawned[0].yaml).join('\n');
-    expect(yaml).toContain('FEATURE_FLAG: "on"');
+    expect(yaml).toContain('"FEATURE_FLAG": "on"');
     expect(yaml).toContain('"notes.md": "kept"');
     for (const gone of [
       'TELEGRAM_BOT_ADMIN_IDS',

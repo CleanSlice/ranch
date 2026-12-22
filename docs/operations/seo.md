@@ -69,6 +69,16 @@ After the tag is live: Verify in Search Console, submit
 `https://<site>/sitemap.xml`, and request indexing for the public pages
 through URL inspection. The tag has to stay: Search Console re-checks it.
 
+### Bing Webmaster Tools
+
+Bing is the index behind the search in several AI assistants, so a site that
+wants to be found there is added to Bing Webmaster Tools too. It works the
+same way (RANCH-59): the meta tag method hands out
+`<meta name="msvalidate.01" content="…">`, and its `content` is given to the
+install at run time as `NUXT_BING_SITE_VERIFICATION`. For the public site the
+deploy job sets it from the repository variable `BING_SITE_VERIFICATION`.
+Everything said above about the Search Console code holds for this one.
+
 After a release, check what a crawler gets, without a browser:
 
 ```bash
@@ -108,6 +118,65 @@ language as the person moves and switches
 The structured data of the home page also carries an alternate name, `Ranch
 AI` (`SEO_ALTERNATE_NAME` in `seoHead.ts`, RANCH-51). It is there for search
 engines only: the visible title and `og:site_name` stay the product's name.
+
+## Size and caching
+
+Page speed is a ranking signal, and most of it is bytes (RANCH-75). Both
+consoles compress what they send themselves, with nothing required in front
+of them: every rendered page goes out as brotli or gzip, whichever the
+browser asks for (`setup/compression`, the same slice in `admin` and `app`),
+and the scripts, stylesheets and other text files are compressed once at
+build time. The landing's HTML is about 27 KB instead of 172.
+
+Caching, in `routeRules` of `app/nuxt.config.ts`:
+
+| What | `Cache-Control` |
+|---|---|
+| pages, `robots.txt`, `sitemap.xml`, the manifest | `no-cache` |
+| `/_nuxt/**`, named by hash | a year, `immutable` |
+| landing media, fonts, icons, `og-image.jpg` | a day, then a week of `stale-while-revalidate` |
+
+Those files have no hash in their name, so a replaced one reaches everyone
+within a day; one that must show at once gets a new name. Both consoles send
+`Strict-Transport-Security` for a year, without `includeSubDomains`.
+
+Check after a release:
+
+```bash
+curl -sI -H 'Accept-Encoding: br' https://<site>/ | grep -i 'content-encoding\|strict-transport'
+```
+
+## For AI assistants
+
+A published install also answers two plain-text documents (RANCH-77), for an
+assistant that is handed the site's address and would otherwise read the
+designed landing:
+
+| Address | What |
+|---|---|
+| `/llms.txt` | the index in the [llmstxt.org](https://llmstxt.org) format: a summary and links |
+| `/ai.md` | Ranch in Markdown: what it is, when to use it and when not, install, how an agent can act on it (the MCP server, the HTTP API), how it works, licence |
+
+Both come from `app/slices/seo/domain/aiSheet.ts`, in English only, and both
+answer 404 on an install with no published address, like the sitemap. The
+install commands and local addresses are read from `installSetup`, the module
+the install guide renders, so the two cannot disagree. `/ai.md` sends
+`Link: <home>; rel="canonical"`, so search engines keep the landing as the
+page to list, and the home page names it with
+`<link rel="alternate" type="text/markdown">`.
+
+It is `/ai.md` and not `/ai`: an address without an extension is a page in
+every language under the address rules (`/ru/ai`), and llmstxt.org puts the
+Markdown version of a page at `<page>.md`.
+
+Google does not read `llms.txt`; this changes nothing in search ranking. It is
+for assistants that fetch the page. Whether they do shows in the access log:
+requests to `/ai.md` and `/llms.txt` by user agent (`GPTBot`, `ClaudeBot`,
+`PerplexityBot`, `ChatGPT-User`, `Claude-User`).
+
+The text states facts and nothing else. A product change that makes a line
+wrong (a new way in, a requirement, the licence) changes `aiSheet.ts` in the
+same pull request.
 
 ## Adding a public page
 

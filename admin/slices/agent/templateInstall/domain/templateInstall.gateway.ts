@@ -4,6 +4,7 @@ import type {
   IInstallResult,
   IInstallSecretValues,
 } from './templateInstall.types';
+import type { TemplateAudienceTypes } from '#template/domain';
 
 /**
  * Contract for installing a template from a ZIP archive or a git repo.
@@ -19,6 +20,8 @@ export abstract class ITemplateInstallGateway {
     archive: File,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    /** Who sees a newly created template; private when absent (RANCH-61). */
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult>;
   abstract previewFromGit(
     gitUrl: string,
@@ -30,5 +33,7 @@ export abstract class ITemplateInstallGateway {
     gitRef: string | undefined,
     params: IInstallParamValues,
     secrets: IInstallSecretValues,
+    /** Who sees a newly created template; private when absent (RANCH-61). */
+    audience?: TemplateAudienceTypes,
   ): Promise<IInstallResult>;
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
+import type { AgentMenuAction } from '#agent/utils/agentMenu';
 import { orbitLayout, orbitLinks, taperedCurve } from '#agent/utils/orbitLayout';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
 import { kindMeta } from '#agent/utils/activityKinds';
@@ -32,7 +33,11 @@ const props = defineProps<{
   links?: ReadonlyArray<{ agentId: string; peerAgentId: string }>;
 }>();
 
-const emit = defineEmits<{ select: [id: string] }>();
+// `act`: a choice from a node's menu (RANCH-69), run by the workspace.
+const emit = defineEmits<{
+  select: [id: string];
+  act: [action: AgentMenuAction, id: string];
+}>();
 
 // What the feed says about each agent (CLEAN-285), read here only for the
 // two things the map decides as a whole: which nodes may breathe, and
@@ -185,7 +190,19 @@ const nodes = computed<PlacedNode[]>(() => {
 
 const rings = computed(() => {
   const { cx, cy, rx, ry } = geometry.value;
-  return layout.value.radii.map((r, i) => ({ i, cx, cy, rx: rx * r, ry: ry * r }));
+  return layout.value.radii.map((r, i) => ({
+    i,
+    cx,
+    cy,
+    rx: rx * r,
+    ry: ry * r,
+    // The drift (RANCH-64): each ring its own period, 14 to 22 s, and its
+    // own phase, so the rings never breathe together.
+    style: {
+      '--ring-drift-dur': `${14 + ((i * 5) % 9)}s`,
+      '--ring-drift-delay': `${-i * 3.5}s`,
+    },
+  }));
 });
 
 // Connections as curves that bend towards the hub: a straight line between
@@ -331,6 +348,7 @@ function onKeydown(event: KeyboardEvent) {
           fill="none"
           stroke="rgba(201,161,228,0.2)"
           stroke-dasharray="3 7"
+          :style="ring.style"
         />
       </g>
       <line
@@ -426,6 +444,9 @@ function onKeydown(event: KeyboardEvent) {
     </template>
 
     <template v-for="(node, index) in nodes" :key="node.id">
+      <!-- The node's menu (RANCH-69): right click, long press, or the menu
+           key on a focused node. The node stays the button it was. -->
+      <AgentWorkspaceNodeMenu :agent="node.agent" @act="(action) => emit('act', action, node.agent.id)">
       <button
         type="button"
         data-orbit-node
@@ -488,6 +509,7 @@ function onKeydown(event: KeyboardEvent) {
           :may-move="node.active || movingIds.has(node.agent.id)"
         />
       </button>
+      </AgentWorkspaceNodeMenu>
 
       <!-- The label is outside the button so the name never fights the
            initials for the hit area; the button's aria-label carries it. -->
@@ -569,8 +591,20 @@ function onKeydown(event: KeyboardEvent) {
     agent-orbit-alarm 2.4s ease-in-out 480ms infinite;
   animation-delay: var(--node-delay), calc(var(--node-delay) + 480ms);
 }
+/* The rings drift (RANCH-64, research R8): besides the slow dash, each ring
+   scales between 0.985 and 1.015 of its radius around the hub. The amplitude
+   is small on purpose: a node is never more than 1.5% of the radius off its
+   ring, less than its own half-width, so it still reads as standing on the
+   ring while the ring moves under it. The nodes do not move, so they stay
+   where they are clicked. The preview of New agent has the same rule
+   (create/OrbitPreview.vue). */
 .agent-orbit__rings ellipse {
-  animation: agent-orbit-dash 90s linear infinite;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    agent-orbit-dash 90s linear infinite,
+    agent-orbit-drift var(--ring-drift-dur, 18s) ease-in-out var(--ring-drift-delay, 0s) infinite
+      alternate;
 }
 
 /* Tailwind's -translate-* classes use the `translate` property, so the
@@ -613,6 +647,14 @@ function onKeydown(event: KeyboardEvent) {
     stroke-dashoffset: -1000;
   }
 }
+@keyframes agent-orbit-drift {
+  from {
+    transform: scale(0.985);
+  }
+  to {
+    transform: scale(1.015);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .agent-orbit__node,
@@ -621,5 +663,8 @@ function onKeydown(event: KeyboardEvent) {
   .agent-orbit__node--alarm {
     animation: none;
   }
+}
+html[data-motion='off'] .agent-orbit__rings ellipse {
+  animation: none;
 }
 </style>

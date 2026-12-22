@@ -88,7 +88,9 @@ Two copies of one value:
 
 - the API checks a runtime's key against its own env, `BRIDLE_API_KEY`, on
   the socket handshake (`bridle/handlers/bridleAgentWs.handler.ts`) and on the
-  runtime's internal HTTP routes (`BridleApiKeyGuard`);
+  runtime's internal HTTP routes, in one place
+  (`bridle/guards/agentService.check.ts`), and on the cleanup route of the
+  browser pool's cron job (`BridleApiKeyGuard`);
 - a pod is given the setting `integrations.bridle_api_key` as its
   `BRIDLE_API_KEY` at deploy (`workflow/data/argo-workflow.gateway.ts`).
 
@@ -109,3 +111,80 @@ overlap. A running runtime is checked only when it connects. So:
 
 Agents cannot chat between step 2 and their restart: do it in a quiet hour,
 and restart them right after the API is up.
+
+## The signing secret
+
+`JWT_SECRET` signs every token the API issues: a console's access token, the
+service token each agent is deployed with, extension tokens, embed tokens,
+open links to a file and browser view links. Two things read it: the API, and
+the browser pool, which checks view links with the same value.
+
+A released build does not start when `JWT_SECRET` is missing, empty, or a
+value printed in the Ranch repository (RANCH-79); it exits with one line that
+names the setting. An installation that ran on such a value sets a private
+one, as below, before it upgrades.
+
+**A new signing secret ends every token the old one signed, the agents'
+included.** The API holds one secret at a time, so there is no overlap: from
+its restart on, a token signed before is refused. An agent keeps the token it
+was deployed with (it lasts a year), so every agent is restarted after the
+API, and comes back with a token signed with the new secret. In order:
+
+1. Generate a value (`openssl rand -hex 32`) and put it where the
+   installation keeps the secret: in a Terraform-managed cluster
+   `TF_VAR_jwt_secret` and `terraform apply`; otherwise the `JWT_SECRET` key
+   of the cluster secret the recipe uses (`ranch-secrets` for `k8s/deploy`,
+   `ranch-api-env` for `k8s/platform`); locally `api/.env`. `make k8s-secrets`
+   keeps the secret the cluster holds, so it does not rotate one.
+2. Restart the API and the browser pool, so that both hold the new value.
+3. Restart every agent: the Agents page, `restart_template_agents` per
+   template, and the Ranch assistant by the Owner. Until its restart an
+   agent's calls to the API are refused.
+4. Issue again what people hold outside a console: extension tokens, embed
+   tokens, open links.
+
+A signed-in console needs nothing: its session is a cookie the secret does
+not sign, and it renews its access token from it on the next request.
+
+Do it in a quiet hour, and restart the agents right after the API is up.
+
+## The key that seals stored secrets
+
+`RANCH_SECRETS_KEY` is optional (RANCH-79). Where it is set, the secrets
+this page tells you to rotate are sealed in the database, and rotating one
+of them is unchanged: enter the new value where it is set, and it is stored
+sealed. The key itself is another matter. The API does not start on a
+sealed database without it, so it is never changed by editing the secret
+and restarting: stop the API, open the stored secrets with the old key
+(`bun dist/scripts/unsealSecrets.js --write`), put the new key in place,
+start. The steps, and the way back to an unsealed database, are in
+`sealed-secrets.md`.
+
+## The browser pool token
+
+`BROWSER_POOL_TOKEN` is the one credential in front of the browser pool's
+control port: whoever holds it can drive every browser of the pool, with the
+signed-in profiles on it. The API puts it into the control address an agent's
+runtime connects with.
+
+Until RANCH-79 that address also went to people: the console's open and reset
+of a browser session returned it, and so did the `browser_session_open` and
+`browser_session_reset` tools, whose results stay in a conversation's
+transcript. From that release on the address goes to the agent runtime alone.
+**An installation that ran an earlier version treats the token as disclosed
+and replaces it once, after upgrading.** Transcripts written before are not
+rewritten; a new token is what makes the addresses in them useless.
+
+1. Generate a value (`openssl rand -hex 32`) and put it where the
+   installation keeps the secret: in a Terraform-managed cluster
+   `TF_VAR_browser_pool_token` and `terraform apply`; otherwise the
+   `BROWSER_POOL_TOKEN` key of the cluster secret the recipe uses; locally
+   the API's env file and the pool's `TOKEN` in `api/docker-compose.yml`,
+   which must be the same value.
+2. Restart the browser pool and the API together, so that both hold the new
+   value. Between the two restarts the API hands out addresses the pool
+   refuses.
+
+Agents need no restart: a runtime asks the API for a fresh address each time
+it opens a browser. A browser that is open during the restart is closed with
+the pool; its profile, and so its sign-in, stays on disk.

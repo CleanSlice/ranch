@@ -95,7 +95,11 @@ describe('buildSeoHead', () => {
   test('the home page of a published install carries absolute addresses', () => {
     const head = buildSeoHead({ path: '/', siteUrl: `${SITE}/`, t });
     expect(metaContent(head, 'robots')).toBe('index, follow, max-image-preview:large');
-    expect(head.link).toEqual([{ rel: 'canonical', href: `${SITE}/` }, ...alternates('/', '/ru')]);
+    expect(head.link).toEqual([
+      { rel: 'canonical', href: `${SITE}/` },
+      ...alternates('/', '/ru'),
+      { rel: 'alternate', type: 'text/markdown', href: `${SITE}/ai.md` },
+    ]);
     expect(metaContent(head, 'og:url')).toBe(`${SITE}/`);
     expect(metaContent(head, 'og:locale')).toBe('en_US');
     expect(metaContent(head, 'og:image')).toBe(`${SITE}/og-image.jpg`);
@@ -124,6 +128,14 @@ describe('buildSeoHead', () => {
     const json = JSON.stringify(head.jsonLd);
     expect(json.includes('offers')).toBe(false);
     expect(json.includes('aggregateRating')).toBe(false);
+  });
+
+  test('the product schema names the core licence and says it is free to use', () => {
+    const head = buildSeoHead({ path: '/', siteUrl: SITE, t });
+    const graph = (head.jsonLd[0] as { '@graph': Record<string, unknown>[] })['@graph'];
+    const app = graph.find((node) => node['@type'] === 'SoftwareApplication')!;
+    expect(app.license).toBe('https://www.apache.org/licenses/LICENSE-2.0');
+    expect(app.isAccessibleForFree).toBe(true);
   });
 
   test('the install page is its own canonical with a breadcrumb back home', () => {
@@ -160,7 +172,11 @@ describe('buildSeoHead in Russian (RANCH-46)', () => {
   test('the Russian landing lives at /ru', () => {
     const head = buildSeoHead({ path: '/ru', siteUrl: SITE, t: tRu });
     expect(head.link[0]).toEqual({ rel: 'canonical', href: `${SITE}/ru` });
-    expect(head.link.slice(1)).toEqual(alternates('/', '/ru'));
+    // The Markdown version is one, in English, whatever the landing's language.
+    expect(head.link.slice(1)).toEqual([
+      ...alternates('/', '/ru'),
+      { rel: 'alternate', type: 'text/markdown', href: `${SITE}/ai.md` },
+    ]);
     const graph = (head.jsonLd[0] as { '@graph': { '@type': string; inLanguage?: string }[] })[
       '@graph'
     ];
@@ -195,6 +211,23 @@ describe('Search Console ownership code', () => {
     ).toBe(null);
     expect(
       metaContent(buildSeoHead({ path: '/', siteUrl: '', googleSiteVerification: CODE, t }), KEY),
+    ).toBe(null);
+  });
+
+  test('the Bing code follows the same rule, under its own tag', () => {
+    const BING = '0123456789ABCDEF0123456789ABCDEF';
+    const BING_KEY = 'msvalidate.01';
+    for (const path of ['/', '/install']) {
+      const head = buildSeoHead({ path, siteUrl: SITE, bingSiteVerification: BING, t });
+      expect(metaContent(head, BING_KEY)).toBe(BING);
+      expect(metaContent(head, KEY)).toBe(null);
+    }
+    expect(metaContent(buildSeoHead({ path: '/', siteUrl: SITE, t }), BING_KEY)).toBe(null);
+    expect(
+      metaContent(buildSeoHead({ path: '/login', siteUrl: SITE, bingSiteVerification: BING, t }), BING_KEY),
+    ).toBe(null);
+    expect(
+      metaContent(buildSeoHead({ path: '/', siteUrl: '', bingSiteVerification: BING, t }), BING_KEY),
     ).toBe(null);
   });
 

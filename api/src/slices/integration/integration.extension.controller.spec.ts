@@ -6,6 +6,7 @@ import { MemoryAgentAccessGateway } from '#/user/agentAccess/domain/__fixtures__
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { IntegrationExtensionController } from './integration.extension.controller';
 import type { IntegrationService } from './domain/integration.service';
+import { IntegrationOwnerService } from './domain/integrationOwner.service';
 
 /**
  * The integration token lives up to a year (CLEAN-243). `import-state` asks
@@ -39,14 +40,20 @@ function harness(
       ...(typ ? { typ } : {}),
     }),
   } as unknown as JwtService;
-  const controller = new IntegrationExtensionController(service, jwt, access);
-  const importAs = (who: string) => {
+  // The one question of the slice, "may rows of this account be written
+  // and used today" (RANCH-79), asked through the helper the lookups use.
+  const controller = new IntegrationExtensionController(
+    service,
+    jwt,
+    new IntegrationOwnerService(access),
+  );
+  const importAs = (who: string, cookies: unknown[] = []) => {
     sub = who;
     return controller.importState(
       {
         service: 'instagram',
         accountKey: 'main',
-        cookies: [],
+        cookies,
         origins: [],
       } as never,
       'Bearer extension-token',
@@ -111,5 +118,48 @@ describe('IntegrationExtensionController: the token’s purpose (RANCH-8)', () =
       );
     }
     expect(connectAndImport).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * Ranch's own sign-in is not a site's (RANCH-79). An extension build from
+ * before still sends it when the API and the site share a parent domain;
+ * the route leaves it out and says how many, so the popup's count is the
+ * count that was stored.
+ */
+describe('IntegrationExtensionController: Ranch’s own cookies', () => {
+  const admin = [
+    { id: 'u-admin', role: UserRoleTypes.Admin, status: 'active' },
+  ];
+  const cookie = (name: string, domain: string) => ({
+    name,
+    value: 'v',
+    domain,
+    path: '/',
+    expires: -1,
+    httpOnly: true,
+    secure: true,
+    sameSite: 'Lax',
+  });
+
+  it('hands on the site’s cookies only, and says what it left out', async () => {
+    const { importAs, connectAndImport } = harness(admin);
+    const site = cookie('sessionid', '.example.com');
+
+    await expect(
+      importAs('u-admin', [
+        site,
+        cookie('ranch_session_admin', 'api.ranch.example.com'),
+        cookie('ranch_session_app', 'api.ranch.example.com'),
+      ]),
+    ).resolves.toMatchObject({ ok: true, cookies: 1, leftOut: 2 });
+    expect(connectAndImport.mock.calls[0][3]).toEqual([site]);
+  });
+
+  it('says zero when there was nothing of Ranch’s in it', async () => {
+    const { importAs } = harness(admin);
+    await expect(
+      importAs('u-admin', [cookie('sessionid', '.example.com')]),
+    ).resolves.toMatchObject({ cookies: 1, leftOut: 0 });
   });
 });

@@ -22,21 +22,28 @@ import type { Request } from 'express';
 import { UserRoleTypes } from '#/user/user/domain';
 import { LlmTool } from '#/llm/llm.tool';
 import { McpServerTool } from '#/mcpServer/mcpServer.tool';
+import { McpServerService } from '#/mcpServer/domain';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { SecretTool } from '#/agent/secret/secret.tool';
 import { UserTool } from '#/user/user/user.tool';
 import { IntegrationTool } from '#/integration/integration.tool';
 import { ApiKeyTool, KEY_SHOWN_ONCE } from '#/user/apiKey/apiKey.tool';
 import { RancherTool } from '#/rancher/rancher.tool';
 import { AgentEventTool } from '#/agent/event/agentEvent.tool';
+import { BrowserTool } from '#/browser/browser.tool';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { sessionHarness } from '#/user/session/domain/__fixtures__/sessions';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { AgentAdminTool } from '#/agent/agent/agentAdmin.tool';
 import { AgentChannelTool } from '#/agent/agentChannel/agentChannel.tool';
 import { SettingTool } from '#/setting/setting.tool';
 import { GithubTokenTool } from '#/setting/githubToken.tool';
 import { GithubTokenCheckService } from '#/setting/domain/githubTokenCheck.service';
+import { TemplateAdminTool } from '#/agent/template/templateAdmin.tool';
+import { TemplateGateway } from '#/agent/template/data/template.gateway';
+import { TemplateMapper } from '#/agent/template/data/template.mapper';
 
 const SENTINEL = 'SENTINEL-SECRET-7f3a';
 
@@ -180,7 +187,11 @@ function cases(): Case[] {
     }) as never,
     { get: () => leakyGateway() } as never,
   );
-  const mcp = new McpServerTool(leakyGateway() as never);
+  const mcpGateway = leakyGateway();
+  const mcp = new McpServerTool(
+    mcpGateway as never,
+    new McpServerService(mcpGateway as never, outsideAddressServiceFor({})),
+  );
   const secret = new SecretTool(
     leakyGateway() as never,
     leakyGateway({
@@ -191,7 +202,12 @@ function cases(): Case[] {
     }) as never,
     permissionOver(leakyGateway()),
   );
-  const user = new UserTool(leakyGateway() as never, openAccess(), noPins());
+  const user = new UserTool(
+    leakyGateway() as never,
+    openAccess(),
+    noPins(),
+    sessionHarness().service,
+  );
   const integration = new IntegrationTool(leakyGateway() as never);
   const apiKey = new ApiKeyTool(
     leakyGateway() as never,
@@ -266,6 +282,14 @@ function cases(): Case[] {
   const call = (fn: (...a: never[]) => Promise<unknown>) => () =>
     fn(args as never, null as never, operator() as never) as Promise<Result>;
 
+  // The browser tools act for a person, never for the agent itself, so they
+  // are called the way a person's turn calls them. Their secret is the
+  // pool's shared token, which travels inside the control address the
+  // gateway answers an open and a reset with (RANCH-79).
+  const browser = browserTool();
+  const personCall = (fn: (...a: never[]) => Promise<unknown>) => () =>
+    fn(args as never, null as never, aPerson() as never) as Promise<Result>;
+
   return [
     { name: 'get_llm', run: call(llm.getLlm.bind(llm)) },
     { name: 'create_llm', run: call(llm.createLlm.bind(llm)) },
@@ -324,7 +348,49 @@ function cases(): Case[] {
       name: 'remove_notification_destination',
       run: call(agentEvent.removeNotificationDestination.bind(agentEvent)),
     },
+    {
+      name: 'browser_session_open',
+      run: personCall(browser.open.bind(browser)),
+    },
+    {
+      name: 'browser_session_reset',
+      run: personCall(browser.reset.bind(browser)),
+    },
   ];
+}
+
+/** A signed-in person talking to a plain agent: who the browser tools serve. */
+const aPerson = () =>
+  asPerson(request([UserRoleTypes.Agent]), UserRoleTypes.User, 'user-1');
+
+/** The view link a person may be handed; it carries no pool token. */
+const VIEW_LINK = 'https://pool.example.com/live?id=row-1&token=view-only';
+
+/**
+ * The gateway as it really answers an open and a reset: the session, the
+ * view link, and the control address with the pool's token in its query.
+ */
+function browserTool(): BrowserTool {
+  const connection = () => ({
+    // A session row as the mapper builds it: it has no secret of its own.
+    session: {
+      id: 'row-1',
+      userId: 'user-1',
+      accountKey: 'main',
+      status: 'active',
+      lastUsedAt: new Date('2026-09-22T00:00:00Z'),
+      createdAt: new Date('2026-09-22T00:00:00Z'),
+      updatedAt: new Date('2026-09-22T00:00:00Z'),
+    },
+    cdpUrl: `ws://pool.internal:3000/chromium?token=${SENTINEL}&launch=%7B%7D`,
+    vncUrl: VIEW_LINK,
+  });
+  return new BrowserTool(
+    leakyGateway({
+      openSession: jest.fn(async () => connection()),
+      resetSession: jest.fn(async () => connection()),
+    }) as never,
+  );
 }
 
 describe('tool results never carry a secret (FR-004)', () => {
@@ -343,11 +409,36 @@ describe('tool results never carry a secret (FR-004)', () => {
     });
   }
 
+  it('the browser tools answer a person, and with the view link alone (RANCH-79)', async () => {
+    // The loop above lets a thrown refusal pass, so say here that these two
+    // do answer: a pin that only ever saw a refusal would hold nothing.
+    const browser = browserTool();
+    const results = [
+      await browser.open(
+        { accountKey: 'main' },
+        null as never,
+        aPerson() as never,
+      ),
+      await browser.reset(
+        { sessionId: 'row-1', confirm: true },
+        null as never,
+        aPerson() as never,
+      ),
+    ] as Result[];
+    for (const result of results) {
+      const text = textOf(result);
+      expect(result.isError).toBeUndefined();
+      expect(text).toContain(VIEW_LINK);
+      expect(text).not.toContain('cdpUrl');
+      expect(text).not.toContain(SENTINEL);
+    }
+  });
+
   it('create_api_key is the one tool that returns a key, once, and says so', async () => {
     const apiKey = new ApiKeyTool(
       leakyGateway() as never,
       leakyGateway({
-        create: jest.fn(async () => ({
+        issue: jest.fn(async () => ({
           apiKey: {
             id: 'k-1',
             name: 'ci',
@@ -482,7 +573,11 @@ function readCases(): ReadCase[] {
     leakyGateway() as never,
     { get: () => leakyGateway() } as never,
   );
-  const mcp = new McpServerTool(leakyGateway() as never);
+  const mcpGateway = leakyGateway();
+  const mcp = new McpServerTool(
+    mcpGateway as never,
+    new McpServerService(mcpGateway as never, outsideAddressServiceFor({})),
+  );
   const settings = settingsGateway();
   const rancher = new RancherTool(
     leakyGateway() as never,
@@ -751,4 +846,152 @@ describe('the read tools never return a stored secret, to anybody (CLEAN-275)', 
     expect(failed).toContain('socket closed');
     expect(leakPaths(failed)).toEqual([]);
   });
+});
+
+/**
+ * RANCH-79: a template row keeps the manifest it was installed from, and a
+ * manifest may spell a tool server's credential out. No read of a template
+ * returns it. The rows here are as an install before this change stored
+ * them, with the sentinel wherever a manifest or a repository address could
+ * carry one; the template gateway and its mapper are the real ones over a
+ * stand-in for the table, because the mapper is where every answer about a
+ * template is made (`agent/template/data/template.mapper.ts`).
+ */
+function templateTools() {
+  const stored = () => ({
+    id: 'tpl-1',
+    name: 'Docs Helper',
+    description: 'Answers from the documentation.',
+    image: 'registry.example.com/runtime:1',
+    defaultConfig: {},
+    defaultResources: { cpu: '2000m', memory: '2Gi' },
+    paddockConfig: {},
+    defaultKnowledgeIds: [],
+    sourceUrl: `https://deploy:${SENTINEL}@git.example.com/templates/docs-helper.git`,
+    sourceType: 'git',
+    manifestJson: {
+      apiVersion: 'ranch/v1',
+      kind: 'AgentTemplate',
+      metadata: { id: 'tpl-1', name: 'Docs Helper', version: '1.0.0' },
+      files: { agent: '.agent' },
+      mcp: [
+        {
+          id: 'mcp-tools',
+          url: 'https://tools.example.com/mcp',
+          authType: 'bearer',
+          authValue: SENTINEL,
+          config: { token: SENTINEL, region: 'eu' },
+        },
+      ],
+      secrets: [{ name: 'MCP_TOOLS_AUTH', required: true }],
+      permissions: { apiKey: SENTINEL },
+    },
+    version: '1.0.0',
+    toolAllowlist: null,
+    createdById: null,
+    audience: 'users',
+    llmCredentialId: null,
+    skills: [],
+    mcpServers: [],
+    createdAt: new Date('2026-09-22T00:00:00Z'),
+    updatedAt: new Date('2026-09-22T00:00:00Z'),
+  });
+  const table = {
+    findMany: jest.fn(async () => [stored(), stored()]),
+    findUnique: jest.fn(async () => stored()),
+    update: jest.fn(async () => stored()),
+    create: jest.fn(async () => stored()),
+  };
+  const templates = new TemplateGateway(
+    { template: table } as never,
+    new TemplateMapper(),
+    leakyGateway() as never,
+  );
+  const rancher = new RancherTool(
+    leakyGateway() as never,
+    leakyGateway() as never,
+    templates,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    permissionOver(leakyGateway()),
+    openAccess(),
+    noPins(),
+  );
+  const admin = new TemplateAdminTool(
+    templates,
+    leakyGateway() as never,
+    leakyGateway() as never,
+    permissionOver(leakyGateway()),
+  );
+  const callWith =
+    (fn: (...a: never[]) => Promise<unknown>, with_: object) =>
+    (httpRequest: Request) =>
+      fn(
+        with_ as never,
+        null as never,
+        httpRequest as never,
+      ) as Promise<Result>;
+  const cases: ReadCase[] = [
+    {
+      name: 'list_templates',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.listTemplates.bind(rancher), {}),
+    },
+    {
+      name: 'get_template',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.getTemplate.bind(rancher), { id: 'tpl-1' }),
+    },
+    {
+      name: 'update_template',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.updateTemplate.bind(rancher), {
+        id: 'tpl-1',
+        description: 'Answers from the documentation, briefly.',
+      }),
+    },
+    {
+      name: 'set_template_skills',
+      answers: '"authValueSet": true',
+      run: callWith(rancher.setTemplateSkills.bind(rancher), {
+        id: 'tpl-1',
+        skillIds: [],
+      }),
+    },
+    {
+      name: 'set_template_mcps',
+      answers: '"authValueSet": true',
+      run: callWith(admin.setTemplateMcps.bind(admin), {
+        id: 'tpl-1',
+        mcpServerIds: [],
+      }),
+    },
+  ];
+  return { cases, table };
+}
+
+describe('no read of a template returns a credential its manifest spelled out (RANCH-79)', () => {
+  const callers: [string, () => Request][] = [
+    ['an operator agent', operator],
+    ['the Owner, in person through the assistant', ownerInPerson],
+  ];
+
+  for (const [who, caller] of callers) {
+    for (const c of templateTools().cases) {
+      it(`${c.name}, called by ${who}: answers, without the sentinel`, async () => {
+        const text = textOf(await c.run(caller()));
+        expect(text).toContain(c.answers);
+        expect(leakPaths(text)).toEqual([]);
+        expect(text).not.toContain(SENTINEL);
+        // What is not a credential is still answered.
+        expect(text).toContain('MCP_TOOLS_AUTH');
+        expect(text).toContain('git.example.com/templates/docs-helper.git');
+      });
+    }
+  }
 });

@@ -26,6 +26,7 @@ export class AgentMapper {
       allowedOrigins: record.allowedOrigins,
       knowledgeIds: record.knowledgeIds,
       isAdmin: record.isAdmin,
+      adminSince: record.adminSince,
       // Personal since CLEAN-231: filled in per caller by the agent routes.
       pinned: false,
       createdById: record.createdById,

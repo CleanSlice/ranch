@@ -11,6 +11,7 @@ import {
   AuthErrorCodes,
   classifyJwtError,
   isCallToken,
+  sessionEnded,
   unauthorized,
 } from '#/user/auth/domain/auth.types';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
@@ -49,7 +50,10 @@ export interface IChatAuthRequest extends Request {
  *     against the `agentId` in the path on every request (no cached decision,
  *     so a revoked link stops file traffic immediately — research.md R4). An
  *     empty token header counts as offered and comes back 403, never as an
- *     unauthenticated caller.
+ *     unauthenticated caller. The second header is the visitor's proof, and
+ *     the chat identity left on the request is the conversation that proof
+ *     opens, as `ShareLinkService` answers it: the name of a conversation,
+ *     sent in that header, owns no file of it (RANCH-79).
  *
  * Rejections keep their status codes apart on purpose: missing or unusable
  * console credentials are 401 with a `{ code }` body (`TOKEN_MISSING`,
@@ -57,6 +61,10 @@ export interface IChatAuthRequest extends Request {
  * latter two, CLEAN-72), while a rejected share link is the service's 403 with
  * its own `{ code }` — a 401 there would drop an anonymous visitor into the
  * login form (research.md R4).
+ *
+ * A console session that was ended (RANCH-79) is an unusable token from
+ * that moment, though it still verifies: 401 `TOKEN_INVALID` with "This
+ * session has ended. Sign in again.", the answer the global guard gives.
  *
  * A bearer token that fails verification does NOT end the request when share
  * headers are also present: a console user whose session expired must still be
@@ -80,16 +88,21 @@ export class BridleChatAuthGuard implements CanActivate {
     const token = parseBearer(headers);
     if (token) {
       const verified = this.verify(token);
-      const identity = clientIdFromJwtPayload(verified.payload);
+      const session = consoleSessionOf(verified.payload);
+      // Asked before the lists: the session is over whatever they say.
+      const over = await this.reach.ended(session);
+      const identity = over ? null : clientIdFromJwtPayload(verified.payload);
       if (identity) {
         // A console person reads and writes files only on an agent their
         // access lists reach; the answer for a hidden one is the answer for
         // one that does not exist (CLEAN-231). Embed tokens have no session
         // and are not asked.
         const params = req.params as Record<string, string> | undefined;
-        const admitted = await this.reach.admits(
-          consoleSessionOf(verified.payload),
+        // A public agent stays open from its own addresses (RANCH-85).
+        const admitted = await this.reach.admitsFrom(
+          session,
           params?.agentId ?? '',
+          (req.headers as Record<string, unknown> | undefined)?.origin,
         );
         if (!admitted) throw new NotFoundException(CHAT_AGENT_NOT_FOUND);
         req.user = verified.payload as unknown as IAuthTokenPayload;
@@ -97,13 +110,18 @@ export class BridleChatAuthGuard implements CanActivate {
           clientId: identity.clientId,
           kind: 'jwt',
           ...(identity.isAdmin ? { isAdmin: true } : {}),
+          // The person behind the token, when there is one: the attachment
+          // rule asks whether they manage the agent (RANCH-79).
+          ...(session ? { console: session } : {}),
         };
         return true;
       }
-      // Bad signature, expired, or no usable subject — only fatal when there
-      // is nothing else to try (see the class note). Expired is reported as
-      // such so the console can renew; everything else is TOKEN_INVALID.
+      // Bad signature, expired, an ended session, or no usable subject —
+      // only fatal when there is nothing else to try (see the class note).
+      // Expired is reported as such so the console can renew; an ended
+      // session in its own words; everything else is TOKEN_INVALID.
       if (!shareOffered) {
+        if (over) throw sessionEnded();
         throw unauthorized(
           verified.error
             ? classifyJwtError(verified.error)
@@ -113,8 +131,9 @@ export class BridleChatAuthGuard implements CanActivate {
     }
 
     if (shareOffered) {
-      // Throws 403 `{ code }` for a dead/foreign/empty token or a bad visitor
-      // id. Never logged: the token is a bearer secret.
+      // Throws 403 `{ code }` for a dead/foreign/empty token or a proof
+      // that is not taken. Never logged: the token and the proof are bearer
+      // secrets.
       // The agent id ALWAYS comes from the matched route, never a header or
       // body — otherwise a visitor could authorize against their own agent
       // and then read someone else's.

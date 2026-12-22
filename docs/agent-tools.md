@@ -95,6 +95,25 @@ specs, `api/src/slices/mcp/testing.ts` has `asTrustedAgent`, `asPerson`,
   "see and ask". A destructive tool is always a `write`; the API refuses to
   boot otherwise, and `tool-metadata.spec.ts` asks why a `read` tool is named
   `create_…`, `set_…`, `delete_…` and the like.
+- **`parameters` is all a tool is handed** (RANCH-79). Before a tool's method
+  runs, the dispatcher parses the arguments of the call with this schema
+  (`api/src/slices/mcp/tool-arguments.ts`). A key the schema does not declare
+  is dropped, at the top and inside every declared object. A declared
+  argument of the wrong type, or outside a length, a range or a format the
+  schema states, refuses the call before the tool runs, in a sentence that
+  names the argument and what was expected and never repeats what was sent.
+  A default fills in. A `null` for an argument that is optional and not
+  `.nullable()` is read as not sent, at the top and inside every declared
+  object, because some models send null for "nothing": the tool sees the
+  argument absent, never as null. So declare `.nullable()` where null means
+  something ("clear this field"), and only there; a null for a required
+  argument refuses. So a tool reads only what it declares, and an `args`
+  it passes whole to a service holds nothing else. Declare a plain
+  `z.object`: no `.passthrough()`, no `.strict()`, no catch-all. An argument
+  that has to be open-ended (a map whose keys the caller chooses, free-form
+  JSON) is declared as a `z.record` or `z.unknown()`, keeps every entry, and
+  is listed with its reason in `api/src/slices/mcp/tool-arguments.spec.ts`,
+  which walks every tool; what travels inside it is the tool's to check.
 - **Descriptions** are read by the model. Say what the tool returns and what
   to call next on the usual failure ("call list_agents to find the id").
 - **A refusal names only a tool the caller has.** The next move in a result
@@ -310,7 +329,7 @@ about the tool at hand by the time the hook runs.
 
 **A grant is not an operator's power.** A person let in by the fourth line
 may do to the agent what the tool is named for, and is still not an Owner or
-Admin. Three things follow, and a `manage-agent` tool has to hold all three
+Admin. Four things follow, and a `manage-agent` tool has to hold all four
 (`managesByGrantOnly(httpRequest, agent)` says whether the caller is such a
 person; `operatorOnly(httpRequest, agent, what)` is the refusal):
 
@@ -322,6 +341,11 @@ person; `operatorOnly(httpRequest, agent, what)` is the refusal):
   admin agent (`PeerService.connect`, `locate`, `setVisitors`).
 - Its reply holds no more than a reader gets: `toGrantedView(agent)` in
   place of the row, and nothing from inside the pod.
+- What other people said to the agent is not theirs to read: the
+  conversation transcripts in its workspace (`sessions/`,
+  `data/sessions/`, matched by `isTranscriptPath` however the path is
+  spelled) are left out of what they are listed and refused by path
+  (RANCH-79).
 
 | Tool | For a person the setting let in |
 |---|---|
@@ -333,6 +357,11 @@ person; `operatorOnly(httpRequest, agent, what)` is the refusal):
 | `set_agent_visibility` | refused: public or private, and for which sites, is access |
 | `import_external_agent`, `import_agent_from_card` | refused: an outside peer added by a manager serves everybody who talks to the agent. Their own is `import_my_peer_by_address` |
 | `connect_agent_peer`, `refresh_agent_peer`, `remove_agent_peer`, `set_agent_peer_visitors` | allowed for a peer they reach; the Ranch admin agent at the other end is not found |
+| `list_agent_files`, `export_agent_files` | the workspace without the transcript folders; the listing says so in `leftOut` |
+| `read_agent_file`, `write_agent_file`, `create_agent_file` | a transcript path is refused, a write before a proposal is made (its card would show the present text); accepting a pending proposal that writes one is refused too |
+| `delete_agent_file` | a transcript, and a folder that could hold one (`data`, the root), is refused before the confirmation is asked |
+| `import_agent_files` | `includeSessions` is refused; without it an import skips the transcript folders by itself |
+| `sync_agent_files` | allowed; a transcript at risk is counted (`transcriptsAtRisk`), not named |
 
 The refused tools stay listed for a person whose setting holds them, and
 answer with the refusal. An operator, and the person who created the agent,
@@ -380,6 +409,31 @@ whoever changes them: an Admin who could rewrite its `HEARTBEAT.md` would get
 a scheduled turn that runs as a trusted party. Making an agent the Ranch
 admin agent is an `owner` tool for the same reason (`set_agent_admin`, and
 `isAdmin` on `create_agent`).
+
+**Becoming the assistant is a yes to a list (RANCH-79).** An agent is built
+from things an Admin may have written while it was an ordinary one, so the
+Owner is shown them first. `get_agent_built_from` (`owner`, a read; the route
+is `GET /agents/:id/built-from`) answers the template, skills, tool servers
+(address, and whether a credential is stored), model credential, knowledge
+bases, secret names, channels and the files a restart keeps, with a
+`fingerprint`. `set_agent_admin` takes that fingerprint and `confirm`; a call
+without the fingerprint, or with one that is not the build as it is now,
+answers `ASSISTANT_BUILD_UNSEEN` or `ASSISTANT_BUILD_CHANGED` with the list as
+it is now and changes nothing. `create_agent` with `isAdmin` works the same
+way on what the new agent would be built from. The route and the tool call one
+method (`AssistantPromotionService`): the flag, then the build is read once
+more now that only the Owner can change it, then the previous assistant is
+restarted as an ordinary agent and the new one through the full restart path.
+A restart that does not start leaves the flag set and is said in `notice`;
+restarting the agent is the repair. The fingerprint holds no secret, so a
+credential or a secret replaced under the same name does not change it. In the
+folders the runtime writes to (`data/`, `memory/`, `sessions/`, `workspace/`) it
+covers the files somebody wrote through Ranch (the console, a tool, an import:
+they carry Ranch's stamp) and lists them as `workspace.written`; what the pod
+itself wrote there is counted and left out, or an agent at work would fail
+every promotion. An agent created as the assistant is held to the ingredients
+the Owner accepted, after it is created and again after the flag; on a
+difference the flag goes back and the agent that call created is removed.
 
 ```ts
 @ToolAudience('manage-agent')   // on the class when every tool names one agent,
@@ -706,7 +760,8 @@ What a restart assembles (`AgentDeployService.restartAgent`,
 | Its knowledge bases and their documents | what `query_knowledge` retrieves into its turns | the Owner |
 | `rancher.seeded_hash` | a changed hash makes the next API start wipe and reseed the Rancher template | the Owner (the `rancher` setting group) |
 | `agent_defaults.image` | the image `RancherService.ensureTemplate` gives the Rancher template when the Owner generates it; read nowhere else | the Owner (that one key) |
-| The settings every pod is built with: `integrations.*` (hub address and key, bucket, S3 endpoints and keys, `ranch_api_url`, secret provider), `infrastructure.*` (where the manifest is posted), `knowledge.*`, `a2a.*` | env of every pod, and the API's own work for the agent | an Admin writes them, for every agent but the assistant: see "The settings it is deployed from" below |
+| The settings that name where stored secrets and files are sent (RANCH-79): in `integrations.*` the hub and API addresses, the S3 endpoints, bucket, region and key pair, the secret provider and its prefix; in `infrastructure.*` where the manifest is posted, the API's public address, the agents' namespace, the knowledge service's address and the certificate switch; in `knowledge.*` the store's address and bucket | env of every pod, and the API's own work for every agent | the Owner, for every agent: see "Settings only the Owner writes" below |
+| The other settings every pod is built with: the rest of `integrations.*` (the hub key, the GitHub account and token), of `infrastructure.*` (the workflow provider, the installation's label) and of `knowledge.*` (its key, switches and model choices), and `a2a.*` | env of every pod, and the API's own work for the agent | an Admin writes them, for every agent but the assistant: see "The settings it is deployed from" below |
 
 Which resources those are is read off the rows at the moment of the call
 (`AssistantBuildService.ingredients`, `agent/assistantBuild`): the
@@ -746,7 +801,7 @@ for itself are noted nothing and refused nothing.
 | `update_mcp_server`, `delete_mcp_server` | a server its template attaches, and each injected built-in |
 | `update_llm`, `delete_llm` | its credential |
 | `update_knowledge`, `set_knowledge_reader_access`, `index_knowledge`, `delete_knowledge`, and the five source tools | its knowledge bases, the template's defaults included |
-| `upsert_setting`, `delete_setting` | the `rancher` group, and `agent_defaults.image` |
+| `upsert_setting`, `delete_setting` | the `rancher` group, and `agent_defaults.image`. The same two tools refuse `auth.registration_enabled` and the destination settings, which are the Owner's whatever the assistant is built from: see "Settings only the Owner writes" below |
 
 **Binding is a write.** A new skill, server, credential or base is an
 Admin's to create: it has a new id and is attached to nothing. Making it the
@@ -844,6 +899,28 @@ from the values **the Owner approved**, not from the live ones
   "The Ranch assistant keeps the values the Owner approved; this change
   applies to other agents."
 
+**Settings only the Owner writes (RANCH-79).** One table,
+`setting/domain/ownerOnlySettings.ts`, asked by the Settings routes and by
+`upsert_setting` / `delete_setting`, so a row there is the whole change on
+every surface. Beside what the assistant is built from (the `rancher` group
+and `agent_defaults.image`, above) it holds two more kinds, and these are
+the Owner's for every agent, not only for the assistant:
+
+| Kind | Keys | Why |
+|---|---|---|
+| Who may sign up (`REGISTRATION_OWNER_ONLY`) | `auth.registration_enabled` | an Admin limited to some agents could open the register page and sign up a second account, which starts with no lists |
+| Where stored secrets and files are sent (`DESTINATION_OWNER_ONLY`) | `infrastructure.argo_url`, `api_public_url`, `agents_namespace`, `lightrag_url`, `kube_skip_tls_verify`; `knowledge.url`, `s3_bucket`; `integrations.bridle_url`, `ranch_api_url`, `s3_endpoint`, `s3_endpoint_agent`, `s3_bucket`, `aws_region`, `secret_provider`, `aws_secret_prefix`, `aws_access_key_id`, `aws_secret_access_key`; `security.internal_hosts` | a stored secret is write-only for everybody (CLEAN-275), but the API and the pods send it where these keys say: whoever chooses the destination reads the secret. The key pair names the account the stores belong to, a bucket names the store, and the internal host list names the hosts inside the network that the API may call with the credentials it holds (RANCH-79). `kube_skip_tls_verify` is retired: nothing reads it and the catalogue does not name it; it stays in the table so the row an installation may still hold is the Owner's alone to remove |
+
+A route answers **403** with the kind's code and its sentence; a tool
+answers the same sentence with `reason: "owner_only"` and writes nothing.
+Reading is unchanged, and the catalogue in the descriptions of the settings
+tools (`describeSettingCatalog`) marks these keys "Owner only", so the
+attempt is not made. A value an Admin wrote
+before the rule stays in force until the Owner changes it; for the
+assistant it was already kept back and shows in the Owner's drift list. A
+new key that names an address, a store or an account is added to the table
+with its reason, in the change that adds the key.
+
 What stays live, and what that means:
 
 | Live | Effect on the assistant |
@@ -893,13 +970,13 @@ written once and no tool or route changes it.
 | `agent/peer/peerAdmin.tool.ts` | `manage-agent`, and a person: each tool answers for what the person the call is made for may see, so an agent acting for itself is refused. `set_agent_peer_visitors` takes somebody who manages both agents | `agents/:agentId/peers`: Owner, Admin; the writes are `@ManagesAgent`; `PUT …/peers/:peerId/visitors` |
 | `agent/peer/peerSelf.tool.ts` | `person` (CLEAN-236; it was `agent`, so a visitor with no account could connect and remove an agent's colleagues) | none: the colleagues of the agent the person is talking to, among the agents that person reaches |
 | `agent/peer/askAgent.tool.ts` | `agent` | none. The colleagues it offers and accepts are decided per call, for the party: see "Whose colleague" below |
-| `agent/secret/secret.tool.ts` | `manage-agent` | `agents/:agentId/secrets`: Admin by default, `@ManagesAgent` |
+| `agent/secret/secret.tool.ts` | `manage-agent` | `agents/:agentId/secrets`: Admin by default, `@ManagesAgent`. A name that is a person's connection (`mcpOauth:<server>:<person>`) is written by that person and the Owner only, on the routes and the tools alike (RANCH-79) |
 | `agent/shareLink/shareLink.tool.ts` | `admin` | `agents/:agentId/share-link`: User. Narrower than the route until "who may manage this agent" exists. The Ranch assistant's link is the Owner's on both (CLEAN-268) |
 | `agent/template/templateAdmin.tool.ts`, `agent/templateInstall/templateInstall.tool.ts` | `admin` | `templates`: no role stated |
 | `bridle/attachment.tool.ts` | `everyone` | none: reads an attachment of the calling agent |
 | `browser/browser.tool.ts` | `person` | `browser/sessions`: the caller's own sessions |
 | `chat/chat.tool.ts` | `admin` | `chats`: Owner, Admin |
-| `integration/integration.tool.ts` | `person` | `integrations`: the caller's own accounts |
+| `integration/integration.tool.ts` | `person` | `integrations`: the caller's own accounts. Connecting one is refused below Admin in the service, by the account as it is now: its credential is read for every agent of the installation (RANCH-79) |
 | `llm/llm.tool.ts` | `admin` | `llms`: no role stated |
 | `log/log.tool.ts` | `manage-agent` | `agents/:agentId/logs`: Admin by default, `@ManagesAgent` |
 | `mcpServer/mcpServer.tool.ts`, `mcpServer/mcpProbe.tool.ts`, `mcpServer/oauth/mcpOauth.tool.ts` | `admin` | `mcp-servers`: Owner, Admin |
@@ -910,12 +987,13 @@ written once and no tool or route changes it.
 | `reins/knowledge/knowledgeDocuments.tool.ts` | `agent` | none: the documents of the calling agent's bases |
 | `setting/setting.tool.ts` | `admin` | `settings`: no role stated |
 | `setting/githubToken.tool.ts` | `admin` | `settings/github/check`: no role stated |
+| `setup/startChecks/startReport.tool.ts` | `owner` | `GET /start-report`: Owner. What the start of the API found and did not stop on, by kind and name, never a value (RANCH-79) |
 | `skill/skill.tool.ts` | `admin` | `skills`: no role stated |
 | `stats/stats.tool.ts` | `person`; `admin` for `get_installation_stats` | `me/stats`: User. The person's own statistics; there is no argument that names a person. `stats/installation`: Owner, Admin. The class has no `isListedForRequest`: each tool is listed by its own audience, and a class-wide check for an operator would take `get_my_stats` away from every User |
 | `upgrade/upgrade.tool.ts` | `admin` | `upgrade`: Owner, Admin |
 | `usage/usage.tool.ts` | `admin` | `usage/overview`: no role stated |
 | `user/agentAccess/agentAccess.tool.ts` | `admin` | `users/:id/agent-access`: Admin. Who may read and change whose access, and the ceiling, are the service's, the same for both |
-| `user/apiKey/apiKey.tool.ts` | `admin` | `api-keys`: Owner, Admin |
+| `user/apiKey/apiKey.tool.ts` | `admin` | `api-keys`: Owner, Admin. Who is issued a key is `ApiKeyService.issue`'s, the same for both (RANCH-79) |
 | `user/user/user.tool.ts` | `admin`; `owner` for `set_user_role`, `delete_user` | `users`: Admin. `users/:id/role` and `DELETE users/:id`: Owner |
 
 A route that states no role asks for Admin: `RolesGuard` is a global guard
@@ -1081,12 +1159,16 @@ list that carries the field, or with the reason it needs none.
 | `pin_agent` (`person`) | pins for the person the call is made for; an unreached agent is not found; an agent acting for itself is refused. Asked to pin or unpin the Ranch assistant it answers one plain sentence and writes nothing, for the Owner too: "Rancher is the Ranch assistant: it is always first in every agent list, so it is not pinned. Nothing was changed." (`agent/pin/domain/pinRule.ts`, CLEAN-269). Not a refusal and not `owner_only`: nothing is denied, a pin there would do nothing. The consoles offer no pin on it and show none, also to a person who pinned it before; that row stays in `AgentPin`, unread |
 | `get_assistant_access`, `set_assistant_role_access` (`owner`); `get_user_assistant_access`, `set_user_assistant_access`, `reset_user_assistant_access` (`admin`); `get_my_assistant_access` (`person`) | no agent id: they are about the one assistant. `AssistantAccessService` asks who may edit whom (an Admin: Users only, and never above the Admin's own grant); a change that takes abilities away answers "who loses what" until `confirm: true` |
 | `get_user_agent_access`, `set_user_agent_access` (`admin`) | `AgentAccessService.view` / `adjust` as the party: an Admin sees and may name only agents they reach, and meets the ceiling. What they see is the part of the account inside their view (`visibleOutcome`, and a `sentence` that says "you can see"); `hasEntriesOutsideView` and the sentence say there is more, which the Owner sees, never what or how much; `scope` when the caller's lists narrow something. An agent out of view and an id that names nothing get one answer, byte for byte, which says it is one of the two and that nobody can tell which (CLEAN-284) |
+| `create_api_key` (`admin`) | no agent id, and that is the point: a key is not held to the agents of the account that issued it (it mints embed tokens for any agent and posts events for any agent id). So `ApiKeyService.issue` asks the reach of the person the call is made for, as the account is today (`liveAccount`): an Admin with an allowed list, with one agent closed or with the assistant switched off is issued none (`code: "KEY_ISSUER_LIMITED"`, "Ask the Owner to issue it"), and the scopes `admin` and `embed:mint-admin`, whose holder acts as an administrator of every agent, are issued for the Owner only (`KEY_SCOPE_OWNER_ONLY`, with `reason: "owner_only"`). The key is recorded under the person, not under the assistant; the assistant acting on its own counts as the Owner and is recorded as `agent:<id>`. Keys that exist are not revoked and not narrowed at use: the start report names the ones the rule would not issue today (`ApiKeyStartCheckService`). `list_api_keys` and `revoke_api_key` are as they were |
+| `get_user_templates`, `set_user_templates` (`admin`) | `TemplateAccessService.view` / `replace` as the party (RANCH-62): a User account's templates are the Users audience plus its added and minus its taken-away exceptions. An Admin names only templates they can see (RANCH-61's rule); entries about others are kept and never shown. Taking away a template the user built agents from changes nothing and names them; `agents: "deny"` needs `confirm` and goes through `AgentAccessService.adjust` |
+| `get_user_agent_quota`, `set_user_agent_quota`, `set_role_agent_quota` (`admin`; the last Owner only) | `AgentQuotaService` (RANCH-62): a User's quota is their own number or the User role's (0 until the Owner sets it); a number below what they own is saved and the answer says by how much |
+| `set_template_audience` (`admin`) | `TemplateAudienceService.change` (RANCH-61): only the template's creator or the Owner; lowering it from users while Users own agents built from it names them first; `agents: "deny"` needs `confirm` |
 | the 35 `manage-agent` tools | through `manageable`; the Ranch assistant, for a person who reaches it, is refused as the Owner's and not as not found |
 | `list_agent_limits`, `list_skill_agents`, `get_usage_overview`, `llm_usage`, `list_paddock_evaluations`, `list_paddock_scenarios` | filtered; usage totals are of the reached agents; `scope` when the lists narrowed something. All but `list_skill_agents` also leave out the Ranch assistant for anybody but the Owner and say so in `notIncluded` (CLEAN-268) |
 | `list_chats`, `list_agent_events`, `list_agent_incidents` | `agentScope` in the query; an `agentId` argument is checked; `scope` when the lists narrowed something and no agent was named. `list_chats` also leaves out the Ranch assistant for anybody but the Owner, says so in `notIncluded`, and names the agent of each row |
 | `list_chat_topics`, `merge_chat_topics` (`admin`) | no agent id: the topics of the conversation summaries (CLEAN-270). Conversations are counted with `agentScope` in the query, the scope `list_chats` uses; for a caller that scope narrows, a topic with no conversation in it is not listed and cannot be merged ("Topic … not found"), and the keys folded into a topic (`merged`) are left out of the list: only a caller who reads every conversation is given them. `list_chat_topics` carries `scope` when the lists narrowed something, an empty list included; it also leaves the Ranch assistant's conversations out of every count for anybody but the Owner and says so in `notIncluded`. `merge_chat_topics` names two topics and lists nothing, so it carries neither field; it changes the vocabulary for everyone, has no console screen and no tool that takes it back, so it is `destructive` and waits for `confirm: true` |
 | `get_my_stats` (`person`) | the statistics of the person the call is made for, over the agents that person reaches now: a conversation with an agent taken away is in no figure, and a colleague the person does not reach is counted but not named. What the conversation summaries say (CLEAN-270: `summaries`, `board.resolved`, `topics`, `outcome`, `openQuestions`) is read for that person's conversations of the period by id, with `agentScope` in the query, so a summary of a conversation with an agent taken away is in no count, no topic and no question. The main questions it carries are that person's own and nobody else's, whatever the agent's token is: it is the one statistics answer with a person's words in it. Topics are named in English, a tool call having no `Accept-Language`. With `summaries.enabled` false those parts are empty, and the description tells the agent to say "not produced", not "none"; with `summaries.topicsReady` false (no topic vocabulary yet) `topics` is empty and no open question has a topic, and the description tells it to say that topics are not set up yet |
-| `get_installation_stats` (`admin`) | the installation's statistics over the agents the party reaches: usage rows are filtered as in `get_usage_overview`, conversations, people, ratings and incidents take `agentScope` in the query, refusals are asked for the reached agents only. Every total is summed after that, `reach.limited` says the answer is a part (and the tool adds `scope`), and an agent outside the reach is in no list. The Ranch assistant, for anybody but the Owner, is in no conversation figure and, since CLEAN-268, in no token, call, cost, projection or refusal figure either: `reach.ownerOnly` names it and the tool adds `notIncluded`. Its incidents are listed. A deleted agent's spend is shown to a caller with no allowed list and to nobody else. The share left open (CLEAN-270: `open` out of `summarised` in each `quality` row) is counted with the scope the conversations beside it have, so it leaves out the Ranch assistant for anybody but the Owner; it is two numbers per agent, and no question, topic or name comes back for any caller. `summaries.enabled` false means the two are 0 because nothing was counted, and the description tells the agent to say so |
+| `get_installation_stats` (`admin`) | the installation's statistics over the agents the party reaches: usage rows are filtered as in `get_usage_overview`, conversations, people, ratings and incidents take `agentScope` in the query, refusals are asked for the reached agents only. Every total is summed after that, `reach.limited` says the answer is a part (and the tool adds `scope`), and an agent outside the reach is in no list. The Ranch assistant, for anybody but the Owner, is in no conversation figure and, since CLEAN-268, in no token, call, cost, projection or refusal figure either: `reach.ownerOnly` names it and the tool adds `notIncluded`. Its incidents are listed. A deleted agent's spend is shown to the Owner, a trusted party and an account whose access nobody ever edited, and to nobody else (RANCH-79: an account with lists on record reads these records for agents that still exist, see `docs/statistics.md`). The share left open (CLEAN-270: `open` out of `summarised` in each `quality` row) is counted with the scope the conversations beside it have, so it leaves out the Ranch assistant for anybody but the Owner; it is two numbers per agent, and no question, topic or name comes back for any caller. `summaries.enabled` false means the two are 0 because nothing was counted, and the description tells the agent to say so |
 | `agent_usage`, the four share-link tools, `sync_chats`, `start_mcp_oauth`, `run_paddock_evaluation`, `list_agent_paddock_scenarios`, `create_paddock_scenario`, `generate_paddock_scenarios` | the agent id is checked. `agent_usage` and the four paddock tools answer `reason: "owner_only"` for the Ranch assistant to a person who has it (CLEAN-268) |
 | `get_chat`, `get_chat_messages`, `summarize_chat`, `export_chat`, the paddock evaluation tools by id, `get` / `update` / `delete_paddock_scenario` | the record's agent is checked. A chat of the Ranch assistant is the Owner's to read: the four chat tools, and `list_chats` / `sync_chats` by its agent id, answer `reason: "owner_only"` to a person who has the assistant. So do the paddock tools for an evaluation or a scenario of it (CLEAN-268) |
 | `delete_llm` | names the agents that would lose their model, or lost it, only when the caller reaches them; the rest are counted |
@@ -1140,6 +1222,14 @@ the model went through a confirmation step. The description ends with
 `CONFIRM_SENTENCE`. Mark `destructive: true` on anything that deletes,
 revokes, replaces wholesale, changes a role, restarts a fleet or interrupts
 work.
+
+A call that leaves a required `confirm` out reaches the tool with
+`confirm: false` (RANCH-79): the dispatcher refuses every other missing
+argument itself, and reads this one as "not confirmed", so that the answer is
+the tool's own sentence, said after it has found what the call is about:
+"This will delete agent «support-bot» and its workspace. Ask the person to
+confirm, then call again with confirm: true." A `confirm` that is not a
+boolean is refused like any argument of the wrong type.
 
 ### Confirm by proposal (writes the person must see first)
 
@@ -1230,7 +1320,10 @@ The exceptions are credentials minted for the caller and handed over once:
 `create_api_key` (exactly as the console does), the extension token, an
 embed token. `api/src/slices/mcp/tool-secrets.spec.ts` feeds every tool that
 takes or lists a credential a sentinel and asserts it never comes back, the
-Owner's call included — add your tool there.
+Owner's call included — add your tool there. An address that carries a
+credential is a secret too: the browser tools answer an open and a reset
+with the session and the view link, never the pool's control address, whose
+query holds the pool's token (RANCH-79).
 `api/src/slices/setup/writeOnly/writeOnly.census.spec.ts` reads the slices
 and fails on a credential-shaped DTO field nobody filed, a response DTO that
 declares a stored secret, a catalogued setting or a pod env name that looks
@@ -1377,6 +1470,13 @@ puts the block back (it is idempotent and `make init` runs it).
   hidden connection as one that does not exist, and a masked one without its
   name, id or address.
 - Does anything destructive lack `confirm`?
+- Does the tool use an argument its `parameters` do not declare, or declare
+  anything but a plain `z.object`? A tool receives only what its schema
+  declares: the dispatcher drops every other key and refuses a declared one
+  of the wrong shape before the tool runs. An argument without a fixed list
+  of keys (a record, a value of any shape) is listed with its reason in
+  `tool-arguments.spec.ts`, and the tool checks what it holds before passing
+  it on.
 - Does any result, route answer, preview or error carry a stored secret, or
   a part of one, to anybody, the Owner included? A tool never returns a
   stored secret. A new secret field is named in `SECRET_FIELDS`, answered

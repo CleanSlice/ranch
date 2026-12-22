@@ -28,7 +28,7 @@ import {
   IUsageDailyEntry,
 } from './domain/usage.types';
 import { ReportUsageDto } from './dtos';
-import { BridleApiKeyGuard } from '#/bridle/guards/bridleApiKey.guard';
+import { AgentServiceGuard } from '#/bridle/guards/agentService.guard';
 import { Public } from '#/user/auth/guards';
 import { IFileGateway } from '#/agent/file/domain';
 import { IAgentGateway } from '#/agent/agent/domain';
@@ -60,14 +60,25 @@ export class UsageController {
     private access: AgentAccessService,
   ) {}
 
-  // Posted by the runtime with the bridle key, never a user token.
+  // Posted by the agent's runtime, never with a person's token: the hub key,
+  // and beside it the agent's own token, which then says whose report this
+  // is. A report for another agent than the token's is refused by the guard
+  // (RANCH-79, A8). A runtime that sends the key alone is still believed
+  // about the agent in the path, and named in the start report.
   @Public()
   @Post('agents/:agentId/usage')
   @HttpCode(204)
-  @UseGuards(BridleApiKeyGuard)
+  @UseGuards(AgentServiceGuard)
   @ApiHeader({ name: 'x-bridle-api-key', required: true })
+  @ApiHeader({
+    name: 'Authorization',
+    required: false,
+    description:
+      'Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the agent in the path must be the token’s.',
+  })
   @ApiOperation({
-    summary: 'Agent reports its usage (mirrors runtime usage.json)',
+    summary:
+      'Agent reports its usage (mirrors runtime usage.json). With the agent’s own token the report is taken for that agent only; another agent in the path answers 403 AGENT_NOT_YOURS.',
   })
   async report(
     @Param('agentId') agentId: string,
@@ -259,14 +270,13 @@ export class UsageController {
   ): Promise<ICredentialUsageResponse> {
     // Rows of agents the caller does not reach are dropped before anything
     // is summed, so no total carries them either (CLEAN-231). Nor the
-    // assistant's, for anybody but the Owner (CLEAN-268).
-    const reach = await this.access.reachableIds(accessCallerOf(req));
-    const rows = reach
-      .forRecords()
-      .filter(
-        await this.gateway.findRecentForCredential(credentialId, 30),
-        (row) => row.agentId,
-      );
+    // assistant's, for anybody but the Owner (CLEAN-268). Nor a deleted
+    // agent's, for an account that has lists on record (RANCH-79).
+    const records = await this.access.recordsReach(accessCallerOf(req));
+    const rows = records.filter(
+      await this.gateway.findRecentForCredential(credentialId, 30),
+      (row) => row.agentId,
+    );
     const { last30days, totals, topModel, agentTotals } =
       rollUpAcrossAgents(rows);
     const byAgent = await resolveAgentNames(agentTotals, (id) =>
@@ -287,11 +297,14 @@ export class UsageController {
     // per agent per page view.
     //
     // The assistant's spend stays in the installation's totals for the
-    // Owner alone (CLEAN-268).
-    const reach = await this.access.reachableIds(accessCallerOf(req));
-    const rows = reach
-      .forRecords()
-      .filter(await this.gateway.findRecentAll(30), (row) => row.agentId);
+    // Owner alone (CLEAN-268). A deleted agent's stays for every account
+    // but one that has lists on record (RANCH-79): the denial that hid the
+    // agent went with it.
+    const records = await this.access.recordsReach(accessCallerOf(req));
+    const rows = records.filter(
+      await this.gateway.findRecentAll(30),
+      (row) => row.agentId,
+    );
     const { last30days, totals, topModel, agentTotals } =
       rollUpAcrossAgents(rows);
     const byAgent = await resolveAgentNames(agentTotals, (id) =>

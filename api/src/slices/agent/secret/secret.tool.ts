@@ -5,8 +5,11 @@ import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   agentNotFound,
   callerHoldsManageTools,
+  callerIsOwner,
+  callerPerson,
   CONFIRM_SENTENCE,
   confirmed,
+  err,
   manageCaller,
   ok,
   type ToolResult,
@@ -16,8 +19,13 @@ import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-list
 import type { IAuthTokenPayload } from '#/user/auth/domain';
 import { IAgentGateway } from '#/agent/agent/domain';
 import type { IAgentData } from '#/agent/agent/domain';
-import { ISecretGateway } from './domain';
-import type { ISecretListData } from './domain';
+import {
+  ISecretGateway,
+  keptForOthers,
+  personalSecretRefusal,
+  personalStoreRefusal,
+} from './domain';
+import type { ISecretListData, ISecretWriter } from './domain';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -29,6 +37,11 @@ const keySchema = z
   .min(1)
   .max(MAX_KEY_LENGTH)
   .describe('Secret key, e.g. instagram:password');
+
+/** Said in the three writing tools' descriptions, so the model knows before it tries. */
+const PERSONAL_NAMES_SENTENCE =
+  'A connection a person signed in to (a name of the form ' +
+  'mcpOauth:<server>:<person>) is changed only by that person or the Owner. ';
 
 /** What `ReplaceSecretsDto` allows: a flat string→string map, {} to clear. */
 const storeSchema = z
@@ -55,6 +68,11 @@ const storeSchema = z
  * `manage-agent` (CLEAN-232): each call asks `AgentPermissionService` about
  * the agent it names, and one the caller may not manage is answered like one
  * that is not there. The Ranch admin agent's secrets are the Owner's alone.
+ *
+ * Managing an agent is not owning what other people keep on it (RANCH-79):
+ * a connection a person signed in to (`mcpOauth:<server>:<person>`) is
+ * written, deleted or replaced by that person and by the Owner, and anybody
+ * else is told so in the connect flow's words (`domain/personalSecret.ts`).
  */
 @ToolAudience('manage-agent')
 @Injectable()
@@ -74,6 +92,18 @@ export class SecretTool implements IConditionallyListedTool {
   /** The agent, when it exists and this caller may manage it. */
   private manageable(httpRequest: Request, agentId: string) {
     return this.permission.manageable(manageCaller(httpRequest), agentId);
+  }
+
+  /**
+   * Who is writing: the person the call is made for, and whether the call
+   * has the Owner's power (the Owner, or the agent trusted to act as one).
+   */
+  private writer(httpRequest: Request): ISecretWriter {
+    const person = callerPerson(httpRequest);
+    return {
+      owner: callerIsOwner(httpRequest),
+      own: person ? [person.userId] : [],
+    };
   }
 
   @Tool({
@@ -116,7 +146,8 @@ export class SecretTool implements IConditionallyListedTool {
       'is never repeated back, so do not expect to read it afterwards. The ' +
       'store is written directly — no restart is triggered here. An agent ' +
       'that already loaded this key when it started sees the new value ' +
-      'after restart_agent.',
+      'after restart_agent. ' +
+      PERSONAL_NAMES_SENTENCE,
     parameters: z.object({
       agentId: z.string().describe('Agent id (list_agents has them)'),
       key: keySchema,
@@ -130,6 +161,12 @@ export class SecretTool implements IConditionallyListedTool {
   ): Promise<ToolResult> {
     const agent = await this.manageable(httpRequest, agentId);
     if (!agent) return agentNotFound(httpRequest, agentId);
+    const notYours = personalSecretRefusal(
+      key,
+      agentId,
+      this.writer(httpRequest),
+    );
+    if (notYours) return err(notYours);
     await this.secrets.set(agentId, key, value);
     // Log the key, never the value: the API log is not a secret store.
     this.logger.log(`Secret set through MCP: agent=${agentId} key=${key}`);
@@ -156,6 +193,7 @@ export class SecretTool implements IConditionallyListedTool {
       'so it cannot be restored — only set again if the person still has it. ' +
       'A key that does not exist is a no-op. The result lists the names ' +
       'that remain. ' +
+      PERSONAL_NAMES_SENTENCE +
       CONFIRM_SENTENCE,
     parameters: z.object({
       agentId: z.string().describe('Agent id (list_agents has them)'),
@@ -173,6 +211,13 @@ export class SecretTool implements IConditionallyListedTool {
     const { agentId, key } = args;
     const agent = await this.manageable(httpRequest, agentId);
     if (!agent) return agentNotFound(httpRequest, agentId);
+    // Before the confirmation: nobody is asked to confirm what is refused.
+    const notYours = personalSecretRefusal(
+      key,
+      agentId,
+      this.writer(httpRequest),
+    );
+    if (notYours) return err(notYours);
     const refusal = confirmed(
       args,
       `delete the secret «${key}» of the agent «${agent.name}» — its value cannot be recovered`,
@@ -203,7 +248,9 @@ export class SecretTool implements IConditionallyListedTool {
       'new map is removed, and removed values cannot be recovered. Pass {} ' +
       'to clear the store. To change one key without touching the others use ' +
       'set_agent_secret instead. The result lists the key names now stored, ' +
-      'never the values. ' +
+      'never the values. Connections other people signed in to are kept, ' +
+      'unless the Owner replaces: the result says how many. ' +
+      PERSONAL_NAMES_SENTENCE +
       CONFIRM_SENTENCE,
     parameters: z.object({
       agentId: z.string().describe('Agent id (list_agents has them)'),
@@ -221,6 +268,9 @@ export class SecretTool implements IConditionallyListedTool {
     const { agentId, store } = args;
     const agent = await this.manageable(httpRequest, agentId);
     if (!agent) return agentNotFound(httpRequest, agentId);
+    const writer = this.writer(httpRequest);
+    const notYours = personalStoreRefusal(store, agentId, writer);
+    if (notYours) return err(notYours);
     const keys = Object.keys(store);
     const refusal = confirmed(
       args,
@@ -230,7 +280,13 @@ export class SecretTool implements IConditionallyListedTool {
             `(${keys.join(', ')}) — any other key is removed for good`,
     );
     if (refusal) return refusal;
-    await this.secrets.replaceAll(agentId, store);
+    // Leaving a name out must not delete what naming it could not: other
+    // people's connections travel into the new store as they are.
+    const kept = writer.owner
+      ? {}
+      : keptForOthers(await this.secrets.list(agentId), agentId, writer);
+    const keptCount = Object.keys(kept).length;
+    await this.secrets.replaceAll(agentId, { ...store, ...kept });
     this.logger.log(
       `Secrets replaced through MCP: agent=${agentId} keys=${keys.length}`,
     );
@@ -240,6 +296,7 @@ export class SecretTool implements IConditionallyListedTool {
       agentId,
       provider: data.provider,
       secrets: names(data),
+      ...(keptCount > 0 ? { kept: keptNote(keptCount) } : {}),
       note: restartNote(agentId),
     });
   }
@@ -262,6 +319,15 @@ export class SecretTool implements IConditionallyListedTool {
 /** Key names only, sorted so two listings of the same store read the same. */
 function names(data: ISecretListData): string[] {
   return data.secrets.map((s) => s.name).sort();
+}
+
+/** Why a replace left names the new store did not have. */
+function keptNote(count: number): string {
+  return count === 1
+    ? '1 connection another person signed in to was kept: only that person ' +
+        'or the Owner removes it.'
+    : `${count} connections other people signed in to were kept: only the ` +
+        'person each belongs to, or the Owner, removes one.';
 }
 
 /**

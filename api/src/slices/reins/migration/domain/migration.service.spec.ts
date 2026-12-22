@@ -359,8 +359,14 @@ describe('instance isolation opt-in gate', () => {
       createdAt: new Date(0),
       updatedAt: new Date(0),
     };
+    // The answer names the row's document: on the shared pool an answer is
+    // shown only when every document it names is this base's (RANCH-79), and
+    // a row answers for its document whatever its stamp says.
     const searchKnowledge = jest.fn(() =>
-      Promise.resolve({ answer: 'from the shared pool', references: [] }),
+      Promise.resolve({
+        answer: 'from the shared pool',
+        references: [{ referenceId: '1', filePath: 'src-1' }],
+      }),
     );
     const gateway = {
       findById: jest.fn(() => Promise.resolve(base)),
@@ -381,5 +387,49 @@ describe('instance isolation opt-in gate', () => {
 
     expect(searchKnowledge).toHaveBeenCalled();
     expect(result.answer).toBe('from the shared pool');
+  });
+});
+
+// The re-ingest overwrites each row's handle with the one of the base's own
+// instance. The handle of the copy in the shared pool has to be put aside
+// first, or a deletion during the move cannot name that copy (RANCH-79).
+describe('the move keeps what a deletion needs', () => {
+  test('each source is requeued through the call that keeps its shared handle, before the base is marked', async () => {
+    const order: string[] = [];
+    const base = record('k1');
+    const knowledgeGateway = {
+      findAll: jest.fn(() => Promise.resolve([base])),
+      updateMigrationState: jest.fn((_id: string, state: string) => {
+        order.push(`base ${state}`);
+        // Stop the run right after the step under test.
+        return state === 'inProgress'
+          ? Promise.reject(new Error('stop here'))
+          : Promise.resolve();
+      }),
+    } as unknown as IKnowledgeGateway;
+    const sources = {
+      findByKnowledge: jest.fn(() =>
+        Promise.resolve([{ id: 's1' }, { id: 's2' }]),
+      ),
+      requeueForMove: jest.fn((id: string) => {
+        order.push(`requeued ${id}`);
+        return Promise.resolve();
+      }),
+    } as unknown as SourceService;
+    const service = new MigrationService(
+      knowledgeGateway,
+      {} as KnowledgeService,
+      sources,
+      {} as IInstanceGateway,
+      makeConfig(true),
+    );
+
+    await service.runIfNeeded();
+
+    expect(order.slice(0, 3)).toEqual([
+      'requeued s1',
+      'requeued s2',
+      'base inProgress',
+    ]);
   });
 });

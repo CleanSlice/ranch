@@ -15,6 +15,14 @@ spec:
   selector:
     matchLabels:
       app: ranch-api
+  # The old pod is gone before the new one starts. One process at a time is
+  # already the rule above; with sealed secrets (RANCH_SECRETS_KEY) it is
+  # also what keeps an older pod, which cannot open them, from serving
+  # beside the one that sealed them. `rollingUpdate: null` lets
+  # `kubectl apply` change the strategy of a deployment that is running.
+  strategy:
+    type: Recreate
+    rollingUpdate: null
   template:
     metadata:
       labels:
@@ -32,8 +40,22 @@ spec:
             - secretRef:
                 name: ranch-api-env
           env:
+            # Seals the stored secrets (provider keys, tokens, settings) in the
+            # database: docs/operations/sealed-secrets.md. Optional: without the
+            # secret the API starts and stores them readable, as before. Once a
+            # database is sealed, the API does not start without this key.
+            - name: RANCH_SECRETS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ranch-secrets-key
+                  key: RANCH_SECRETS_KEY
+                  optional: true
             # Make Node.js trust the in-cluster apiserver CA so @kubernetes/client-node
             # can fetch pod logs without "self signed certificate in certificate chain".
+            # This is the only way the API is told whose certificate to trust:
+            # a released image does not honour KUBE_INSECURE, and no setting
+            # switches the check off. A cluster with a certificate authority of
+            # its own mounts that certificate and points this variable at it.
             - name: NODE_EXTRA_CA_CERTS
               value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
             # Paddock CLI writes scenarios + reports under <runtimeRoot>/.paddock.

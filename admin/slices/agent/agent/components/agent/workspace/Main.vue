@@ -340,7 +340,7 @@ async function onDeleted() {
         <IconShield
           v-if="agent.isAdmin"
           class="size-4 shrink-0 text-primary"
-          title="This agent has the ranch_* admin tools and a service token"
+          title="The Ranch assistant: its tools act with the Owner's standing for as long as it holds this role"
         />
         <IconPin
           v-if="agent.pinned"

@@ -38,7 +38,7 @@ export type EmbedTokenDto = {
    */
   roles?: Array<UserRoleTypes>;
   /**
-   * Duration string (s/m/h/d). Defaults to 15m.
+   * Duration string (s/m/h/d). Defaults to 15m. No embed token lives longer than 7d: a longer request is given 7d, and `expiresAt` in the answer says what the token got. A token that keeps Owner or Admin and asks for more is refused (400).
    */
   expiresIn?: string;
 };
@@ -121,6 +121,29 @@ export type CreateApiKeyDto = {
   expiresAt?: string;
 };
 
+export type StartReportLineDto = {
+  /**
+   * Which rule the line is about, as a stable key.
+   */
+  kind: string;
+  /**
+   * Which thing the line is about: the name of a setting or of a row. Never a value.
+   */
+  name: string;
+  /**
+   * The sentence of the kind, for a person.
+   */
+  text: string;
+};
+
+export type StartReportDto = {
+  /**
+   * When the running API started, ISO 8601.
+   */
+  startedAt: string;
+  lines: Array<StartReportLineDto>;
+};
+
 export type LlmCredentialDto = {
   id: string;
   provider: string;
@@ -179,6 +202,12 @@ export type LlmHealthCheckResultDto = {
   error?: string;
 };
 
+export type TemplateCreatorDto = {
+  id: string;
+  name: string | null;
+  email: string | null;
+};
+
 export type TemplateDto = {
   id: string;
   name: string;
@@ -207,6 +236,30 @@ export type TemplateDto = {
    * True when the Ranch assistant is built from this resource (CLEAN-271): only the Owner can change it, and a console shows it read-only to anybody else.
    */
   assistantDependency: boolean;
+  /**
+   * Who sees the template (RANCH-61).
+   */
+  audience: "private" | "admins" | "users";
+  /**
+   * The LLM credential agents created from it run on (RANCH-64); null when the creation picks one.
+   */
+  llmCredentialId: string | null;
+  /**
+   * Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.
+   */
+  createdBy: TemplateCreatorDto | null;
+  /**
+   * True when the reader created it.
+   */
+  createdByMe: boolean;
+  /**
+   * True when the creator holds the Owner role: the installation's own template, shown with no creator mark (RANCH-61).
+   */
+  createdByOwner: boolean;
+  /**
+   * True when the reader may change it: its creator or the Owner (RANCH-61).
+   */
+  canManage: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -218,6 +271,9 @@ export type CreateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -225,6 +281,14 @@ export type CreateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+  /**
+   * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
+   */
+  audience?: "private" | "admins" | "users";
+  /**
+   * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
+   */
+  llmCredentialId?: string | null;
 };
 
 export type UpdateTemplateDto = {
@@ -234,6 +298,9 @@ export type UpdateTemplateDto = {
   defaultConfig?: {
     [key: string]: unknown;
   };
+  /**
+   * CPU and memory every agent made from it starts with, as Kubernetes quantities. At least 100m and 512Mi (RANCH-67); an agent that uses the browser needs about 2Gi.
+   */
   defaultResources?: {
     [key: string]: unknown;
   };
@@ -241,6 +308,22 @@ export type UpdateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+  /**
+   * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
+   */
+  llmCredentialId?: string | null;
+};
+
+export type SetTemplateAudienceDto = {
+  audience: "private" | "admins" | "users";
+  /**
+   * Required after a 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS: keep the Users’ agents built from it, or deny each to its owner.
+   */
+  agents?: "keep" | "deny";
+  /**
+   * The template’s updatedAt as read; a newer one answers 409 TEMPLATE_CHANGED.
+   */
+  version?: string;
 };
 
 export type SetTemplateSkillsDto = {
@@ -262,6 +345,80 @@ export type SetTemplateToolsDto = {
    * Full list of Documents MCP tool names agents of this template may list and call; replaces any prior list. `null` restores every tool (the default).
    */
   toolNames: Array<string> | null;
+};
+
+/**
+ * How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.
+ */
+export enum UserOriginTypes {
+  SELF = "self",
+  ADMIN = "admin",
+  SETUP = "setup",
+}
+
+export type UserCreatorDto = {
+  id: string;
+  name: string;
+};
+
+export enum AgentAccessOutcomeKinds {
+  ALL = "all",
+  ALL_EXCEPT = "all_except",
+  ONLY = "only",
+  NONE = "none",
+}
+
+export type AgentAccessSummaryDto = {
+  kind: AgentAccessOutcomeKinds;
+  /**
+   * True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.
+   */
+  needsReview: boolean;
+};
+
+export type UserDto = {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRoleTypes;
+  status: string;
+  /**
+   * How the account came to be (RANCH-86): `self` signed up through the app, `admin` was created by an Owner or Admin, `setup` is the Owner made by first-run setup. Accounts older than the field are `admin`, the Owner `setup`.
+   */
+  origin: UserOriginTypes;
+  /**
+   * The person who created the account. Null for a sign-up, the setup Owner, an account older than the field, a creation by a trusted party, or when the creator was removed.
+   */
+  createdBy: UserCreatorDto | null;
+  createdAt: string;
+  updatedAt: string;
+  /**
+   * What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.
+   */
+  agentAccess?: AgentAccessSummaryDto;
+};
+
+export enum AssignableUserRoleTypes {
+  ADMIN = "Admin",
+  USER = "User",
+}
+
+export type CreateUserDto = {
+  name: string;
+  email: string;
+  password: string;
+  role?: AssignableUserRoleTypes;
+};
+
+export type UpdateUserDto = {
+  name?: string;
+  email?: string;
+  password?: string;
+  status?: "active" | "invited" | "disabled";
+};
+
+export type UpdateUserRoleDto = {
+  role: AssignableUserRoleTypes;
 };
 
 export type AgentCreatorDto = {
@@ -335,7 +492,7 @@ export type AgentDto = {
    */
   debugEnabled: boolean;
   /**
-   * When true, the agent is visible on the public landing page to unauthenticated visitors.
+   * When true, visitors on an allowed origin talk to the agent without signing in, and it is listed by GET /agents/public. The landing page shows only the featured one (isFeatured).
    */
   isPublic: boolean;
   /**
@@ -596,6 +753,9 @@ export type CreateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -623,6 +783,9 @@ export type UpdateAgentDto = {
   config?: {
     [key: string]: unknown;
   };
+  /**
+   * The pod’s CPU and memory limits, as Kubernetes quantities. At least 100m and 512Mi: every agent pod requests that much, and a limit below it is refused (RANCH-67). An agent that uses the browser needs about 2Gi.
+   */
   resources?: AgentResourcesDto;
   /**
    * When true, the agent is visible on the public landing page to unauthenticated visitors.
@@ -1018,6 +1181,37 @@ export type ProposalRemoveConflictDto = {
   remove: number;
 };
 
+export type IdentityFileDto = {
+  name: "SOUL.md" | "USER.md" | "HEARTBEAT.md";
+  /**
+   * The text without its administrators’ blocks (`<!-- admin-only -->`), which a save keeps as they are. Empty when the agent has no such file yet.
+   */
+  content: string;
+  /**
+   * When the stored file last changed; null when there is none.
+   */
+  updatedAt: string | null;
+  /**
+   * Characters the whole file may hold (agent.config.json memory.limits; runtime defaults where unset); null when none applies.
+   */
+  limit: number | null;
+  /**
+   * Characters the administrators’ blocks take of that limit: the person’s text has `limit - reserved` (less the blank line between).
+   */
+  reserved: number;
+};
+
+export type SaveIdentityFileDto = {
+  /**
+   * The person’s text, the whole of it.
+   */
+  content: string;
+  /**
+   * Refuse with 412 when the stored file changed after this instant (the `updatedAt` the editor loaded).
+   */
+  ifUnmodifiedSince?: string;
+};
+
 export type BridleTextPartDto = {
   type: "text" | "image" | "file";
   text: string;
@@ -1102,10 +1296,6 @@ export type BridleHealthDto = {
    * Whether any agent runtime is connected via WebSocket
    */
   agentConnected: boolean;
-  /**
-   * Number of browser clients connected
-   */
-  browserClients: number;
 };
 
 export type BridleAgentHealthDto = {
@@ -1115,13 +1305,24 @@ export type BridleAgentHealthDto = {
    */
   agentConnected: boolean;
   /**
-   * Number of browser clients connected to this agent
+   * Number of browser clients connected to this agent. Present only for a console session of a person who manages the agent.
    */
-  browserClients: number;
+  browserClients?: number;
   /**
    * Bot identifier
    */
   agentId: string;
+};
+
+export type BridleConnectedAgentDto = {
+  /**
+   * Agent identifier
+   */
+  agentId: string;
+  /**
+   * Number of browser clients connected to this agent. Present only on agents the caller manages, as a console session.
+   */
+  clients?: number;
 };
 
 export type TranscriptAttachmentDto = {
@@ -1363,6 +1564,28 @@ export type ShareResolvedDto = {
   attachments: ShareAttachmentsDto;
 };
 
+export type ShareVisitorRequestDto = {
+  /**
+   * The share token from the link (`sl_` + 43 url-safe characters).
+   */
+  token: string;
+  /**
+   * The visitor's proof: a random value the browser made and keeps, 22 to 64 url-safe characters. The same value is sent as `X-Share-Visitor` on the chat routes and as `shareVisitor` in the socket handshake. Only a hash of it is stored.
+   */
+  proof: string;
+  /**
+   * The id this browser kept before visitors had a proof, when it has one. If it names a conversation of the agent, that conversation is given to the proof and the id opens nothing afterwards. Accepted for a limited number of days after the release that introduced the proof.
+   */
+  legacyId?: string;
+};
+
+export type ShareVisitorDto = {
+  /**
+   * The visible name of the visitor's conversation with the agent: the chat channel, as the chat list and the transcript routes name it. It is a name and not a key: presenting it opens nothing.
+   */
+  conversation: string;
+};
+
 export type AgentLimitSummaryDto = {
   agentId: string;
   /**
@@ -1512,6 +1735,9 @@ export type CreateMcpServerDto = {
   description?: {
     [key: string]: unknown;
   };
+  /**
+   * Address of the MCP endpoint: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED, a reason and a sentence saying why.
+   */
   url: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
@@ -1526,6 +1752,9 @@ export type UpdateMcpServerDto = {
   description?: {
     [key: string]: unknown;
   };
+  /**
+   * A new address is held to the same rule as at registration (https, no credentials, public or an internal host the Owner listed): 400 OUTSIDE_ADDRESS_REFUSED otherwise. An address that stays as it is is not judged again.
+   */
   url?: string;
   transport?: "streamableHttp" | "sse";
   authType?: "none" | "bearer" | "header" | "oauth";
@@ -1707,6 +1936,10 @@ export type SourceDto = {
   type: "file" | "url" | "text";
   name: string;
   url: string | null;
+  /**
+   * Who named the url: the address of the sitemap that listed it, "unknown" for a sitemap row older than this field, null for a url a person typed. A url a sitemap named is fetched without the Owner's internal host list, unless that sitemap is on a listed host and the page is on that same host.
+   */
+  announcedBy?: string | null;
   mimeType: string | null;
   content: string | null;
   sizeBytes: number | null;
@@ -1786,6 +2019,9 @@ export type ImportJobDto = {
 export type CreateSourceDto = {
   type: "file" | "url" | "text";
   name: string;
+  /**
+   * For type=url: the page address. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.
+   */
   url?: string;
   content?: string;
 };
@@ -1810,6 +2046,9 @@ export type AddFilesResultDto = {
 };
 
 export type AddFromSitemapDto = {
+  /**
+   * Address of the sitemap. https and public; a host inside this installation is accepted only when the Owner listed it under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why.
+   */
   sitemapUrl: string;
   urlPrefix?: string;
 };
@@ -1817,6 +2056,10 @@ export type AddFromSitemapDto = {
 export type AddFromSitemapResultDto = {
   added: number;
   discovered: number;
+  /**
+   * Pages the sitemap lists that are not accepted as a source (not https, credentials in the address, a host inside this installation). They are not stored and not counted in discovered.
+   */
+  skipped: number;
 };
 
 export type AddFromArchiveResultDto = {
@@ -1934,7 +2177,7 @@ export type NameAvailableDto = {
 
 export type ImportSkillUrlDto = {
   /**
-   * GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.
+   * GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.
    */
   url: string;
   name?: string;
@@ -1946,7 +2189,7 @@ export type ImportSkillUrlDto = {
 
 export type ImportSkillDto = {
   /**
-   * GitHub owner/repo as returned by /skills/search
+   * GitHub owner/name as returned by /skills/search: two parts, letters, digits, dots, hyphens and underscores.
    */
   repo: string;
   /**
@@ -1995,58 +2238,6 @@ export type UpdateSkillDto = {
    * Library group on the admin Skills page; null clears it
    */
   group?: SkillGroup | null;
-};
-
-export enum AgentAccessOutcomeKinds {
-  ALL = "all",
-  ALL_EXCEPT = "all_except",
-  ONLY = "only",
-  NONE = "none",
-}
-
-export type AgentAccessSummaryDto = {
-  kind: AgentAccessOutcomeKinds;
-  /**
-   * True when the account is limited and its last allowed agent is gone: it reaches no agents until somebody edits its access.
-   */
-  needsReview: boolean;
-};
-
-export type UserDto = {
-  id: string;
-  name: string;
-  email: string;
-  role: UserRoleTypes;
-  status: string;
-  createdAt: string;
-  updatedAt: string;
-  /**
-   * What the account’s agent access lists come to (CLEAN-231): the mark on the user list. The Owner is always `all`. The lists themselves are read through GET /users/:id/agent-access. Present on the /users routes only: the session routes (login, /auth/me) do not carry it.
-   */
-  agentAccess?: AgentAccessSummaryDto;
-};
-
-export enum AssignableUserRoleTypes {
-  ADMIN = "Admin",
-  USER = "User",
-}
-
-export type CreateUserDto = {
-  name: string;
-  email: string;
-  password: string;
-  role?: AssignableUserRoleTypes;
-};
-
-export type UpdateUserDto = {
-  name?: string;
-  email?: string;
-  password?: string;
-  status?: "active" | "invited" | "disabled";
-};
-
-export type UpdateUserRoleDto = {
-  role: AssignableUserRoleTypes;
 };
 
 export type ChatPersonDto = {
@@ -2357,7 +2548,7 @@ export type InstallResultDto = {
 
 export type InstallFromGitDto = {
   /**
-   * Git URL — https://, http://, git@host:..., or ssh://host/.../repo.git
+   * Address of the repository: https, without a user name or a password, on a public host or on one the Owner listed under Settings → Internal hosts. A refused address is a 400 with code OUTSIDE_ADDRESS_REFUSED and a sentence saying why. ssh addresses (git@host:…, ssh://…) are accepted only by a run from source.
    */
   gitUrl: string;
   /**
@@ -2376,6 +2567,10 @@ export type InstallFromGitDto = {
   secrets?: {
     [key: string]: unknown;
   };
+  /**
+   * Who sees the installed template (RANCH-61): private (the default), admins or users. Ignored on an upgrade, which keeps the audience it has.
+   */
+  audience?: "private" | "admins" | "users";
 };
 
 export type CreatePaddockScenarioMessageDto = {
@@ -2570,6 +2765,174 @@ export type SetAgentAccessDto = {
    * Required to turn a limited account into one that reaches every agent not denied; without it such a change is refused with ACCESS_OPEN_NEEDS_CONFIRM.
    */
   confirmOpen?: boolean;
+};
+
+export type OfferedTemplateRowDto = {
+  id: string;
+  name: string;
+  audience: "private" | "admins" | "users";
+  /**
+   * Why the user gets it.
+   */
+  source: "role" | "added";
+};
+
+export type TemplateEntryRowDto = {
+  id: string;
+  name: string;
+  audience: "private" | "admins" | "users";
+  /**
+   * False when the exception no longer changes anything and may be cleared.
+   */
+  needed: boolean;
+};
+
+export type TemplateAccessDto = {
+  /**
+   * No exception inside the caller’s view.
+   */
+  followsRole: boolean;
+  /**
+   * The templates the user gets, inside the caller’s view.
+   */
+  templates: Array<OfferedTemplateRowDto>;
+  added: Array<TemplateEntryRowDto>;
+  removed: Array<TemplateEntryRowDto>;
+  /**
+   * The optimistic version to send back with PUT.
+   */
+  version: string | null;
+};
+
+export type SetTemplateAccessDto = {
+  /**
+   * Templates added for this user, beyond the role’s.
+   */
+  added: Array<string>;
+  /**
+   * Templates the role gives that this user does not get.
+   */
+  removed: Array<string>;
+  /**
+   * The version read; null when never edited.
+   */
+  version?: string | null;
+  /**
+   * Required after a 409 TEMPLATE_REMOVAL_HAS_AGENTS: keep the user’s agents built from the templates taken away, or deny them to the user.
+   */
+  agents?: "keep" | "deny";
+};
+
+export type AgentQuotaDto = {
+  /**
+   * How many agents the user may own.
+   */
+  quota: number;
+  /**
+   * From the User role, or set for this user.
+   */
+  source: "role" | "user";
+  /**
+   * The User role’s number.
+   */
+  roleQuota: number;
+  /**
+   * How many agents the user created.
+   */
+  owned: number;
+  /**
+   * How many more than the quota the user owns; 0 within it.
+   */
+  over: number;
+  version: string | null;
+};
+
+export type SetAgentQuotaDto = {
+  quota: number;
+  version?: string | null;
+};
+
+export type RoleOfferUserDto = {
+  id: string;
+  name: string;
+  email: string;
+  /**
+   * The user’s own number; null when they follow the role’s.
+   */
+  quota: number | null;
+  /**
+   * Templates added for the user.
+   */
+  added: number;
+  /**
+   * Templates taken away from the user.
+   */
+  removed: number;
+};
+
+export type RoleOfferDto = {
+  /**
+   * How many agents every user without their own number may own.
+   */
+  quota: number;
+  version: string | null;
+  /**
+   * How many templates have the Users audience.
+   */
+  templatesForUsers: number;
+  /**
+   * Every user whose quota or templates differ from the role.
+   */
+  differing: Array<RoleOfferUserDto>;
+};
+
+export type AgentOfferQuotaDto = {
+  /**
+   * How many agents the account may own
+   */
+  quota: number;
+  /**
+   * How many it owns now
+   */
+  owned: number;
+};
+
+export type AgentOfferTemplateDto = {
+  id: string;
+  name: string;
+  description: string;
+  cpu: string;
+  memory: string;
+  /**
+   * How many skills the template brings
+   */
+  skills: number;
+  /**
+   * How many tool servers the template brings
+   */
+  mcpServers: number;
+  /**
+   * How many knowledge bases the template binds
+   */
+  knowledgeBases: number;
+};
+
+export type AgentOfferDto = {
+  canCreate: boolean;
+  /**
+   * Why the form is closed; null when it is open.
+   */
+  reason: "quota_zero" | "quota_reached" | "no_templates";
+  /**
+   * Null for an Owner or Admin: their agents are not counted.
+   */
+  quota: AgentOfferQuotaDto | null;
+  templates: Array<AgentOfferTemplateDto>;
+};
+
+export type CreateMyAgentDto = {
+  templateId: string;
+  name: string;
 };
 
 export type AssistantRefDto = {
@@ -4086,6 +4449,386 @@ export type InstallationStatsDto = {
   channels: Array<InstallationStatsChannelDto>;
 };
 
+export type GrowthHeaderDto = {
+  /**
+   * The repository collected, owner/name.
+   */
+  repo: string | null;
+  /**
+   * The public site's host.
+   */
+  siteHost: string | null;
+};
+
+export type GrowthGoalViewDto = {
+  /**
+   * First day counted.
+   */
+  startDate: string;
+  /**
+   * Last day of the goal.
+   */
+  endDate: string;
+  /**
+   * New stars to reach.
+   */
+  target: number;
+  /**
+   * IANA name; weeks and today follow it.
+   */
+  timeZone: string;
+  /**
+   * Today in the goal's zone.
+   */
+  today: string;
+  /**
+   * Days from today to the end; the end day is not counted.
+   */
+  daysLeft: number;
+  /**
+   * Weeks in the goal, Monday to Sunday.
+   */
+  weeks: number;
+};
+
+export type GrowthHeadlineDto = {
+  /**
+   * Stars gained since the start date.
+   */
+  newStars: number;
+  /**
+   * Stars before the start date.
+   */
+  starsBefore: number;
+  /**
+   * All stars today.
+   */
+  totalStars: number;
+  /**
+   * The current week's cumulative plan.
+   */
+  planToDate: number;
+  /**
+   * New stars minus the plan to date; negative is behind.
+   */
+  gap: number;
+  /**
+   * Stars a week needed to reach the target; null once it is reached or over.
+   */
+  neededPerWeek: number | null;
+};
+
+export type GrowthThisWeekDto = {
+  /**
+   * Week label.
+   */
+  week: string;
+  /**
+   * Day of the week, 1 Monday … 7 Sunday.
+   */
+  day: number;
+  /**
+   * Stars gained this week so far.
+   */
+  stars: number;
+  /**
+   * This week's own plan: its cumulative plan minus last week's.
+   */
+  plan: number;
+  /**
+   * Stars minus plan.
+   */
+  diff: number;
+};
+
+export type GrowthGithubWeekDto = {
+  /**
+   * Sum of daily unique visitors GitHub reports this week.
+   */
+  uniques: number | null;
+  /**
+   * This week's new stars divided by those visitors, a fraction.
+   */
+  conversion: number | null;
+  /**
+   * Last week's conversion.
+   */
+  lastWeekConversion: number | null;
+};
+
+export type GrowthFigureDto = {
+  /**
+   * Over the selected period.
+   */
+  value: number | null;
+  /**
+   * Over last week, Monday to Sunday.
+   */
+  lastWeek: number | null;
+};
+
+export type GrowthFiguresDto = {
+  siteVisitors: GrowthFigureDto;
+  githubClicks: GrowthFigureDto;
+  npmDownloads: GrowthFigureDto;
+  installCopied: GrowthFigureDto;
+  demoQuestions: GrowthFigureDto;
+};
+
+export type GrowthStarsWeekDto = {
+  /**
+   * Week label.
+   */
+  week: string;
+  /**
+   * The week's Monday.
+   */
+  monday: string;
+  /**
+   * Cumulative plan; a week without one carries the last.
+   */
+  plan: number;
+  /**
+   * Cumulative new stars by the week's end, or by today; null before it starts.
+   */
+  actual: number | null;
+};
+
+export enum GrowthChannel {
+  HACKER_NEWS = "hacker_news",
+  REDDIT = "reddit",
+  PRODUCT_HUNT = "product_hunt",
+  TELEGRAM = "telegram",
+  NEWSLETTER = "newsletter",
+  ARTICLE = "article",
+  RELEASE = "release",
+  YOUTUBE = "youtube",
+  X_LINKEDIN = "x_linkedin",
+  OTHER = "other",
+}
+
+export type GrowthActivityViewDto = {
+  id: string;
+  /**
+   * Calendar date.
+   */
+  date: string;
+  channel: GrowthChannel;
+  /**
+   * An http(s) address.
+   */
+  link: string | null;
+  note: string;
+  /**
+   * Dated after today in the goal zone.
+   */
+  planned: boolean;
+};
+
+export type GrowthDayDto = {
+  /**
+   * UTC date.
+   */
+  date: string;
+  /**
+   * Unique visitors GitHub reports that day.
+   */
+  uniques: number | null;
+  /**
+   * New stars that day.
+   */
+  stars: number | null;
+};
+
+export type GrowthClicksDto = {
+  hero: number;
+  header: number;
+  closing: number;
+  footer: number;
+  menu: number;
+};
+
+export type GrowthFunnelDto = {
+  visitors: number | null;
+  /**
+   * Clicks on a GitHub link by place: hero, header, closing, footer, menu.
+   */
+  clicks: GrowthClicksDto | null;
+  /**
+   * New stars from all sources in the period.
+   */
+  newStars: number;
+  videoOpened: number | null;
+  videoFinished: number | null;
+  demoQuestions: number | null;
+  installCopied: number | null;
+};
+
+export type GrowthReferrerDto = {
+  name: string;
+  uniques: number;
+};
+
+export type GrowthReferrersDto = {
+  /**
+   * UTC date GitHub answered the last 14 days on.
+   */
+  asOf: string | null;
+  rows: Array<GrowthReferrerDto>;
+};
+
+export type GrowthSiteSourceDto = {
+  name: string;
+  visitors: number;
+};
+
+export enum GrowthWeekStatus {
+  ON_TRACK = "on_track",
+  BEHIND = "behind",
+  IN_PROGRESS = "in_progress",
+}
+
+export type GrowthTrackerRowDto = {
+  /**
+   * Week label.
+   */
+  week: string;
+  monday: string;
+  sunday: string;
+  /**
+   * The week's own cumulative plan; null when none was entered.
+   */
+  plan: number | null;
+  actual: number | null;
+  /**
+   * Stars gained in the week.
+   */
+  gained: number | null;
+  status: GrowthWeekStatus | null;
+  ghUniques: number | null;
+  /**
+   * A fraction.
+   */
+  conversion: number | null;
+  siteVisitors: number | null;
+  clicks: number | null;
+  topSource: string | null;
+  npm: number | null;
+  note: string | null;
+};
+
+export enum GrowthSource {
+  GITHUB_STARS = "github_stars",
+  GITHUB_TRAFFIC = "github_traffic",
+  SITE = "site",
+  NPM = "npm",
+}
+
+export type GrowthSourceStateDto = {
+  source: GrowthSource;
+  connected: boolean;
+  /**
+   * End of the last successful collection.
+   */
+  lastOkAt: string | null;
+  /**
+   * The last collection failed.
+   */
+  failed: boolean;
+  /**
+   * Why, in plain words.
+   */
+  error: string | null;
+  /**
+   * When a rate limit lifts.
+   */
+  retryAt: string | null;
+};
+
+export type GrowthPageDto = {
+  header: GrowthHeaderDto;
+  /**
+   * Null: no goal yet.
+   */
+  goal: GrowthGoalViewDto | null;
+  headline: GrowthHeadlineDto | null;
+  /**
+   * Null outside the goal.
+   */
+  thisWeek: GrowthThisWeekDto | null;
+  githubWeek: GrowthGithubWeekDto | null;
+  figures: GrowthFiguresDto | null;
+  stars: Array<GrowthStarsWeekDto>;
+  activities: Array<GrowthActivityViewDto>;
+  /**
+   * The last 14 UTC days, oldest first.
+   */
+  days: Array<GrowthDayDto>;
+  funnel: GrowthFunnelDto | null;
+  githubReferrers: GrowthReferrersDto;
+  siteSources: Array<GrowthSiteSourceDto>;
+  tracker: Array<GrowthTrackerRowDto>;
+  sources: Array<GrowthSourceStateDto>;
+  /**
+   * Next scheduled collection; null when nothing is connected.
+   */
+  nextRunAt: string | null;
+  /**
+   * A collection is running.
+   */
+  collecting: boolean;
+};
+
+export type GrowthGoalDto = {
+  startDate: string;
+  endDate: string;
+  target: number;
+  timeZone: string;
+};
+
+export type GrowthWeekPatchDto = {
+  /**
+   * Cumulative; null clears it.
+   */
+  plan?: number | null;
+  note?: string | null;
+};
+
+export type GrowthActivityInputDto = {
+  date: string;
+  channel: GrowthChannel;
+  link?: string | null;
+  note?: string;
+};
+
+export type GrowthActivityDto = {
+  id: string;
+  /**
+   * Calendar date.
+   */
+  date: string;
+  channel: GrowthChannel;
+  /**
+   * An http(s) address.
+   */
+  link: string | null;
+  note: string;
+};
+
+export type GrowthActivityPatchDto = {
+  date?: string;
+  channel?: GrowthChannel;
+  link?: string | null;
+  note?: string;
+};
+
+export type GrowthCollectDto = {
+  /**
+   * A collection is running now.
+   */
+  collecting: boolean;
+};
+
 export type StartMcpOauthDto = {
   /**
    * Agent whose secret store receives the token. The stored refresh token is scoped to this agent.
@@ -4162,12 +4905,8 @@ export type OpenSessionDto = {
   loginUrl?: string;
 };
 
-export type BrowserSessionConnectionDto = {
+export type BrowserSessionViewDto = {
   session: BrowserSessionDto;
-  /**
-   * CDP WebSocket URL. Carries a single-use launch payload and the pool token — never expose to UI, only to authenticated runtime calls.
-   */
-  cdpUrl: string;
   /**
    * Live VNC URL (signed JWT, 15 min TTL). Send to the end user when they need to finish a 2FA/CAPTCHA flow manually.
    */
@@ -4190,7 +4929,7 @@ export type OpenInternalSessionDto = {
    */
   loginUrl?: string;
   /**
-   * Owning user. Trusted only because the bridle key gates this endpoint — the runtime forwards ctx.from from the authenticated chat session.
+   * Whose session: the id of the chat sender, as the runtime has it. With the agent’s own token an account id, or `admin` for the Owner, must be the person the acting token proves; a name that is no account (a messenger sender, a share visitor) is taken as it came. With the hub key alone it is taken on the runtime’s word.
    */
   userId: string;
 };
@@ -4202,6 +4941,13 @@ export type InternalSetStatusDto = {
 
 export type InternalSessionRefDto = {
   userId: string;
+};
+
+export type CleanupSessionsDto = {
+  /**
+   * Sessions untouched for longer than this many minutes are marked expired. Default 30.
+   */
+  idleMinutes?: number;
 };
 
 export type IssueExtensionTokenDto = {
@@ -4267,7 +5013,14 @@ export type ImportStateResponseDto = {
    * Relative path under the agent S3 prefix where the storageState was saved. The runtime sees this as `<agentDir>/<path>` after the next S3 sync tick.
    */
   path: string;
+  /**
+   * Cookies stored.
+   */
   cookies: number;
+  /**
+   * Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.
+   */
+  leftOut: number;
 };
 
 export type CatalogueItemDto = {
@@ -4472,7 +5225,14 @@ export type ExtensionImportStateResponseDto = {
   accountId: string;
   service: string;
   accountKey: string;
+  /**
+   * Cookies stored.
+   */
   cookies: number;
+  /**
+   * Cookies that were sent and not stored: Ranch’s own session cookies, which are a person’s sign-in to the console and never part of a hand-over. Zero from an extension of 0.7.0 or later, which leaves them out itself.
+   */
+  leftOut: number;
 };
 
 export type HealthControllerCheckData = {
@@ -4754,6 +5514,20 @@ export type ApiKeyControllerRemoveResponses = {
 export type ApiKeyControllerRemoveResponse =
   ApiKeyControllerRemoveResponses[keyof ApiKeyControllerRemoveResponses];
 
+export type StartReportControllerReadData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/start-report";
+};
+
+export type StartReportControllerReadResponses = {
+  200: StartReportDto;
+};
+
+export type StartReportControllerReadResponse =
+  StartReportControllerReadResponses[keyof StartReportControllerReadResponses];
+
 export type LlmControllerFindAllData = {
   body?: never;
   path?: never;
@@ -4864,9 +5638,19 @@ export type TemplateControllerCreateData = {
   url: "/templates";
 };
 
-export type TemplateControllerCreateResponses = {
-  201: unknown;
+export type TemplateControllerCreateErrors = {
+  /**
+   * `llmCredentialId` names no credential, or one that cannot chat.
+   */
+  400: unknown;
 };
+
+export type TemplateControllerCreateResponses = {
+  200: TemplateDto;
+};
+
+export type TemplateControllerCreateResponse =
+  TemplateControllerCreateResponses[keyof TemplateControllerCreateResponses];
 
 export type TemplateControllerRemoveData = {
   body?: never;
@@ -4906,9 +5690,50 @@ export type TemplateControllerUpdateData = {
   url: "/templates/{id}";
 };
 
-export type TemplateControllerUpdateResponses = {
-  200: unknown;
+export type TemplateControllerUpdateErrors = {
+  /**
+   * `llmCredentialId` names no credential, or one that cannot chat.
+   */
+  400: unknown;
 };
+
+export type TemplateControllerUpdateResponses = {
+  200: TemplateDto;
+};
+
+export type TemplateControllerUpdateResponse =
+  TemplateControllerUpdateResponses[keyof TemplateControllerUpdateResponses];
+
+export type TemplateControllerSetAudienceData = {
+  body: SetTemplateAudienceDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/templates/{id}/audience";
+};
+
+export type TemplateControllerSetAudienceErrors = {
+  /**
+   * `TEMPLATE_NOT_YOURS` or `ASSISTANT_BUILT_FROM`.
+   */
+  403: unknown;
+  /**
+   * Template not found.
+   */
+  404: unknown;
+  /**
+   * `TEMPLATE_AUDIENCE_HAS_USER_AGENTS` with `agents: [{ id, name, ownerId, ownerName }]`, or `TEMPLATE_CHANGED` when `version` is stale.
+   */
+  409: unknown;
+};
+
+export type TemplateControllerSetAudienceResponses = {
+  200: TemplateDto;
+};
+
+export type TemplateControllerSetAudienceResponse =
+  TemplateControllerSetAudienceResponses[keyof TemplateControllerSetAudienceResponses];
 
 export type TemplateControllerSetSkillsData = {
   body: SetTemplateSkillsDto;
@@ -4946,6 +5771,89 @@ export type TemplateControllerSetToolsData = {
 };
 
 export type TemplateControllerSetToolsResponses = {
+  200: unknown;
+};
+
+export type UserControllerFindAllData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/users";
+};
+
+export type UserControllerFindAllResponses = {
+  200: Array<UserDto>;
+};
+
+export type UserControllerFindAllResponse =
+  UserControllerFindAllResponses[keyof UserControllerFindAllResponses];
+
+export type UserControllerCreateData = {
+  body: CreateUserDto;
+  path?: never;
+  query?: never;
+  url: "/users";
+};
+
+export type UserControllerCreateResponses = {
+  200: UserDto;
+};
+
+export type UserControllerCreateResponse =
+  UserControllerCreateResponses[keyof UserControllerCreateResponses];
+
+export type UserControllerRemoveData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}";
+};
+
+export type UserControllerRemoveResponses = {
+  200: unknown;
+};
+
+export type UserControllerFindByIdData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}";
+};
+
+export type UserControllerFindByIdResponses = {
+  200: UserDto;
+};
+
+export type UserControllerFindByIdResponse =
+  UserControllerFindByIdResponses[keyof UserControllerFindByIdResponses];
+
+export type UserControllerUpdateData = {
+  body: UpdateUserDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}";
+};
+
+export type UserControllerUpdateResponses = {
+  200: unknown;
+};
+
+export type UserControllerUpdateRoleData = {
+  body: UpdateUserRoleDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/role";
+};
+
+export type UserControllerUpdateRoleResponses = {
   200: unknown;
 };
 
@@ -5697,6 +6605,39 @@ export type SkipAgentFileProposalResponses = {
 export type SkipAgentFileProposalResponse =
   SkipAgentFileProposalResponses[keyof SkipAgentFileProposalResponses];
 
+export type IdentityControllerListData = {
+  body?: never;
+  path: {
+    agentId: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity";
+};
+
+export type IdentityControllerListResponses = {
+  200: Array<IdentityFileDto>;
+};
+
+export type IdentityControllerListResponse =
+  IdentityControllerListResponses[keyof IdentityControllerListResponses];
+
+export type IdentityControllerSaveData = {
+  body: SaveIdentityFileDto;
+  path: {
+    agentId: string;
+    name: string;
+  };
+  query?: never;
+  url: "/agents/{agentId}/identity/{name}";
+};
+
+export type IdentityControllerSaveResponses = {
+  200: IdentityFileDto;
+};
+
+export type IdentityControllerSaveResponse =
+  IdentityControllerSaveResponses[keyof IdentityControllerSaveResponses];
+
 export type SendBridleMessageData = {
   body: SendMessageDto;
   headers?: {
@@ -5705,7 +6646,7 @@ export type SendBridleMessageData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -5726,7 +6667,7 @@ export type SendBridleMessageErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -5746,7 +6687,7 @@ export type SendBridleMessageSyncData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -5767,7 +6708,7 @@ export type SendBridleMessageSyncErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -5789,7 +6730,7 @@ export type UploadBridleAttachmentData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -5810,7 +6751,7 @@ export type UploadBridleAttachmentErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -5830,7 +6771,7 @@ export type GetBridleAttachmentData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -5848,11 +6789,11 @@ export type GetBridleAttachmentErrors = {
    */
   401: unknown;
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
-   * No such attachment — or one belonging to another share visitor, which answers with the same 404 so a leaked id reveals nothing.
+   * No such attachment — or one the caller may not read, which answers with the same 404 so a leaked id reveals nothing.
    */
   404: unknown;
 };
@@ -5872,7 +6813,7 @@ export type OpenBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -5892,7 +6833,7 @@ export type OpenBridleCitedSourceData = {
 
 export type OpenBridleCitedSourceErrors = {
   /**
-   * The knowledge base does not let readers open its documents (`READER_ACCESS_CLOSED`), or Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * The knowledge base does not let readers open its documents (`READER_ACCESS_CLOSED`), or Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -5913,7 +6854,7 @@ export type UnrateBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -5941,7 +6882,7 @@ export type RateBridleCitedSourceData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6010,8 +6951,10 @@ export type ListAgentsData = {
 };
 
 export type ListAgentsResponses = {
-  200: unknown;
+  200: Array<BridleConnectedAgentDto>;
 };
+
+export type ListAgentsResponse = ListAgentsResponses[keyof ListAgentsResponses];
 
 export type ResetBridleTranscriptData = {
   body?: never;
@@ -6021,7 +6964,7 @@ export type ResetBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6039,7 +6982,7 @@ export type ResetBridleTranscriptData = {
 
 export type ResetBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6062,7 +7005,7 @@ export type GetBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6088,7 +7031,7 @@ export type GetBridleTranscriptData = {
 
 export type GetBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
 };
@@ -6108,7 +7051,7 @@ export type ArchiveBridleTranscriptData = {
      */
     "X-Share-Token"?: string;
     /**
-     * Opaque per-browser visitor id minted by the share page. Required whenever `X-Share-Token` is sent; it selects the visitor's own `share-<visitorId>` chat channel and owns their attachments.
+     * The visitor's proof: a random value the share page made and the browser keeps (22 to 64 url-safe characters). Required whenever `X-Share-Token` is sent. It opens the conversation it was first presented for and owns its attachments; only a hash of it is stored, and the name of the conversation is not built from it, so a name read off the console opens nothing.
      */
     "X-Share-Visitor"?: string;
   };
@@ -6126,7 +7069,7 @@ export type ArchiveBridleTranscriptData = {
 
 export type ArchiveBridleTranscriptErrors = {
   /**
-   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a malformed visitor id. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never 401: a share visitor has no account to log in to.
+   * Share headers were offered but rejected — revoked, unknown or foreign-agent token, or a missing or malformed proof. Body is `{ code: 'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the second also answers a value that is the name of a conversation, which is never taken as a proof. A page loaded before visitors had a proof sends the id it kept instead, and is served for 24 hours after the release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` until it is reloaded. Once that id was exchanged for a proof it is `{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share visitor has no account to log in to.
    */
   403: unknown;
   /**
@@ -6304,6 +7247,35 @@ export type ResolveShareLinkResponses = {
 
 export type ResolveShareLinkResponse =
   ResolveShareLinkResponses[keyof ResolveShareLinkResponses];
+
+export type EnterShareConversationData = {
+  body: ShareVisitorRequestDto;
+  path?: never;
+  query?: never;
+  url: "/share/visitor";
+};
+
+export type EnterShareConversationErrors = {
+  /**
+   * The token, the proof or the old id does not have its shape; rejected by validation before any lookup happens.
+   */
+  400: unknown;
+  /**
+   * The old id can no longer be exchanged. `{ code: 'SHARE_VISITOR_REPLACED', message }`: it was exchanged already, and the conversation opens to the browser that did it. `{ code: 'SHARE_VISITOR_EXPIRED', message }`: the 30 days have passed, or the conversation had no message for 30 days; the answer does not say which. In both cases the same call without `legacyId` starts a new conversation. Never 401: a share visitor has no account to sign in to.
+   */
+  403: unknown;
+  /**
+   * No usable link behind this token. The same body as `resolve` answers (`{ code: 'SHARE_LINK_NOT_FOUND' }`).
+   */
+  404: unknown;
+};
+
+export type EnterShareConversationResponses = {
+  200: ShareVisitorDto;
+};
+
+export type EnterShareConversationResponse =
+  EnterShareConversationResponses[keyof EnterShareConversationResponses];
 
 export type ListAgentLimitsData = {
   body?: never;
@@ -6627,7 +7599,12 @@ export type DeleteKnowledgeData = {
   path: {
     id: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Owner only. Delete the base even when the index did not confirm; what the index still holds stays there.
+     */
+    force?: boolean;
+  };
   url: "/knowledges/{id}";
 };
 
@@ -6877,7 +7854,12 @@ export type DeleteKnowledgeSourceData = {
     knowledgeId: string;
     sourceId: string;
   };
-  query?: never;
+  query?: {
+    /**
+     * Owner only. Delete the row and its file even when the index did not confirm; what the index still holds stays there.
+     */
+    force?: boolean;
+  };
   url: "/knowledges/{knowledgeId}/sources/{sourceId}";
 };
 
@@ -7062,89 +8044,6 @@ export type FindDependentAgentsData = {
 };
 
 export type FindDependentAgentsResponses = {
-  200: unknown;
-};
-
-export type UserControllerFindAllData = {
-  body?: never;
-  path?: never;
-  query?: never;
-  url: "/users";
-};
-
-export type UserControllerFindAllResponses = {
-  200: Array<UserDto>;
-};
-
-export type UserControllerFindAllResponse =
-  UserControllerFindAllResponses[keyof UserControllerFindAllResponses];
-
-export type UserControllerCreateData = {
-  body: CreateUserDto;
-  path?: never;
-  query?: never;
-  url: "/users";
-};
-
-export type UserControllerCreateResponses = {
-  200: UserDto;
-};
-
-export type UserControllerCreateResponse =
-  UserControllerCreateResponses[keyof UserControllerCreateResponses];
-
-export type UserControllerRemoveData = {
-  body?: never;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}";
-};
-
-export type UserControllerRemoveResponses = {
-  200: unknown;
-};
-
-export type UserControllerFindByIdData = {
-  body?: never;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}";
-};
-
-export type UserControllerFindByIdResponses = {
-  200: UserDto;
-};
-
-export type UserControllerFindByIdResponse =
-  UserControllerFindByIdResponses[keyof UserControllerFindByIdResponses];
-
-export type UserControllerUpdateData = {
-  body: UpdateUserDto;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}";
-};
-
-export type UserControllerUpdateResponses = {
-  200: unknown;
-};
-
-export type UserControllerUpdateRoleData = {
-  body: UpdateUserRoleDto;
-  path: {
-    id: string;
-  };
-  query?: never;
-  url: "/users/{id}/role";
-};
-
-export type UserControllerUpdateRoleResponses = {
   200: unknown;
 };
 
@@ -7825,6 +8724,208 @@ export type SetUserAgentAccessResponses = {
 
 export type SetUserAgentAccessResponse =
   SetUserAgentAccessResponses[keyof SetUserAgentAccessResponses];
+
+export type GetUserTemplateAccessData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/template-access";
+};
+
+export type GetUserTemplateAccessErrors = {
+  /**
+   * `ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.
+   */
+  403: unknown;
+  /**
+   * No user with this id.
+   */
+  404: unknown;
+};
+
+export type GetUserTemplateAccessResponses = {
+  200: TemplateAccessDto;
+};
+
+export type GetUserTemplateAccessResponse =
+  GetUserTemplateAccessResponses[keyof GetUserTemplateAccessResponses];
+
+export type SetUserTemplateAccessData = {
+  body: SetTemplateAccessDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/template-access";
+};
+
+export type SetUserTemplateAccessErrors = {
+  /**
+   * `ACCESS_LISTS_OVERLAP`.
+   */
+  400: unknown;
+  /**
+   * `ACCESS_NOT_EDITABLE`.
+   */
+  403: unknown;
+  /**
+   * No such user, or `Template not found`.
+   */
+  404: unknown;
+  /**
+   * `TEMPLATE_REMOVAL_HAS_AGENTS` with `agents: [{ id, name, templateId }]`, or `ACCESS_CHANGED`.
+   */
+  409: unknown;
+};
+
+export type SetUserTemplateAccessResponses = {
+  200: TemplateAccessDto;
+};
+
+export type SetUserTemplateAccessResponse =
+  SetUserTemplateAccessResponses[keyof SetUserTemplateAccessResponses];
+
+export type ResetUserAgentQuotaData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/agent-quota";
+};
+
+export type ResetUserAgentQuotaResponses = {
+  200: AgentQuotaDto;
+};
+
+export type ResetUserAgentQuotaResponse =
+  ResetUserAgentQuotaResponses[keyof ResetUserAgentQuotaResponses];
+
+export type GetUserAgentQuotaData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/agent-quota";
+};
+
+export type GetUserAgentQuotaErrors = {
+  /**
+   * `ACCESS_NOT_EDITABLE`: not a User account, the caller, or the Owner.
+   */
+  403: unknown;
+};
+
+export type GetUserAgentQuotaResponses = {
+  200: AgentQuotaDto;
+};
+
+export type GetUserAgentQuotaResponse =
+  GetUserAgentQuotaResponses[keyof GetUserAgentQuotaResponses];
+
+export type SetUserAgentQuotaData = {
+  body: SetAgentQuotaDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/users/{id}/agent-quota";
+};
+
+export type SetUserAgentQuotaErrors = {
+  /**
+   * `ACCESS_CHANGED`: `version` is not current.
+   */
+  409: unknown;
+};
+
+export type SetUserAgentQuotaResponses = {
+  200: AgentQuotaDto;
+};
+
+export type SetUserAgentQuotaResponse =
+  SetUserAgentQuotaResponses[keyof SetUserAgentQuotaResponses];
+
+export type GetRoleOfferData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/role-offer";
+};
+
+export type GetRoleOfferResponses = {
+  200: RoleOfferDto;
+};
+
+export type GetRoleOfferResponse =
+  GetRoleOfferResponses[keyof GetRoleOfferResponses];
+
+export type SetRoleAgentQuotaData = {
+  body: SetAgentQuotaDto;
+  path?: never;
+  query?: never;
+  url: "/role-offer/quota";
+};
+
+export type SetRoleAgentQuotaErrors = {
+  /**
+   * `ACCESS_CHANGED`: `version` is not current.
+   */
+  409: unknown;
+};
+
+export type SetRoleAgentQuotaResponses = {
+  200: RoleOfferDto;
+};
+
+export type SetRoleAgentQuotaResponse =
+  SetRoleAgentQuotaResponses[keyof SetRoleAgentQuotaResponses];
+
+export type GetMyAgentOfferData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/me/agent-offer";
+};
+
+export type GetMyAgentOfferResponses = {
+  200: AgentOfferDto;
+};
+
+export type GetMyAgentOfferResponse =
+  GetMyAgentOfferResponses[keyof GetMyAgentOfferResponses];
+
+export type CreateMyAgentData = {
+  body: CreateMyAgentDto;
+  path?: never;
+  query?: never;
+  url: "/me/agents";
+};
+
+export type CreateMyAgentErrors = {
+  /**
+   * Name empty or longer than 64
+   */
+  400: unknown;
+  /**
+   * Template not found
+   */
+  404: unknown;
+  /**
+   * QUOTA_REACHED, NAME_TAKEN or NO_ROOM
+   */
+  409: unknown;
+};
+
+export type CreateMyAgentResponses = {
+  201: AgentDto;
+};
+
+export type CreateMyAgentResponse =
+  CreateMyAgentResponses[keyof CreateMyAgentResponses];
 
 export type GetAssistantAccessData = {
   body?: never;
@@ -8531,6 +9632,13 @@ export type SecretControllerDeleteData = {
   url: "/agents/{agentId}/secrets";
 };
 
+export type SecretControllerDeleteErrors = {
+  /**
+   * SUBJECT_NOT_YOURS: the name is a connection another person signed in to (mcpOauth:<server>:<person>). That person and the Owner write it; nothing was changed.
+   */
+  403: unknown;
+};
+
 export type SecretControllerDeleteResponses = {
   200: SecretListDto;
 };
@@ -8563,6 +9671,13 @@ export type SecretControllerSetData = {
   url: "/agents/{agentId}/secrets";
 };
 
+export type SecretControllerSetErrors = {
+  /**
+   * SUBJECT_NOT_YOURS: the name is a connection another person signed in to (mcpOauth:<server>:<person>). That person and the Owner write it; nothing was changed.
+   */
+  403: unknown;
+};
+
 export type SecretControllerSetResponses = {
   200: SecretListDto;
 };
@@ -8577,6 +9692,13 @@ export type SecretControllerReplaceData = {
   };
   query?: never;
   url: "/agents/{agentId}/secrets/replace";
+};
+
+export type SecretControllerReplaceErrors = {
+  /**
+   * SUBJECT_NOT_YOURS: the name is a connection another person signed in to (mcpOauth:<server>:<person>). That person and the Owner write it; nothing was changed.
+   */
+  403: unknown;
 };
 
 export type SecretControllerReplaceResponses = {
@@ -8632,6 +9754,10 @@ export type UsageControllerFindForAgentResponses = {
 export type UsageControllerReportData = {
   body: ReportUsageDto;
   headers: {
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the agent in the path must be the token’s.
+     */
+    Authorization?: string;
     "x-bridle-api-key": string;
   };
   path: {
@@ -8739,6 +9865,244 @@ export type GetInstallationStatsResponses = {
 export type GetInstallationStatsResponse =
   GetInstallationStatsResponses[keyof GetInstallationStatsResponses];
 
+export type GetGrowthData = {
+  body?: never;
+  path?: never;
+  query?: {
+    period?: "week" | "goal";
+  };
+  url: "/growth";
+};
+
+export type GetGrowthErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type GetGrowthResponses = {
+  200: GrowthPageDto;
+};
+
+export type GetGrowthResponse = GetGrowthResponses[keyof GetGrowthResponses];
+
+export type PutGrowthGoalData = {
+  body: GrowthGoalDto;
+  path?: never;
+  query?: never;
+  url: "/growth/goal";
+};
+
+export type PutGrowthGoalErrors = {
+  /**
+   * End not after start, target below 1, or an unknown zone.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type PutGrowthGoalResponses = {
+  200: GrowthPageDto;
+};
+
+export type PutGrowthGoalResponse =
+  PutGrowthGoalResponses[keyof PutGrowthGoalResponses];
+
+export type PatchGrowthWeekData = {
+  body: GrowthWeekPatchDto;
+  path: {
+    monday: string;
+  };
+  query?: never;
+  url: "/growth/weeks/{monday}";
+};
+
+export type PatchGrowthWeekErrors = {
+  /**
+   * Not a Monday inside the goal, a bad plan or an over-long note.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type PatchGrowthWeekResponses = {
+  200: GrowthTrackerRowDto;
+};
+
+export type PatchGrowthWeekResponse =
+  PatchGrowthWeekResponses[keyof PatchGrowthWeekResponses];
+
+export type CreateGrowthActivityData = {
+  body: GrowthActivityInputDto;
+  path?: never;
+  query?: never;
+  url: "/growth/activities";
+};
+
+export type CreateGrowthActivityErrors = {
+  /**
+   * A bad date, channel, link or note.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type CreateGrowthActivityResponses = {
+  200: GrowthActivityDto;
+};
+
+export type CreateGrowthActivityResponse =
+  CreateGrowthActivityResponses[keyof CreateGrowthActivityResponses];
+
+export type DeleteGrowthActivityData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/growth/activities/{id}";
+};
+
+export type DeleteGrowthActivityErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+  /**
+   * No such activity.
+   */
+  404: unknown;
+};
+
+export type DeleteGrowthActivityResponses = {
+  204: void;
+};
+
+export type DeleteGrowthActivityResponse =
+  DeleteGrowthActivityResponses[keyof DeleteGrowthActivityResponses];
+
+export type UpdateGrowthActivityData = {
+  body: GrowthActivityPatchDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/growth/activities/{id}";
+};
+
+export type UpdateGrowthActivityErrors = {
+  /**
+   * A bad date, channel, link or note.
+   */
+  400: unknown;
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+  /**
+   * No such activity.
+   */
+  404: unknown;
+};
+
+export type UpdateGrowthActivityResponses = {
+  200: GrowthActivityDto;
+};
+
+export type UpdateGrowthActivityResponse =
+  UpdateGrowthActivityResponses[keyof UpdateGrowthActivityResponses];
+
+export type CollectGrowthData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/growth/collect";
+};
+
+export type CollectGrowthErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+  /**
+   * A collection is already running.
+   */
+  409: unknown;
+};
+
+export type CollectGrowthResponses = {
+  202: GrowthCollectDto;
+};
+
+export type CollectGrowthResponse =
+  CollectGrowthResponses[keyof CollectGrowthResponses];
+
+export type ExportGrowthCsvData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/growth/export.csv";
+};
+
+export type ExportGrowthCsvErrors = {
+  /**
+   * No valid token.
+   */
+  401: unknown;
+  /**
+   * The caller is a User.
+   */
+  403: unknown;
+};
+
+export type ExportGrowthCsvResponses = {
+  /**
+   * text/csv; charset=utf-8
+   */
+  200: string;
+};
+
+export type ExportGrowthCsvResponse =
+  ExportGrowthCsvResponses[keyof ExportGrowthCsvResponses];
+
 export type RancherControllerStatusData = {
   body?: never;
   path?: never;
@@ -8798,6 +10162,14 @@ export type StartMcpOauthData = {
   body: StartMcpOauthDto;
   headers: {
     "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, agentId must be that agent.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when subject is a person’s id.
+     */
+    "x-ranch-acting-token"?: string;
   };
   path: {
     serverId: string;
@@ -8833,13 +10205,20 @@ export type McpOauthStatusData = {
   body?: never;
   headers: {
     "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, agentId must be that agent.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when subject is a person’s id.
+     */
+    "x-ranch-acting-token"?: string;
   };
   path: {
     serverId: string;
   };
   query: {
     agentId: string;
-    subject: string;
   };
   url: "/mcp-servers/{serverId}/oauth/status";
 };
@@ -8993,7 +10372,7 @@ export type OpenBrowserSessionData = {
 };
 
 export type OpenBrowserSessionResponses = {
-  200: BrowserSessionConnectionDto;
+  200: BrowserSessionViewDto;
 };
 
 export type OpenBrowserSessionResponse =
@@ -9041,7 +10420,7 @@ export type ResetBrowserSessionData = {
 };
 
 export type ResetBrowserSessionResponses = {
-  200: BrowserSessionConnectionDto;
+  200: BrowserSessionViewDto;
 };
 
 export type ResetBrowserSessionResponse =
@@ -9078,6 +10457,17 @@ export type MintBrowserSessionVncUrlResponses = {
 
 export type OpenBrowserSessionInternalData = {
   body: OpenInternalSessionDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when the call names an account.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path?: never;
   query?: never;
   url: "/browser/internal/sessions";
@@ -9089,6 +10479,17 @@ export type OpenBrowserSessionInternalResponses = {
 
 export type SetBrowserSessionStatusInternalData = {
   body: InternalSetStatusDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when the call names an account.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path: {
     id: string;
   };
@@ -9102,6 +10503,17 @@ export type SetBrowserSessionStatusInternalResponses = {
 
 export type ResetBrowserSessionInternalData = {
   body: InternalSessionRefDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when the call names an account.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path: {
     id: string;
   };
@@ -9115,6 +10527,17 @@ export type ResetBrowserSessionInternalResponses = {
 
 export type HarvestBrowserSessionInternalData = {
   body: InternalSessionRefDto;
+  headers: {
+    "x-bridle-api-key": string;
+    /**
+     * Bearer and the agent’s own token (RANCH_API_TOKEN of its pod). When present, the session of an account is opened only for the person the acting token proves.
+     */
+    Authorization?: string;
+    /**
+     * The acting token the hub gave the runtime with the person’s message, unchanged. Required beside the agent’s own token when the call names an account.
+     */
+    "x-ranch-acting-token"?: string;
+  };
   path: {
     id: string;
   };
@@ -9127,7 +10550,10 @@ export type HarvestBrowserSessionInternalResponses = {
 };
 
 export type CleanupBrowserSessionsInternalData = {
-  body?: never;
+  body: CleanupSessionsDto;
+  headers: {
+    "x-bridle-api-key": string;
+  };
   path?: never;
   query?: never;
   url: "/browser/internal/sessions/cleanup";
@@ -9201,6 +10627,13 @@ export type ConnectIntegrationData = {
   path?: never;
   query?: never;
   url: "/integrations/accounts";
+};
+
+export type ConnectIntegrationErrors = {
+  /**
+   * The calling account is no longer a live Owner or Admin. Body is `{ code: 'INTEGRATION_OPERATOR_ONLY', message }`; nothing was written.
+   */
+  403: unknown;
 };
 
 export type ConnectIntegrationResponses = {

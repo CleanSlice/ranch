@@ -2,6 +2,7 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request } from 'express';
 import { KnowledgeAdminTool } from './knowledgeAdmin.tool';
@@ -11,7 +12,7 @@ import type { IKnowledgeConfigGateway } from '../config/domain/knowledgeConfig.g
 import type { ILightragClient } from '../lightrag/domain/lightrag.client';
 import type { ILlmGateway } from '#/llm/domain';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
 
 /**
  * These tools let an agent decide what every other agent is allowed to read,
@@ -54,6 +55,13 @@ const request = (roles: UserRoleTypes[]): Request =>
 
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
+/**
+ * An operator who is not the Owner: sees the tools, has no forced delete.
+ * That is the assistant answering an Admin: no agent is "an Admin" by
+ * itself, its standing is the assistant's or an ordinary agent's (RANCH-79).
+ */
+const adminOperator = () =>
+  asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin);
 
 interface Harness {
   tool: KnowledgeAdminTool;
@@ -93,7 +101,7 @@ function harness(): Harness {
         base({ id: 'kb-2', name: 'Shipping', sourceCount: 0 }),
       ),
     update: jest.fn().mockResolvedValue(base({ name: 'Returns & refunds' })),
-    delete: jest.fn().mockResolvedValue(undefined),
+    delete: jest.fn().mockResolvedValue({ indexConfirmed: true, reason: null }),
     startIndex: jest.fn().mockResolvedValue(undefined),
     getOverview: jest.fn().mockResolvedValue({
       sourceCount: 3,
@@ -458,7 +466,10 @@ describe('KnowledgeAdminTool — deleting', () => {
         operator(),
       ),
     );
-    expect(service.delete).toHaveBeenCalledWith('kb-1');
+    expect(service.delete).toHaveBeenCalledWith('kb-1', {
+      force: false,
+      byOwner: true,
+    });
     expect(text).toContain('«Returns policy» (kb-1) deleted');
     expect(text).toContain('Agents that had it bound');
   });
@@ -566,5 +577,103 @@ describe('KnowledgeAdminTool — reader access (CLEAN-138)', () => {
       await tool.getKnowledge({ id: 'kb-1' }, null, operator()),
     );
     expect(JSON.parse(text).readerAccess).toBe('open');
+  });
+});
+
+/**
+ * A deletion the index did not confirm (RANCH-79). The tool used to answer
+ * "deleted, with its sources and its index" whatever the index had done.
+ */
+describe('KnowledgeAdminTool — a deletion the index did not confirm', () => {
+  const UNCONFIRMED =
+    'The knowledge base «Returns policy» was not deleted: the shared index ' +
+    'accepted the deletion and has not finished it yet. It stays listed. ' +
+    'Try again in a few minutes.';
+  const refusal = () =>
+    new ServiceUnavailableException({
+      code: 'INDEX_DELETE_UNCONFIRMED',
+      message: UNCONFIRMED,
+    });
+
+  it('relays the service’s sentence as an error and does not say deleted', async () => {
+    const { tool, service } = harness();
+    service.delete.mockRejectedValue(refusal());
+    const result = await tool.deleteKnowledge(
+      { id: 'kb-1', confirm: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(UNCONFIRMED);
+    expect(textOf(result)).not.toContain('deleted, with');
+  });
+
+  it('refuses the forced delete to an operator who is not the Owner, before asking anybody to confirm', async () => {
+    const { tool, service } = harness();
+    const result = await tool.deleteKnowledge(
+      { id: 'kb-1', force: true },
+      null,
+      adminOperator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('Owner');
+    expect(textOf(result)).not.toContain('confirm: true');
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
+  it('asks the Owner to confirm a forced delete in words that say what stays behind', async () => {
+    const { tool, service } = harness();
+    const result = await tool.deleteKnowledge(
+      { id: 'kb-1', force: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('confirm: true');
+    expect(textOf(result)).toContain('without the index');
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
+  it('forces for the Owner once confirmed, and says the index was not cleaned', async () => {
+    const { tool, service } = harness();
+    service.delete.mockResolvedValue({
+      indexConfirmed: false,
+      reason: 'this base’s own index is not available',
+    });
+    const text = textOf(
+      await tool.deleteKnowledge(
+        { id: 'kb-1', force: true, confirm: true },
+        null,
+        operator(),
+      ),
+    );
+
+    expect(service.delete).toHaveBeenCalledWith('kb-1', {
+      force: true,
+      byOwner: true,
+    });
+    expect(text).toContain('«Returns policy» (kb-1) deleted');
+    expect(text).toContain('index was not cleaned');
+    expect(text).toContain('this base’s own index is not available');
+  });
+
+  it('forces even when the knowledge service is switched off: that is an index that will not answer', async () => {
+    const { tool, service, config } = harness();
+    config.isEnabled.mockResolvedValue(false);
+    service.delete.mockResolvedValue({
+      indexConfirmed: false,
+      reason: 'the shared index is not available',
+    });
+    const result = await tool.deleteKnowledge(
+      { id: 'kb-1', force: true, confirm: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBeUndefined();
+    expect(service.delete).toHaveBeenCalledTimes(1);
   });
 });

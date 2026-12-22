@@ -3,7 +3,18 @@ domain              = "ranch.dreamvention.com"
 admin_ip            = "YOUR_IP/32"
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"
 
-jwt_secret         = "generate-with: openssl rand -hex 32"
+# The API's signing secret. Empty on purpose: an empty value is refused at
+# plan, so this file cannot be applied as it stands. Put in the output of
+#   openssl rand -hex 32
+# or delete the line and pass it as TF_VAR_jwt_secret (a value in this file
+# wins over the environment). Changing it later ends every token it signed,
+# the agents' included: docs/operations/secret-rotation.md.
+jwt_secret         = ""
+# Optional: seals the stored secrets in the database. Leave it out and the
+# installation stores them readable, as before. Read
+# docs/operations/sealed-secrets.md first: once a database is sealed, the API
+# does not start without this key. Pass it as TF_VAR_secrets_key (the output
+# of: openssl rand -base64 32), not in this file.
 bridle_api_key     = "your-bridle-api-key"
 browser_pool_token = "generate-with: openssl rand -hex 32"
 ghcr_pat           = "ghp_xxx (read:packages PAT)"

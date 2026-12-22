@@ -17,6 +17,11 @@ import {
   ASSISTANT_GRANT_RESOLVER,
   type IAssistantGrantResolver,
 } from './interfaces/assistant-grant.interface';
+import {
+  AGENT_STANDING_RESOLVER,
+  type AgentRowStandingTypes,
+  type IAgentStandingResolver,
+} from './interfaces/agent-standing.interface';
 import { CallerToolPolicy } from './interfaces/caller-tool-policy.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
 import { McpRegistryService } from './services/mcp-registry.service';
@@ -136,6 +141,22 @@ class SettingWiring implements OnModuleInit {
 })
 class SettingModule {}
 
+/** Stands in for the agent slice: `ranch` is the assistant today (RANCH-79). */
+@Injectable()
+class StandingService implements IAgentStandingResolver {
+  standingOf(agentId: string): Promise<AgentRowStandingTypes | null> {
+    return Promise.resolve(agentId === 'ranch' ? 'assistant' : 'agent');
+  }
+}
+
+@Module({
+  providers: [
+    StandingService,
+    { provide: AGENT_STANDING_RESOLVER, useExisting: StandingService },
+  ],
+})
+class StandingModule {}
+
 /** Every call is made for the same User, as an acting token would prove. */
 @Injectable()
 class PartyService implements IActingPartyResolver {
@@ -159,7 +180,7 @@ class PartyModule {}
 describe('the tools handler in a real container (CLEAN-254)', () => {
   it('lists from the application’s catalogue and finds the grant behind its alias', async () => {
     const app = await Test.createTestingModule({
-      imports: [McpLikeModule, SettingModule, PartyModule],
+      imports: [McpLikeModule, SettingModule, PartyModule, StandingModule],
     }).compile();
     await app.init();
 

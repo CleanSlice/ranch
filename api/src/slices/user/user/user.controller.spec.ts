@@ -5,6 +5,7 @@ import { ROLES_METADATA_KEY } from '../auth/guards';
 import { UserController } from './user.controller';
 import { accessHarness } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
+import { sessionHarness } from '#/user/session/domain/__fixtures__/sessions';
 
 /**
  * `PUT /users/:id` (CLEAN-232). The route admits an Admin, and until now an
@@ -50,21 +51,29 @@ function make() {
     pinnedIds: jest.fn().mockResolvedValue(new Set()),
     removeUser: jest.fn().mockResolvedValue(undefined),
   };
+  // The real session service over rows in memory (RANCH-79).
+  const sessions = sessionHarness();
   return {
     controller: new UserController(
       users as unknown as IUserGateway,
       access,
       pins as unknown as IAgentPinGateway,
+      sessions.service,
     ),
     users,
     access,
     lists,
     pins,
+    sessions,
   };
 }
 
 const as = (who: { id: string; role: UserRoleTypes }) =>
   ({ user: { sub: who.id, email: '', roles: [who.role] } }) as never;
+
+/** The same person, in the console session their token belongs to. */
+const asIn = (who: { id: string; role: UserRoleTypes }, sid: string) =>
+  ({ user: { sub: who.id, email: '', roles: [who.role], sid } }) as never;
 
 const refusalOf = async (run: Promise<unknown>): Promise<string | null> => {
   try {
@@ -216,6 +225,31 @@ describe('the roles on the user routes', () => {
       expect.objectContaining({ within: expect.any(Function) }),
     );
   });
+
+  it('POST /users keeps the person who created the account as its creator (RANCH-86)', async () => {
+    const { controller, users } = make();
+    await controller.create(
+      { name: 'New', email: 'new@ranch.test', password: 'a-new-password' },
+      { user: { sub: 'user-admin', roles: [UserRoleTypes.Admin] } } as never,
+    );
+    expect(users.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ createdById: 'user-admin' }),
+    );
+  });
+
+  it('POST /users names no creator when no person is behind it (RANCH-86)', async () => {
+    const { controller, users } = make();
+    await controller.create({
+      name: 'New',
+      email: 'new@ranch.test',
+      password: 'a-new-password',
+    });
+    expect(users.create).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ createdById: null }),
+    );
+  });
 });
 
 describe('agent access on the user routes (CLEAN-231)', () => {
@@ -302,5 +336,111 @@ describe('refuseUserEdit', () => {
     expect(refuseUserEdit(person(ada), ada, ['name', 'status'])).toBe(
       USER_EDIT_REFUSALS.ownStatus,
     );
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A new password, a disabling, a new role and a
+ * deletion left every session of the account as it was: whoever held one
+ * kept the account, with its old role, until the session ran out by itself.
+ */
+describe('the user routes — what a change does to the account’s sessions (RANCH-79)', () => {
+  it('a password the Owner sets ends every session of that account, and none of the Owner’s', async () => {
+    const { controller, sessions } = make();
+    await sessions.open(jane.id, 'app');
+    await sessions.open(jane.id, 'admin');
+    const ownerSession = await sessions.open(owner.id);
+
+    await controller.update(
+      jane.id,
+      { password: 'a new password' },
+      asIn(owner, ownerSession),
+    );
+
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+    expect(sessions.liveOf(owner.id)).toEqual([ownerSession]);
+  });
+
+  it('a person who changes their own password keeps the session they did it in, and loses the others', async () => {
+    const { controller, sessions } = make();
+    const here = await sessions.open(ada.id, 'admin');
+    const otherBrowser = await sessions.open(ada.id, 'admin');
+    const otherConsole = await sessions.open(ada.id, 'app');
+
+    await controller.update(
+      ada.id,
+      { password: 'a new password' },
+      asIn(ada, here),
+    );
+
+    expect(sessions.liveOf(ada.id)).toEqual([here]);
+    expect(sessions.service.isEnded(otherBrowser)).toBe(true);
+    expect(sessions.service.isEnded(otherConsole)).toBe(true);
+    expect(sessions.service.isEnded(here)).toBe(false);
+  });
+
+  it('disabling an account ends every session of it', async () => {
+    const { controller, sessions } = make();
+    await sessions.open(jane.id, 'app');
+    await sessions.open(jane.id, 'app');
+
+    await controller.update(jane.id, { status: 'disabled' }, as(ada));
+
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+  });
+
+  it('a new name or email ends nothing', async () => {
+    const { controller, sessions } = make();
+    const session = await sessions.open(jane.id, 'app');
+
+    await controller.update(
+      jane.id,
+      { name: 'Jane Smith', email: 'jane.smith@example.com', status: 'active' },
+      as(ada),
+    );
+
+    expect(sessions.liveOf(jane.id)).toEqual([session]);
+  });
+
+  it('a change that is refused ends nothing', async () => {
+    const { controller, sessions } = make();
+    const session = await sessions.open(bob.id);
+
+    await expect(
+      controller.update(bob.id, { password: 'a new password' }, as(ada)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+
+    expect(sessions.liveOf(bob.id)).toEqual([session]);
+  });
+
+  it('a new role ends every session of the account: its tokens carry the old one', async () => {
+    const { controller, sessions } = make();
+    await sessions.open(bob.id, 'admin');
+    await sessions.open(bob.id, 'app');
+
+    await controller.updateRole(bob.id, { role: UserRoleTypes.User });
+
+    expect(sessions.liveOf(bob.id)).toEqual([]);
+  });
+
+  it('the role it already has ends nothing', async () => {
+    const { controller, sessions } = make();
+    const session = await sessions.open(bob.id);
+
+    await controller.updateRole(bob.id, { role: UserRoleTypes.Admin });
+
+    expect(sessions.liveOf(bob.id)).toEqual([session]);
+  });
+
+  it('removing an account ends every session of it', async () => {
+    const { controller, sessions } = make();
+    const first = await sessions.open(jane.id, 'app');
+    const second = await sessions.open(jane.id, 'admin');
+
+    await controller.remove(jane.id);
+
+    expect(sessions.liveOf(jane.id)).toEqual([]);
+    expect(sessions.service.isEnded(first)).toBe(true);
+    expect(sessions.service.isEnded(second)).toBe(true);
   });
 });

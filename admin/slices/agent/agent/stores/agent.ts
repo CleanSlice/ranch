@@ -409,8 +409,14 @@ export const useAgentStore = defineStore('agent', () => {
     void fetchCapacity();
   }
 
-  async function promoteAdmin(id: string) {
-    const updated = await getService().promoteAdmin(id);
+  // Read for the promotion dialog each time it opens, never kept: the list
+  // is what the agent is built from at that moment (RANCH-79).
+  function fetchBuiltFrom(id: string) {
+    return getService().builtFrom(id);
+  }
+
+  async function promoteAdmin(id: string, fingerprint: string) {
+    const updated = await getService().promoteAdmin(id, fingerprint);
     // Single-admin invariant — local cache must mirror the server. Drop the
     // flag from any other agent so two badges never appear at once.
     agents.value = agents.value.map((a) =>
@@ -467,6 +473,7 @@ export const useAgentStore = defineStore('agent', () => {
     stop,
     start,
     remove,
+    fetchBuiltFrom,
     promoteAdmin,
     demoteAdmin,
     fetchLogs,

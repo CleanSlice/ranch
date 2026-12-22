@@ -1,5 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { IAgentManagerResolver } from '#/mcp/interfaces/agent-manager.interface';
+import type {
+  AgentRowStandingTypes,
+  IAgentStandingResolver,
+} from '#/mcp/interfaces/agent-standing.interface';
 import {
   highestPersonRole,
   noteGrantNotCovering,
@@ -125,7 +129,9 @@ const GUEST: ICallerParty = { kind: 'guest' };
  * The routes keep their 404; the consoles do not offer the action there.
  */
 @Injectable()
-export class AgentPermissionService implements IAgentManagerResolver {
+export class AgentPermissionService
+  implements IAgentManagerResolver, IAgentStandingResolver
+{
   constructor(
     private readonly agents: IAgentGateway,
     private readonly reach: IAgentReach,
@@ -253,6 +259,37 @@ export class AgentPermissionService implements IAgentManagerResolver {
         ranch.id,
       )) === true;
     return reaches ? { id: ranch.id, name: ranch.name } : null;
+  }
+
+  /**
+   * What an agent is today, from its row (RANCH-79): the Ranch assistant,
+   * an ordinary agent, or null when the row is gone. The MCP handler asks
+   * once per call and reads an agent's standing at the tools from this, so
+   * a token issued while the agent was the assistant carries nothing after
+   * the Owner demoted it, promoted another, or deleted it.
+   *
+   * The flag is `Agent.isAdmin`, the one a promotion sets: an installation
+   * that had an assistant before this rule has it still, with nothing to
+   * migrate.
+   */
+  async standingOf(
+    agentId: string,
+    issuedAt?: number,
+  ): Promise<AgentRowStandingTypes | null> {
+    if (typeof agentId !== 'string' || !agentId) return null;
+    const agent = await this.agents.findById(agentId);
+    if (!agent) return null;
+    if (agent.isAdmin !== true) return 'agent';
+    // The row and the token both (RANCH-79): a token issued before the
+    // promotion was printed for an ordinary agent, and the pod still running
+    // on one between the flag and its restart is not the assistant yet. No
+    // moment on the row is an assistant promoted before the rule: honoured.
+    // Same second counts as since: the restart's token is minted right after.
+    if (!agent.adminSince) return 'assistant';
+    return typeof issuedAt === 'number' &&
+      issuedAt >= Math.floor(agent.adminSince.getTime() / 1000)
+      ? 'assistant'
+      : 'agent';
   }
 
   /**

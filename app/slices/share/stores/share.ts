@@ -1,8 +1,10 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
 import { buildShareUrl, resolveAppOrigin } from '#share/domain';
+import { trackEvent } from '#analytics/composables/useAnalytics';
 import type {
   IShareLinkState,
   IShareResolved,
+  ShareEnterOutcome,
   ShareResolveOutcome,
   ShareService,
 } from '#share/domain';
@@ -145,8 +147,10 @@ export const useShareStore = defineStore('share', () => {
   }
 
   /** Idempotent server-side: an agent that is already shared keeps its link. */
-  function share(agentId: string) {
-    return run(agentId, (service) => service.share(agentId));
+  async function share(agentId: string) {
+    const state = await run(agentId, (service) => service.share(agentId));
+    if (state) trackEvent('agent_shared'); // spec 047; a no-op with analytics off
+    return state;
   }
 
   function regenerate(agentId: string) {
@@ -186,6 +190,24 @@ export const useShareStore = defineStore('share', () => {
     }
   }
 
+  /**
+   * Visitor side (RANCH-79): which conversation this browser's proof opens.
+   * Keeps nothing: the answer is the name of a conversation the bridle store
+   * holds, and the proof is the composable's. A failure that says nothing
+   * about the link is `unavailable`, as in `resolve`.
+   */
+  async function enter(
+    token: string,
+    proof: string,
+    legacyId?: string,
+  ): Promise<ShareEnterOutcome> {
+    try {
+      return await getService().enter(token, proof, legacyId);
+    } catch {
+      return { kind: 'unavailable' };
+    }
+  }
+
   return {
     links,
     pending,
@@ -199,5 +221,6 @@ export const useShareStore = defineStore('share', () => {
     regenerate,
     revoke,
     resolve,
+    enter,
   };
 });

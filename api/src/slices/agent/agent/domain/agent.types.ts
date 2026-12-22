@@ -42,6 +42,12 @@ export interface IAgentData {
   knowledgeIds: string[];
   isAdmin: boolean;
   /**
+   * When it became the Ranch assistant, to the second (RANCH-79). A token
+   * issued before it has an ordinary agent's standing. Null on an assistant
+   * promoted before the column: honoured with any token.
+   */
+  adminSince?: Date | null;
+  /**
    * Pinned by the caller (CLEAN-231). Not a column: a pin is personal and
    * lives in AgentPin. The gateway reads every agent as not pinned; the
    * agent routes fill it in for the person asking.

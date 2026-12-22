@@ -26,6 +26,8 @@ interface IStubs {
     visitorId: string,
   ) => Promise<string>;
   admits?: (session: unknown, agentId: string) => Promise<boolean>;
+  /** The console sessions that were ended (RANCH-79); default: none. */
+  ended?: string[];
 }
 
 function makeGuard(stubs: IStubs = {}) {
@@ -51,7 +53,13 @@ function makeGuard(stubs: IStubs = {}) {
   // The access lists are not what these tests are about: every console
   // person is admitted unless a test says otherwise.
   const admits = jest.fn(stubs.admits ?? (() => Promise.resolve(true)));
-  const reach = { admits } as unknown as ConsoleReachService;
+  const reach = {
+    admits,
+    // The lists' answer; the public-agent rule has its own spec (RANCH-85).
+    admitsFrom: (session: unknown, agentId: string) => admits(session, agentId),
+    ended: (session: { sid: string } | null) =>
+      Promise.resolve(!!session && (stubs.ended ?? []).includes(session.sid)),
+  } as unknown as ConsoleReachService;
 
   return {
     guard: new BridleChatAuthGuard(jwt, shareLinks, reach),
@@ -77,9 +85,41 @@ describe('BridleChatAuthGuard — JWT callers', () => {
     const { context, req } = makeContext({ authorization: 'Bearer jwt-token' });
 
     await expect(guard.canActivate(context)).resolves.toBe(true);
-    expect(req.chatAuth).toEqual({ clientId: 'user-1', kind: 'jwt' });
+    expect(req.chatAuth).toEqual({
+      clientId: 'user-1',
+      kind: 'jwt',
+      console: { userId: 'user-1', sid: 'session-1', role: 'User' },
+    });
     expect(req.user?.sub).toBe('user-1');
   });
+
+  // What the attachment rule asks about (RANCH-79): "any object of this
+  // agent" is for a console session that manages it. The guard used to drop
+  // the session, so the service could not tell a person from a service
+  // token and let every signed token through.
+  it.each([
+    [
+      'an agent’s service token',
+      { sub: 'agent:agent-a', roles: ['Agent'] },
+      'agent:agent-a',
+    ],
+    [
+      'an embed token',
+      { sub: 'wslid-A1234567', roles: [], typ: 'embed' },
+      'wslid-A1234567',
+    ],
+  ])(
+    'leaves no console session behind for %s',
+    async (_name, payload, clientId) => {
+      const { guard } = makeGuard({ verify: () => payload });
+      const { context, req } = makeContext({
+        authorization: 'Bearer jwt-token',
+      });
+
+      await expect(guard.canActivate(context)).resolves.toBe(true);
+      expect(req.chatAuth).toEqual({ clientId, kind: 'jwt' });
+    },
+  );
 
   it('gives the Owner the admin client id, and an Admin their own, both marked as administrators', async () => {
     // Same mapping as resolveRequester and the websocket handler, by the
@@ -94,6 +134,7 @@ describe('BridleChatAuthGuard — JWT callers', () => {
       clientId: 'admin',
       kind: 'jwt',
       isAdmin: true,
+      console: { userId: 'user-9', sid: 'session-1', role: 'Owner' },
     });
 
     const asAdmin = makeGuard({
@@ -105,6 +146,7 @@ describe('BridleChatAuthGuard — JWT callers', () => {
       clientId: 'user-7',
       kind: 'jwt',
       isAdmin: true,
+      console: { userId: 'user-7', sid: 'session-1', role: 'Admin' },
     });
   });
 
@@ -436,4 +478,51 @@ describe('BridleChatAuthGuard — purpose tokens (RANCH-8)', () => {
       expect(admits).not.toHaveBeenCalled();
     },
   );
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A console session that was ended (a sign-out, a
+ * new password, a disabling, a new role, a deletion) is no chat credential
+ * from that moment, though its access token still verifies. The answer is
+ * the one the consoles renew on, in words that say what happened; not the
+ * "Agent not found" of a hidden agent, which would send the person looking
+ * for an agent instead of signing in.
+ */
+describe('BridleChatAuthGuard — a console session that was ended (RANCH-79)', () => {
+  it('answers 401 TOKEN_INVALID with what happened, and never asks the lists', async () => {
+    const { guard, admits } = makeGuard({ ended: ['session-1'] });
+    const { context, req } = makeContext({ authorization: 'Bearer jwt-token' });
+
+    const err = await guard.canActivate(context).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(UnauthorizedException);
+    expect((err as UnauthorizedException).getResponse()).toEqual({
+      code: 'TOKEN_INVALID',
+      message: 'This session has ended. Sign in again.',
+    });
+    expect(req.chatAuth).toBeUndefined();
+    expect(req.user).toBeUndefined();
+    expect(admits).not.toHaveBeenCalled();
+  });
+
+  it('lets another session of the same person through', async () => {
+    const { guard } = makeGuard({ ended: ['session-0'] });
+    const { context, req } = makeContext({ authorization: 'Bearer jwt-token' });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(req.chatAuth?.console?.sid).toBe('session-1');
+  });
+
+  it('lets a valid share pair decide when one rides along, as for any unusable token', async () => {
+    const { guard } = makeGuard({ ended: ['session-1'] });
+    const { context, req } = makeContext({
+      authorization: 'Bearer jwt-token',
+      'x-share-token': 'sl_live',
+      'x-share-visitor': 'v-1',
+    });
+
+    await expect(guard.canActivate(context)).resolves.toBe(true);
+    expect(req.chatAuth).toEqual({ clientId: 'share-v-1', kind: 'share' });
+    expect(req.user).toBeUndefined();
+  });
 });

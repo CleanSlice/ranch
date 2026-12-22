@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import * as crypto from 'crypto';
 import * as JSZip from 'jszip';
+import { etagChecksum } from './etagChecksum';
 import { IFileGateway } from './file.gateway';
 import { IMPORT_MAX_ENTRIES } from './file.limits';
 import { IArchiveEntry } from './import.types';
@@ -24,9 +24,6 @@ async function zipOf(
   tweak?.(zip);
   return zip.generateAsync({ type: 'nodebuffer', platform: 'UNIX' });
 }
-
-const md5 = (s: string | Buffer): string =>
-  crypto.createHash('md5').update(s).digest('hex');
 
 interface Stored {
   path: string;
@@ -54,7 +51,7 @@ function fakeGateway(stored: Stored[] = []) {
 const entry = (path: string, body: string): IArchiveEntry => ({
   path,
   size: Buffer.byteLength(body),
-  md5: md5(body),
+  etagChecksum: etagChecksum(body),
   bytes: Buffer.from(body),
 });
 
@@ -63,7 +60,7 @@ const entry = (path: string, body: string): IArchiveEntry => ({
 describe('WorkspaceArchiveService.validate', () => {
   const service = archiveOver(fakeGateway().gateway);
 
-  it('reads every file entry with its size and md5', async () => {
+  it('reads every file entry with its size and checksum', async () => {
     const zip = await zipOf({ 'SOUL.md': 'hi', 'skills/run.py': 'print(1)' });
     const { entries, wrapperStripped } = await service.validate(zip);
     expect(wrapperStripped).toBeNull();
@@ -73,7 +70,7 @@ describe('WorkspaceArchiveService.validate', () => {
     ]);
     const soul = entries.find((e) => e.path === 'SOUL.md')!;
     expect(soul.size).toBe(2);
-    expect(soul.md5).toBe(md5('hi'));
+    expect(soul.etagChecksum).toBe('49f68a5c8493ec2c0bf489821c21fc3b');
     expect(soul.bytes.toString()).toBe('hi');
   });
 
@@ -195,10 +192,14 @@ describe('WorkspaceArchiveService.validate', () => {
 
 describe('WorkspaceArchiveService.plan', () => {
   const stored: Stored[] = [
-    { path: 'SOUL.md', size: 4, etag: md5('same') },
-    { path: 'agent.config.json', size: 2, etag: md5('{}') },
-    { path: 'workspace/old.txt', size: 3, etag: md5('old') },
-    { path: 'data/sessions/bridle:admin.jsonl', size: 3, etag: md5('log') },
+    { path: 'SOUL.md', size: 4, etag: etagChecksum('same') },
+    { path: 'agent.config.json', size: 2, etag: etagChecksum('{}') },
+    { path: 'workspace/old.txt', size: 3, etag: etagChecksum('old') },
+    {
+      path: 'data/sessions/bridle:admin.jsonl',
+      size: 3,
+      etag: etagChecksum('log'),
+    },
     { path: 'workspace/multi.bin', size: 9, etag: 'abc-2' },
   ];
   const entries: IArchiveEntry[] = [
@@ -299,8 +300,8 @@ describe('WorkspaceArchiveService.plan', () => {
 
 describe('WorkspaceArchiveService.apply', () => {
   const stored: Stored[] = [
-    { path: 'SOUL.md', size: 4, etag: md5('same') },
-    { path: 'workspace/old.txt', size: 3, etag: md5('old') },
+    { path: 'SOUL.md', size: 4, etag: etagChecksum('same') },
+    { path: 'workspace/old.txt', size: 3, etag: etagChecksum('old') },
   ];
   const entries: IArchiveEntry[] = [
     entry('SOUL.md', 'same'),
@@ -413,7 +414,7 @@ describe('WorkspaceArchiveService.apply', () => {
       includeSessions: false,
     });
     const result = await service.apply('a1', files, plan, {
-      'workspace/old.txt': md5('old'),
+      'workspace/old.txt': etagChecksum('old'),
     });
     expect(puts.sort()).toEqual(['memory/a.md', 'workspace/old.txt']);
     expect(result.failed).toEqual([]);
@@ -446,7 +447,7 @@ describe('WorkspaceArchiveService.validate without wrapper stripping (CLEAN-192)
  */
 describe('WorkspaceArchiveService and the secret stores (RANCH-8)', () => {
   const STORED: Stored[] = [
-    { path: 'notes.md', size: 2, etag: md5('hi') },
+    { path: 'notes.md', size: 2, etag: etagChecksum('hi') },
     { path: 'data/secrets/a1.json', size: 9, etag: 'e1' },
     { path: 'data/channels/telegram.json', size: 9, etag: 'e2' },
     { path: 'data/channels.json', size: 9, etag: 'e3' },

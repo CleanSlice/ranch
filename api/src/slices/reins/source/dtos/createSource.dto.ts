@@ -13,7 +13,16 @@ export class CreateSourceDto {
   @IsString()
   name: string;
 
-  @ApiPropertyOptional()
+  // Held to the outside-address rule by the service (RANCH-79), which
+  // knows the Owner's internal host list and the run mode.
+  @ApiPropertyOptional({
+    example: 'https://docs.example.com/returns',
+    description:
+      'For type=url: the page address. https and public; a host inside ' +
+      'this installation is accepted only when the Owner listed it under ' +
+      'Settings → Internal hosts. A refused address is a 400 with code ' +
+      'OUTSIDE_ADDRESS_REFUSED and a sentence saying why.',
+  })
   @IsOptional()
   @IsString()
   url?: string;

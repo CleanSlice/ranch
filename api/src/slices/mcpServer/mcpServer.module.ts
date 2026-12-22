@@ -6,6 +6,8 @@ import { IMcpServerGateway } from './domain/mcpServer.gateway';
 import { McpServerSeeder } from './domain/mcpServer.seeder';
 import { AgentMcpResolver } from './domain/agentMcpResolver.service';
 import { McpProbeService } from './domain/mcpProbe.service';
+import { McpServerService } from './domain/mcpServer.service';
+import { McpServerStartCheckService } from './domain/mcpServerStartCheck.service';
 import { IMcpProbeConnector } from './domain/mcpProbe.types';
 import { McpServerGateway } from './data/mcpServer.gateway';
 import { McpServerMapper } from './data/mcpServer.mapper';
@@ -24,6 +26,11 @@ import { ConfigModule as KnowledgeConfigModule } from '#/reins/config/config.mod
   providers: [
     McpServerMapper,
     McpServerSeeder,
+    // The write path of a registered server: the route, the tools and a
+    // template install all go through it (RANCH-79).
+    McpServerService,
+    // Names to the Owner, at start, the rows the address rule would refuse.
+    McpServerStartCheckService,
     AgentMcpResolver,
     // The chat-side mirror of McpServerController (CLEAN-109). start_mcp_oauth
     // lives in oauth/mcpOauth.tool.ts, because McpOauthModule imports this one.
@@ -39,6 +46,6 @@ import { ConfigModule as KnowledgeConfigModule } from '#/reins/config/config.mod
       useClass: McpServerGateway,
     },
   ],
-  exports: [IMcpServerGateway, AgentMcpResolver],
+  exports: [IMcpServerGateway, AgentMcpResolver, McpServerService],
 })
 export class McpServerModule {}

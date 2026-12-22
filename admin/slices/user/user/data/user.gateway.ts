@@ -10,6 +10,7 @@ import type {
   UserRoleTypes,
 } from '../domain/user.types';
 import { UserMapper } from './user.mapper';
+import { throwIfUserWriteRefused } from './userRefusal';
 
 export class UserGateway extends BaseGateway implements IUserGateway {
   private mapper = new UserMapper();
@@ -35,6 +36,7 @@ export class UserGateway extends BaseGateway implements IUserGateway {
       const res = await UsersService.userControllerCreate({
         body: this.mapper.toCreateDto(input),
       });
+      throwIfUserWriteRefused(res, 'Creating the user');
       return this.entityOrThrow(res.data, 'User create');
     });
   }
@@ -45,6 +47,7 @@ export class UserGateway extends BaseGateway implements IUserGateway {
         path: { id },
         body: this.mapper.toUpdateDto(input),
       });
+      throwIfUserWriteRefused(res, 'Saving the user');
       return this.entityOrThrow(res.data, 'User update');
     });
   }
@@ -55,13 +58,15 @@ export class UserGateway extends BaseGateway implements IUserGateway {
         path: { id },
         body: { role: this.mapper.toRoleBody(role) },
       });
+      throwIfUserWriteRefused(res, 'Changing the role');
       return this.entityOrThrow(res.data, 'Update role');
     });
   }
 
   remove(id: string): Promise<void> {
     return this.execute(async () => {
-      await UsersService.userControllerRemove({ path: { id } });
+      const res = await UsersService.userControllerRemove({ path: { id } });
+      throwIfUserWriteRefused(res, 'Removing the user');
     });
   }
 

@@ -52,6 +52,7 @@
     "@nestjs/platform-socket.io": "^11.1.19",
     "@nestjs/swagger": "^11",
     "@nestjs/websockets": "^11.1.19",
+    "@node-rs/argon2": "^2.2.2",
     "@prisma/client": "^6.0.0",
     "@sentry/bun": "^10.56.0",
     "@types/archiver": "^7.0.0",

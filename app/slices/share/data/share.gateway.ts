@@ -11,6 +11,7 @@ import {
 import type {
   IShareLinkState,
   IShareResolved,
+  ShareEnterOutcome,
 } from '../domain/share.types';
 import { ShareMapper } from './share.mapper';
 
@@ -102,6 +103,47 @@ export class ShareGateway extends BaseGateway implements IShareGateway {
       }
     });
   }
+
+  /**
+   * Visitor side (RANCH-79). Like `resolve`, it has to tell why it failed:
+   * 404 is a dead link, a 403 with a code is an old id that is no longer
+   * exchanged, and anything else, an unreadable 200 included, is thrown.
+   */
+  enter(
+    token: string,
+    proof: string,
+    legacyId?: string,
+  ): Promise<Exclude<ShareEnterOutcome, { kind: 'unavailable' }>> {
+    return this.execute(async () => {
+      try {
+        const res = await ShareApi.enterShareConversation({
+          body: legacyId ? { token, proof, legacyId } : { token, proof },
+          throwOnError: true,
+        });
+        const body = unwrapEnvelope(res.data) as
+          | { conversation?: unknown }
+          | null
+          | undefined;
+        const conversation = body?.conversation;
+        if (typeof conversation !== 'string' || !conversation) {
+          throw new ShareResolveUnreadableError();
+        }
+        return { kind: 'entered' as const, conversation };
+      } catch (error) {
+        if (statusOf(error) === 404) return { kind: 'invalid' as const };
+        const code = statusOf(error) === 403 ? codeOf(error) : null;
+        if (code) return { kind: 'refused' as const, code };
+        throw error;
+      }
+    });
+  }
+}
+
+/** The `code` of a refusal's body, when it carries one. */
+function codeOf(error: unknown): string | null {
+  const code = (error as { response?: { data?: { code?: unknown } } } | null)
+    ?.response?.data?.code;
+  return typeof code === 'string' && code ? code : null;
 }
 
 /** HTTP status of a failed request; `0` when it never got an answer at all. */

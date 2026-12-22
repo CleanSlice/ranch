@@ -47,6 +47,25 @@ const EXPECTED_USER_ROUTES = [
   // What the assistant offers the person asking: their own level and
   // counts per area, nothing about anybody else (CLEAN-240).
   'GET /me/assistant-access',
+  // Their own agents (RANCH-64), the New agent page of the user console:
+  // the offer says whether they can create and from which templates (those
+  // offered to them, RANCH-62), the create takes a template and a name only
+  // and counts against their quota. The person is the token's; no parameter
+  // names another.
+  'GET /me/agent-offer',
+  'POST /me/agents',
+  // Managing an agent they created (RANCH-69): its menu on the orbit and
+  // its header in the user console. @ManagesAgent lets in, among Users, only
+  // the agent's creator (canManage); anybody else's agent answers 403.
+  'POST /agents/:id/restart',
+  'POST /agents/:id/stop',
+  'POST /agents/:id/start',
+  'DELETE /agents/:id',
+  // The Personality editor of an agent they created (RANCH-71): its
+  // SOUL.md, USER.md and HEARTBEAT.md only, without its administrators'
+  // blocks; canManage admits, among Users, only the creator.
+  'GET /agents/:agentId/identity',
+  'PUT /agents/:agentId/identity/:name',
   // The chat's limit notice: one boolean, no numbers.
   'GET /agents/:agentId/limits/enabled',
   // Their own pins, on agents they reach (CLEAN-231). Called by the agent

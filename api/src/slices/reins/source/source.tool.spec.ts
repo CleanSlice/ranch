@@ -2,14 +2,16 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import type { Request } from 'express';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { SourceTool } from './source.tool';
-import type { SourceService } from './domain/source.service';
+import { SourceService } from './domain/source.service';
 import type { ISourceGateway } from './domain/source.gateway';
 import type { IImportJob, ISourceData } from './domain/source.types';
 import { UserRoleTypes } from '#/user/user/domain';
-import { asTrustedAgent } from '#/mcp/testing';
+import { asPerson, asTrustedAgent } from '#/mcp/testing';
 
 /**
  * These tools let an agent decide what other agents answer from. What
@@ -65,6 +67,13 @@ const request = (roles: UserRoleTypes[]): Request =>
 
 const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
+/**
+ * An operator who is not the Owner: sees the tools, has no forced delete.
+ * That is the assistant answering an Admin: no agent is "an Admin" by
+ * itself, its standing is the assistant's or an ordinary agent's (RANCH-79).
+ */
+const adminOperator = () =>
+  asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin);
 
 interface Harness {
   tool: SourceTool;
@@ -103,10 +112,12 @@ function harness(): Harness {
         content: 'Q: … A: …',
       }),
     ),
-    addFromSitemap: jest.fn().mockResolvedValue({ added: 3, discovered: 5 }),
+    addFromSitemap: jest
+      .fn()
+      .mockResolvedValue({ added: 3, discovered: 5, skipped: 0 }),
     reindexSource: jest.fn().mockResolvedValue(undefined),
     reextractSource: jest.fn().mockResolvedValue(undefined),
-    delete: jest.fn().mockResolvedValue(undefined),
+    delete: jest.fn().mockResolvedValue({ indexConfirmed: true, reason: null }),
   } as unknown as Harness['service'];
 
   const gateway = {
@@ -439,7 +450,10 @@ describe('SourceTool — deleting', () => {
         operator(),
       ),
     );
-    expect(service.delete).toHaveBeenCalledWith('src-1');
+    expect(service.delete).toHaveBeenCalledWith('src-1', {
+      force: false,
+      byOwner: true,
+    });
     expect(text).toContain('"deleted": true');
     expect(text).toContain('Returns policy');
   });
@@ -471,5 +485,211 @@ describe('SourceTool — usage order (CLEAN-138)', () => {
       'kb-1',
       expect.objectContaining({ sort: 'dislikes', order: 'desc' }),
     );
+  });
+});
+
+/**
+ * A deletion the index did not confirm (RANCH-79). The tool used to say
+ * "deleted" whatever happened to the copy agents search; now it relays the
+ * service's sentence and never says the word.
+ */
+describe('SourceTool — a deletion the index did not confirm', () => {
+  const UNCONFIRMED =
+    'The source «Returns policy» was not deleted: the shared index is busy ' +
+    'and refused the deletion for now. It stays listed. Try again in a few minutes.';
+  const refusal = () =>
+    new ServiceUnavailableException({
+      code: 'INDEX_DELETE_UNCONFIRMED',
+      message: UNCONFIRMED,
+    });
+
+  it('relays the service’s sentence as an error and does not say deleted', async () => {
+    const { tool, service } = harness();
+    service.delete.mockRejectedValue(refusal());
+    const result = await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', confirm: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(UNCONFIRMED);
+    expect(textOf(result)).not.toContain('"deleted": true');
+  });
+
+  it('refuses the forced delete to an operator who is not the Owner, before asking anybody to confirm', async () => {
+    const { tool, service } = harness();
+    const result = await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', force: true },
+      null,
+      adminOperator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('Owner');
+    expect(textOf(result)).not.toContain('confirm: true');
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
+  it('asks the Owner to confirm a forced delete in words that say what stays behind', async () => {
+    const { tool, service } = harness();
+    const result = await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', force: true },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('confirm: true');
+    expect(textOf(result)).toContain('without the index');
+    expect(service.delete).not.toHaveBeenCalled();
+  });
+
+  it('forces for the Owner once confirmed, and says the index was not cleaned', async () => {
+    const { tool, service } = harness();
+    service.delete.mockResolvedValue({
+      indexConfirmed: false,
+      reason: 'the shared index is not available',
+    });
+    const text = textOf(
+      await tool.deleteKnowledgeSource(
+        { knowledgeId: 'kb-1', sourceId: 'src-1', force: true, confirm: true },
+        null,
+        operator(),
+      ),
+    );
+
+    expect(service.delete).toHaveBeenCalledWith('src-1', {
+      force: true,
+      byOwner: true,
+    });
+    expect(text).toContain('"deleted": true');
+    expect(text).toContain('"indexCleaned": false');
+    expect(text).toContain('the shared index is not available');
+  });
+
+  it('tells the service who is asking: an Admin is never passed as the Owner', async () => {
+    const { tool, service } = harness();
+    await tool.deleteKnowledgeSource(
+      { knowledgeId: 'kb-1', sourceId: 'src-1', confirm: true },
+      null,
+      adminOperator(),
+    );
+
+    expect(service.delete).toHaveBeenCalledWith('src-1', {
+      force: false,
+      byOwner: false,
+    });
+  });
+});
+
+/**
+ * RANCH-79, A15. The rule on a url source sits in the service, so the tool
+ * is held to it exactly as the route is. These run the tool over the real
+ * service: a refused address is a tool error in words, and nothing is
+ * stored.
+ */
+describe('SourceTool — the address of a url source (RANCH-79)', () => {
+  function overRealService() {
+    const create = jest.fn((data: Record<string, unknown>) =>
+      Promise.resolve(
+        source({ ...data, id: 'src-new' } as Partial<ISourceData>),
+      ),
+    );
+    const createMany = jest.fn((_rows: unknown[]) => Promise.resolve());
+    const gateway = {
+      create,
+      createMany,
+      findByKnowledgeId: jest.fn(() => Promise.resolve([])),
+    } as unknown as ISourceGateway;
+    const outside = outsideAddressServiceFor(
+      {},
+      {
+        lookup: () =>
+          Promise.resolve([{ address: '93.184.216.34', family: 4 }]),
+      },
+    );
+    const service = new SourceService(
+      gateway,
+      {} as never,
+      {} as never,
+      outside,
+    );
+    return { tool: new SourceTool(service, gateway), create, createMany };
+  }
+
+  it.each([
+    ['a file', 'file:///etc/passwd'],
+    ['plain http', 'http://docs.example.com/page'],
+    [
+      'the metadata address of a cloud',
+      'http://169.254.169.254/latest/meta-data/',
+    ],
+    ['a private address', 'https://10.0.0.8/wiki'],
+  ])('answers %s with a tool error and stores nothing', async (_what, url) => {
+    const { tool, create } = overRealService();
+
+    const result = await tool.addKnowledgeSource(
+      { knowledgeId: 'kb-1', kind: 'url', name: 'Page', url },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(
+      'This address cannot be added as a source.',
+    );
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('stores a public https page through the same door', async () => {
+    const { tool, create } = overRealService();
+
+    const result = await tool.addKnowledgeSource(
+      {
+        knowledgeId: 'kb-1',
+        kind: 'url',
+        name: 'Returns',
+        url: 'https://docs.example.com/returns',
+      },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBeFalsy();
+    expect(create).toHaveBeenCalledTimes(1);
+  });
+
+  it('answers a sitemap address the rule refuses with a tool error', async () => {
+    const { tool, createMany } = overRealService();
+
+    const result = await tool.addKnowledgeSourcesFromSitemap(
+      { knowledgeId: 'kb-1', sitemapUrl: 'file:///etc/passwd' },
+      null,
+      operator(),
+    );
+
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('This sitemap cannot be fetched: ');
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('says how many pages of a sitemap were left out', async () => {
+    const { tool, service } = harness();
+    service.addFromSitemap.mockResolvedValue({
+      added: 3,
+      discovered: 3,
+      skipped: 2,
+    });
+
+    const text = textOf(
+      await tool.addKnowledgeSourcesFromSitemap(
+        { knowledgeId: 'kb-1', sitemapUrl: 'https://docs.example/sitemap.xml' },
+        null,
+        operator(),
+      ),
+    );
+
+    expect(text).toContain('"skipped": 2');
   });
 });

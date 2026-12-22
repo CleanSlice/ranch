@@ -644,19 +644,36 @@ export interface IBridleSyncResponse {
 
 // ── Health ───────────────────────────────────────────────────
 
+// How many browsers are connected is how many people are talking right now.
+// The hub counts per agent; the status routes tell that count to a console
+// session of a person who manages the agent and to nobody else, and the
+// count of the whole installation, which no one person manages, is not kept
+// at all (RANCH-79).
+
 /** Health check response */
 export interface IBridleHealthData {
   ok: boolean;
   agentConnected: boolean;
-  browserClients: number;
 }
 
-/** Per-agent health check response */
+/** Per-agent health, as the hub knows it. */
 export interface IBridleAgentHealthData {
   ok: boolean;
   agentConnected: boolean;
   browserClients: number;
   agentId: string;
+}
+
+/** Per-agent health, as a status route answers: the count only for a manager. */
+export type IBridleAgentHealthView = Omit<
+  IBridleAgentHealthData,
+  'browserClients'
+> & { browserClients?: number };
+
+/** One row of the connected-agents list: the count only for a manager. */
+export interface IBridleConnectedAgentView {
+  agentId: string;
+  clients?: number;
 }
 
 /** Registered client metadata */

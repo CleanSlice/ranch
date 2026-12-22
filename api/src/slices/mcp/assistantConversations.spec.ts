@@ -64,6 +64,7 @@ import {
 } from './decorators';
 import { ACTING_PARTY_RESOLVER } from './interfaces/acting-party.interface';
 import { AGENT_MANAGER_RESOLVER } from './interfaces/agent-manager.interface';
+import { AGENT_STANDING_RESOLVER } from './interfaces/agent-standing.interface';
 import { ASSISTANT_GRANT_RESOLVER } from './interfaces/assistant-grant.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
 import type { McpRegistryService } from './services/mcp-registry.service';
@@ -368,6 +369,8 @@ const actingParties = {
 const provided = new Map<unknown, unknown>([
   [ACTING_PARTY_RESOLVER, actingParties],
   [AGENT_MANAGER_RESOLVER, permission],
+  // What the calling agent is, from its row in this world (RANCH-79).
+  [AGENT_STANDING_RESOLVER, permission],
   [ASSISTANT_GRANT_RESOLVER, policy],
 ]);
 const moduleRef = {
@@ -970,7 +973,13 @@ describe('a chat row names its agent', () => {
     const said = await asAdmin('list_chats', {});
 
     expect(said).not.toContain('bravo');
-    expect(agents.findById.mock.calls.map(([id]) => id as string)).toEqual([A]);
+    // The first read is the handler's, of the calling agent's own row
+    // (RANCH-79): what it may do is read there on every call. The tool then
+    // reads `A` for its name and nothing else.
+    expect(agents.findById.mock.calls.map(([id]) => id as string)).toEqual([
+      RANCH,
+      A,
+    ]);
   });
 
   it('the names of a page are read once per agent, not once per row', async () => {
@@ -985,7 +994,11 @@ describe('a chat row names its agent', () => {
       'alpha',
       'alpha',
     ]);
-    expect(agents.findById).toHaveBeenCalledTimes(1);
+    // Once for `A`, after the handler's one read of the calling agent's row.
+    expect(agents.findById.mock.calls.map(([id]) => id as string)).toEqual([
+      RANCH,
+      A,
+    ]);
   });
 
   it('an agent that no longer exists has no name, and the row is still listed', async () => {

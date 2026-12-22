@@ -2,7 +2,7 @@
 // list (CLEAN-217). Pure on purpose: no Vue, no Nuxt aliases, so `bun test`
 // runs it. The role arrives as the string the server sent.
 
-export type CapabilityKey = 'create' | 'control' | 'slots' | 'share' | 'users';
+export type CapabilityKey = 'create' | 'control' | 'share' | 'users';
 
 /** `elsewhere`: allowed, but done in the admin console, not here. */
 export type CapabilityState = 'yes' | 'elsewhere' | 'locked';
@@ -21,7 +21,7 @@ export interface ICapability {
  * person what they are missing, a hidden one tells them nothing.
  *
  * Each row follows a rule the code or the server already enforces:
- *  - create / control / slots: `hasRole(Owner, Admin)` in the agents pages;
+ *  - create / control: `hasRole(Owner, Admin)` in the agents pages;
  *  - share: no role gate, whoever can open an agent may share it;
  *  - users: `@Roles(Owner)` on `PUT /users/:id/role` and `DELETE /users/:id`,
  *    and the screens for it live in the admin console.
@@ -46,7 +46,6 @@ export function capabilitiesFor(role: string | null | undefined): ICapability[] 
   return [
     operatorRow('create'),
     operatorRow('control'),
-    operatorRow('slots'),
     {
       key: 'share',
       state: known ? 'yes' : 'locked',

@@ -10,12 +10,18 @@ import {
   Req,
   BadRequestException,
   NotFoundException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiQuery } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { AgentScoped, accessCallerOf } from '#/user/agentAccess/guards';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
+import {
+  notYoursMessage,
+  TEMPLATE_NOT_YOURS,
+  TemplateVisibilityService,
+} from '#/agent/template/domain/templateVisibility.service';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import {
   IPaddockScenarioGateway,
@@ -57,6 +63,9 @@ export class PaddockScenarioController {
     private generator: IPaddockScenarioGeneratorGateway,
     private access: AgentAccessService,
     private build: AssistantBuildService,
+    // Optional only so specs that build the controller by hand compile;
+    // Nest injects it (RANCH-61).
+    private templates?: TemplateVisibilityService,
   ) {}
 
   /**
@@ -71,8 +80,17 @@ export class PaddockScenarioController {
       ?.user;
     if (AssistantBuildService.isOwner(user)) return () => false;
     const templates = (await this.build.ingredients()).template;
+    // And one outside the caller's view (RANCH-61): its scenarios are as
+    // hidden as the template itself.
+    const visible = this.templates
+      ? new Set(
+          (await this.templates.listFor(accessCallerOf(req))).map((t) => t.id),
+        )
+      : null;
     return (templateId) =>
-      typeof templateId === 'string' && templates.includes(templateId);
+      typeof templateId === 'string' &&
+      (templates.includes(templateId) ||
+        (visible !== null && !visible.has(templateId)));
   }
 
   /** The scenario, when it exists and the caller reaches its agent. */
@@ -146,10 +164,27 @@ export class PaddockScenarioController {
   }
 
   /** 403 `ASSISTANT_BUILT_FROM` before anything is written or drafted. */
-  private assertMayWriteFor(
+  private async assertMayWriteFor(
     templateId: string | null | undefined,
     req: Request | undefined,
   ): Promise<void> {
+    // Writing a template's scenarios is changing the template (RANCH-61).
+    if (this.templates && typeof templateId === 'string' && templateId) {
+      const found = await this.templates.find(
+        accessCallerOf(req),
+        templateId,
+        'manage',
+      );
+      if (!found.ok && found.reason === 'not_found') {
+        throw new NotFoundException('Template not found');
+      }
+      if (!found.ok && found.reason === 'not_yours') {
+        throw new ForbiddenException({
+          code: TEMPLATE_NOT_YOURS,
+          message: notYoursMessage(found.creatorName),
+        });
+      }
+    }
     return this.build.assertMayChange(
       (req as (Request & { user?: IAuthTokenPayload }) | undefined)?.user,
       'template',
@@ -188,14 +223,18 @@ export class PaddockScenarioController {
     @Body() dto: UpdatePaddockScenarioDto,
     @Req() req?: Request,
   ) {
-    await this.requireScenario(id, req);
+    const scenario = await this.requireScenario(id, req);
+    if (!scenario.agentId)
+      await this.assertMayWriteFor(scenario.templateId, req);
     return this.gateway.update(id, dto as IUpdatePaddockScenarioData);
   }
 
   @Delete(':id')
   @ApiOperation({ summary: 'Delete a paddock scenario' })
   async remove(@Param('id') id: string, @Req() req?: Request) {
-    await this.requireScenario(id, req);
+    const scenario = await this.requireScenario(id, req);
+    if (!scenario.agentId)
+      await this.assertMayWriteFor(scenario.templateId, req);
     await this.gateway.delete(id);
     return { id };
   }

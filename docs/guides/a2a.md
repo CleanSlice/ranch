@@ -32,9 +32,22 @@ that is templates.
   chosen and how long the wait is. Past delegations are listed on the A2A
   tab; external peers are marked in both places.
 - **Limits**: a chain may be three hops long; an agent already in a chain
-  refuses to re-enter it. External addresses must be publicly reachable —
-  private hosts are refused (`A2A_ALLOW_PRIVATE_PEERS=true` lifts that for
-  local development).
+  refuses to re-enter it.
+- **Addresses**: the address of an outside agent's card must be a public
+  `https` address without credentials in it. The same holds for the
+  interface address the card names, which is where questions are sent, and
+  it is checked again at every question; a redirect is never followed. An
+  agent on a host inside your own network is connected once the Owner puts
+  that host on the internal host list (Settings → Internal hosts). The list
+  covers the address a person typed. The interface a card names is covered
+  only when the card itself was read from a listed host and names that same
+  host, on the same scheme and port: a card somebody else serves cannot
+  point Ranch at a listed host. A run from source (`bun run dev`) may also
+  reach an agent on the developer's own machine over `http`. The variable
+  `A2A_ALLOW_PRIVATE_PEERS` no longer does anything; the start report says
+  so where it is still set. A connection stored before this rule whose
+  address it refuses is named in the start report, by its id and host
+  ([deploy, "Addresses the API may call"](deploy.md#9-addresses-the-api-may-call)).
 
 ## Who a connection is for
 

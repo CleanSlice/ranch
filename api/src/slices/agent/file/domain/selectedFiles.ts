@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import * as archiver from 'archiver';
-import * as crypto from 'crypto';
+import { etagChecksum } from './etagChecksum';
 import { IMPORT_MAX_FILES, IMPORT_MAX_FILE_BYTES } from './file.limits';
 import { basenameOf, isRuntimeOwned, safeEntryPath } from './importPath';
 import { IArchiveEntry, IImportTarget, IResolveRow } from './import.types';
@@ -189,7 +189,8 @@ export function toArchiveEntries(
 ): IArchiveEntry[] {
   return files.map((f) => {
     const path = paths.get(f.name);
-    if (!path) throw new BadRequestException(`targets: no target for ${f.name}`);
+    if (!path)
+      throw new BadRequestException(`targets: no target for ${f.name}`);
     if (f.bytes.length > IMPORT_MAX_FILE_BYTES) {
       throw new BadRequestException(
         `files: ${f.name} exceeds ${IMPORT_MAX_FILE_BYTES} bytes (${f.bytes.length})`,
@@ -198,7 +199,7 @@ export function toArchiveEntries(
     return {
       path,
       size: f.bytes.length,
-      md5: crypto.createHash('md5').update(f.bytes).digest('hex'),
+      etagChecksum: etagChecksum(f.bytes),
       bytes: f.bytes,
     };
   });

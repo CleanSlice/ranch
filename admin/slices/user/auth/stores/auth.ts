@@ -1,5 +1,6 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
 import type { AuthService, IAuthSession, IAuthUser } from '#auth/domain';
+import { announceSignOut } from '#auth/utils/signOutSignal';
 
 // Re-export the domain types so any consumer importing them from
 // `#auth/stores/auth` keeps working.
@@ -205,12 +206,43 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = null;
     sessionEnded.value = false;
     sessionEndedCode.value = null;
+    // The other tabs of this browser share the cookie that is about to be
+    // revoked: they are told now and sign out too (RANCH-79).
+    announceSignOut();
     try {
       await getService().logout();
     } catch {
       // The cookie is scoped to /auth and expires on its own; a failed
       // revoke must not block signing out locally.
     }
+  }
+
+  /**
+   * The person signed out in another tab of this browser (RANCH-79): this
+   * tab holds a page of somebody who has left. Everything it holds of them
+   * goes at once, the way `logout()` drops it, and clearing `user` empties
+   * the page through the account-scope plugin.
+   *
+   * Two things `logout()` does are left out on purpose. The server is not
+   * asked to end anything: the other tab did that, and the person may have
+   * signed in again there since, so a call from here would end the new
+   * session. And the session note in localStorage is not touched, for the
+   * same reason: it belongs to whoever is signed in now.
+   *
+   * Answers whether there was anybody to sign out; the caller navigates to
+   * the sign-in page only then.
+   */
+  function signedOutElsewhere(): boolean {
+    if (!user.value && !accessToken.value) return false;
+    sessionGeneration += 1;
+    refreshInFlight = null;
+    clearRefreshTimer();
+    accessToken.value = null;
+    expiresAt.value = null;
+    user.value = null;
+    sessionEnded.value = false;
+    sessionEndedCode.value = null;
+    return true;
   }
 
   async function fetchMe() {
@@ -227,7 +259,13 @@ export const useAuthStore = defineStore('auth', () => {
     // The session cookie is httpOnly, so the console cannot see it; its own
     // localStorage note says whether a session was ever established here
     // (CLEAN-178, CLEAN-182). Without it, skip the round trip and its 401.
-    if (import.meta.client && hasSessionMarker()) await refresh();
+    if (import.meta.client && hasSessionMarker()) {
+      const ok = await refresh();
+      // No session came back. When the edge says the API is being updated,
+      // the maintenance screen takes this page instead of the login form
+      // (RANCH-84); waiting here lets the middleware see it.
+      if (!ok && !accessToken.value) await useMaintenanceStore().check();
+    }
     isHydrated.value = true;
   }
 
@@ -246,6 +284,7 @@ export const useAuthStore = defineStore('auth', () => {
     refresh,
     ensureFresh,
     endSession,
+    signedOutElsewhere,
     hydrate,
     fetchMe,
   };

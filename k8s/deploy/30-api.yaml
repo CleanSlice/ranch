@@ -50,6 +50,11 @@ spec:
             # Trust the k3s API server's self-signed CA for in-cluster API
             # calls (KubePodGateway watches, log streaming via CoreV1Api).
             # The CA is auto-mounted by the ServiceAccount projection.
+            # This is the only way the API is told whose certificate to
+            # trust: a released image does not honour KUBE_INSECURE, and no
+            # setting switches the check off. A cluster with a certificate
+            # authority of its own mounts that certificate and points this
+            # variable at it.
             - name: NODE_EXTRA_CA_CERTS
               value: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt
             - name: CORS_ORIGIN
@@ -64,6 +69,16 @@ spec:
                 secretKeyRef:
                   name: ranch-secrets
                   key: JWT_SECRET
+            # Seals the stored secrets (provider keys, tokens, settings) in the
+            # database: docs/operations/sealed-secrets.md. Optional: without the
+            # secret the API starts and stores them readable, as before. Once a
+            # database is sealed, the API does not start without this key.
+            - name: RANCH_SECRETS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: ranch-secrets-key
+                  key: RANCH_SECRETS_KEY
+                  optional: true
             - name: JWT_EXPIRES_IN
               value: "15m"
             # Public origin browsers and peer agents reach ranch-api on: OAuth MCP

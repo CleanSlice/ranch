@@ -6,6 +6,8 @@ import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './slices/setup/prisma/prisma.module';
 import { HealthModule } from './slices/setup/health/health.module';
 import { InitModule } from './slices/setup/init/init.module';
+import { StartChecksModule } from './slices/setup/startChecks/startChecks.module';
+import { OutsideAddressModule } from './slices/setup/outsideAddress';
 
 // Feature slices
 import { AgentModule } from './slices/agent/agent/agent.module';
@@ -17,6 +19,9 @@ import { AssistantSettingInterceptor } from './slices/agent/assistantBuild/assis
 import { AgentPinModule } from './slices/agent/pin/agentPin.module';
 import { AgentAccessModule } from './slices/user/agentAccess/agentAccess.module';
 import { AssistantAccessModule } from './slices/user/assistantAccess/assistantAccess.module';
+import { TemplateAccessModule } from './slices/user/templateAccess/templateAccess.module';
+import { AgentQuotaModule } from './slices/user/agentQuota/agentQuota.module';
+import { UserAgentModule } from './slices/agent/agent/userAgent.module';
 import { AgentAccessGuard } from './slices/user/agentAccess/guards';
 import { AgentChannelModule } from './slices/agent/agentChannel/agentChannel.module';
 import { ShareLinkModule } from './slices/agent/shareLink/shareLink.module';
@@ -25,6 +30,7 @@ import { PeerModule } from './slices/agent/peer/peer.module';
 import { AgentEventModule } from './slices/agent/event/agentEvent.module';
 import { ToolCatalogModule } from './slices/agent/toolCatalog/toolCatalog.module';
 import { TemplateModule } from './slices/agent/template/template.module';
+import { TemplateScopeGuard } from './slices/agent/template/guards';
 import { TemplateFileModule } from './slices/agent/templateFile/templateFile.module';
 import { TemplateInstallModule } from './slices/agent/templateInstall/templateInstall.module';
 import { FileModule } from './slices/agent/file/file.module';
@@ -37,9 +43,11 @@ import { ApiKeyModule } from './slices/user/apiKey/apiKey.module';
 import { SessionModule } from './slices/user/session/session.module';
 import { SettingModule } from './slices/setting/setting.module';
 import { BridleModule } from './slices/bridle/bridle.module';
+import { AgentServiceModule } from './slices/bridle/agentService.module';
 import { LlmModule } from './slices/llm/llm.module';
 import { UsageModule } from './slices/usage/usage.module';
 import { ChatModule } from './slices/chat/chat.module';
+import { GrowthModule } from './slices/growth/growth.module';
 import { StatsModule } from './slices/stats/stats.module';
 import { KnowledgeModule } from './slices/reins/knowledge/knowledge.module';
 import { SourceModule } from './slices/reins/source/source.module';
@@ -74,6 +82,10 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     PrismaModule,
     HealthModule,
     InitModule,
+    // What a start checks, and its report to the Owner (RANCH-79).
+    StartChecksModule,
+    // The rule for addresses somebody supplied (RANCH-79); global.
+    OutsideAddressModule,
 
     // Feature slices
     WorkflowModule,
@@ -84,6 +96,10 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     AgentPermissionModule,
     AssistantBuildModule,
     AgentAccessModule,
+    TemplateAccessModule,
+    AgentQuotaModule,
+    // A person's own agents (RANCH-64): the offer and the create.
+    UserAgentModule,
     AssistantAccessModule,
     AgentPinModule,
     AgentChannelModule,
@@ -101,10 +117,14 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     SessionModule,
     SettingModule,
     BridleModule,
+    // Who a runtime is, on every surface the hub key opens (RANCH-79);
+    // global.
+    AgentServiceModule,
     LlmModule,
     UsageModule,
     ChatModule,
     StatsModule,
+    GrowthModule,
     KnowledgeModule,
     SourceModule,
     MigrationModule,
@@ -155,8 +175,9 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     // is the only way back out; publicRoutes.spec.ts pins every use. The
     // guard short-circuits on that metadata before reading the header, and it
     // is the only guard that consults it: @Public() on a route that also
-    // carries ApiKeyGuard, BridleApiKeyGuard or a peer guard drops the JWT
-    // requirement alone; those guards still run and still reject.
+    // carries ApiKeyGuard, AgentServiceGuard, BridleApiKeyGuard or a peer
+    // guard drops the JWT requirement alone; those guards still run and
+    // still reject.
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     // A role on every route (CLEAN-232). JwtAuthGuard above says who is
     // calling; this says whether they may. Order matters: global guards run
@@ -188,6 +209,12 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     // every writing route of those slices carries the marker, asks the rule
     // in its method, or is exempt with a reason.
     { provide: APP_GUARD, useClass: AssistantBuildGuard },
+    // Which templates (RANCH-61). Acts only on routes marked
+    // @TemplateScoped(...): a template the caller cannot see answers the
+    // route's 404, one they see but may not change answers 403
+    // TEMPLATE_NOT_YOURS. templateRoutes.spec.ts pins that every route
+    // naming a template carries the marker.
+    { provide: APP_GUARD, useClass: TemplateScopeGuard },
     // A request made for the Ranch assistant (it names the assistant, or
     // carries its runtime's token) reads the settings the Owner approved,
     // not the live ones (CLEAN-271). Costs nothing for any other request.

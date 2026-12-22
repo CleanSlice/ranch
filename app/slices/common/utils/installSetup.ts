@@ -22,6 +22,12 @@ export const LOCAL_PORTS: Readonly<ILocalPorts> = {
 export const REPO_URL = 'https://github.com/CleanSlice/ranch';
 export const DEPLOY_GUIDE_URL = `${REPO_URL}/blob/main/docs/guides/deploy.md`;
 export const CLI_PACKAGE = '@cleanslice/ranch';
+/**
+ * The section of AGENTS.md a coding agent follows to start Ranch. The prompt
+ * on the landing points there instead of repeating it, so the steps an agent
+ * runs are kept in one place, next to the code they describe (RANCH-74).
+ */
+export const AGENT_GUIDE_URL = `${REPO_URL}/blob/main/AGENTS.md#run-ranch-locally`;
 
 export type PackageManager = 'bun' | 'npm';
 
@@ -37,6 +43,9 @@ export function installCommand(pm: PackageManager): string {
 export function quickStartCommand(pm: PackageManager): string {
   return `${installCommand(pm)} && ranch dev`;
 }
+
+/** The two ways in on the landing: a prompt for a coding agent, or the shell line. */
+export type InstallModes = 'prompt' | 'manual';
 
 export interface ILocalAddress {
   key: 'admin' | 'console' | 'api';
@@ -79,4 +88,32 @@ export function devTerminal(ports: ILocalPorts = LOCAL_PORTS): ITerminalLine[] {
     { text: `app:dev:   ➜ Local:    http://localhost:${ports.console}/`, mark: 'console' },
     { text: `admin:dev:   ➜ Local:    http://localhost:${ports.admin}/`, mark: 'admin' },
   ];
+}
+
+/** The code in the agent prompt: passed to the message, never translated (RANCH-74). */
+export interface IAgentPromptParams {
+  clone: string;
+  guide: string;
+  start: string;
+  admin: string;
+  console: string;
+  api: string;
+}
+
+/**
+ * What the landing's prompt for a coding agent names. It clones first: outside
+ * a clone `ranch dev` asks in the terminal where the repository should come
+ * from, and an agent cannot answer a terminal question; inside one it asks
+ * nothing. Bun is the package manager AGENTS.md uses.
+ */
+export function agentPromptParams(ports: ILocalPorts = LOCAL_PORTS): IAgentPromptParams {
+  const [admin, console, api] = localAddresses(ports).map((a) => a.url);
+  return {
+    clone: `git clone ${REPO_URL}.git && cd ranch`,
+    guide: AGENT_GUIDE_URL,
+    start: quickStartCommand('bun'),
+    admin: admin!,
+    console: console!,
+    api: api!,
+  };
 }

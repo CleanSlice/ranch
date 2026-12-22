@@ -4,6 +4,7 @@
 // whether to offer a translation.
 const { locale } = useI18n();
 useHead({ htmlAttrs: { lang: locale } });
+const maintenanceShown = useMaintenanceShown();
 </script>
 
 <template>
@@ -13,7 +14,15 @@ useHead({ htmlAttrs: { lang: locale } });
     color="linear-gradient(90deg, #c9a1e4, #f5a16b)"
     :height="2"
   />
-  <NuxtLayout>
-    <NuxtPage />
-  </NuxtLayout>
+  <!-- While the API is being updated the page stays mounted under the
+       maintenance screen, out of reach of keyboard and pointer (RANCH-84). -->
+  <div class="contents" :inert="maintenanceShown || undefined">
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
+  </div>
+  <MaintenanceScreen />
+  <!-- The analytics question (RANCH-56): here once, so every layout has it;
+       renders nothing on an install without analytics. -->
+  <AnalyticsConsentBanner />
 </template>

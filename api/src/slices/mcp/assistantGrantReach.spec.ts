@@ -67,6 +67,7 @@ import {
 } from './decorators';
 import { ACTING_PARTY_RESOLVER } from './interfaces/acting-party.interface';
 import { AGENT_MANAGER_RESOLVER } from './interfaces/agent-manager.interface';
+import { AGENT_STANDING_RESOLVER } from './interfaces/agent-standing.interface';
 import { ASSISTANT_GRANT_RESOLVER } from './interfaces/assistant-grant.interface';
 import { McpToolsHandler } from './services/handlers/mcp-tools.handler';
 import type { McpRegistryService } from './services/mcp-registry.service';
@@ -189,6 +190,44 @@ const secretStore = {
 
 // ── The tools: the real classes, read the way the registry reads them ──
 
+/**
+ * The workspace of every agent here: two files of conversation among the
+ * rest. Each file reads as its own path, so a reply shows what was read.
+ */
+const WORKSPACE = [
+  'SOUL.md',
+  'data/sessions/chat-1.jsonl',
+  'sessions/chat-2.jsonl',
+];
+const savedAt = new Date('2026-11-26T09:00:00.000Z');
+const workspace = {
+  list: jest.fn(() =>
+    Promise.resolve(
+      WORKSPACE.map((path) => ({
+        path,
+        size: 10,
+        kind: 'text',
+        editable: true,
+        updatedAt: savedAt,
+      })),
+    ),
+  ),
+  readRange: jest.fn((_agentId: string, path: string) =>
+    Promise.resolve({
+      path,
+      kind: 'text',
+      editable: true,
+      totalSize: 10,
+      offset: 0,
+      size: 10,
+      nextOffset: null,
+      hasMore: false,
+      updatedAt: savedAt,
+      content: `text-of-${path}`,
+    }),
+  ),
+};
+
 const assistantSettings = new Map<string, IAssistantSettingData>();
 const roleSettings = new Map<string, IAssistantSettingData>();
 
@@ -260,7 +299,7 @@ const instances = new Map<unknown, object>([
     FileTool,
     new FileTool(
       agents,
-      never('files'),
+      workspace as never,
       never('bridle'),
       never('syncGuard'),
       never('archive'),
@@ -345,6 +384,8 @@ const actingParties = {
 const provided = new Map<unknown, unknown>([
   [ACTING_PARTY_RESOLVER, actingParties],
   [AGENT_MANAGER_RESOLVER, permission],
+  // What the calling agent is, from its row in this world (RANCH-79).
+  [AGENT_STANDING_RESOLVER, permission],
   [ASSISTANT_GRANT_RESOLVER, policy],
 ]);
 const moduleRef = {
@@ -518,10 +559,13 @@ describe('a User given "Restart an agent", who created nothing (CLEAN-254)', () 
     },
   );
 
-  it('has no manage-agent tool through another agent, plain or trusted with operator power', async () => {
+  it('has no manage-agent tool through another agent, whatever its token says of itself', async () => {
+    // `B` is an ordinary agent by its row (RANCH-79). A token of it that
+    // says Owner, as one issued while it was the assistant would, is read
+    // exactly like one that says Agent.
     for (const roles of [['agent'], [UserRoleTypes.Owner]]) {
       const other = session({
-        user: { sub: 'agent:other', email: '', roles },
+        user: { sub: `agent:${B}`, email: '', roles },
       });
       expect(manageOnly(await other.list(as('user')))).toEqual([]);
       expect(await other.call('restart_agent', { id: A }, as('user'))).toBe(
@@ -1081,6 +1125,9 @@ describe('the Ranch admin agent is the Owner’s, and a person who has it is tol
     key: 'KEY',
     value: 'value',
     secrets: {},
+    // replace_agent_secrets calls it `store`, and a call without it is
+    // refused for its arguments before the tool looks at the agent (RANCH-79).
+    store: {},
     channels: [],
     // preview_agent_card takes a colleague of this Ranch or an address, not
     // both, and says so before it looks at the agent.
@@ -1359,7 +1406,7 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
   });
 
   it('every manage-agent tool that answers an unknown agent with not found answers not_covered on bravo', async () => {
-    const naming = (id: string) => ({
+    const naming = (id: string, tool: string) => ({
       id,
       agentId: id,
       agent: id,
@@ -1371,6 +1418,13 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
       key: 'KEY',
       value: 'value',
       secrets: {},
+      // What two of the tools require besides the agent (RANCH-79): a call
+      // without them is refused for its arguments before the tool looks at
+      // the agent, and would drop out of this walk unseen.
+      store: {},
+      ...(tool === 'import_external_agent'
+        ? { url: 'https://other.example' }
+        : {}),
       channels: [],
       card: '{}',
       open: true,
@@ -1382,9 +1436,15 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
     for (const name of MANAGE_AGENT) {
       pickBy(USER2.id, [name], ADMIN.id);
       const { call } = session();
-      const ghost = await call(name, naming(GHOST), as('user2'));
+      const ghost = await call(name, naming(GHOST, name), as('user2'));
+      // A tool is left out for what it says about the agent, never because
+      // the call did not get as far as the tool.
+      expect({ name, ghost }).toEqual({
+        name,
+        ghost: expect.not.stringContaining('was not run'),
+      });
       if (!/not found/.test(ghost)) continue;
-      const said = await call(name, naming(B), as('user2'));
+      const said = await call(name, naming(B, name), as('user2'));
       let parsed: { reason?: string; error?: string } | null = null;
       try {
         parsed = JSON.parse(said) as { reason?: string; error?: string };
@@ -1401,5 +1461,84 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
     expect(agentDeploy.restartAgent).not.toHaveBeenCalled();
     expect(agentDeploy.stopAgent).not.toHaveBeenCalled();
     expect(agents.update).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * RANCH-79: a file ability the setting gave is the workspace without the
+ * conversation transcripts. Those hold what other people said to the agent,
+ * and a person who manages it only by the grant is not an operator.
+ */
+describe('the workspace tools and conversation transcripts (RANCH-79)', () => {
+  const TRANSCRIPT = 'data/sessions/chat-1.jsonl';
+
+  beforeEach(() => {
+    pick(USER.id, ['list_agent_files', 'read_agent_file']);
+    workspace.readRange.mockClear();
+  });
+
+  it('a User given the file abilities lists the workspace without the transcripts, and is told so', async () => {
+    const said = await session().call(
+      'list_agent_files',
+      { agentId: A },
+      as('user'),
+    );
+    expect(said).toContain('SOUL.md');
+    expect(said).not.toContain('chat-1');
+    expect(said).not.toContain('chat-2');
+    expect(said).toContain('are for an Owner or Admin and are not listed here');
+  });
+
+  it('and is refused a transcript by path, with nothing read', async () => {
+    const said = await session().call(
+      'read_agent_file',
+      { agentId: A, path: TRANSCRIPT },
+      as('user'),
+    );
+    expect(said).toContain(
+      'Reading a conversation transcript is for an Owner or Admin',
+    );
+    expect(said).not.toContain('text-of-');
+    expect(workspace.readRange).not.toHaveBeenCalled();
+
+    expect(
+      await session().call(
+        'read_agent_file',
+        { agentId: A, path: 'SOUL.md' },
+        as('user'),
+      ),
+    ).toContain('text-of-SOUL.md');
+  });
+
+  const getsBoth = async (who: 'admin' | 'user') => {
+    const listed = await session().call(
+      'list_agent_files',
+      { agentId: A },
+      as(who),
+    );
+    expect(listed).toContain('chat-1');
+    expect(listed).toContain('chat-2');
+    expect(listed).not.toContain('not listed here');
+    expect(
+      await session().call(
+        'read_agent_file',
+        { agentId: A, path: TRANSCRIPT },
+        as(who),
+      ),
+    ).toContain(`text-of-${TRANSCRIPT}`);
+  };
+
+  it('an Admin who reaches the agent gets both, as before', async () => {
+    await getsBoth('admin');
+  });
+
+  it('so does the person who created the agent', async () => {
+    const row = AGENTS[0] as { createdById: string | null };
+    row.createdById = USER.id;
+    try {
+      await getsBoth('user');
+    } finally {
+      row.createdById = null;
+    }
   });
 });

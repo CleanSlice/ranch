@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { canManageAgent, canShareAgent } from '#agent/utils/agentAccess';
 import { agentStatusMeta, LEGEND_STATUSES } from '#agent/utils/agentStatus';
+import { inFirstLaunch } from '#agent/utils/firstLaunch';
+import type { AgentMenuAction } from '#agent/utils/agentMenu';
+import type { IAgentData } from '#agent/domain';
 import {
   effectiveOwnerFilter,
   filterByOwner,
@@ -15,11 +18,12 @@ const agentStore = useAgentStore();
 const authStore = useAuthStore();
 const { remember } = useLastAgent();
 
-const canCreate = computed(() =>
-  authStore.hasRole(UserRoleTypes.Owner, UserRoleTypes.Admin),
-);
+// New agent follows the person's offer (RANCH-64): shown with room,
+// unavailable with the reason at the limit, absent at a quota of 0.
+// Operators keep it as before.
+const newAgent = useNewAgentEntry();
 
-// The list, its 30 s refresh and (for operators) cluster capacity and the
+// The list, its 30 s refresh and (for operators) the
 // agent-to-agent connections come from
 // one composable the profile page shares (CLEAN-217): same request key, same
 // cadence, same role gate as before the move. The request gives `pending`;
@@ -32,7 +36,7 @@ const canCreate = computed(() =>
 // "Loading…", and the chat shows the conversation the browser keeps, or its
 // placeholders, with the composer in place.
 const fleet = useAgentFleet();
-const { pending, agents, capacity, links } = fleet;
+const { pending, agents, links } = fleet;
 
 // The open agent, for the sheet: the same store record the chat below
 // fetches by id and the map node reads, so a restart flips all three
@@ -49,6 +53,28 @@ const canManageOpen = computed(() =>
 const canShareOpen = computed(() =>
   agent.value ? canShareAgent(authStore.role, agent.value) : false,
 );
+
+// The first launch (RANCH-64, research R7): while the open agent is in its
+// first launch the workspace gives way to the launch screen, and the chat
+// comes after it. Latched for the agent once shown, so the screen does not
+// vanish under the person's eyes: a retry after a failure is a 'start' on
+// the server, and a launch that finished waits for "Open chat". Another
+// agent, Open chat or Back to agents lets it go; restarts keep the chat's
+// own overlay. Two sources, so a poll that changes nothing about the first
+// launch does not latch it again after the person let it go.
+const firstLaunchFor = ref<string | null>(null);
+watch(
+  [() => props.id, () => inFirstLaunch(agent.value, canManageOpen.value)],
+  ([id, first]) => {
+    if (firstLaunchFor.value && firstLaunchFor.value !== id) firstLaunchFor.value = null;
+    if (first) firstLaunchFor.value = id;
+  },
+  { immediate: true },
+);
+const showFirstLaunch = computed(() => firstLaunchFor.value === props.id && !!agent.value);
+function leaveFirstLaunch() {
+  firstLaunchFor.value = null;
+}
 
 // The hub said this account does not reach the open agent (CLEAN-231): the
 // record leaves the list and the page leaves for the agents.
@@ -223,13 +249,65 @@ function onSelect(id: string) {
   if (id === props.id) return;
   void navigateTo(localePath(`/agents/${id}`));
 }
+
+/* ── An agent's menu on the orbit, and deleting (RANCH-69) ──────────────── */
+
+// The agent whose deletion is being asked, from its menu or from the sheet.
+const deleting = ref<IAgentData | null>(null);
+// The agent whose Personality is open (RANCH-71), from its menu or the sheet.
+const editingIdentity = ref<IAgentData | null>(null);
+// What a menu action could not do, said under the map; the menu itself has
+// closed by then. Keys and the agent's name, never text built here.
+const menuFailed = ref<{ actionKey: string; name: string; message: string } | null>(null);
+
+const ACTION_KEYS: Record<Exclude<AgentMenuAction, 'open' | 'delete' | 'identity'>, string> = {
+  pin: 'sheet.pin',
+  unpin: 'sheet.unpin',
+  start: 'sheet.start',
+  stop: 'sheet.stop',
+  restart: 'chat.restart',
+};
+
+async function onAct(action: AgentMenuAction, id: string) {
+  const target = agentStore.byId(id);
+  if (!target) return;
+  menuFailed.value = null;
+  if (action === 'open') return onSelect(id);
+  if (action === 'delete') {
+    deleting.value = target;
+    return;
+  }
+  if (action === 'identity') {
+    editingIdentity.value = target;
+    return;
+  }
+  try {
+    if (action === 'pin' || action === 'unpin') {
+      await agentStore.setPinned(id, action === 'pin');
+    } else if (action === 'start') await agentStore.start(id);
+    else if (action === 'stop') await agentStore.stop(id);
+    else await agentStore.restart(id);
+  } catch (err) {
+    menuFailed.value = {
+      actionKey: ACTION_KEYS[action],
+      name: target.name,
+      message: (err as Error).message || '',
+    };
+  }
+}
+
+function onDeleted(id: string) {
+  deleting.value = null;
+  // The open agent is gone: the workspace goes back to the agents.
+  if (id === props.id) void navigateTo(localePath('/agents'));
+}
 </script>
 
 <template>
   <!-- 3.5rem + 1px = the app header and its border. The layout already treats
        this route as flush (no container, no footer), so the workspace owns
        the remaining height. -->
-  <div class="agent-workspace flex h-[calc(100vh-3.5rem-1px)] min-h-0">
+  <div class="agent-workspace relative flex h-[calc(100vh-3.5rem-1px)] min-h-0">
     <!-- One polite status region for the open agent's turn (CLEAN-285), in
          the page from the first render so a screen reader has registered it
          before anything is said. It speaks four times a turn at most: the
@@ -238,6 +316,18 @@ function onSelect(id: string) {
     <p class="sr-only" role="status" aria-live="polite" data-turn-status>
       {{ turnSaid ? $t(turnSaid.key, turnSaid.params) : '' }}
     </p>
+    <!-- The first launch (RANCH-64): over the whole workspace, which stays
+         mounted under it, so the chat's socket, the list's poll and the
+         open agent's 3 s refresh keep running, and Open chat is instant. -->
+    <AgentLaunchFirstLaunch
+      v-if="showFirstLaunch && agent"
+      :key="`first:${id}`"
+      :agent="agent"
+      :agents="agents ?? []"
+      class="absolute inset-0 z-30"
+      @open-chat="leaveFirstLaunch"
+      @leave="leaveFirstLaunch"
+    />
     <!-- Desktop, orbit: the map owns the width; the cockpit is a
          column on the right. -->
     <section
@@ -326,37 +416,29 @@ function onSelect(id: string) {
           :search="search"
           :mine-only="shownOwnerFilter === 'mine'"
           @select="onSelect"
+          @act="onAct"
         />
       </div>
 
+      <p
+        v-if="menuFailed"
+        class="relative z-10 shrink-0 px-4 pb-2 text-xs text-rose-700 dark:text-rose-400"
+        role="alert"
+        data-orbit-menu-failed
+      >
+        <!-- Joined here: a leading space inside a template is condensed away. -->
+        {{ [$t('orbit.menu_failed', { action: $t(menuFailed.actionKey), name: menuFailed.name }), menuFailed.message].filter(Boolean).join(' ') }}
+      </p>
+
       <div
-        v-if="canCreate"
+        v-if="newAgent.state !== 'hidden'"
         class="relative z-10 flex shrink-0 items-center gap-3 px-4 pb-3"
       >
-        <p
-          v-if="capacity"
-          class="text-xs"
-          :class="
-            capacity.freeAgentSlots === 0
-              ? 'font-medium text-amber-600 dark:text-amber-400'
-              : 'font-mono text-[11px] text-muted-foreground'
-          "
-        >
-          {{
-            $t(
-              'list.slots_free',
-              { count: capacity.freeAgentSlots },
-              capacity.freeAgentSlots,
-            )
-          }}
-        </p>
-        <NuxtLinkLocale
-          to="/agents/create"
-          class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
-        >
-          <Icon name="plus" :size="13" />
-          {{ $t('list.create') }}
-        </NuxtLinkLocale>
+        <AgentCreateEntry
+          :entry="newAgent"
+          label-key="list.create"
+          button-class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+        />
       </div>
     </section>
 
@@ -388,8 +470,7 @@ function onSelect(id: string) {
           :agents="agents"
           :active-id="id"
           :pending="pending"
-          :can-create="canCreate"
-          :capacity="capacity"
+          :new-agent="newAgent"
           v-model:owner-filter="ownerFilter"
           @select="onSelect"
         />
@@ -428,6 +509,8 @@ function onSelect(id: string) {
         :view="panelView.kind"
         @to-chat="toChat"
         @to-list="toList"
+        @delete="deleting = agent ?? null"
+        @identity="editingIdentity = agent ?? null"
       />
 
       <div class="min-h-0 flex-1" data-agent-pane>
@@ -474,13 +557,15 @@ function onSelect(id: string) {
           :agents="agents"
           :active-id="id"
           :pending="pending"
-          :can-create="canCreate"
-          :capacity="capacity"
+          :new-agent="newAgent"
           v-model:owner-filter="ownerFilter"
           @select="onSelect"
         />
       </div>
     </div>
+
+    <AgentDeleteConfirm :agent="deleting" @close="deleting = null" @deleted="onDeleted" />
+    <AgentIdentityEditor :agent="editingIdentity" @close="editingIdentity = null" />
   </div>
 </template>
 

@@ -21,7 +21,13 @@ const QUEUE_PREFIX = 'bridle:queue:';
 const DRAFT_PREFIX = 'bridle:draft:';
 const LAST_AGENT_KEY = 'agent:lastOpened';
 
-/** What a share-link conversation's key starts with (`share:<agent>:<visitor>`). */
+/**
+ * What a share-link conversation's key starts with: `share:<agent>:<name>`,
+ * where the name is the conversation's visible one without its `share-`
+ * prefix. Never the visitor's proof (RANCH-79): a storage key is not a place
+ * for a secret. For a conversation from before proofs the name is the old
+ * visitor id, so its stored copy is found where it was.
+ */
 export const SHARE_KEY_PREFIX = 'share:';
 
 /**

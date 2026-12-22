@@ -50,6 +50,14 @@ describe('isInlineViewable', () => {
     expect(isInlineViewable('')).toBe(false)
     expect(isInlineViewable(null)).toBe(false)
   })
+
+  test('a document that runs script is a download, though its type says image or text', () => {
+    expect(isInlineViewable('image/svg+xml')).toBe(false)
+    expect(isInlineViewable('text/html')).toBe(false)
+    expect(isInlineViewable('text/html; charset=utf-8')).toBe(false)
+    expect(isInlineViewable('text/xml')).toBe(false)
+    expect(isInlineViewable('text/javascript')).toBe(false)
+  })
 })
 
 describe('describeCitedSourceError', () => {

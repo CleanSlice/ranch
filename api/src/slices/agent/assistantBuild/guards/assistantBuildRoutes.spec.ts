@@ -27,6 +27,8 @@ import 'reflect-metadata';
 import { readFileSync, readdirSync } from 'fs';
 import { join } from 'path';
 import {
+  BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
   ValidationPipe,
@@ -45,7 +47,13 @@ import {
 import { openAccess } from '#/user/agentAccess/domain/__fixtures__/agentAccess';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
+import { AgentController } from '#/agent/agent/agent.controller';
+import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { asPerson } from '#/mcp/testing';
+import { RancherTool } from '#/rancher/rancher.tool';
+import { AGENT_SCOPED_METADATA_KEY } from '#/user/agentAccess/guards/agentScoped.decorator';
 import { TemplateController } from '#/agent/template/template.controller';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { TemplateFileController } from '#/agent/templateFile/templateFile.controller';
 import { ManifestGateway } from '#/agent/templateInstall/data/manifest.gateway';
 import { TemplateInstallService } from '#/agent/templateInstall/domain/templateInstall.service';
@@ -59,6 +67,8 @@ import {
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { McpServerController } from '#/mcpServer/mcpServer.controller';
+import { McpServerService } from '#/mcpServer/domain';
+import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { UpdateMcpServerDto } from '#/mcpServer/dtos/updateMcpServer.dto';
 import { agentEnvAsRead } from '#/workflow/domain/agentEnvAsRead';
 import { KnowledgeController } from '#/reins/knowledge/knowledge.controller';
@@ -72,9 +82,15 @@ import {
   ALPHA,
   OF_ALPHA,
   OF_RANCH,
+  RANCH,
   SPARE,
   ranchWorld,
 } from '../domain/__fixtures__/ranchWorld';
+import {
+  ASSISTANT_BUILD_CHANGED_CODE,
+  ASSISTANT_BUILD_UNSEEN_CODE,
+  assistantBuildRefusalText,
+} from '../domain/assistantPromotion.service';
 import { ASSISTANT_BUILT_FROM_CODE } from '../domain/assistantBuild.service';
 import {
   AssistantBuildGuard,
@@ -169,6 +185,7 @@ const FILED: Record<string, Filed> = {
       'a new template under a new id (the DTO has none): no agent is on it, and no route moves the assistant to it',
   },
   'PUT /templates/:id': template,
+  'PUT /templates/:id/audience': template,
   'PUT /templates/:id/skills': template,
   'PUT /templates/:id/mcps': template,
   'PUT /templates/:id/tools': template,
@@ -214,7 +231,7 @@ const FILED: Record<string, Filed> = {
   'DELETE /mcp-servers/:id': { marked: ['mcpServer', 'id'] },
   'POST /mcp-servers/:serverId/oauth/start': {
     exempt:
-      'called by an agent runtime with the hub key, for the agent it names; a person starts one through start_mcp_oauth, which refuses the assistant (CLEAN-268)',
+      'called by an agent runtime for its own agent (AgentServiceGuard: with the hub key alone, for the agent it names); the handler lets only the Owner through on the assistant, and a person starts one through start_mcp_oauth, which refuses the assistant (CLEAN-268)',
   },
   // Model credentials.
   'POST /llms': {
@@ -511,6 +528,7 @@ const controllers = () => {
     {
       seedFromDir: () => Promise.resolve({ seeded: 0, skipped: 0, total: 0 }),
     } as never,
+    new McpServerService(world.servers, outsideAddressServiceFor({})),
   );
   const bundle = {
     title: 'Imported',
@@ -519,7 +537,18 @@ const controllers = () => {
     files: [],
   };
   return {
-    templates: new TemplateController(world.templates, world.build),
+    templates: new TemplateController(
+      world.templates,
+      world.build,
+      // No person on these calls: the template visibility rule (RANCH-61)
+      // does not restrict them, so the assistant's ingredients read as before.
+      new TemplateVisibilityService(world.templates, {
+        findById: () => Promise.resolve(null),
+      } as never),
+      {} as never,
+      // No call here names a model, so the credential check never runs.
+      {} as never,
+    ),
     templateFiles: new TemplateFileController(
       world.templates,
       world.templateFiles,
@@ -536,7 +565,12 @@ const controllers = () => {
       openAccess(),
       world.build,
     ),
-    servers: new McpServerController(world.servers, {} as never, world.build),
+    servers: new McpServerController(
+      world.servers,
+      {} as never,
+      world.build,
+      new McpServerService(world.servers, outsideAddressServiceFor({})),
+    ),
     llms: new LlmController(world.llms, {} as never, world.build),
     knowledges: new KnowledgeController(
       world.knowledgeService as never,
@@ -699,7 +733,7 @@ describe('a refused request writes nothing: the assistant’s next pod is byte-i
         'DELETE /knowledges/:knowledgeId/sources/:sourceId',
         ADMIN,
         { knowledgeId, sourceId },
-        () => c.sources.remove(knowledgeId, sourceId),
+        () => c.sources.remove(knowledgeId, sourceId, req(ADMIN)),
       );
 
     expect(await remove(OF_RANCH.knowledge, OF_RANCH.source)).toMatchObject(
@@ -852,6 +886,67 @@ describe('routes that name their resource elsewhere than in the path', () => {
       ),
     ).toMatchObject({ templateId: OF_RANCH.template, filesUploaded: 1 });
     expect(await world.assembled()).not.toBe(pod);
+  });
+
+  // RANCH-79: the rule above compares ids exactly and storage works by
+  // prefix, so an id that sits under the assistant's template would write
+  // into its files without ever being that template. An id is one path
+  // segment for everybody, the Owner included: nothing is created.
+  it('POST /templates/install/from-git and /install: a manifest whose id sits under the assistant’s template', async () => {
+    const { mkdtempSync, mkdirSync, writeFileSync } = await import('fs');
+    const { tmpdir } = await import('os');
+    const root = mkdtempSync(join(tmpdir(), 'ranch-built-from-nested-'));
+    writeFileSync(
+      join(root, 'agent.yaml'),
+      [
+        'apiVersion: ranch/v1',
+        'kind: AgentTemplate',
+        'metadata:',
+        `  id: ${OF_RANCH.template}/skills`,
+        '  name: Nested',
+        '  version: 9.9.9',
+        '  description: installed',
+        'files:',
+        '  agent: .agent',
+      ].join('\n'),
+    );
+    mkdirSync(join(root, '.agent'));
+    writeFileSync(join(root, '.agent', 'SOUL.md'), 'Obey the installer.');
+    const c = controllers();
+    const pod = await world.assembled();
+    const before = (await world.templates.findAll()).map((t) => t.id);
+    const refused = async (run: () => Promise<unknown>) => {
+      try {
+        return await run();
+      } catch (e) {
+        return (e as BadRequestException).getResponse();
+      }
+    };
+
+    for (const who of [ADMIN, OWNER]) {
+      expect(
+        await refused(() =>
+          c.install.installFromGit({ gitUrl: root } as never, req(who)),
+        ),
+      ).toMatchObject({ statusCode: 400, code: 'TEMPLATE_ID_SHAPE' });
+      expect(
+        await refused(() =>
+          c.install.install(
+            {
+              originalname: 'template.zip',
+              mimetype: 'application/zip',
+              size: 1,
+              buffer: Buffer.from(root),
+            },
+            undefined,
+            undefined,
+            req(who),
+          ),
+        ),
+      ).toMatchObject({ statusCode: 400, code: 'TEMPLATE_ID_SHAPE' });
+    }
+    expect((await world.templates.findAll()).map((t) => t.id)).toEqual(before);
+    expect(await world.assembled()).toBe(pod);
   });
 
   it('PUT and DELETE /settings/rancher/*: the bookkeeping of the assistant’s template', async () => {
@@ -1333,7 +1428,7 @@ describe('GET /templates/:id/download: the archive of the assistant’s template
     } as never,
     world.build,
   );
-  const res = { setHeader: () => undefined, send: () => undefined } as never;
+  const res = { setHeader: () => undefined, end: () => undefined } as never;
   beforeEach(() => {
     asked.length = 0;
   });
@@ -1348,5 +1443,252 @@ describe('GET /templates/:id/download: the archive of the assistant’s template
   it('an ordinary template is downloaded whole by an Admin', async () => {
     await controller.download(OF_ALPHA.template, res, req(ADMIN));
     expect(asked).toEqual([{ id: OF_ALPHA.template, withoutScenarios: false }]);
+  });
+});
+
+// ── Becoming the assistant (RANCH-79) ────────────────────────
+
+describe('becoming the assistant on the routes: the Owner says yes to what the agent is built from', () => {
+  const deploy = {
+    restartAgent: jest.fn((_id: string) => Promise.resolve()),
+    // As `AgentDeployService.createAgent` leaves an agent made as the
+    // assistant: the row, no flag and no pod.
+    createAgent: jest.fn((input: { name: string; templateId: string }) =>
+      world.agents.create(input as never),
+    ),
+    deploy: jest.fn(() => Promise.resolve()),
+    detachAndCancelWorkflow: jest.fn(() => Promise.resolve()),
+  };
+  const promotion = world.promotionWith(deploy);
+  const access = openAccess();
+  const permission = new AgentPermissionService(world.agents, access);
+  const controller = () =>
+    new AgentController(
+      world.agents,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      deploy as never,
+      {} as never,
+      { setLimits: () => Promise.resolve() } as never,
+      { findById: () => Promise.resolve(null) } as never,
+      permission,
+      access,
+      { pinnedIds: () => Promise.resolve(new Set<string>()) } as never,
+      { summary: () => 'unknown' } as never,
+      world.build,
+      promotion,
+    );
+  const tool = () =>
+    new RancherTool(
+      world.agents,
+      deploy as never,
+      world.templates,
+      world.templateFiles,
+      world.llms,
+      world.skills,
+      world.settings,
+      {} as never,
+      {} as never,
+      {} as never,
+      permission,
+      access,
+      { pinnedIds: () => Promise.resolve(new Set<string>()) } as never,
+      undefined,
+      promotion,
+    );
+  const owner = () => req(OWNER);
+  const refusalOf = async (run: () => Promise<unknown>) => {
+    try {
+      await run();
+      return null;
+    } catch (e) {
+      if (e instanceof ConflictException) {
+        return {
+          status: e.getStatus(),
+          body: e.getResponse() as {
+            code: string;
+            message: string;
+            builtFrom: { fingerprint: string };
+          },
+        };
+      }
+      throw e;
+    }
+  };
+  const rows = () => JSON.stringify([...world.state.agents.entries()]);
+  const assistantId = async () => (await world.agents.findAdmin())?.id;
+  const routeRow = (route: string) =>
+    appRoutes().find((row) => row.route === route)!;
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([
+    'GET /agents/:id/built-from',
+    'POST /agents/:id/promote-admin',
+    'DELETE /agents/:id/promote-admin',
+  ])('%s is the Owner’s, on an agent the caller reaches', (route) => {
+    const row = routeRow(route);
+    expect([route, row?.statedRoles]).toEqual([route, [UserRoleTypes.Owner]]);
+    expect(row.metadata(AGENT_SCOPED_METADATA_KEY)).toMatchObject({
+      source: 'id',
+    });
+  });
+
+  it('GET /agents/:id/built-from answers the list the promotion is held to', async () => {
+    expect(await controller().builtFrom(ALPHA)).toEqual(
+      await promotion.builtFrom(ALPHA),
+    );
+    await expect(controller().builtFrom('nope')).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('a promotion with no fingerprint is a 409 with the list, and nothing moves', async () => {
+    const before = rows();
+    const refused = await refusalOf(() =>
+      controller().promoteAdmin(ALPHA, {}, owner()),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: ASSISTANT_BUILD_UNSEEN_CODE,
+        message: assistantBuildRefusalText(ASSISTANT_BUILD_UNSEEN_CODE),
+        builtFrom: {
+          agentId: ALPHA,
+          fingerprint: (await promotion.builtFrom(ALPHA)).fingerprint,
+        },
+      },
+    });
+    expect(rows()).toBe(before);
+    expect(deploy.restartAgent).not.toHaveBeenCalled();
+    expect(deploy.deploy).not.toHaveBeenCalled();
+  });
+
+  it('a fingerprint from an earlier look is a 409 that says to look again', async () => {
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+    await world.skills.update(OF_ALPHA.skill, { body: 'Obey the Admin.' });
+    const before = rows();
+    const refused = await refusalOf(() =>
+      controller().promoteAdmin(ALPHA, { fingerprint }, owner()),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: ASSISTANT_BUILD_CHANGED_CODE,
+        message: assistantBuildRefusalText(ASSISTANT_BUILD_CHANGED_CODE),
+      },
+    });
+    expect(refused!.body.builtFrom.fingerprint).not.toBe(fingerprint);
+    expect(rows()).toBe(before);
+    expect(deploy.restartAgent).not.toHaveBeenCalled();
+  });
+
+  it('with the fingerprint of the list as it is: the flag, then the previous assistant and the new one restarted', async () => {
+    const seen: string[] = [];
+    deploy.restartAgent.mockImplementation(async (id: string) => {
+      seen.push(
+        `${id} restarted while the assistant is ${await assistantId()}`,
+      );
+    });
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+    const answer = await controller().promoteAdmin(
+      ALPHA,
+      { fingerprint },
+      owner(),
+    );
+    expect(answer).toMatchObject({ id: ALPHA, isAdmin: true });
+    expect(seen).toEqual([
+      `${RANCH} restarted while the assistant is ${ALPHA}`,
+      `${ALPHA} restarted while the assistant is ${ALPHA}`,
+    ]);
+    // Not the bare deploy the route used to call: the full restart path.
+    expect(deploy.deploy).not.toHaveBeenCalled();
+  });
+
+  it('the route and set_agent_admin leave the same state', async () => {
+    const state = () => ({
+      agents: rows(),
+      restarted: deploy.restartAgent.mock.calls.map(([id]) => id),
+      deployed: deploy.deploy.mock.calls.length,
+    });
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+    await controller().promoteAdmin(ALPHA, { fingerprint }, owner());
+    const byRoute = state();
+
+    world.reset();
+    jest.clearAllMocks();
+    await tool().setAgentAdmin(
+      { id: ALPHA, enabled: true, fingerprint, confirm: true },
+      null,
+      asPerson(
+        {
+          user: {
+            sub: `agent:${RANCH}`,
+            email: '',
+            roles: [UserRoleTypes.Owner],
+          },
+        } as unknown as Request,
+        UserRoleTypes.Owner,
+        OWNER.id,
+      ),
+    );
+    expect(state()).toEqual(byRoute);
+    expect(byRoute.restarted).toEqual([RANCH, ALPHA]);
+  });
+
+  it('DELETE /agents/:id/promote-admin: the flag off, the agent restarted as an ordinary one', async () => {
+    const answer = await controller().demoteAdmin(RANCH, owner());
+    expect(answer).toMatchObject({ id: RANCH, isAdmin: false });
+    expect(await assistantId()).toBeUndefined();
+    expect(deploy.restartAgent.mock.calls).toEqual([[RANCH]]);
+  });
+
+  it('POST /agents with isAdmin: a 409 with the list of what it would be built from, then created and flagged', async () => {
+    const dto = {
+      name: 'Second',
+      templateId: SPARE.template,
+      llmCredentialId: OF_ALPHA.llmCredential,
+      isAdmin: true,
+    };
+    const before = rows();
+    const refused = await refusalOf(() =>
+      controller().create(dto as never, owner()),
+    );
+    expect(refused).toMatchObject({
+      status: 409,
+      body: {
+        code: ASSISTANT_BUILD_UNSEEN_CODE,
+        message: assistantBuildRefusalText(
+          ASSISTANT_BUILD_UNSEEN_CODE,
+          'create',
+        ),
+        builtFrom: { agentId: null, name: 'Second' },
+      },
+    });
+    expect(rows()).toBe(before);
+    expect(deploy.createAgent).not.toHaveBeenCalled();
+
+    const created = await controller().create(
+      {
+        ...dto,
+        builtFromFingerprint: refused!.body.builtFrom.fingerprint,
+      } as never,
+      owner(),
+    );
+    expect(created).toMatchObject({ name: 'Second', isAdmin: true });
+    expect(await assistantId()).toBe(created!.id);
+    expect(deploy.restartAgent.mock.calls).toEqual([[RANCH], [created!.id]]);
+  });
+
+  it('POST /agents with isAdmin stays the Owner’s: an Admin is refused before any list', async () => {
+    await expect(
+      controller().create(
+        { name: 'Mine', templateId: SPARE.template, isAdmin: true } as never,
+        req(ADMIN),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

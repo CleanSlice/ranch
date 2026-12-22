@@ -33,6 +33,8 @@ import type {
   ApiKeyControllerCreateData,
   ApiKeyControllerRemoveData,
   ApiKeyControllerRemoveResponse,
+  StartReportControllerReadData,
+  StartReportControllerReadResponse,
   LlmControllerFindAllData,
   LlmControllerFindAllResponse,
   LlmControllerCreateData,
@@ -47,13 +49,26 @@ import type {
   TemplateControllerFindAllData,
   TemplateControllerFindAllResponse,
   TemplateControllerCreateData,
+  TemplateControllerCreateResponse,
   TemplateControllerRemoveData,
   TemplateControllerFindByIdData,
   TemplateControllerFindByIdResponse,
   TemplateControllerUpdateData,
+  TemplateControllerUpdateResponse,
+  TemplateControllerSetAudienceData,
+  TemplateControllerSetAudienceResponse,
   TemplateControllerSetSkillsData,
   TemplateControllerSetMcpsData,
   TemplateControllerSetToolsData,
+  UserControllerFindAllData,
+  UserControllerFindAllResponse,
+  UserControllerCreateData,
+  UserControllerCreateResponse,
+  UserControllerRemoveData,
+  UserControllerFindByIdData,
+  UserControllerFindByIdResponse,
+  UserControllerUpdateData,
+  UserControllerUpdateRoleData,
   AgentControllerFindAllData,
   AgentControllerFindAllResponse,
   AgentControllerCreateData,
@@ -127,6 +142,10 @@ import type {
   ApplyAgentFileProposalError,
   SkipAgentFileProposalData,
   SkipAgentFileProposalResponse,
+  IdentityControllerListData,
+  IdentityControllerListResponse,
+  IdentityControllerSaveData,
+  IdentityControllerSaveResponse,
   SendBridleMessageData,
   SendBridleMessageSyncData,
   UploadBridleAttachmentData,
@@ -142,6 +161,7 @@ import type {
   BridleAgentHealthData,
   BridleAgentHealthResponse,
   ListAgentsData,
+  ListAgentsResponse,
   ResetBridleTranscriptData,
   ResetBridleTranscriptResponse,
   GetBridleTranscriptData,
@@ -160,6 +180,8 @@ import type {
   RegenerateAgentShareLinkResponse,
   ResolveShareLinkData,
   ResolveShareLinkResponse,
+  EnterShareConversationData,
+  EnterShareConversationResponse,
   ListAgentLimitsData,
   ListAgentLimitsResponse,
   GetAgentLimitsData,
@@ -233,15 +255,6 @@ import type {
   SkillControllerFindByIdResponse,
   SkillControllerUpdateData,
   FindDependentAgentsData,
-  UserControllerFindAllData,
-  UserControllerFindAllResponse,
-  UserControllerCreateData,
-  UserControllerCreateResponse,
-  UserControllerRemoveData,
-  UserControllerFindByIdData,
-  UserControllerFindByIdResponse,
-  UserControllerUpdateData,
-  UserControllerUpdateRoleData,
   GetChatsData,
   GetChatsResponse,
   GetChatData,
@@ -307,6 +320,24 @@ import type {
   GetUserAgentAccessResponse,
   SetUserAgentAccessData,
   SetUserAgentAccessResponse,
+  GetUserTemplateAccessData,
+  GetUserTemplateAccessResponse,
+  SetUserTemplateAccessData,
+  SetUserTemplateAccessResponse,
+  ResetUserAgentQuotaData,
+  ResetUserAgentQuotaResponse,
+  GetUserAgentQuotaData,
+  GetUserAgentQuotaResponse,
+  SetUserAgentQuotaData,
+  SetUserAgentQuotaResponse,
+  GetRoleOfferData,
+  GetRoleOfferResponse,
+  SetRoleAgentQuotaData,
+  SetRoleAgentQuotaResponse,
+  GetMyAgentOfferData,
+  GetMyAgentOfferResponse,
+  CreateMyAgentData,
+  CreateMyAgentResponse,
   GetAssistantAccessData,
   GetAssistantAccessResponse,
   GetAssistantCatalogData,
@@ -382,6 +413,22 @@ import type {
   GetMyStatsResponse,
   GetInstallationStatsData,
   GetInstallationStatsResponse,
+  GetGrowthData,
+  GetGrowthResponse,
+  PutGrowthGoalData,
+  PutGrowthGoalResponse,
+  PatchGrowthWeekData,
+  PatchGrowthWeekResponse,
+  CreateGrowthActivityData,
+  CreateGrowthActivityResponse,
+  DeleteGrowthActivityData,
+  DeleteGrowthActivityResponse,
+  UpdateGrowthActivityData,
+  UpdateGrowthActivityResponse,
+  CollectGrowthData,
+  CollectGrowthResponse,
+  ExportGrowthCsvData,
+  ExportGrowthCsvResponse,
   RancherControllerStatusData,
   RancherControllerEnsureTemplateData,
   EnsureRancherAgentData,
@@ -620,7 +667,7 @@ export class AuthService {
   }
 
   /**
-   * Mint a short-lived browser embed JWT for the bridle widget. Auth: API key with embed:mint scope. Owner/Admin roles are stripped from the result unless the key also carries embed:mint-admin — then they are kept and the TTL is capped at 7d.
+   * Mint a short-lived browser embed JWT for the bridle widget. Auth: API key with embed:mint scope. No token lives longer than 7d: a longer `expiresIn` is given 7d, and `expiresAt` says what the token got. Owner/Admin roles are stripped from the result unless the key also carries embed:mint-admin — then they are kept, and a longer `expiresIn` is refused (400).
    */
   public static authControllerEmbedToken<ThrowOnError extends boolean = false>(
     options: Options<AuthControllerEmbedTokenData, ThrowOnError>,
@@ -812,6 +859,24 @@ export class ApiKeysService {
   }
 }
 
+export class StartReportService {
+  /**
+   * What the running API found at its start that the Owner should know and that did not stop it. Owner only. Each line is a kind and a name, never a value.
+   */
+  public static startReportControllerRead<ThrowOnError extends boolean = false>(
+    options?: Options<StartReportControllerReadData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      StartReportControllerReadResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/start-report",
+      ...options,
+    });
+  }
+}
+
 export class LlmsService {
   /**
    * List all LLM credentials
@@ -920,7 +985,7 @@ export class LlmsService {
 
 export class TemplatesService {
   /**
-   * List all agent templates
+   * List the templates the caller can see (RANCH-61): the Owner every one, an Administrator their own and every template that is not private.
    */
   public static templateControllerFindAll<ThrowOnError extends boolean = false>(
     options?: Options<TemplateControllerFindAllData, ThrowOnError>,
@@ -936,13 +1001,13 @@ export class TemplatesService {
   }
 
   /**
-   * Create a new agent template
+   * Create a new agent template. The caller is its creator; `audience` defaults to private (RANCH-61).
    */
   public static templateControllerCreate<ThrowOnError extends boolean = false>(
     options: Options<TemplateControllerCreateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).post<
-      unknown,
+      TemplateControllerCreateResponse,
       unknown,
       ThrowOnError
     >({
@@ -988,17 +1053,37 @@ export class TemplatesService {
   }
 
   /**
-   * Update a template. A template the Ranch assistant is built from is the Owner’s to change: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271); so are its skills, MCP servers, tools, files and its deletion.
+   * Update a template. Its creator or the Owner only (RANCH-61). A template the Ranch assistant is built from is the Owner’s to change: 403 ASSISTANT_BUILT_FROM for anybody else (CLEAN-271); so are its skills, MCP servers, tools, files and its deletion.
    */
   public static templateControllerUpdate<ThrowOnError extends boolean = false>(
     options: Options<TemplateControllerUpdateData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).put<
-      unknown,
+      TemplateControllerUpdateResponse,
       unknown,
       ThrowOnError
     >({
       url: "/templates/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Change who sees a template (RANCH-61). Its creator or the Owner only. Lowering it from users while Users own agents built from it answers 409 TEMPLATE_AUDIENCE_HAS_USER_AGENTS with those agents and saves nothing; send again with agents: keep or deny.
+   */
+  public static templateControllerSetAudience<
+    ThrowOnError extends boolean = false,
+  >(options: Options<TemplateControllerSetAudienceData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).put<
+      TemplateControllerSetAudienceResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/templates/{id}/audience",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -1166,6 +1251,276 @@ export class TemplatesService {
   }
 }
 
+export class UsersService {
+  /**
+   * List all users, each with what its agent access comes to (`agentAccess`).
+   */
+  public static userControllerFindAll<ThrowOnError extends boolean = false>(
+    options?: Options<UserControllerFindAllData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      UserControllerFindAllResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a user (admin sets the password). An Admin whose agent access is limited creates an account limited the same way: it gets a copy of the creator’s lists, and only the Owner can widen it (`agentAccess` says what it reaches).
+   */
+  public static userControllerCreate<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerCreateData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      UserControllerCreateResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Remove user. Owner only. Every session of the account ends.
+   */
+  public static userControllerRemove<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerRemoveData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).delete<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Get user by ID
+   */
+  public static userControllerFindById<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerFindByIdData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      UserControllerFindByIdResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403). A new password ends every session of the account, except the one it was changed in when the person changed their own; disabling the account ends all of them.
+   */
+  public static userControllerUpdate<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerUpdateData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Set the user's role. Owner only. A role that differs from the one the account has ends every session of the account: it signs in again and holds the new role from then on.
+   */
+  public static userControllerUpdateRole<ThrowOnError extends boolean = false>(
+    options: Options<UserControllerUpdateRoleData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/role",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * One account's agent access as the caller may see it: the allowed and denied agents among the ones the caller reaches, what the lists come to among those, and whether there is more the caller cannot see (never what, nor how much). Owner: any account. Admin: accounts with the User role.
+   */
+  public static getUserAgentAccess<ThrowOnError extends boolean = false>(
+    options: Options<GetUserAgentAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetUserAgentAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-access",
+      ...options,
+    });
+  }
+
+  /**
+   * Replace the part of an account's agent access that lies inside the caller's view. The body is the whole desired state there: an agent absent from both arrays ends with no entry, and entries about agents the caller does not reach are kept as they are. A refusal saves nothing. Owner: Admins and Users. Admin: Users, and never more than the Admin reaches.
+   */
+  public static setUserAgentAccess<ThrowOnError extends boolean = false>(
+    options: Options<SetUserAgentAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetUserAgentAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-access",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * One user's templates as the caller may see them: what the user gets, the templates added for them and those taken away, each saying whether it still changes anything.
+   */
+  public static getUserTemplateAccess<ThrowOnError extends boolean = false>(
+    options: Options<GetUserTemplateAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetUserTemplateAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/template-access",
+      ...options,
+    });
+  }
+
+  /**
+   * Replace the part of one user's template exceptions inside the caller's view; entries about templates the caller cannot see are kept. Taking away a template the user owns agents built from answers 409 TEMPLATE_REMOVAL_HAS_AGENTS and saves nothing until `agents` says keep or deny.
+   */
+  public static setUserTemplateAccess<ThrowOnError extends boolean = false>(
+    options: Options<SetUserTemplateAccessData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetUserTemplateAccessResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/template-access",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Return one user to the User role's agent quota.
+   */
+  public static resetUserAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<ResetUserAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).delete<
+      ResetUserAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-quota",
+      ...options,
+    });
+  }
+
+  /**
+   * One user's agent quota and how many agents they own.
+   */
+  public static getUserAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<GetUserAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetUserAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-quota",
+      ...options,
+    });
+  }
+
+  /**
+   * Set one user's own agent quota. Lower than what they own is saved; `over` says by how much, and nothing is stopped.
+   */
+  public static setUserAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<SetUserAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetUserAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/users/{id}/agent-quota",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * What the User role gets: its agent quota, how many templates have the Users audience, and every user whose quota or templates differ. Owner only.
+   */
+  public static getRoleOffer<ThrowOnError extends boolean = false>(
+    options?: Options<GetRoleOfferData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetRoleOfferResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/role-offer",
+      ...options,
+    });
+  }
+
+  /**
+   * How many agents every user without their own number may own. Owner only.
+   */
+  public static setRoleAgentQuota<ThrowOnError extends boolean = false>(
+    options: Options<SetRoleAgentQuotaData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetRoleAgentQuotaResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/role-offer/quota",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+}
+
 export class AgentsService {
   /**
    * List the agents the caller reaches. Any signed-in account; an Admin or User whose access lists hide an agent does not get it, and nothing says it exists (CLEAN-231). `pinned` is the caller’s own pin. An agent the reader may manage comes with its full configuration; any other comes as a reader sees it: `config` empty, `llmCredentialId`, `workflowId`, `statusReason`, `launchContext` and the deploy and sync dates null, `knowledgeIds` empty, `debugEnabled` false (CLEAN-232). `createdBy` is resolved for an Owner or Admin only; `createdByMe` says to any reader whether they created it (CLEAN-259). The login-free landing page reads GET /agents/public instead (CLEAN-177).
@@ -1184,7 +1539,7 @@ export class AgentsService {
   }
 
   /**
-   * Create and deploy a new agent. Admin or Owner.
+   * Create and deploy a new agent. Admin or Owner, from a template they can see.
    */
   public static agentControllerCreate<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerCreateData, ThrowOnError>,
@@ -1268,7 +1623,7 @@ export class AgentsService {
   }
 
   /**
-   * Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner.
+   * Stop and delete an agent. Pass `?wipeS3=true` to also drop every object under `agents/{id}/` — opt-in so accidental deletes don’t nuke files. Admin or Owner, or a User who created it (which frees a place in their quota).
    */
   public static agentControllerRemove<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerRemoveData, ThrowOnError>,
@@ -1448,7 +1803,7 @@ export class AgentsService {
   }
 
   /**
-   * Restart an agent. Admin or Owner.
+   * Restart an agent. Admin or Owner, or a User who created it.
    */
   public static agentControllerRestart<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerRestartData, ThrowOnError>,
@@ -1464,7 +1819,7 @@ export class AgentsService {
   }
 
   /**
-   * Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner.
+   * Stop an agent without deleting it: cancels its workflow and deletes its pod to free cluster CPU/memory, then marks it `stopped`. Use this to free a slot so another agent can start. Bring it back with POST :id/start. Admin or Owner, or a User who created it.
    */
   public static agentControllerStop<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerStopData, ThrowOnError>,
@@ -1480,7 +1835,7 @@ export class AgentsService {
   }
 
   /**
-   * Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner.
+   * Start a stopped agent: deploys a fresh pod and reattaches the runtime. Inverse of POST :id/stop. Admin or Owner, or a User who created it.
    */
   public static agentControllerStart<ThrowOnError extends boolean = false>(
     options: Options<AgentControllerStartData, ThrowOnError>,
@@ -1539,6 +1894,42 @@ export class AgentsService {
       ThrowOnError
     >({
       url: "/agents/{id}/channels",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Whether the caller can create an agent of their own, and from which templates (RANCH-64). A User gets the templates offered to them (RANCH-62) and their quota; an Owner or Admin gets the templates they see and `quota: null`. `reason` says why the form is closed: quota_zero, quota_reached or no_templates. Template name, description, size and counts only.
+   */
+  public static getMyAgentOffer<ThrowOnError extends boolean = false>(
+    options?: Options<GetMyAgentOfferData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetMyAgentOfferResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/agent-offer",
+      ...options,
+    });
+  }
+
+  /**
+   * Create an agent of the caller’s own from a template and a name (RANCH-64). Everything else comes from the template; the agent is private and the caller is its creator. 404 for a template not offered to the caller (or not visible to an operator), 409 QUOTA_REACHED, NAME_TAKEN (one of the caller’s agents has this name, case-insensitive) or NO_ROOM (the cluster has no free slot), 400 for an empty name or one longer than 64. Owner and Admin are not counted.
+   */
+  public static createMyAgent<ThrowOnError extends boolean = false>(
+    options: Options<CreateMyAgentData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      CreateMyAgentResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/agents",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -1990,6 +2381,42 @@ export class FilesService {
       ...options,
     });
   }
+
+  /**
+   * An agent’s SOUL.md, USER.md and HEARTBEAT.md as the person may see them: without their administrators’ blocks. Owner, Admin, or a User who created the agent.
+   */
+  public static identityControllerList<ThrowOnError extends boolean = false>(
+    options: Options<IdentityControllerListData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      IdentityControllerListResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{agentId}/identity",
+      ...options,
+    });
+  }
+
+  /**
+   * Save one of SOUL.md, USER.md, HEARTBEAT.md from the person’s text. Its administrators’ blocks are kept, first; a text with an admin-only marker is refused (400). Applied on the agent’s next start. 412 when the file changed after `ifUnmodifiedSince`; 400 over the file’s limit.
+   */
+  public static identityControllerSave<ThrowOnError extends boolean = false>(
+    options: Options<IdentityControllerSaveData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      IdentityControllerSaveResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{agentId}/identity/{name}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
 }
 
 export class BridleService {
@@ -2055,7 +2482,7 @@ export class BridleService {
   }
 
   /**
-   * Download a chat attachment. Streams the stored bytes with their original content type. Requires a bearer token or the share-link headers (`X-Share-Token` + `X-Share-Visitor`); a share visitor may only read attachments they uploaded themselves.
+   * Download a chat attachment. Streams the stored bytes with their original content type. Requires a bearer token or the share-link headers (`X-Share-Token` + `X-Share-Visitor`). A caller reads the attachments they uploaded themselves; a console session of a person who manages the agent reads any attachment of it.
    */
   public static getBridleAttachment<ThrowOnError extends boolean = false>(
     options: Options<GetBridleAttachmentData, ThrowOnError>,
@@ -2123,7 +2550,7 @@ export class BridleService {
   }
 
   /**
-   * Check overall hub status
+   * Check overall hub status: whether the hub answers and whether any agent runtime is connected. Carries no count of connected browsers.
    */
   public static bridleHealth<ThrowOnError extends boolean = false>(
     options?: Options<BridleHealthData, ThrowOnError>,
@@ -2139,7 +2566,7 @@ export class BridleService {
   }
 
   /**
-   * Check agent connection status
+   * Check agent connection status. `browserClients` is present only for a console session of a person who manages the agent.
    */
   public static bridleAgentHealth<ThrowOnError extends boolean = false>(
     options: Options<BridleAgentHealthData, ThrowOnError>,
@@ -2155,13 +2582,13 @@ export class BridleService {
   }
 
   /**
-   * List all connected agents
+   * List all connected agents. `clients` is present only on the agents the caller manages, as a console session.
    */
   public static listAgents<ThrowOnError extends boolean = false>(
     options?: Options<ListAgentsData, ThrowOnError>,
   ) {
     return (options?.client ?? _heyApiClient).get<
-      unknown,
+      ListAgentsResponse,
       unknown,
       ThrowOnError
     >({
@@ -2171,7 +2598,7 @@ export class BridleService {
   }
 
   /**
-   * Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
+   * Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
    */
   public static resetBridleTranscript<ThrowOnError extends boolean = false>(
     options: Options<ResetBridleTranscriptData, ThrowOnError>,
@@ -2187,7 +2614,7 @@ export class BridleService {
   }
 
   /**
-   * Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
+   * Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
    */
   public static getBridleTranscript<ThrowOnError extends boolean = false>(
     options: Options<GetBridleTranscriptData, ThrowOnError>,
@@ -2203,7 +2630,7 @@ export class BridleService {
   }
 
   /**
-   * Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
+   * Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.
    */
   public static archiveBridleTranscript<ThrowOnError extends boolean = false>(
     options: Options<ArchiveBridleTranscriptData, ThrowOnError>,
@@ -2316,6 +2743,26 @@ export class ShareService {
       ThrowOnError
     >({
       url: "/share/resolve",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Tell which conversation a share visitor has with the agent behind a link. The visitor is whoever holds the link and a proof: a random value their browser made and keeps, of which only a hash is stored. A proof seen for the first time starts a new conversation under a name the server makes up; the name is shown in the console and opens nothing by itself. A browser that kept an id from before visitors had a proof sends it as `legacyId`: when it names a conversation of the agent, the conversation is given to the proof and the id opens nothing afterwards. That exchange is made once per conversation, for 30 days after the release that introduced the proof, and only for a conversation that began before that release, is still open and had a message in the last 30 days. Each exchange, and each later presentation of an exchanged id, is written to the log with the ids of the link and of the visitor row. Called by the share page before it opens the chat; the chat routes and the socket then take the proof as `X-Share-Visitor` and `shareVisitor`.
+   */
+  public static enterShareConversation<ThrowOnError extends boolean = false>(
+    options: Options<EnterShareConversationData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      EnterShareConversationResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/share/visitor",
       ...options,
       headers: {
         "Content-Type": "application/json",
@@ -2619,7 +3066,7 @@ export class KnowledgesService {
   }
 
   /**
-   * Delete knowledge
+   * Delete knowledge. The base is deleted only when the retrieval index confirmed that it holds nothing of its sources any more; otherwise 503 INDEX_DELETE_UNCONFIRMED with the reason, and the base, its instance and its files stay (RANCH-79). A large base usually takes two requests: the first starts the removal. `force=true` deletes without that confirmation and is the Owner’s alone: 403 FORCED_DELETE_OWNER_ONLY for anybody else.
    */
   public static deleteKnowledge<ThrowOnError extends boolean = false>(
     options: Options<DeleteKnowledgeData, ThrowOnError>,
@@ -2886,7 +3333,7 @@ export class KnowledgeSourcesService {
   }
 
   /**
-   * Delete source
+   * Delete source. The source is deleted only when the retrieval index confirmed that it holds nothing of it any more; otherwise 503 INDEX_DELETE_UNCONFIRMED with the reason, and the source stays (RANCH-79). `force=true` deletes without that confirmation and is the Owner’s alone: 403 FORCED_DELETE_OWNER_ONLY for anybody else.
    */
   public static deleteKnowledgeSource<ThrowOnError extends boolean = false>(
     options: Options<DeleteKnowledgeSourceData, ThrowOnError>,
@@ -3128,152 +3575,6 @@ export class SkillsService {
     >({
       url: "/skills/{id}/agents",
       ...options,
-    });
-  }
-}
-
-export class UsersService {
-  /**
-   * List all users, each with what its agent access comes to (`agentAccess`).
-   */
-  public static userControllerFindAll<ThrowOnError extends boolean = false>(
-    options?: Options<UserControllerFindAllData, ThrowOnError>,
-  ) {
-    return (options?.client ?? _heyApiClient).get<
-      UserControllerFindAllResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users",
-      ...options,
-    });
-  }
-
-  /**
-   * Create a user (admin sets the password). An Admin whose agent access is limited creates an account limited the same way: it gets a copy of the creator’s lists, and only the Owner can widen it (`agentAccess` says what it reaches).
-   */
-  public static userControllerCreate<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerCreateData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).post<
-      UserControllerCreateResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * Remove user. Owner only.
-   */
-  public static userControllerRemove<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerRemoveData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).delete<
-      unknown,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Get user by ID
-   */
-  public static userControllerFindById<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerFindByIdData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).get<
-      UserControllerFindByIdResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}",
-      ...options,
-    });
-  }
-
-  /**
-   * Update user (name, email, password, status). Use /role to change the role. The Owner may change any account; an Admin may change accounts with the User role, and the name, email and password of their own, never the Owner or another Admin (403).
-   */
-  public static userControllerUpdate<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerUpdateData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).put<
-      unknown,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * Set the user's role. Owner only.
-   */
-  public static userControllerUpdateRole<ThrowOnError extends boolean = false>(
-    options: Options<UserControllerUpdateRoleData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).put<
-      unknown,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}/role",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
-    });
-  }
-
-  /**
-   * One account's agent access as the caller may see it: the allowed and denied agents among the ones the caller reaches, what the lists come to among those, and whether there is more the caller cannot see (never what, nor how much). Owner: any account. Admin: accounts with the User role.
-   */
-  public static getUserAgentAccess<ThrowOnError extends boolean = false>(
-    options: Options<GetUserAgentAccessData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).get<
-      GetUserAgentAccessResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}/agent-access",
-      ...options,
-    });
-  }
-
-  /**
-   * Replace the part of an account's agent access that lies inside the caller's view. The body is the whole desired state there: an agent absent from both arrays ends with no entry, and entries about agents the caller does not reach are kept as they are. A refusal saves nothing. Owner: Admins and Users. Admin: Users, and never more than the Admin reaches.
-   */
-  public static setUserAgentAccess<ThrowOnError extends boolean = false>(
-    options: Options<SetUserAgentAccessData, ThrowOnError>,
-  ) {
-    return (options.client ?? _heyApiClient).put<
-      SetUserAgentAccessResponse,
-      unknown,
-      ThrowOnError
-    >({
-      url: "/users/{id}/agent-access",
-      ...options,
-      headers: {
-        "Content-Type": "application/json",
-        ...options?.headers,
-      },
     });
   }
 }
@@ -4351,7 +4652,7 @@ export class SecretsService {
   }
 
   /**
-   * Atomic full-store replace. Mirrors AWS Secrets Manager's plaintext-edit semantics — the whole agent secret store becomes the supplied object. Returns the full secret list.
+   * Atomic full-store replace. Mirrors AWS Secrets Manager's plaintext-edit semantics — the whole agent secret store becomes the supplied object, except that connections other people signed in to are kept unless the Owner replaces. Returns the full secret list.
    */
   public static secretControllerReplace<ThrowOnError extends boolean = false>(
     options: Options<SecretControllerReplaceData, ThrowOnError>,
@@ -4423,7 +4724,7 @@ export class UsageService {
   }
 
   /**
-   * Agent reports its usage (mirrors runtime usage.json)
+   * Agent reports its usage (mirrors runtime usage.json). With the agent’s own token the report is taken for that agent only; another agent in the path answers 403 AGENT_NOT_YOURS.
    */
   public static usageControllerReport<ThrowOnError extends boolean = false>(
     options: Options<UsageControllerReportData, ThrowOnError>,
@@ -4509,6 +4810,153 @@ export class StatsService {
   }
 }
 
+export class GrowthService {
+  /**
+   * The whole Growth page in one answer. `period` (week or goal, default goal) scopes `figures`, `funnel` and `siteSources`. `null` means not collected or not connected, never zero. `goal: null` until a goal is set.
+   */
+  public static getGrowth<ThrowOnError extends boolean = false>(
+    options?: Options<GetGrowthData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      GetGrowthResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth",
+      ...options,
+    });
+  }
+
+  /**
+   * Sets the stars goal; answers the page.
+   */
+  public static putGrowthGoal<ThrowOnError extends boolean = false>(
+    options: Options<PutGrowthGoalData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      PutGrowthGoalResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/goal",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Sets a week's cumulative plan or its note; answers the week's tracker row.
+   */
+  public static patchGrowthWeek<ThrowOnError extends boolean = false>(
+    options: Options<PatchGrowthWeekData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).patch<
+      PatchGrowthWeekResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/weeks/{monday}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Logs something done to grow.
+   */
+  public static createGrowthActivity<ThrowOnError extends boolean = false>(
+    options: Options<CreateGrowthActivityData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      CreateGrowthActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/activities",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Removes a logged activity.
+   */
+  public static deleteGrowthActivity<ThrowOnError extends boolean = false>(
+    options: Options<DeleteGrowthActivityData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).delete<
+      DeleteGrowthActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/activities/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Changes a logged activity.
+   */
+  public static updateGrowthActivity<ThrowOnError extends boolean = false>(
+    options: Options<UpdateGrowthActivityData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).patch<
+      UpdateGrowthActivityResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/activities/{id}",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Starts collecting every connected source and answers at once. Poll `GET /growth` while `collecting` is true.
+   */
+  public static collectGrowth<ThrowOnError extends boolean = false>(
+    options?: Options<CollectGrowthData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).post<
+      CollectGrowthResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/growth/collect",
+      ...options,
+    });
+  }
+
+  /**
+   * The weekly tracker as CSV, one row per week of the goal.
+   */
+  public static exportGrowthCsv<ThrowOnError extends boolean = false>(
+    options?: Options<ExportGrowthCsvData, ThrowOnError>,
+  ) {
+    return (options?.client ?? _heyApiClient).get<
+      ExportGrowthCsvResponse,
+      unknown,
+      ThrowOnError
+    >({
+      responseType: "text",
+      url: "/growth/export.csv",
+      ...options,
+    });
+  }
+}
+
 export class UpgradeService {
   /**
    * Whether the local checkout can be upgraded in place (clean tree, on main, .git present, not in deployed mode).
@@ -4545,7 +4993,7 @@ export class UpgradeService {
 
 export class McpOauthService {
   /**
-   * Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat. On the Ranch assistant only the Owner connects anything: a subject that is not the Owner, and the agent-wide connection, answer 403.
+   * Begin an OAuth connect for an agent. Returns the authorization URL the agent sends the user in chat. On the Ranch assistant only the Owner connects anything: a subject that is not the Owner, and the agent-wide connection, answer 403. With the agent’s own token: 403 AGENT_NOT_YOURS for another agent, 403 PERSON_NOT_PROVEN for a person the acting token does not prove.
    */
   public static startMcpOauth<ThrowOnError extends boolean = false>(
     options: Options<StartMcpOauthData, ThrowOnError>,
@@ -4765,7 +5213,7 @@ export class BrowserService {
   }
 
   /**
-   * Open or reuse a browser session for the given accountKey. Returns a CDP URL the runtime uses to connect a Playwright/CDP client.
+   * Open or reuse a browser session for the given accountKey. Returns the session and a view link. The control address the runtime connects with is returned on the internal route only. 409 BROWSER_DISPLAY_BUSY while another person’s session holds the pool’s display: the message says until when.
    */
   public static openBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<OpenBrowserSessionData, ThrowOnError>,
@@ -4817,7 +5265,7 @@ export class BrowserService {
   }
 
   /**
-   * Discard the current browser instance for this session and return a fresh CDP URL. Use when a browser_play call has been stuck on a 120s timeout.
+   * Discard the current browser instance for this session. Use when a browser_play call has been stuck on a 120s timeout. Returns the session and a view link. 409 BROWSER_DISPLAY_BUSY while another person’s session holds the pool’s display.
    */
   public static resetBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<ResetBrowserSessionData, ThrowOnError>,
@@ -4853,7 +5301,7 @@ export class BrowserService {
   }
 
   /**
-   * Mint a short-lived (15 min) VNC URL the end user can open to finish a 2FA/CAPTCHA flow manually.
+   * Mint a short-lived (15 min) VNC URL the end user can open to finish a 2FA/CAPTCHA flow manually. The session takes the pool’s display for as long as the link can be opened. 409 BROWSER_DISPLAY_BUSY while another person’s session holds it.
    */
   public static mintBrowserSessionVncUrl<ThrowOnError extends boolean = false>(
     options: Options<MintBrowserSessionVncUrlData, ThrowOnError>,
@@ -4869,7 +5317,7 @@ export class BrowserService {
   }
 
   /**
-   * Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call.
+   * Open or reuse a session on behalf of a user. Used by the runtime before each browser_play call. With the agent’s own token: 403 PERSON_NOT_PROVEN when the user named is an account, or the Owner, and no acting token proves them.
    */
   public static openBrowserSessionInternal<
     ThrowOnError extends boolean = false,
@@ -4953,14 +5401,18 @@ export class BrowserService {
    */
   public static cleanupBrowserSessionsInternal<
     ThrowOnError extends boolean = false,
-  >(options?: Options<CleanupBrowserSessionsInternalData, ThrowOnError>) {
-    return (options?.client ?? _heyApiClient).post<
+  >(options: Options<CleanupBrowserSessionsInternalData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).post<
       unknown,
       unknown,
       ThrowOnError
     >({
       url: "/browser/internal/sessions/cleanup",
       ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 

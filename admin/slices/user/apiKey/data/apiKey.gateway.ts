@@ -9,6 +9,7 @@ import type {
   ICreatedApiKey,
 } from '../domain/apiKey.types';
 import { ApiKeyMapper } from './apiKey.mapper';
+import { throwIfApiKeyRefused } from './apiKeyRefusal';
 
 export class ApiKeyGateway extends BaseGateway implements IApiKeyGateway {
   private mapper = new ApiKeyMapper();
@@ -26,13 +27,16 @@ export class ApiKeyGateway extends BaseGateway implements IApiKeyGateway {
       const res = await ApiKeysService.apiKeyControllerCreate({
         body: this.mapper.toCreateDto(input),
       });
+      // Who is issued a key is the API's rule; its sentence is kept as sent.
+      throwIfApiKeyRefused(res, 'Creating the key');
       return this.mapper.toCreated(unwrapEnvelope(res.data));
     });
   }
 
   remove(id: string): Promise<void> {
     return this.execute(async () => {
-      await ApiKeysService.apiKeyControllerRemove({ path: { id } });
+      const res = await ApiKeysService.apiKeyControllerRemove({ path: { id } });
+      throwIfApiKeyRefused(res, 'Revoking the key');
     });
   }
 }

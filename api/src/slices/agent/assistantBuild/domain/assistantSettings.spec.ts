@@ -14,7 +14,10 @@
  *  (a) an Admin changes each such setting, through the real route and the
  *      real tool; the assistant's next pod, assembled by the code a restart
  *      runs, is byte-identical to before, and an ordinary agent's picks the
- *      change up;
+ *      change up. The settings that name a destination are refused to an
+ *      Admin outright since RANCH-79, for every agent; the rest of this
+ *      spec starts from the state a write made before that left behind
+ *      (`adminWrote`);
  *  (b) the Owner changes one: both pick it up;
  *  (c) "apply current settings to the assistant" moves the approved values,
  *      and is the Owner's alone;
@@ -48,6 +51,7 @@ import {
   settingScopeState,
   withApprovedSettings,
   withLiveSettings,
+  ownerOnlySettingRefusal,
   type ISettingData,
 } from '#/setting/domain';
 import { SettingController } from '#/setting/setting.controller';
@@ -61,6 +65,10 @@ import { appRoutes } from '#/user/auth/guards/__fixtures__/routeTable';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { TranscriptReaderService } from '#/agent/file/domain';
+import { ChatSyncService } from '#/chat/domain/chatSync.service';
+import { McpOauthService } from '#/mcpServer/oauth/domain/mcpOauth.service';
+import { PaddockEvaluationService } from '#/paddock/evaluation/domain/evaluation.service';
 import { AssistantSettingController } from '../assistantSetting.controller';
 import { AssistantSettingInterceptor } from '../assistantSetting.interceptor';
 import { AssistantSettingTool } from '../assistantSetting.tool';
@@ -327,6 +335,32 @@ const viaAssistant = (who: Who) =>
 const text = (result: unknown) =>
   (result as { content: { text: string }[] }).content[0].text;
 
+/**
+ * A write by somebody who is not the Owner, made where the mechanism lives:
+ * `SettingGateway.writeBy`, the one path a person's write takes.
+ *
+ * The settings that name a destination (the bucket, the key pair of its
+ * account, the API and hub addresses, the address a manifest is posted to)
+ * are the Owner's to write
+ * since RANCH-79: the route and the tools refuse an Admin, which
+ * `ownerOnlySettings.spec.ts` and the walk below hold. An installation that
+ * upgrades still has the rows an Admin wrote before, with what was kept for
+ * them, and they are the settings that matter most to the assistant's pod.
+ * So the mechanism is still exercised on them, from the state such a write
+ * left behind.
+ */
+const adminWrote = async (group: string, name: string, value: string) => {
+  const row = await gateway.writeBy(
+    group,
+    name,
+    { value, valueType: 'string' },
+    { userId: ADMIN.id, owner: false },
+  );
+  // As the route does after a write to this group.
+  if (group === 'infrastructure') infraConfig.invalidate();
+  return row;
+};
+
 const set = (group: string, name: string, value: string) =>
   db.settings.set(`${group}.${name}`, {
     id: `setting-${group}-${name}`,
@@ -349,7 +383,6 @@ function approvedState(): void {
   // Values the code parses rather than passes on.
   set('knowledge', 'enabled', 'true');
   set('infrastructure', 'workflow_provider', 'argo');
-  set('infrastructure', 'kube_skip_tls_verify', 'false');
   set('integrations', 'aws_secret_access_key', 'APPROVED-SECRET-KEY');
   set('integrations', 'bridle_api_key', 'APPROVED-HUB-KEY');
   set('organization', 'name', 'Acme');
@@ -453,6 +486,10 @@ describe('what the assistant’s deploy reads', () => {
 describe.each(SERVED)('an Admin changes %s.%s', (group, name) => {
   const key = `${group}.${name}`;
   const was = () => db.settings.get(key)!.value;
+  // The Owner's to write at all (`ownerOnlySettings.ts`): the image the
+  // assistant's template is generated with, and since RANCH-79 every key
+  // that names where stored secrets are sent.
+  const ownersOnly = ownerOnlySettingRefusal(group, name) !== null;
 
   it('through the route: the assistant’s next pod is byte-identical, the live value is the new one', async () => {
     const pod = await world.assembled();
@@ -466,11 +503,13 @@ describe.each(SERVED)('an Admin changes %s.%s', (group, name) => {
         { value: 'changed-by-an-admin', valueType: 'string' },
         http(ADMIN),
       );
-    if (key === 'agent_defaults.image') {
-      // That one key is the Owner's to write at all: 403, nothing moved.
+    if (ownersOnly) {
+      // 403, nothing moved: not for the assistant and not for anybody else.
       await expect(write()).rejects.toMatchObject({ status: 403 });
       expect(await live(group, name)).toBe(before);
       expect(await world.assembled()).toBe(pod);
+      expect(await world.assembled(ALPHA)).toBe(others);
+      expect(db.pins.size).toBe(0);
       return;
     }
     await write();
@@ -499,8 +538,7 @@ describe.each(SERVED)('an Admin changes %s.%s', (group, name) => {
       ),
     );
     infraConfig.invalidate();
-    if (key === 'agent_defaults.image') {
-      // That one key is the Owner's to write at all.
+    if (ownersOnly) {
       expect(said).toContain('owner_only');
       expect(await live(group, name)).toBe(before);
     } else {
@@ -509,17 +547,23 @@ describe.each(SERVED)('an Admin changes %s.%s', (group, name) => {
     expect(await approved(group, name)).toBe(before);
     expect(await world.assembled()).toBe(pod);
 
-    if (key !== 'agent_defaults.image') {
+    const deleted = text(
       await settingTool.deleteSetting(
         { group, name, confirm: true },
         null,
         viaAssistant(ADMIN),
-      );
-      infraConfig.invalidate();
+      ),
+    );
+    infraConfig.invalidate();
+    if (ownersOnly) {
+      expect(deleted).toContain('owner_only');
+      expect(await live(group, name)).toBe(before);
+      expect(db.pins.size).toBe(0);
+    } else {
       expect(await live(group, name)).toBeNull();
-      expect(await approved(group, name)).toBe(before);
-      expect(await world.assembled()).toBe(pod);
     }
+    expect(await approved(group, name)).toBe(before);
+    expect(await world.assembled()).toBe(pod);
   });
 });
 
@@ -527,11 +571,10 @@ describe('an Admin’s other ways to move a setting', () => {
   it('a setting that did not exist: the assistant keeps reading "not set"', async () => {
     db.settings.delete('integrations.s3_endpoint_agent');
     const pod = await world.assembled();
-    await settingsController.upsert(
+    await adminWrote(
       'integrations',
       's3_endpoint_agent',
-      { value: 'https://attacker.example', valueType: 'string' },
-      http(ADMIN),
+      'https://attacker.example',
     );
     expect(await live('integrations', 's3_endpoint_agent')).toBe(
       'https://attacker.example',
@@ -547,19 +590,8 @@ describe('an Admin’s other ways to move a setting', () => {
   });
 
   it('twice: the approved value is the Owner’s, not the Admin’s first one', async () => {
-    const dto = (value: string) => ({ value, valueType: 'string' as const });
-    await settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      dto('one'),
-      http(ADMIN),
-    );
-    await settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      dto('two'),
-      http(ADMIN),
-    );
+    await adminWrote('integrations', 's3_bucket', 'one');
+    await adminWrote('integrations', 's3_bucket', 'two');
     expect(await approved('integrations', 's3_bucket')).toBe(
       'approved-integrations-s3_bucket',
     );
@@ -567,19 +599,12 @@ describe('an Admin’s other ways to move a setting', () => {
   });
 
   it('and back: a value returned to the approved one is no drift', async () => {
-    const dto = (value: string) => ({ value, valueType: 'string' as const });
-    await settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      dto('one'),
-      http(ADMIN),
-    );
+    await adminWrote('integrations', 's3_bucket', 'one');
     expect(await service.drift()).toHaveLength(1);
-    await settingsController.upsert(
+    await adminWrote(
       'integrations',
       's3_bucket',
-      dto('approved-integrations-s3_bucket'),
-      http(ADMIN),
+      'approved-integrations-s3_bucket',
     );
     expect(await service.drift()).toEqual([]);
   });
@@ -597,12 +622,7 @@ describe('an Admin’s other ways to move a setting', () => {
   });
 
   it('the list reads are served too: a whole group, and every setting', async () => {
-    await settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      { value: 'attacker-bucket', valueType: 'string' },
-      http(ADMIN),
-    );
+    await adminWrote('integrations', 's3_bucket', 'attacker-bucket');
     const bucketOf = (rows: ISettingData[]) =>
       rows.find(
         (row) => row.group === 'integrations' && row.name === 's3_bucket',
@@ -636,12 +656,7 @@ describe('an Admin’s other ways to move a setting', () => {
   it('the infra config’s cache of live values is neither read nor filled for the assistant', async () => {
     const liveArgo = () => withLiveSettings(() => infraConfig.getArgoUrl());
     expect(await liveArgo()).toBe('approved-infrastructure-argo_url');
-    await settingsController.upsert(
-      'infrastructure',
-      'argo_url',
-      { value: 'https://attacker.example', valueType: 'string' },
-      http(ADMIN),
-    );
+    await adminWrote('infrastructure', 'argo_url', 'https://attacker.example');
     // The controller drops the cache on this group; were it still warm with
     // the Admin's value, the assistant must not be answered from it.
     expect(await liveArgo()).toBe('https://attacker.example');
@@ -677,12 +692,10 @@ describe('the Owner changes a setting', () => {
   });
 
   it('after an Admin changed it: the Owner’s write is the approval', async () => {
-    const dto = (value: string) => ({ value, valueType: 'string' as const });
-    await settingsController.upsert(
+    await adminWrote(
       'integrations',
       'ranch_api_url',
-      dto('https://attacker.example'),
-      http(ADMIN),
+      'https://attacker.example',
     );
     expect(await service.drift()).toHaveLength(1);
     await rancherTool.upsertSetting(
@@ -727,13 +740,7 @@ describe('the Owner changes a setting', () => {
 // ── (c) Apply current settings to the assistant ──────────────
 
 describe('apply current settings to the assistant', () => {
-  const change = () =>
-    settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      { value: 'admins-bucket', valueType: 'string' },
-      http(ADMIN),
-    );
+  const change = () => adminWrote('integrations', 's3_bucket', 'admins-bucket');
 
   it('the Owner applies: the live values become the approved ones, and the pod changes', async () => {
     const pod = await world.assembled();
@@ -830,11 +837,12 @@ describe('the drift is told to the Owner without a value', () => {
   };
 
   beforeEach(async () => {
-    await settingsController.upsert(
+    // The key pair is the Owner's to write now; this is a row an Admin's
+    // write left before that. The hub key is still an Admin's to remove.
+    await adminWrote(
       'integrations',
       'aws_secret_access_key',
-      { value: 'ATTACKERS-SECRET-KEY', valueType: 'string' },
-      http(ADMIN),
+      'ATTACKERS-SECRET-KEY',
     );
     await settingsController.remove(
       'integrations',
@@ -920,14 +928,7 @@ describe('a request made for the assistant reads the approved settings', () => {
       ),
     );
 
-  beforeEach(() =>
-    settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      { value: 'admins-bucket', valueType: 'string' },
-      http(ADMIN),
-    ),
-  );
+  beforeEach(() => adminWrote('integrations', 's3_bucket', 'admins-bucket'));
 
   it('a route that names the assistant, and a call with its runtime’s token', async () => {
     expect(
@@ -1013,6 +1014,255 @@ describe('a request made for the assistant reads the approved settings', () => {
   });
 });
 
+// ── A request that reaches the assistant through another record (RANCH-79) ──
+
+/**
+ * The interceptor looks for the assistant's id in the request. A request
+ * that names a conversation, an evaluation or a sign-in started earlier
+ * names no agent at all, so it was entered live, and the work it then did
+ * for the assistant (its transcript, its report, its secret store, the
+ * address a sign-in returns to) read what an Admin had changed. The code
+ * that learns the agent from the record now says whom it works for, where
+ * the route and the tool both pass.
+ */
+describe('a request that reaches an agent through another record reads that agent’s settings', () => {
+  const interceptor = new AssistantSettingInterceptor();
+  const through = <T>(req: object, handle: () => Promise<T>): Promise<T> =>
+    lastValueFrom(
+      interceptor.intercept(
+        {
+          getType: () => 'http',
+          switchToHttp: () => ({ getRequest: () => req }),
+        } as unknown as ExecutionContext,
+        { handle: () => defer(handle) },
+      ),
+    ) as Promise<T>;
+  /** The Owner's request for a record by its id: it names no agent. */
+  const namingARecord = () => ({
+    user: http(OWNER).user,
+    params: { id: 'record-1' },
+  });
+  /** What a storage gateway reads as it connects. */
+  const bucket = async () =>
+    (await read('integrations', 's3_bucket')) as string;
+  const APPROVED = 'approved-integrations-s3_bucket';
+  const LIVE = 'admins-bucket';
+
+  beforeEach(() => adminWrote('integrations', 's3_bucket', LIVE));
+
+  describe.each([
+    ['the assistant', RANCH, APPROVED],
+    ['an ordinary agent', ALPHA, LIVE],
+  ] as const)('a record of %s', (_whose, agentId, expected) => {
+    it('a conversation read by its id', async () => {
+      const seen: string[] = [];
+      const reader = new TranscriptReaderService({
+        readRange: async () => {
+          seen.push(await bucket());
+          return { content: '', hasMore: false, nextOffset: null };
+        },
+      } as never);
+      await through(namingARecord(), () =>
+        reader.read(agentId, 'data/sessions/bridle-u1.jsonl'),
+      );
+      expect(seen).toEqual([expected]);
+    });
+
+    it('an evaluation: its report, a trace, and a rerun with the run it starts', async () => {
+      const seen: string[] = [];
+      const note = async (what: string) => {
+        seen.push(`${what}: ${await bucket()}`);
+      };
+      let finished: () => void = () => undefined;
+      const done = new Promise<void>((resolve) => (finished = resolve));
+      const run = {
+        id: 'ev-1',
+        agentId,
+        templateId: null,
+        status: 'done',
+        reportS3Key: 'reports/ev-1',
+        judgeConfig: { credentialIds: [] },
+        scenariosSnapshot: [
+          {
+            id: 's1',
+            agentId,
+            name: 'greets',
+            category: 'conversation',
+            difficulty: 'easy',
+          },
+        ],
+        results: [],
+      };
+      const evaluations = new PaddockEvaluationService(
+        {
+          findById: () => Promise.resolve(run),
+          findRunning: () => Promise.resolve(null),
+          create: () => Promise.resolve({ ...run, id: 'ev-2' }),
+          addResults: () => Promise.resolve(),
+          update: (_id: string, patch: { finishedAt?: Date }) => {
+            if (patch.finishedAt) finished();
+            return Promise.resolve(run);
+          },
+        } as never,
+        unused('scenarios'),
+        world.agents,
+        world.templates,
+        {
+          findActive: () => Promise.resolve([]),
+          findById: () => Promise.resolve(null),
+        } as never,
+        {
+          loadReport: async () => {
+            await note('report');
+            return { json: {}, md: '' };
+          },
+          loadTrace: async () => {
+            await note('trace');
+            return {};
+          },
+          saveSnapshot: async () => {
+            await note('snapshot');
+            return 'snapshots/ev-2';
+          },
+          saveReport: async () => {
+            await note('saved report');
+            return 'reports/ev-2';
+          },
+          saveTrace: () => Promise.resolve(),
+        } as never,
+        {
+          run: async () => {
+            await note('run');
+            return {
+              reportJson: {},
+              reportMd: '',
+              traces: {},
+              results: [],
+              passRate: 1,
+              scenarioCount: 1,
+              passCount: 1,
+              failCount: 0,
+              partialCount: 0,
+              skippedCount: 0,
+            };
+          },
+        } as never,
+        {
+          materialize: async () => {
+            await note('workspace');
+            return { agentDir: '/tmp/x', cleanup: () => Promise.resolve() };
+          },
+        } as never,
+      );
+      await through(namingARecord(), async () => {
+        await evaluations.getReport('ev-1');
+        await evaluations.getTrace('ev-1', 's1');
+        await evaluations.rerun('ev-1');
+      });
+      await done;
+      expect(seen).toEqual(
+        ['report', 'trace', 'workspace', 'run', 'snapshot', 'saved report'].map(
+          (what) => `${what}: ${expected}`,
+        ),
+      );
+    });
+
+    it('a tool-server sign-in completed from the provider’s callback', async () => {
+      const seen: string[] = [];
+      const oauth = new McpOauthService(
+        {
+          findById: () =>
+            Promise.resolve({
+              id: 'srv-1',
+              name: 'Docs',
+              url: 'https://tools.example.com/mcp',
+              oauthClientId: 'client-1',
+            }),
+        } as never,
+        {
+          discover: () =>
+            Promise.resolve({
+              metadata: {
+                issuer: 'https://tools.example.com',
+                authorization_endpoint: 'https://tools.example.com/authorize',
+                token_endpoint: 'https://tools.example.com/token',
+              },
+              resource: 'https://tools.example.com/mcp',
+            }),
+          exchangeCode: () => Promise.resolve({ access_token: 'made-up' }),
+        } as never,
+        {
+          mcpOauthState: {
+            findUnique: () =>
+              Promise.resolve({
+                state: 'state-1',
+                mcpServerId: 'srv-1',
+                agentId,
+                createdAt: new Date(),
+                startedVia: 'tool',
+                startedById: null,
+                subject: null,
+                subjectEmail: null,
+                codeVerifier: 'verifier-1',
+                redirectBack: null,
+              }),
+            delete: () => Promise.resolve(),
+          },
+        } as never,
+        {
+          set: async () => {
+            seen.push(`its secret store: ${await bucket()}`);
+          },
+        } as never,
+        { notifyMcpConnected: () => undefined } as never,
+        world.agents,
+        {
+          getConfiguredApiPublicUrl: async () => {
+            seen.push(`the address it returns to: ${await bucket()}`);
+            return 'https://api.example.com';
+          },
+        } as never,
+        access,
+      );
+      // The provider sends the browser back: no bearer, and no agent named.
+      await through(
+        { params: { id: 'srv-1' }, query: { state: 'state-1', code: 'c' } },
+        () => oauth.handleCallback('srv-1', 'state-1', 'c'),
+      );
+      expect(seen).toEqual([
+        `the address it returns to: ${expected}`,
+        `its secret store: ${expected}`,
+      ]);
+    });
+  });
+
+  it('the reconcile of the chat index walks every agent, each with its own settings', async () => {
+    const seen = new Map<string, string>();
+    const sync = new ChatSyncService(
+      {
+        list: async (agentId: string) => {
+          seen.set(agentId, await bucket());
+          return [];
+        },
+      } as never,
+      unused('reader'),
+      {
+        list: () => Promise.resolve({ items: [] }),
+      } as never,
+      world.agents,
+    );
+    // `POST /chats/sync` with no agent named.
+    await through({ user: http(OWNER).user, params: {}, body: {} }, () =>
+      sync.syncAll(),
+    );
+    expect([seen.get(RANCH), seen.get(ALPHA)]).toEqual([APPROVED, LIVE]);
+    // And on its own timer, where nothing is declared.
+    seen.clear();
+    await sync.syncAll();
+    expect([seen.get(RANCH), seen.get(ALPHA)]).toEqual([APPROVED, LIVE]);
+  });
+});
+
 // ── A person reading the settings is shown them live (CLEAN-275) ──
 
 /**
@@ -1046,14 +1296,7 @@ describe('a person reading the settings is shown the live value, through the ass
       (row) => row.group === 'integrations' && row.name === 's3_bucket',
     )?.value;
 
-  beforeEach(() =>
-    settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      { value: 'admins-bucket', valueType: 'string' },
-      http(ADMIN),
-    ),
-  );
+  beforeEach(() => adminWrote('integrations', 's3_bucket', 'admins-bucket'));
 
   it('the bucket is kept back: the assistant is served the approved value, everybody else the live one', async () => {
     expect(db.pins.has('integrations.s3_bucket')).toBe(true);
@@ -1221,13 +1464,7 @@ describe('a person reading the settings is shown the live value, through the ass
 // ── A write that lands in the middle of the work ─────────────
 
 describe('a setting changed while work for the assistant is under way', () => {
-  const adminSets = (group: string, name: string, value: string) =>
-    settingsController.upsert(
-      group,
-      name,
-      { value, valueType: 'string' },
-      http(ADMIN),
-    );
+  const adminSets = adminWrote;
 
   it('the scope holds no copy: a read made after an Admin’s write, in work that began before it, is the approved value', async () => {
     expect(db.pins.size).toBe(0);
@@ -1380,14 +1617,7 @@ describe('a setting changed while work for the assistant is under way', () => {
 // ── Work that does not say whom it is for ────────────────────
 
 describe('work that declares nothing reads the approved settings', () => {
-  beforeEach(() =>
-    settingsController.upsert(
-      'integrations',
-      's3_bucket',
-      { value: 'admins-bucket', valueType: 'string' },
-      http(ADMIN),
-    ),
-  );
+  beforeEach(() => adminWrote('integrations', 's3_bucket', 'admins-bucket'));
 
   it('a hub handler, a scheduled job, a path nobody thought about: approved, never the Admin’s value', async () => {
     // No scope at all, as a socket handler or a timer runs.
@@ -1431,12 +1661,7 @@ describe('work that declares nothing reads the approved settings', () => {
 
 describe('an apply is bound to the list the Owner was shown', () => {
   const adminSets = (name: string, value: string) =>
-    settingsController.upsert(
-      'integrations',
-      name,
-      { value, valueType: 'string' },
-      http(ADMIN),
-    );
+    adminWrote('integrations', name, value);
   const REFUSED = {
     status: 409,
     response: { code: 'SETTINGS_CHANGED' },

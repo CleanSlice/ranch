@@ -58,6 +58,12 @@ provide(
 );
 const fx = useFxTokens();
 const bridleStore = useBridleStore();
+// A question a visitor sends the demo agent, counted for the Growth page's
+// funnel (RANCH-89). Read off the store's own action, so the chat itself
+// (shared with the console and share links) sends nothing new.
+const stopCounting = bridleStore.$onAction(({ name, args }) => {
+  if (name === 'sendMessage' && args[0]?.agentId === props.agent.id) trackEvent('demo_question_sent');
+});
 
 const slotEl = ref<HTMLElement | null>(null);
 const agentEl = ref<HTMLElement | null>(null);
@@ -315,6 +321,7 @@ onMounted(() => {
 });
 
 onBeforeUnmount(() => {
+  stopCounting();
   if (frame) cancelAnimationFrame(frame);
   clearTimeout(tipTimer);
   narrowQuery?.removeEventListener('change', onNarrow);
@@ -347,7 +354,9 @@ onBeforeUnmount(() => {
           <div class="land-dock__who">
             <b class="land-dock__name">{{ agent.name }}</b>
             <span class="land-dock__online" :class="`is-${status}`">
-              {{ statusLabel }} · {{ $t('stage.agent_line') }}
+              <!-- The text in a box of its own: an ellipsis needs a block, and the
+                   line is a flex row for the dot (RANCH-63). -->
+              <span class="truncate">{{ statusLabel }} · {{ $t('stage.agent_line') }}</span>
             </span>
           </div>
           <button
@@ -401,9 +410,14 @@ onBeforeUnmount(() => {
               <div class="land-dock__who">
                 <b class="land-dock__name">{{ agent.name }}</b>
                 <span class="land-dock__online" :class="`is-${status}`">
-                  {{ statusLabel }} · {{ $t('stage.agent_line') }}
+                  <!-- The text in a box of its own: an ellipsis needs a block, and the
+                       line is a flex row for the dot (RANCH-63). -->
+                  <span class="truncate">{{ statusLabel }} · {{ $t('stage.agent_line') }}</span>
                 </span>
               </div>
+              <!-- What the page offers beside the conversation (RANCH-60):
+                   the hero puts the video and the embed panel here. -->
+              <slot name="actions" />
             </header>
             <div class="land-dock__home" data-dock-home>
               <!-- The chat. Its home is the panel; while the window is open it is
@@ -604,7 +618,6 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: var(--land-text-2);
   overflow: hidden;
-  text-overflow: ellipsis;
   white-space: nowrap;
 }
 .land-dock__online::before {

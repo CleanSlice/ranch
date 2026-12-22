@@ -30,7 +30,6 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
-import { pipeline } from 'stream/promises';
 import { SourceContentQueryDto } from '#/reins/source/dtos/sourceContent.query.dto';
 import {
   ApiTags,
@@ -52,6 +51,7 @@ import {
 } from '@nestjs/swagger';
 import { JwtService } from '@nestjs/jwt';
 import { Public } from '#/user/auth/guards';
+import { sendStoredContent } from '#/setup/browserContent';
 import { FileProposalService } from '#/agent/file/domain/fileProposal.service';
 import type { FileChangeProposalDto } from '#/agent/file/dtos';
 import {
@@ -59,7 +59,6 @@ import {
   IBridleGateway,
   BridleAttachmentService,
   SourceAccessService,
-  contentTypeForBrowser,
   BridleResetErrorCodes,
   BridleChannelErrorCodes,
   MAX_ATTACHMENT_BYTES,
@@ -86,12 +85,14 @@ import {
   AuthErrorCodes,
   classifyJwtError,
   isCallToken,
+  sessionEnded,
   unauthorized,
 } from '#/user/auth/domain/auth.types';
 import {
   SendMessageDto,
   BridleHealthDto,
   BridleAgentHealthDto,
+  BridleConnectedAgentDto,
   BridleAttachmentDto,
   ArchiveTranscriptResponseDto,
   TranscriptQueryDto,
@@ -135,23 +136,6 @@ interface IUploadedFile {
   size: number;
   buffer: Buffer;
 }
-
-/**
- * Strip anything that could break out of the quoted `filename=` parameter or
- * smuggle a header. Display-only — the stored object's key never contains any
- * part of the user-supplied name.
- */
-/** Document types a browser may render inline from this origin (CLEAN-138). */
-const INLINE_SAFE_TYPES = new Set([
-  'application/pdf',
-  'image/png',
-  'image/jpeg',
-  'image/gif',
-  'image/webp',
-  'text/plain',
-  'text/markdown',
-  'text/csv',
-]);
 
 /**
  * Who a requester is to the agent's request limits (CLEAN-224). A verified
@@ -199,10 +183,6 @@ function tooManyRequests(
   );
 }
 
-function sanitizeFilename(name: string): string {
-  return name.replace(/[^\w.\- ]+/g, '_').slice(0, 120) || 'attachment';
-}
-
 /**
  * The share-link header pair (CLEAN-66), documented on every chat route that
  * accepts it. Both are `required: false` on purpose: the same routes serve
@@ -226,9 +206,12 @@ const ApiShareHeaders = () =>
       name: 'X-Share-Visitor',
       required: false,
       description:
-        'Opaque per-browser visitor id minted by the share page. Required ' +
-        "whenever `X-Share-Token` is sent; it selects the visitor's own " +
-        '`share-<visitorId>` chat channel and owns their attachments.',
+        "The visitor's proof: a random value the share page made and the " +
+        'browser keeps (22 to 64 url-safe characters). Required whenever ' +
+        '`X-Share-Token` is sent. It opens the conversation it was first ' +
+        'presented for and owns its attachments; only a hash of it is ' +
+        'stored, and the name of the conversation is not built from it, so ' +
+        'a name read off the console opens nothing.',
     }),
   );
 
@@ -246,9 +229,16 @@ const BEARER_UNAUTHORIZED_DESCRIPTION =
 /** 403 body shared by every share-link rejection. */
 const SHARE_FORBIDDEN_DESCRIPTION =
   'Share headers were offered but rejected — revoked, unknown or ' +
-  'foreign-agent token, or a malformed visitor id. Body is `{ code: ' +
-  "'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`. Never " +
-  '401: a share visitor has no account to log in to.';
+  'foreign-agent token, or a missing or malformed proof. Body is `{ code: ' +
+  "'SHARE_LINK_INVALID' }` or `{ code: 'SHARE_VISITOR_INVALID' }`; the " +
+  'second also answers a value that is the name of a conversation, which ' +
+  'is never taken as a proof. A page loaded before visitors had a proof ' +
+  'sends the id it kept instead, and is served for 24 hours after the ' +
+  "release; after them it is `{ code: 'SHARE_PAGE_OUTDATED', message }` " +
+  'until it is reloaded. Once that id was exchanged for a proof it is ' +
+  "`{ code: 'SHARE_VISITOR_REPLACED', message }`, and when it is no " +
+  "longer taken at all, `{ code: 'SHARE_VISITOR_EXPIRED', message }`. Never 401: a share " +
+  'visitor has no account to log in to.';
 
 /**
  * Channel namespaces the hub mints for visitors with no credential: `anon-`
@@ -303,8 +293,11 @@ export class BridleController {
   private async refuseHiddenAgent(
     session: IConsoleSession | null,
     agentId: string,
+    req: Record<string, unknown>,
   ): Promise<void> {
-    if (!(await this.reach.admits(session, agentId))) {
+    // A public agent stays open from its own addresses (RANCH-85).
+    const origin = (req.headers as Record<string, unknown> | undefined)?.origin;
+    if (!(await this.reach.admitsFrom(session, agentId, origin))) {
       throw new NotFoundException(CHAT_AGENT_NOT_FOUND);
     }
   }
@@ -314,11 +307,32 @@ export class BridleController {
    * live token; null for anything else, a dead token included. For the
    * routes that do not otherwise need to know who is asking.
    */
-  private consoleSessionOfRequest(
+  private async consoleSessionOfRequest(
     req: Record<string, unknown>,
-  ): IConsoleSession | null {
+  ): Promise<IConsoleSession | null> {
     const token = parseBearer(req.headers as ChatHeaders);
-    return token ? consoleSessionOf(this.verifyJwt(token).payload) : null;
+    const session = token
+      ? consoleSessionOf(this.verifyJwt(token).payload)
+      : null;
+    // A session that was ended is a dead token like any other (RANCH-79).
+    return session && !(await this.reach.ended(session)) ? session : null;
+  }
+
+  /**
+   * Whether this is a console session of a person who manages that agent
+   * (RANCH-79). The one question behind everything here that belongs to a
+   * manager and to nobody else with a signed token: a share visitor's
+   * conversation, another person's conversation, and how many browsers are
+   * connected. The attachment rule asks the same of `ConsoleReachService`
+   * (`BridleAttachmentService.fetchFor`). No session, no manager: an embed
+   * token and an agent's service token manage nothing, whatever roles they
+   * carry.
+   */
+  private managedBy(
+    session: IConsoleSession | null | undefined,
+    agentId: string,
+  ): Promise<boolean> {
+    return this.reach.manages(session, agentId);
   }
 
   /**
@@ -379,6 +393,9 @@ export class BridleController {
    * A share-link visitor is identified instead by the `X-Share-Token` +
    * `X-Share-Visitor` pair, re-validated against this `agentId` on every single
    * request so a revoked link stops the very next message (research.md R4).
+   * The second header is the visitor's proof, and the identity is the
+   * conversation it opens as `ShareLinkService` answers it, never a name
+   * built from the header (RANCH-79).
    * That branch never degrades to the anonymous fallback: once a share token is
    * offered at all — an empty header counts — a bad one is a 403 `{ code }`
    * from `authorizeChat` rather than a silent demotion to a throwaway id; the
@@ -398,7 +415,12 @@ export class BridleController {
     const token = parseBearer(headers);
     if (token) {
       const verified = this.verifyJwt(token);
-      const identity = clientIdFromJwtPayload(verified.payload);
+      const session = consoleSessionOf(verified.payload);
+      // A console session that was ended is an unusable token from that
+      // moment, though it still verifies (RANCH-79). Asked before the
+      // lists: the session is over whatever they say.
+      const over = await this.reach.ended(session);
+      const identity = over ? null : clientIdFromJwtPayload(verified.payload);
       if (identity) {
         // The person apart from the channel (CLEAN-80) — same as the socket
         // handshake does, so a message sent over HTTP carries the same
@@ -412,8 +434,7 @@ export class BridleController {
                 ...(typeof email === 'string' && email ? { email } : {}),
               }
             : undefined;
-        const session = consoleSessionOf(verified.payload);
-        await this.refuseHiddenAgent(session, agentId);
+        await this.refuseHiddenAgent(session, agentId, req);
         return {
           clientId: identity.clientId,
           kind: 'jwt',
@@ -423,6 +444,8 @@ export class BridleController {
         };
       }
       if (!shareOffered) {
+        // In its own words, with the code the consoles renew on.
+        if (over) throw sessionEnded();
         throw unauthorized(
           verified.error
             ? classifyJwtError(verified.error)
@@ -482,9 +505,15 @@ export class BridleController {
    * `channel` is caller-chosen and the controller is public, so the name
    * alone must never open a conversation. Three namespaces, three rules:
    *
-   *   - `share-<visitorId>`: that very visitor (share headers) or any console
-   *     user; everyone else gets `SHARE_LINK_INVALID`, the same 403 whether or
-   *     not the channel exists.
+   *   - `share-…`: that very visitor (share headers: the link's token and
+   *     the proof whose conversation this is, RANCH-79), or a console
+   *     session of a person who manages the agent; everyone else gets
+   *     `SHARE_LINK_INVALID`, the same 403 whether or not the channel
+   *     exists. It used to be the visitor or any verified token, which let
+   *     an embed token, another agent's service token and a console person
+   *     who does not manage the agent read and erase a visitor's
+   *     conversation (RANCH-79). "Manages", not "is an Admin": a User
+   *     manages the agents they created.
    *   - `anon-…` and `http-…`: minted by the hub itself for visitors who hold
    *     no credential at all, random and unguessable, so they stay open as
    *     before (specs/010 research R8, CLEAN-175 FR-007). Closing them would
@@ -512,15 +541,19 @@ export class BridleController {
   ): Promise<void> {
     if (channel.startsWith(SHARE_CLIENT_PREFIX)) {
       const requester = await this.resolveRequester(req, agentId);
-      if (requester.kind === 'jwt') return;
       if (requester.kind === 'share' && requester.clientId === channel) return;
+      if (await this.managedBy(requester.console, agentId)) return;
       throw new ForbiddenException({ code: ShareLinkErrorCodes.LinkInvalid });
     }
 
     if (OPEN_CHANNEL_PREFIXES.some((prefix) => channel.startsWith(prefix))) {
       // Open to anybody who holds the name, as before. A console person
       // still does not read through an agent their lists hide (CLEAN-231).
-      await this.refuseHiddenAgent(this.consoleSessionOfRequest(req), agentId);
+      await this.refuseHiddenAgent(
+        await this.consoleSessionOfRequest(req),
+        agentId,
+        req,
+      );
       return;
     }
 
@@ -528,7 +561,7 @@ export class BridleController {
     if (requester.kind === 'jwt' && requester.clientId === channel) return;
     if (
       isAdminRequester(requester) &&
-      (await this.reach.manages(requester.console, agentId))
+      (await this.managedBy(requester.console, agentId))
     ) {
       return;
     }
@@ -803,15 +836,17 @@ export class BridleController {
    *
    * Share visitors are additionally owner-checked: `fetchFor` hands back null
    * for someone else's file, which lands on the same 404 as a deleted one, so
-   * a leaked id tells a visitor nothing. Console (JWT) callers keep today's
-   * unrestricted read — including objects stored before `owner` existed.
+   * a leaked id tells a visitor nothing. A signed caller reads what they
+   * uploaded and objects stored before `owner` existed; any object of the
+   * agent only as a console session of a person who manages it (RANCH-79).
    */
   @ApiOperation({
     description:
       'Download a chat attachment. Streams the stored bytes with their ' +
       'original content type. Requires a bearer token or the share-link ' +
-      'headers (`X-Share-Token` + `X-Share-Visitor`); a share visitor may ' +
-      'only read attachments they uploaded themselves.',
+      'headers (`X-Share-Token` + `X-Share-Visitor`). A caller reads the ' +
+      'attachments they uploaded themselves; a console session of a person ' +
+      'who manages the agent reads any attachment of it.',
     operationId: 'getBridleAttachment',
   })
   @ApiShareHeaders()
@@ -828,8 +863,8 @@ export class BridleController {
   @ApiForbiddenResponse({ description: SHARE_FORBIDDEN_DESCRIPTION })
   @ApiNotFoundResponse({
     description:
-      'No such attachment — or one belonging to another share visitor, which ' +
-      'answers with the same 404 so a leaked id reveals nothing.',
+      'No such attachment — or one the caller may not read, which answers ' +
+      'with the same 404 so a leaked id reveals nothing.',
   })
   @UseGuards(BridleChatAuthGuard)
   @Get(':agentId/attachment/:attachmentId')
@@ -850,16 +885,15 @@ export class BridleController {
       throw new NotFoundException(`Attachment ${attachmentId} not found`);
     }
 
-    res.setHeader('Content-Type', stored.mimeType);
-    res.setHeader('Content-Length', stored.size);
-    // `inline` so images render in a bubble and PDFs open in the viewer; the
-    // browser still offers "save as". `private` keeps it out of shared caches.
-    res.setHeader(
-      'Content-Disposition',
-      `inline; filename="${sanitizeFilename(stored.name)}"`,
-    );
-    res.setHeader('Cache-Control', 'private, max-age=3600');
-    res.end(stored.body);
+    // The type is the one the upload recorded. An image, a PDF or plain text
+    // may be shown; every other accepted type is a download the browser will
+    // not interpret.
+    await sendStoredContent(res, {
+      body: stored.body,
+      storedType: stored.mimeType,
+      filename: stored.name,
+      wantInline: true,
+    });
   }
 
   // ── Sources (CLEAN-138) ───────────────────────────────────────
@@ -904,39 +938,15 @@ export class BridleController {
       n,
       this.sourceViewer(req),
     );
-    // A knowledge source is whatever someone uploaded. Only types a browser
-    // renders harmlessly are shown inline; an HTML or SVG document served
-    // inline from this origin would run as this origin, so everything else
-    // is a download with a type the browser will not interpret.
-    const inlineSafe = INLINE_SAFE_TYPES.has(
-      content.contentType.split(';')[0].trim().toLowerCase(),
-    );
-    const inline = (query.disposition ?? 'inline') === 'inline' && inlineSafe;
-    res.setHeader(
-      'Content-Type',
-      inlineSafe
-        ? contentTypeForBrowser(content.contentType)
-        : 'application/octet-stream',
-    );
-    res.setHeader(
-      'Content-Disposition',
-      `${inline ? 'inline' : 'attachment'}; filename="${sanitizeFilename(content.filename)}"`,
-    );
-    if (content.contentLength !== null) {
-      res.setHeader('Content-Length', content.contentLength.toString());
-    }
-    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition');
-    res.setHeader('Cache-Control', 'private, no-store');
-    res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
-    // pipeline() tears the S3 stream down when the client aborts; once the
-    // headers are out an error can only cut the download short.
-    try {
-      await pipeline(content.body, res);
-    } catch (err) {
-      if (!res.headersSent) throw err;
-      res.destroy();
-    }
+    // A knowledge source is whatever someone uploaded: shown only when its
+    // type is one a browser renders harmlessly, a download otherwise.
+    await sendStoredContent(res, {
+      body: content.body,
+      storedType: content.contentType,
+      filename: content.filename,
+      wantInline: (query.disposition ?? 'inline') === 'inline',
+      contentLength: content.contentLength,
+    });
   }
 
   @ApiOperation({
@@ -1002,19 +1012,30 @@ export class BridleController {
     };
   }
 
+  // The three status routes are public: a widget asks whether the agent is
+  // there before it opens a socket. How many browsers are connected is how
+  // many people are talking to the agent right now, and that is for a
+  // console session of a person who manages it (RANCH-79). The count of the
+  // whole installation has no such person and is told to nobody.
+
   @ApiOperation({
-    description: 'Check overall hub status',
+    description:
+      'Check overall hub status: whether the hub answers and whether any ' +
+      'agent runtime is connected. Carries no count of connected browsers.',
     operationId: 'bridleHealth',
   })
   @FlatResponse()
   @ApiOkResponse({ type: BridleHealthDto })
   @Get('health')
-  async health() {
-    return this.hub.health();
+  async health(): Promise<BridleHealthDto> {
+    const { ok, agentConnected } = this.hub.health();
+    return { ok, agentConnected };
   }
 
   @ApiOperation({
-    description: 'Check agent connection status',
+    description:
+      'Check agent connection status. `browserClients` is present only for ' +
+      'a console session of a person who manages the agent.',
     operationId: 'bridleAgentHealth',
   })
   @FlatResponse()
@@ -1023,29 +1044,46 @@ export class BridleController {
   async agentHealth(
     @Param('agentId') agentId: string,
     @Req() req: Record<string, unknown>,
-  ) {
-    await this.refuseHiddenAgent(this.consoleSessionOfRequest(req), agentId);
-    return this.hub.agentHealth(agentId);
+  ): Promise<BridleAgentHealthDto> {
+    const session = await this.consoleSessionOfRequest(req);
+    await this.refuseHiddenAgent(session, agentId, req);
+    const { browserClients, ...status } = this.hub.agentHealth(agentId);
+    return (await this.managedBy(session, agentId))
+      ? { ...status, browserClients }
+      : status;
   }
 
   @ApiOperation({
-    description: 'List all connected agents',
+    description:
+      'List all connected agents. `clients` is present only on the agents ' +
+      'the caller manages, as a console session.',
     operationId: 'listAgents',
   })
   @FlatResponse()
+  @ApiOkResponse({ type: [BridleConnectedAgentDto] })
   @Get('list')
-  async listAgents(@Req() req: Record<string, unknown>) {
+  async listAgents(
+    @Req() req: Record<string, unknown>,
+  ): Promise<BridleConnectedAgentDto[]> {
+    const session = await this.consoleSessionOfRequest(req);
     // Filtered for a console person whose lists hide some (CLEAN-231).
-    return this.reach.reached(
-      this.consoleSessionOfRequest(req),
+    const reached = await this.reach.reached(
+      session,
       this.hub.listAgents(),
       (agent) => agent.agentId,
+    );
+    return Promise.all(
+      reached.map(async ({ agentId, clients }) =>
+        (await this.managedBy(session, agentId))
+          ? { agentId, clients }
+          : { agentId },
+      ),
     );
   }
 
   @ApiOperation({
     description:
-      "Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
+      "Replay the persisted chat transcript for an agent (read from the agent runtime's data/sessions/bridle:<channel>.jsonl). Paginated tail-first: omit `cursor` for the latest `limit` messages; pass the returned `nextCursor` to fetch older pages. Live updates still arrive via /ws/client. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
     operationId: 'getBridleTranscript',
   })
   @ApiShareHeaders()
@@ -1154,7 +1192,7 @@ export class BridleController {
 
   @ApiOperation({
     description:
-      "Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor's own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
+      "Delete the persisted chat transcript for an agent/channel. Used to start a fresh chat: the running agent is told to drop its own copy, and every browser that has the conversation open is told it was reset (`conversation_reset`). Nothing is kept — to keep the conversation, use `POST …/transcript/archive`. A `share-<visitorId>` channel is restricted: only that visitor's own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user's id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.",
     operationId: 'resetBridleTranscript',
   })
   @ApiQuery({
@@ -1207,7 +1245,7 @@ export class BridleController {
 
   @ApiOperation({
     description:
-      'Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only a bearer token or that visitor\'s own share headers are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user\'s id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.',
+      'Close the current conversation and start a new one ("New chat"). The live JSONL is moved to a timestamped sibling (`bridle:<channel>.<iso-ts>.archived.jsonl`), its row in the chat index moves with it, the running agent is told to forget the conversation and every browser that has it open is told it was reset. Refused, with nothing changed, while a real reset cannot be guaranteed: 409 `AGENT_OFFLINE` when the agent is not connected, 409 `TURN_IN_PROGRESS` while it is still answering, 503 `SYNC_FAILED` when it did not push its files in time. Answers `{}` when there was nothing to close — the conversation is reset either way. A `share-<visitorId>` channel is restricted: only that visitor\'s own share headers, or the console session of a person who manages the agent, are accepted (403 `SHARE_LINK_INVALID` otherwise). A channel named by a JWT subject (an embed visitor, or a console user\'s id) is restricted to the bearer with that subject or to an admin (403 `CHANNEL_FORBIDDEN` otherwise, whether or not the channel exists). Anonymous `anon-…` and `http-…` channels stay open.',
     operationId: 'archiveBridleTranscript',
   })
   @ApiQuery({

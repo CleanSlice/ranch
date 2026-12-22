@@ -76,9 +76,14 @@ export class AgentEventController {
     private access: AgentAccessService,
   ) {}
 
-  /** The caller's reach as a filter for the two lists (CLEAN-231). */
+  /**
+   * The caller's reach as a filter for the two lists (CLEAN-231). Over
+   * records (RANCH-79): an incident keeps its agent's name and loses its id
+   * when the agent is deleted, and an account that has lists on record is
+   * not shown it.
+   */
   private async scopeOf(req: Request | undefined) {
-    return (await this.access.reachableIds(accessCallerOf(req))).where();
+    return (await this.access.reachOverRecords(accessCallerOf(req))).where();
   }
 
   @Get('agent-events')

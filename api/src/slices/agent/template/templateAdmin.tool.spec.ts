@@ -1,5 +1,9 @@
+import 'reflect-metadata';
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
+import { MCP_TOOL_METADATA_KEY } from '#/mcp/decorators';
+import type { ToolMetadata } from '#/mcp/decorators';
+import { toolMetadataProblems } from '#/mcp/services/mcp-registry.service';
 import { TemplateAdminTool } from './templateAdmin.tool';
 import type { ITemplateData } from './domain';
 import type { ITemplateGateway } from './domain';
@@ -33,6 +37,9 @@ const templateRow = (
   skillIds: [],
   mcpServerIds: [],
   toolAllowlist: null,
+  createdById: null,
+  audience: 'admins',
+  llmCredentialId: null,
   createdAt: new Date('2026-09-17T10:00:00.000Z'),
   updatedAt: new Date('2026-09-17T10:00:00.000Z'),
   ...overrides,
@@ -87,6 +94,15 @@ function harness(): Harness {
       .mockResolvedValue([{ id: 'agent-a' }, { id: 'agent-b' }]),
   };
   const deploy = { restartAgent: jest.fn().mockResolvedValue(undefined) };
+  // Two credentials: one that chats, one that only embeds (RANCH-64).
+  const credentials = [
+    { id: 'llm-chat', supportsChat: true },
+    { id: 'llm-embed', supportsChat: false },
+  ];
+  const llms = {
+    findById: (id: string) =>
+      Promise.resolve(credentials.find((c) => c.id === id) ?? null),
+  };
 
   const tool = new TemplateAdminTool(
     templates as unknown as ITemplateGateway,
@@ -95,6 +111,9 @@ function harness(): Harness {
     // The real rule over this spec's agents: `canManage` reads the rows
     // `findByTemplateId` hands back and looks nothing up.
     permissionOver(agents),
+    undefined,
+    undefined,
+    llms as never,
   );
   return { tool, templates, agents, deploy };
 }
@@ -149,10 +168,41 @@ describe('create_template', () => {
       defaultKnowledgeIds: ['kb-1'],
     };
     const text = textOf(await tool.createTemplate(args, null, operator()));
-    expect(templates.create).toHaveBeenCalledWith(args);
+    // The caller becomes its creator; private unless asked (RANCH-61).
+    expect(templates.create).toHaveBeenCalledWith({
+      ...args,
+      createdById: null,
+      audience: 'private',
+    });
     expect(text).toContain('"id": "tpl-new"');
     expect(text).toContain('Sales Template');
     expect(text).toContain('create_agent with templateId=tpl-new');
+  });
+
+  it('takes a model that can chat, and refuses one that is missing or cannot (RANCH-64)', async () => {
+    const { tool, templates } = harness();
+    const base = { name: 'T', description: '', image: 'img' };
+    await tool.createTemplate(
+      { ...base, llmCredentialId: 'llm-chat' },
+      null,
+      operator(),
+    );
+    expect(templates.create).toHaveBeenCalledWith(
+      expect.objectContaining({ llmCredentialId: 'llm-chat' }),
+    );
+    templates.create.mockClear();
+
+    for (const id of ['llm-gone', 'llm-embed']) {
+      const text = textOf(
+        await tool.createTemplate(
+          { ...base, llmCredentialId: id },
+          null,
+          operator(),
+        ),
+      );
+      expect(text).toContain(id);
+    }
+    expect(templates.create).not.toHaveBeenCalled();
   });
 });
 
@@ -430,5 +480,25 @@ describe('restart_template_agents — agents the caller may not manage', () => {
     expect(text).toContain('"skipped": 1');
     expect(text).toContain('Nothing was restarted.');
     expect(text).not.toContain('agent-ranch');
+  });
+});
+
+describe('set_template_audience — metadata', () => {
+  const method = Object.getOwnPropertyDescriptor(
+    TemplateAdminTool.prototype,
+    'setTemplateAudience',
+  )?.value as object;
+  const metadata = Reflect.getMetadata(
+    MCP_TOOL_METADATA_KEY,
+    method,
+  ) as ToolMetadata;
+
+  // `agents: "deny"` takes Users' agents away, so the tool is destructive like
+  // its twin set_user_templates, and the boot check then insists on `confirm`.
+  it('is marked destructive and passes the boot check', () => {
+    expect(metadata.name).toBe('set_template_audience');
+    expect(metadata.destructive).toBe(true);
+    expect(metadata.description).toContain('confirm');
+    expect(toolMetadataProblems(metadata)).toEqual([]);
   });
 });

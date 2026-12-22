@@ -13,6 +13,7 @@ import {
   IChatSyncResult,
 } from './chat.types';
 import { captureBackgroundError } from '#/setup/sentry';
+import { servingAgentId } from '#/setting/domain';
 
 const SESSIONS_PREFIX = 'data/sessions/';
 const PREVIEW_MAX = 200;
@@ -159,11 +160,24 @@ export class ChatSyncService implements OnModuleInit, OnModuleDestroy {
     return result;
   }
 
-  private async syncAgent(
+  // The walk names no agent, and neither does its timer: each agent is
+  // reconciled with its own settings, the Ranch assistant with the ones the
+  // Owner approved (RANCH-79).
+  private syncAgent(
     agentId: string,
     result: IChatSyncResult,
     // One person's conversations only: other files are not counted, and no
     // other row of the index is read.
+    own?: { channel: string; externalUserId: string },
+  ): Promise<void> {
+    return servingAgentId(agentId, () =>
+      this.syncAgentFiles(agentId, result, own),
+    );
+  }
+
+  private async syncAgentFiles(
+    agentId: string,
+    result: IChatSyncResult,
     own?: { channel: string; externalUserId: string },
   ): Promise<void> {
     let nodes;

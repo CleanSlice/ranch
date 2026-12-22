@@ -3,8 +3,10 @@ import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
 import { accessSubject } from '#/user/agentAccess/domain/agentAccess.types';
+import { SessionService } from '#/user/session/domain/session.service';
 import type { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { IConsoleSession } from './chatIdentity';
+import { originAllowed } from '#/agent/agent/domain/origin';
 
 /** What the chat surface answers a console person for an agent they cannot use. */
 export const CHAT_AGENT_NOT_FOUND = 'Agent not found';
@@ -32,7 +34,50 @@ export class ConsoleReachService {
     @Inject(forwardRef(() => IAgentGateway))
     private readonly agents: IAgentGateway,
     private readonly permission: AgentPermissionService,
+    private readonly sessions: SessionService,
   ) {}
+
+  /**
+   * Whether this console session was ended (RANCH-79, FR-036): a sign-out,
+   * a new password, a disabling, a new role, a deletion. Its access token
+   * still verifies until it expires, and the chat surface verifies tokens by
+   * itself, past the global guard, so it asks by itself too.
+   *
+   * A question of its own, apart from `live` and `admits`, because the
+   * answer is a different one: not "Agent not found" but "this session has
+   * ended", with the code a console renews on. Nobody without a console
+   * session has one to end: null is never ended.
+   *
+   * Rejects with a 503 when the session can be checked neither in memory
+   * nor in the database (`SessionService.wasEnded`).
+   */
+  async ended(session: IConsoleSession | null | undefined): Promise<boolean> {
+    return session ? this.sessions.wasEnded(session.sid) : false;
+  }
+
+  /**
+   * Whether this session is known as ended at this instant, from memory and
+   * with nothing awaited. The last question of a socket's handshake, asked
+   * in the same turn in which the socket takes its session: `ended` was
+   * asked at the start, the handshake then waited for other answers, and a
+   * session that ended in that wait is in memory by now (it is put there
+   * before the listeners of `onSessionsEnded` are told). So an ending is
+   * either seen by this question, or it comes after it and finds the socket.
+   */
+  knownEnded(session: IConsoleSession): boolean {
+    return this.sessions.isEnded(session.sid);
+  }
+
+  /**
+   * Called with the ids of console sessions that have just ended, so that
+   * whoever holds their sockets open closes them: an open socket is a
+   * request that never ends. Returns the function that stops listening.
+   */
+  onSessionsEnded(
+    listener: (sessionIds: readonly string[]) => void,
+  ): () => void {
+    return this.sessions.onEnded(listener);
+  }
 
   /**
    * Whether the person behind this session manages that agent (CLEAN-236):
@@ -70,10 +115,13 @@ export class ConsoleReachService {
 
   /**
    * Whether the account behind a console session is there and enabled
-   * (RANCH-8, FR-009). A console token outlives a disabled account until it
-   * expires; nothing that reads it as a chat identity may.
+   * (RANCH-8, FR-009), and the session itself was not ended (RANCH-79). A
+   * console token outlives both until it expires; nothing that reads it as
+   * a chat identity may. The callers that can say "this session has ended"
+   * ask `ended` first; this is the floor under everything else.
    */
   async live(session: IConsoleSession): Promise<boolean> {
+    if (await this.sessions.wasEnded(session.sid)) return false;
     return (await this.access.liveAccount(session.userId)) !== null;
   }
 
@@ -91,6 +139,28 @@ export class ConsoleReachService {
     if (!subject) return true;
     if (!(await this.access.reaches(subject, agentId))) return false;
     return (await this.agents.findById(agentId)) !== null;
+  }
+
+  /**
+   * `admits`, from the address the browser is on (RANCH-85). When the lists
+   * leave the agent out, a public agent asked from one of its allowed
+   * addresses still admits a live session: its chat is open to anyone there,
+   * and the same person signed out would be let in as an anonymous visitor.
+   * It is how the landing's demo stays open to a person who signed up and
+   * reaches no agent. An ended session or a removed account never is.
+   */
+  async admitsFrom(
+    session: IConsoleSession | null | undefined,
+    agentId: string,
+    origin: unknown,
+  ): Promise<boolean> {
+    if (await this.admits(session, agentId)) return true;
+    if (!session || typeof origin !== 'string' || !origin) return false;
+    if (!(await this.live(session))) return false;
+    const agent = await this.agents.findById(agentId);
+    return !!(
+      agent?.isPublic && originAllowed(agent.allowedOrigins ?? [], origin)
+    );
   }
 
   /** The ids of a list this session reaches; everything for a non-subject. */

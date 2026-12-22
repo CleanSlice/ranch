@@ -367,7 +367,10 @@ describe("CLEAN-184 — the agent gets the passages, not another model's answer"
     expect(block.passages.map((p) => p.text)).toEqual([K1_FACT, 'other']);
   });
 
-  test('a passage whose source cannot be resolved stays visible, is not citable, and is logged', async () => {
+  // A base on its own instance: what that instance holds is the base's own,
+  // so a passage no row answers for is still shown. On the shared pool the
+  // service drops it before it gets here (RANCH-79, knowledge.isolation.spec).
+  test('a passage of a base on its own instance whose source cannot be resolved stays visible, is not citable, and is logged', async () => {
     const warn = jest
       .spyOn(Logger.prototype, 'warn')
       .mockImplementation(() => undefined);
@@ -583,11 +586,24 @@ describe('FR-006 — a multi-base answer attributes each part', () => {
     expect(text).toContain('"text":"ok"');
   });
 
-  test('bases still on the shared pool are asked once, not once each', async () => {
-    // Pre-migration every base answers from the same index: N queries would
-    // return N copies of the same passages and pay for N retrievals.
+  test('bases still on the shared pool are each asked by their own id, because each answer is filtered to its own sources (RANCH-79)', async () => {
+    // It used to be one question through the first pooled base, since they
+    // share an index. The service now keeps only the passages of the base
+    // it was asked for, so asking through the first alone would silently
+    // lose what the others hold.
     const { tool, queriedIds } = toolAnswering(
-      (id) => context(id, [passage('shared passage')], { complete: false }),
+      (id) =>
+        context(
+          id,
+          [
+            passage(`passage of ${id}`, {
+              filePath: `src-${id}`,
+              sourceId: `src-${id}`,
+              sourceName: `doc of ${id}`,
+            }),
+          ],
+          { complete: false },
+        ),
       ['k1', 'kb-two'],
       'notStarted',
     );
@@ -597,10 +613,15 @@ describe('FR-006 — a multi-base answer attributes each part', () => {
       agentRequest('agent-1'),
     );
 
-    expect(queriedIds).toEqual(['k1']);
-    const block = blockOf(result);
-    expect(block.passages[0].text).toBe('shared passage');
-    expect(block.complete).toBe(false);
+    expect(queriedIds).toEqual(['k1', 'kb-two']);
+    const { results } = JSON.parse(textOf(result)) as {
+      results: IContextBlock[];
+    };
+    expect(results.map((b) => [b.knowledge_id, b.passages[0].text])).toEqual([
+      ['k1', 'passage of k1'],
+      ['kb-two', 'passage of kb-two'],
+    ]);
+    expect(results.every((b) => b.complete === false)).toBe(true);
   });
 });
 

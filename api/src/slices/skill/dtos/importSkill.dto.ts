@@ -6,13 +6,19 @@ import {
   IsUrl,
   IsBoolean,
 } from 'class-validator';
+import { GITHUB_REPO_PATTERN } from '../data/github.search';
 
 export class ImportSkillDto {
   @ApiProperty({
     example: 'anthropics/skills',
-    description: 'GitHub owner/repo as returned by /skills/search',
+    description:
+      'GitHub owner/name as returned by /skills/search: two parts, letters, ' +
+      'digits, dots, hyphens and underscores.',
   })
   @IsString()
+  @Matches(GITHUB_REPO_PATTERN, {
+    message: 'repo must be given as owner/name',
+  })
   repo: string;
 
   @ApiProperty({
@@ -43,7 +49,7 @@ export class ImportSkillDto {
 export class ImportSkillUrlDto {
   @ApiProperty({
     description:
-      'GitHub URL — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.',
+      'GitHub address, https only — folder (tree/<sha>/<path>) or file (blob/<sha>/<path>). The folder must contain a SKILL.md or README.md.',
     example:
       'https://github.com/supabase/agent-skills/tree/main/skills/supabase-postgres-best-practices',
   })

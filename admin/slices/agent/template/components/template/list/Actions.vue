@@ -24,7 +24,8 @@ defineEmits<{ restart: []; remove: [] }>();
 
 <template>
   <span class="inline-flex shrink-0">
-  <DropdownMenu>
+  <!-- Every action changes the template: none for a reader who may not (RANCH-61). -->
+  <DropdownMenu v-if="!locked">
     <DropdownMenuTrigger as-child>
       <Button
         size="sm"
@@ -43,7 +44,8 @@ defineEmits<{ restart: []; remove: [] }>();
           Edit
         </NuxtLink>
       </DropdownMenuItem>
-      <DropdownMenuItem @select="$emit('restart')">
+      <!-- Restarting every agent of a template is changing it: its creator or the Owner (RANCH-61). -->
+      <DropdownMenuItem v-if="!locked" @select="$emit('restart')">
         <IconRefresh class="size-4" />
         Restart all agents
       </DropdownMenuItem>

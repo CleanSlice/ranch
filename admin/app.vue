@@ -5,7 +5,16 @@
     color="linear-gradient(90deg, #c9a1e4, #f5a16b)"
     :height="2"
   />
-  <NuxtLayout>
-    <NuxtPage />
-  </NuxtLayout>
+  <!-- While the API is being updated the page stays mounted under the
+       maintenance screen, out of reach of keyboard and pointer (RANCH-84). -->
+  <div class="contents" :inert="maintenance.active || undefined">
+    <NuxtLayout>
+      <NuxtPage />
+    </NuxtLayout>
+  </div>
+  <MaintenanceScreen />
 </template>
+
+<script setup lang="ts">
+const maintenance = useMaintenanceStore();
+</script>

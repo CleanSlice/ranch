@@ -1,5 +1,6 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { OutsideAddressService } from '#/setup/outsideAddress';
 import { IMcpServerGateway } from './mcpServer.gateway';
 
 export const RANCH_MCP_ID = 'mcp-ranch';
@@ -46,13 +47,22 @@ export const LEGACY_RANCH_MCP_URL = 'http://api:3001/mcp/mcp';
  * Note `k8s/platform/api/service.yaml` in this repo declares port 3000. A
  * deployment where that is the only port needs
  * RANCH_MCP_URL=http://ranch-api.platform.svc.cluster.local:3000/mcp/mcp;
- * local development, which runs the api on the host, needs
- * RANCH_MCP_URL=http://host.k3d.internal:3000/mcp/mcp.
+ * local development, which runs the api on the host (PORT 3333), needs
+ * RANCH_MCP_URL=http://host.k3d.internal:3333/mcp/mcp — `ranch dev` passes
+ * it when api/.env does not set it.
  */
 export const DEFAULT_RANCH_MCP_URL =
   'http://ranch-api.platform.svc.cluster.local/mcp/mcp';
 
 export const DEFAULT_CLEANSLICE_MCP_URL = 'https://mcp.cleanslice.org/mcp';
+
+/** Every row this seeder owns. */
+const BUILT_IN_MCP_IDS: readonly string[] = [
+  RANCH_MCP_ID,
+  KNOWLEDGE_MCP_ID,
+  DOCUMENTS_MCP_ID,
+  CLEANSLICE_MCP_ID,
+];
 
 /** A built-in row, minus the fields every one of them shares. */
 interface IBuiltInMcpSpec {
@@ -76,9 +86,44 @@ export class McpServerSeeder implements OnApplicationBootstrap {
   constructor(
     private gateway: IMcpServerGateway,
     private config: ConfigService,
+    private outside: OutsideAddressService,
   ) {}
 
   async onApplicationBootstrap() {
+    try {
+      await this.ensureBuiltIns();
+    } finally {
+      // Whatever happened to the rows, the seed runs: what reads the list
+      // after it (the start report) is waiting for this.
+      await this.seedInternalHosts();
+    }
+  }
+
+  /**
+   * The Owner's internal host list, at first start (RANCH-79). The built-in
+   * rows point at this API's own tool endpoint inside the cluster, over
+   * plain http, which is exactly what the outside-address rule refuses; an
+   * installation that upgrades has no list yet. So the hosts the
+   * installation itself is made of go on it once: the built-in rows as they
+   * stand (an operator may have corrected one in the database, and a
+   * built-in cannot be changed through the product), and the addresses the
+   * environment names. Never a setting or a row a person can write: that
+   * would put whatever an Admin typed on the Owner's list. A list that
+   * exists is never touched (`OutsideAddressService.seedInternalHosts`).
+   */
+  private async seedInternalHosts(): Promise<void> {
+    const candidates: Array<string | null | undefined> = [
+      this.config.get<string>('RANCH_MCP_URL') ?? DEFAULT_RANCH_MCP_URL,
+      this.config.get<string>('PUBLIC_API_URL'),
+    ];
+    for (const id of BUILT_IN_MCP_IDS) {
+      const row = await this.gateway.findById(id).catch(() => null);
+      if (row?.builtIn) candidates.push(row.url);
+    }
+    await this.outside.seedInternalHosts(candidates);
+  }
+
+  private async ensureBuiltIns(): Promise<void> {
     // Operators override with RANCH_MCP_URL. Editing the DB row is not an
     // option for these entries — see ensureBuiltIn.
     const url =
@@ -102,11 +147,21 @@ export class McpServerSeeder implements OnApplicationBootstrap {
     // default. Converging every row on one value would overwrite a working
     // endpoint with an untested one. Only the known-dead legacy address is
     // ever replaced; anything else an operator put there is left alone.
+    //
+    // The in-cluster default joins that list only when RANCH_MCP_URL names
+    // another address. Nobody chose the default for a row that holds it: the
+    // seeder wrote it because the variable was unset. A local install seeded
+    // that way, then given RANCH_MCP_URL, would otherwise keep an address
+    // that resolves nowhere outside the cluster, and every chat would say
+    // "Limited tools" until someone edited the database (RANCH-58).
     const apiHosted = {
       url,
       authType: 'bearer',
       authValue: '${RANCH_API_TOKEN}',
-      healOnlyFrom: [LEGACY_RANCH_MCP_URL],
+      healOnlyFrom:
+        url === DEFAULT_RANCH_MCP_URL
+          ? [LEGACY_RANCH_MCP_URL]
+          : [LEGACY_RANCH_MCP_URL, DEFAULT_RANCH_MCP_URL],
     } as const;
 
     await this.ensureBuiltIn({

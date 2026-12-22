@@ -6,6 +6,7 @@ export * from './fileChunk.dto';
 export * from './fileContent.dto';
 export * from './fileLimits.dto';
 export * from './fileNode.dto';
+export * from './identityFile.dto';
 export * from './importApply.dto';
 export * from './importPlan.dto';
 export * from './importResolve.dto';

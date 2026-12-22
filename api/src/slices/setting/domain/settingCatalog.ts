@@ -1,3 +1,4 @@
+import { ownerOnlySettingRefusal } from './ownerOnlySettings';
 import type { SettingValueTypes } from './setting.types';
 
 /**
@@ -49,26 +50,9 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
   },
 
   // ─── Agent defaults ──────────────────────────────────────────────────
-  {
-    group: 'agent_defaults',
-    name: 'cpu',
-    valueType: 'string',
-    description:
-      'Default CPU request for agent pods (e.g. 500m), applied when a ' +
-      'template does not specify its own.',
-    restartRequired: true,
-    secret: false,
-  },
-  {
-    group: 'agent_defaults',
-    name: 'memory',
-    valueType: 'string',
-    description:
-      'Default memory request for agent pods (e.g. 512Mi), applied when a ' +
-      'template does not specify its own.',
-    restartRequired: true,
-    secret: false,
-  },
+  // No cpu or memory here (RANCH-67): a template always carries its own
+  // resources and an agent its template's, so a default nobody read was a
+  // form that saved and changed nothing.
   {
     group: 'agent_defaults',
     name: 'image',
@@ -102,6 +86,19 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     restartRequired: false,
     secret: false,
   },
+  {
+    group: 'auth',
+    name: 'signup_agent_access',
+    valueType: 'json',
+    description:
+      'Which agents an account that signed itself up reaches: ' +
+      '{"mode":"none"} (no agents; also when unset), ' +
+      '{"mode":"only","agentIds":["agent-…"]} or {"mode":"all"}. ' +
+      'Read when the account is made; changing it later changes nobody. ' +
+      'Accounts an Owner or Admin creates are not affected.',
+    restartRequired: false,
+    secret: false,
+  },
 
   // ─── GitHub ──────────────────────────────────────────────────────────
   {
@@ -121,6 +118,82 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
       'private images and to search skill repositories.',
     restartRequired: false,
     secret: true,
+  },
+
+  // ─── Growth (RANCH-89) ───────────────────────────────────────────────
+  // What the Growth page collects each night. Read by the growth slice
+  // only; the two tokens never leave the API.
+  {
+    group: 'growth',
+    name: 'github_repo',
+    valueType: 'string',
+    description:
+      'Repository whose stars and traffic the Growth page collects, as owner/name.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'github_token',
+    valueType: 'string',
+    description:
+      'GitHub token for the Growth page. Reading traffic needs push access to ' +
+      'the repository. Unset: the GitHub personal access token is used.',
+    restartRequired: false,
+    secret: true,
+  },
+  {
+    group: 'growth',
+    name: 'posthog_host',
+    valueType: 'string',
+    description:
+      "Address of the site's product analytics, for the Growth page.",
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'posthog_project_id',
+    valueType: 'string',
+    description:
+      'Analytics project the Growth page reads site visitors and events from.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'posthog_api_key',
+    valueType: 'string',
+    description:
+      'Personal analytics API key with query:read, for the Growth page.',
+    restartRequired: false,
+    secret: true,
+  },
+  {
+    group: 'growth',
+    name: 'site_host',
+    valueType: 'string',
+    description:
+      "The public site's host; the Growth page counts page views on it.",
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'npm_package',
+    valueType: 'string',
+    description: 'npm package whose downloads the Growth page collects.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
+    group: 'growth',
+    name: 'run_at',
+    valueType: 'string',
+    description:
+      "Time of the nightly collection, HH:MM in the goal's time zone. Default 00:40.",
+    restartRequired: false,
+    secret: false,
   },
 
   // ─── Bridle ──────────────────────────────────────────────────────────
@@ -332,6 +405,23 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     secret: false,
   },
 
+  // ─── Internal hosts ──────────────────────────────────────────────────
+  {
+    group: 'security',
+    name: 'internal_hosts',
+    valueType: 'json',
+    description:
+      'JSON array of the hosts inside this installation’s own network that ' +
+      'the API may call over http or on a private address, each a host name ' +
+      'or an address with an optional port (["wiki.example.com", ' +
+      '"10.0.0.7:9000"]); no scheme, wildcard or range. Every other address ' +
+      'somebody supplies (a tool server, a knowledge page, a peer) must be ' +
+      'public https. Seeded once at first start with the installation’s own ' +
+      'hosts.',
+    restartRequired: false,
+    secret: false,
+  },
+
   // ─── Infrastructure (seeded from env at boot, no console page) ───────
   {
     group: 'infrastructure',
@@ -359,16 +449,6 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     description:
       'Kubernetes namespace agent pods run in (env AGENTS_NAMESPACE, ' +
       'default agents).',
-    restartRequired: false,
-    secret: false,
-  },
-  {
-    group: 'infrastructure',
-    name: 'kube_skip_tls_verify',
-    valueType: 'string',
-    description:
-      "'true' to skip TLS verification against the cluster API " +
-      '(env KUBE_INSECURE).',
     restartRequired: false,
     secret: false,
   },
@@ -491,7 +571,9 @@ function commonSuffixLength(a: string, b: string): number {
 
 /**
  * The catalogue as text for a tool description, one line per key, grouped:
- * `group.name — meaning (string, restart required)`.
+ * `group.name — meaning (string, restart required)`. A key only the Owner
+ * writes says so, so the assistant does not offer an Admin a change the
+ * write will refuse (`ownerOnlySettings.ts`).
  */
 export function describeSettingCatalog(): string {
   const groups = new Map<string, ISettingDefinition[]>();
@@ -503,7 +585,11 @@ export function describeSettingCatalog(): string {
   const sections: string[] = [];
   for (const [group, defs] of groups) {
     const lines = defs.map((d) => {
-      const flags = [d.valueType, d.restartRequired ? 'restart required' : null]
+      const flags = [
+        d.valueType,
+        d.restartRequired ? 'restart required' : null,
+        ownerOnlySettingRefusal(d.group, d.name) ? 'Owner only' : null,
+      ]
         .filter((f): f is string => f !== null)
         .join(', ');
       return `${settingKey(d.group, d.name)} — ${d.description} (${flags})`;

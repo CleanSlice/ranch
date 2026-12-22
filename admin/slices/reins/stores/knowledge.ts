@@ -1,6 +1,8 @@
 import { createServiceGetter } from '#common/composables/createServiceGetter';
+import { isViewableType } from '#bridle/utils/viewableTypes';
 import type {
   ICreateKnowledgeInput,
+  IDeleteOptions,
   IGraph,
   IImportJob,
   IKnowledge,
@@ -45,9 +47,14 @@ export type {
   SourceType,
 } from '#reins/domain';
 
-/** An object URL plus what it points at; call `revoke()` when done with it. */
+/**
+ * The bytes of a source and, when its type may be shown from a blob address
+ * (`#bridle/utils/viewableTypes`), an object URL for them; call `revoke()`
+ * when done with it.
+ */
 export interface ISourcePreview {
-  url: string;
+  /** Null for a type the browser is not handed: it is read or downloaded. */
+  url: string | null;
   blob: Blob;
   filename: string;
   contentType: string;
@@ -124,8 +131,10 @@ export const useKnowledgeStore = defineStore('reins-knowledge', () => {
     return updated;
   }
 
-  async function remove(id: string) {
-    await getService().remove(id);
+  // Rejects when the API did not delete it (RANCH-79): the base then stays
+  // in the list, and the caller shows the API's sentence.
+  async function remove(id: string, options?: IDeleteOptions) {
+    await getService().remove(id, options);
     items.value = items.value.filter((x) => x.id !== id);
   }
 
@@ -156,8 +165,11 @@ export const useKnowledgeStore = defineStore('reins-knowledge', () => {
     return getService().listImports(id);
   }
 
-  // Fetches the bytes with the Bearer header and hands back an object URL the
-  // preview sheet can iframe / the browser can open. The caller owns the URL.
+  // Fetches the bytes with the Bearer header. An object URL is a page of this
+  // console's origin and keeps none of the headers the API sent, so one is
+  // made only for a type on the viewable list: the preview sheet frames or
+  // draws that, and reads or downloads everything else. The caller owns the
+  // URL.
   async function previewSource(
     id: string,
     sourceId: string,
@@ -167,14 +179,18 @@ export const useKnowledgeStore = defineStore('reins-knowledge', () => {
       sourceId,
       'inline',
     );
-    const url = URL.createObjectURL(content.blob);
+    const url = isViewableType(content.contentType)
+      ? URL.createObjectURL(content.blob)
+      : null;
     return {
       url,
       blob: content.blob,
       filename: content.filename,
       contentType: content.contentType,
       size: content.blob.size,
-      revoke: () => URL.revokeObjectURL(url),
+      revoke: () => {
+        if (url) URL.revokeObjectURL(url);
+      },
     };
   }
 
@@ -249,8 +265,12 @@ export const useKnowledgeStore = defineStore('reins-knowledge', () => {
     return getService().addSourcesFromSitemap(id, sitemapUrl, urlPrefix);
   }
 
-  function removeSource(id: string, sourceId: string) {
-    return getService().removeSource(id, sourceId);
+  function removeSource(
+    id: string,
+    sourceId: string,
+    options?: IDeleteOptions,
+  ) {
+    return getService().removeSource(id, sourceId, options);
   }
 
   function reindexSource(id: string, sourceId: string) {

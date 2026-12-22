@@ -7,6 +7,7 @@ import type { ConsoleReachService } from './domain';
 import type {
   IAttachmentRequester,
   IBridleAttachment,
+  IBridleStoredAttachment,
   BridlePart,
 } from './domain';
 import type { IChatAuthRequest } from './guards/bridleChatAuth.guard';
@@ -53,6 +54,10 @@ interface IStubs {
    * console session manages the agent, nobody else does.
    */
   manages?: (session: unknown, agentId: string) => Promise<boolean>;
+  /** The console sessions that were ended (RANCH-79); default: none. */
+  ended?: string[];
+  /** What the attachment store answers for a download; default: nothing. */
+  storedAttachment?: IBridleStoredAttachment;
 }
 
 function makeController(stubs: IStubs = {}) {
@@ -107,6 +112,20 @@ function makeController(stubs: IStubs = {}) {
       return { status: 'accepted', messageId: 'sent-1', ts: 1 };
     },
     limitRemaining: () => stubs.limitRemaining ?? null,
+    // The status routes. The counts are what the hub knows; who is told
+    // them is the controller's question (RANCH-79). `health` answers with a
+    // count on purpose, as a hub that still had one would.
+    health: () => ({ ok: true, agentConnected: true, browserClients: 9 }),
+    agentHealth: (agentId: string) => ({
+      ok: true,
+      agentConnected: true,
+      browserClients: 3,
+      agentId,
+    }),
+    listAgents: () => [
+      { agentId: 'agent-1', clients: 3 },
+      { agentId: 'agent-2', clients: 5 },
+    ],
   };
 
   const jwt = {
@@ -150,7 +169,7 @@ function makeController(stubs: IStubs = {}) {
       requester: IAttachmentRequester,
     ) => {
       fetchCalls.push(requester);
-      return null;
+      return stubs.storedAttachment ?? null;
     },
   } as unknown as BridleAttachmentService;
 
@@ -277,7 +296,12 @@ function makeController(stubs: IStubs = {}) {
     // filtered unless a test says otherwise.
     {
       admits,
+      // The lists' answer; the public-agent rule has its own spec (RANCH-85).
+      admitsFrom: (session: unknown, agentId: string) =>
+        admits(session, agentId),
       manages,
+      ended: (session: { sid: string } | null) =>
+        Promise.resolve(!!session && (stubs.ended ?? []).includes(session.sid)),
       reached: jest.fn((_session: unknown, items: unknown[]) =>
         Promise.resolve(items),
       ),
@@ -723,22 +747,196 @@ describe('BridleController — attachment routes read the guard verdict', () => 
   });
 });
 
+/**
+ * The attachment route sends by the one rule of `#/setup/browserContent`
+ * (RANCH-79): an image, a PDF or plain text may be shown, everything else is
+ * a download, and every answer tells the browser not to guess the type, to
+ * sandbox it and not to keep it.
+ */
+describe('BridleController — an attachment is sent by the shared rule', () => {
+  const ATTACHMENT_ID = '0b53c9a4-7f4e-4bb1-a6b1-6a1f2f9c8f21';
+  const reader = {
+    chatAuth: { clientId: 'admin', kind: 'jwt' },
+  } as unknown as IChatAuthRequest;
+
+  function fakeResponse() {
+    const headers: Record<string, string> = {};
+    let body: Buffer | null = null;
+    const res = {
+      headers,
+      setHeader: (name: string, value: string | number) => {
+        headers[name] = String(value);
+      },
+      end: (chunk: Buffer) => {
+        body = chunk;
+      },
+      body: () => body,
+    };
+    return res;
+  }
+
+  async function download(stored: Partial<IBridleStoredAttachment>) {
+    const bytes = Buffer.from('<script>alert(document.domain)</script>');
+    const { controller } = makeController({
+      storedAttachment: {
+        id: ATTACHMENT_ID,
+        name: 'a.txt',
+        mimeType: 'text/plain',
+        size: bytes.length,
+        body: bytes,
+        ...stored,
+      },
+    });
+    const res = fakeResponse();
+    await controller.downloadAttachment(
+      AGENT,
+      ATTACHMENT_ID,
+      reader,
+      res as never,
+    );
+    return { headers: res.headers, body: res.body(), bytes };
+  }
+
+  function expectGuarded(headers: Record<string, string>) {
+    expect(headers['X-Content-Type-Options']).toBe('nosniff');
+    expect(headers['Content-Security-Policy']).toBe(
+      "sandbox; default-src 'none'",
+    );
+    expect(headers['Cache-Control']).toBe('private, no-store');
+  }
+
+  it('shows an image under its own type', async () => {
+    const { headers, body, bytes } = await download({
+      name: 'скрин.png',
+      mimeType: 'image/png',
+    });
+    expect(headers['Content-Type']).toBe('image/png');
+    expect(headers['Content-Disposition']).toMatch(/^inline; /);
+    expect(headers['Content-Disposition']).toContain(
+      `filename*=UTF-8''${encodeURIComponent('скрин.png')}`,
+    );
+    expect(headers['Content-Length']).toBe(String(bytes.length));
+    expectGuarded(headers);
+    expect(body).toBe(bytes);
+  });
+
+  it('sends a type a browser is not shown as a download it will not interpret', async () => {
+    for (const mimeType of [
+      'application/json',
+      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      'text/html',
+      'image/svg+xml',
+    ]) {
+      const { headers } = await download({ name: 'file', mimeType });
+      expect(headers['Content-Type']).toBe('application/octet-stream');
+      expect(headers['Content-Disposition']).toMatch(/^attachment; /);
+      expectGuarded(headers);
+    }
+  });
+});
+
 describe('BridleController — transcripts on a share channel', () => {
   const SHARE_CHANNEL = 'share-visitor-7';
 
-  it('lets a console user read any share channel', async () => {
+  const BEARER = request({ authorization: 'Bearer jwt-token' });
+  const refused = { status: 403, response: { code: 'SHARE_LINK_INVALID' } };
+
+  it('lets a console session that manages the agent read a share channel', async () => {
     const { controller, fileCalls } = makeController({
       verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Admin'] }),
     });
 
-    const out = await controller.transcript(
-      AGENT,
-      request({ authorization: 'Bearer jwt-token' }),
-      { channel: SHARE_CHANNEL } as never,
-    );
+    const out = await controller.transcript(AGENT, BEARER, {
+      channel: SHARE_CHANNEL,
+    } as never);
 
     expect(out.channel).toBe(SHARE_CHANNEL);
     expect(fileCalls[0].path).toContain(`bridle:${SHARE_CHANNEL}.jsonl`);
+  });
+
+  it('asks whether the person manages the agent, not what their role is: a User who does reads it', async () => {
+    // A User manages the agents they created. The rule is the agent's, so
+    // their session opens its share conversations like an Admin's.
+    const { controller, fileCalls } = makeController({
+      verify: () => ({ sub: 'user-9', sid: 'session-9', roles: ['User'] }),
+      manages: (_session, agentId) => Promise.resolve(agentId === AGENT),
+    });
+
+    await controller.transcript(AGENT, BEARER, {
+      channel: SHARE_CHANNEL,
+    } as never);
+
+    expect(fileCalls[0].path).toContain(`bridle:${SHARE_CHANNEL}.jsonl`);
+  });
+
+  // A share conversation used to open to any signed token (RANCH-79): the
+  // check was "is a JWT". It is the visitor's, and a manager's.
+  it.each([
+    [
+      'another agent’s service token',
+      { sub: 'agent:agent-a', roles: ['Agent'] },
+    ],
+    [
+      'the agent’s own service token',
+      { sub: `agent:${AGENT}`, roles: ['Agent'] },
+    ],
+    [
+      'the Ranch admin agent’s token, which carries Owner',
+      { sub: 'agent:ranch-admin', roles: ['Owner'] },
+    ],
+    ['an embed token', { sub: 'wslid-A1234567', roles: [], typ: 'embed' }],
+    [
+      'an embed token minted with an administrator’s role',
+      { sub: 'kiosk', sid: 'session-1', roles: ['Owner'], typ: 'embed' },
+    ],
+  ])(
+    'refuses %s on all three routes, and reads nothing first',
+    async (_name, payload) => {
+      const { controller, hub, fileCalls } = makeController({
+        verify: () => payload,
+      });
+
+      await expect(
+        controller.transcript(AGENT, BEARER, {
+          channel: SHARE_CHANNEL,
+        } as never),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        controller.resetTranscript(AGENT, BEARER, SHARE_CHANNEL),
+      ).rejects.toMatchObject(refused);
+      await expect(
+        controller.archiveTranscript(AGENT, BEARER, SHARE_CHANNEL),
+      ).rejects.toMatchObject(refused);
+
+      expect(fileCalls).toHaveLength(0);
+      expect(hub.syncAgent).not.toHaveBeenCalled();
+      expect(hub.resetConversation).not.toHaveBeenCalled();
+    },
+  );
+
+  it('refuses a console session that does not manage the agent on all three routes', async () => {
+    // An Admin may talk to an agent they do not manage; its visitors'
+    // conversations are not theirs to read.
+    const { controller, hub, fileCalls } = makeController({
+      verify: () => ({ sub: 'user-1', sid: 'session-1', roles: ['Admin'] }),
+      manages: () => Promise.resolve(false),
+    });
+
+    await expect(
+      controller.transcript(AGENT, BEARER, {
+        channel: SHARE_CHANNEL,
+      } as never),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      controller.resetTranscript(AGENT, BEARER, SHARE_CHANNEL),
+    ).rejects.toMatchObject(refused);
+    await expect(
+      controller.archiveTranscript(AGENT, BEARER, SHARE_CHANNEL),
+    ).rejects.toMatchObject(refused);
+
+    expect(fileCalls).toHaveLength(0);
+    expect(hub.syncAgent).not.toHaveBeenCalled();
+    expect(hub.resetConversation).not.toHaveBeenCalled();
   });
 
   it('lets the visitor read their own channel', async () => {
@@ -1433,5 +1631,178 @@ describe('BridleController — request limits', () => {
       res,
     );
     expect(headers).toEqual({});
+  });
+});
+
+/**
+ * How many browsers are connected to an agent is how many people are talking
+ * to it right now. The three status routes are public and used to say it to
+ * anyone (RANCH-79); it is for a console session that manages the agent.
+ */
+describe('BridleController — connection counts go to managers', () => {
+  const BEARER = request({ authorization: 'Bearer jwt-token' });
+  const asAdmin = () => ({
+    sub: 'user-1',
+    sid: 'session-1',
+    roles: ['Admin'],
+  });
+
+  it('tells nobody the count of the whole installation', async () => {
+    const anonymous = makeController();
+    expect(await anonymous.controller.health()).toEqual({
+      ok: true,
+      agentConnected: true,
+    });
+  });
+
+  it('answers an anonymous caller without a count, for one agent and in the list', async () => {
+    const { controller } = makeController();
+
+    expect(await controller.agentHealth(AGENT, request({}))).toEqual({
+      ok: true,
+      agentConnected: true,
+      agentId: AGENT,
+    });
+    expect(await controller.listAgents(request({}))).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2' },
+    ]);
+  });
+
+  it('gives the count to a console session that manages the agent', async () => {
+    const { controller } = makeController({ verify: asAdmin });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).toEqual({
+      ok: true,
+      agentConnected: true,
+      browserClients: 3,
+      agentId: AGENT,
+    });
+  });
+
+  it('gives it in the list for the agents the person manages, and for no other', async () => {
+    const { controller } = makeController({
+      verify: asAdmin,
+      manages: (_session, agentId) => Promise.resolve(agentId === 'agent-2'),
+    });
+
+    expect(await controller.listAgents(BEARER)).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2', clients: 5 },
+    ]);
+  });
+
+  it('gives none to a console session that does not manage the agent', async () => {
+    const { controller } = makeController({
+      verify: asAdmin,
+      manages: () => Promise.resolve(false),
+    });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).toEqual({
+      ok: true,
+      agentConnected: true,
+      agentId: AGENT,
+    });
+    expect(await controller.listAgents(BEARER)).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2' },
+    ]);
+  });
+
+  it.each([
+    ['an agent’s service token', { sub: 'agent:agent-1', roles: ['Agent'] }],
+    [
+      'an embed token minted with an administrator’s role',
+      { sub: 'kiosk', sid: 'session-1', roles: ['Owner'], typ: 'embed' },
+    ],
+  ])('gives none to %s', async (_name, payload) => {
+    const { controller } = makeController({ verify: () => payload });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).not.toHaveProperty(
+      'browserClients',
+    );
+    for (const row of await controller.listAgents(BEARER)) {
+      expect(row).not.toHaveProperty('clients');
+    }
+  });
+});
+
+/**
+ * RANCH-79 (A7, FR-036). A console session that was ended is no chat
+ * credential from that moment, though its token still verifies: the message
+ * routes say so with the code the consoles renew on, and the routes that
+ * only look for a console session see none.
+ */
+describe('BridleController — a console session that was ended (RANCH-79)', () => {
+  const BEARER = request({ authorization: 'Bearer jwt-token' });
+  const asAdmin = () => ({
+    sub: 'user-9',
+    sid: 'session-1',
+    roles: ['Admin'],
+  });
+
+  it('answers 401 TOKEN_INVALID with what happened on both message routes, and nothing reaches the hub', async () => {
+    const { controller, registered, sent, admits } = makeController({
+      verify: asAdmin,
+      ended: ['session-1'],
+    });
+
+    for (const send of [controller.sendMessageSync, controller.sendMessage]) {
+      const err = await send(AGENT, BEARER, { text: 'hello' } as never).catch(
+        (e: unknown) => e,
+      );
+      expect(err).toBeInstanceOf(UnauthorizedException);
+      expect((err as UnauthorizedException).getResponse()).toEqual({
+        code: 'TOKEN_INVALID',
+        message: 'This session has ended. Sign in again.',
+      });
+    }
+
+    expect(admits).not.toHaveBeenCalled();
+    expect(registered).toHaveLength(0);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('leaves another session of the same person as it was', async () => {
+    const { controller, registered } = makeController({
+      verify: asAdmin,
+      ended: ['session-0'],
+    });
+
+    await controller.sendMessageSync(AGENT, BEARER, { text: 'hello' } as never);
+
+    expect(registered[0].clientId).toBe('user-9');
+  });
+
+  it('lets valid share headers decide when they ride along, as for any dead token', async () => {
+    const { controller, registered } = makeController({
+      verify: asAdmin,
+      ended: ['session-1'],
+    });
+
+    await controller.sendMessageSync(
+      AGENT,
+      request({ authorization: 'Bearer jwt-token', ...SHARE_HEADERS }),
+      { text: 'hello' } as never,
+    );
+
+    expect(registered[0].clientId).toMatch(/^share-/);
+  });
+
+  it('is told what an anonymous caller is told about connections: no count', async () => {
+    const { controller } = makeController({
+      verify: asAdmin,
+      ended: ['session-1'],
+    });
+
+    expect(await controller.agentHealth(AGENT, BEARER)).toEqual({
+      ok: true,
+      agentConnected: true,
+      agentId: AGENT,
+    });
+    expect(await controller.listAgents(BEARER)).toEqual([
+      { agentId: 'agent-1' },
+      { agentId: 'agent-2' },
+    ]);
   });
 });

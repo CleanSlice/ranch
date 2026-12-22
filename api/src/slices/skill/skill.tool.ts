@@ -18,7 +18,7 @@ import { IAuthTokenPayload } from '#/user/auth/domain';
 import { ISkillGateway, SKILL_GROUPS } from './domain';
 import type { ISkillFile, SkillGroup } from './domain';
 import { SkillOrderService } from './domain/skillOrder.service';
-import { GithubSearch } from './data/github.search';
+import { GITHUB_REPO_PATTERN, GithubSearch } from './data/github.search';
 import { deriveSlug } from './skill.controller';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
@@ -353,6 +353,7 @@ export class SkillTool implements IConditionallyListedTool {
     parameters: z.object({
       repo: z
         .string()
+        .regex(GITHUB_REPO_PATTERN, 'repo must be given as owner/name')
         .describe(
           'GitHub owner/repo from the search hit, e.g. anthropics/skills',
         ),

@@ -1,3 +1,4 @@
+import { NotFoundException } from '@nestjs/common';
 import { UserRoleTypes } from '../../user/domain';
 import { admits, appRoutes } from './__fixtures__/routeTable';
 
@@ -25,15 +26,17 @@ jest.mock('@kubernetes/client-node', () => ({
  * token carries Owner: it used to open every route, and an administrator can
  * print it with the runtime's `exec` tool.
  *
- * What a runtime calls with this token today is the MCP endpoints and
- * nothing else; its REST calls (usage, browser sessions, integrations, MCP
- * OAuth) authenticate with the shared bridle key and are `@Public()` routes
- * behind BridleApiKeyGuard. `GET /agents/:id/mcps` is kept for runtimes that
- * read their MCP list at boot; the handler lets an agent read only its own.
+ * What a runtime calls on these routes is the MCP endpoints and nothing
+ * else. Its service calls (usage, browser sessions, integrations, MCP OAuth)
+ * are not here: they are `@Public()` routes behind AgentServiceGuard, which
+ * asks for the hub key and reads this same token beside it to say which
+ * agent is calling (RANCH-79, A8; routeRoles.spec.ts pins that list).
+ * `GET /agents/:id/mcps` is kept for runtimes that read their MCP list at
+ * boot; the handler lets an agent read only its own.
  *
  * Adding a route here hands it to every agent on the Ranch, each of which
- * runs prompts written by other people. Say in the PR why the bridle key or
- * a tool will not do, and make the handler check that the agent asks about
+ * runs prompts written by other people. Say in the PR why a runtime's
+ * service route or a tool will not do, and make the handler check that the agent asks about
  * itself. Contract: specs/032-agent-user-access/contracts/acting-party.md,
  * section 6.
  */
@@ -69,5 +72,57 @@ describe('routes an agent runtime’s token may call', () => {
 
   it('finds the application’s routes at all, so a bad import cannot pass vacuously', () => {
     expect(appRoutes().length).toBeGreaterThan(200);
+  });
+});
+
+/**
+ * RANCH-79. An agent's token lives a year and the JWT guard reads no
+ * database, so a deleted agent's token still verifies and is still an
+ * `Agent` to RolesGuard. What it opens is the list above, and each entry
+ * has to refuse it by the agent's row:
+ *
+ *  - the MCP endpoints: the tools handler reads the calling agent's row on
+ *    every tools/list and tools/call, and a row that is gone lists nothing
+ *    and runs nothing (`mcp-tools.handler.spec.ts`, `effectiveCaller.spec.ts`);
+ *  - `GET /agents/:id/mcps`: the handler reads the row it is asked about,
+ *    which for an agent's token is its own, and answers 404. Held below, on
+ *    the handler the route table found.
+ *
+ * A route added to the list above lands in one of the two groups or this
+ * fails, so it cannot be added without saying where a deleted agent stops.
+ */
+describe('a deleted agent’s token on the routes an agent may call (RANCH-79)', () => {
+  const agentRoutes = () =>
+    appRoutes().filter((row) => admits(row, UserRoleTypes.Agent));
+
+  it('every such route is an MCP endpoint or the agent’s own tool-server list', () => {
+    const outsideMcp = agentRoutes()
+      .map((row) => row.route)
+      .filter((route) => !/^[A-Z]+ \/mcp\//.test(route));
+    expect(outsideMcp).toEqual(['GET /agents/:id/mcps']);
+  });
+
+  it('the agent’s own tool-server list answers 404 once its row is gone, and reads nothing else', async () => {
+    const row = agentRoutes().find(
+      (candidate) => candidate.route === 'GET /agents/:id/mcps',
+    );
+    const findById = jest.fn((_id: string) => Promise.resolve(null));
+    const resolveForAgent = jest.fn();
+    // The handler as the application registered it, over a gateway where
+    // the agent no longer exists. Its token still says who it was, and says
+    // Owner, as one issued to the assistant before this did.
+    const controller = {
+      agentGateway: { findById },
+      mcpResolver: { resolveForAgent },
+    };
+    const deleted = {
+      user: { sub: 'agent:agent-gone', roles: [UserRoleTypes.Owner] },
+    };
+
+    await expect(
+      row!.targets.handler.call(controller, 'agent-gone', deleted),
+    ).rejects.toThrow(new NotFoundException('Agent not found'));
+    expect(findById).toHaveBeenCalledWith('agent-gone');
+    expect(resolveForAgent).not.toHaveBeenCalled();
   });
 });

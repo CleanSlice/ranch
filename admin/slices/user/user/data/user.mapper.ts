@@ -4,15 +4,18 @@ import type {
 } from '#api/data/repositories/api/types.gen';
 import {
   AgentAccessKindTypes,
+  UserOriginTypes,
   UserRoleTypes,
   UserStatusTypes,
   type ICreateUserData,
   type IUpdateUserData,
   type IUserAgentAccessSummary,
+  type IUserCreator,
   type IUserData,
 } from '../domain/user.types';
 
 const ROLE_VALUES = new Set<string>(Object.values(UserRoleTypes));
+const ORIGIN_VALUES = new Set<string>(Object.values(UserOriginTypes));
 const STATUS_VALUES = new Set<string>(Object.values(UserStatusTypes));
 const ACCESS_KIND_VALUES = new Set<string>(Object.values(AgentAccessKindTypes));
 
@@ -38,6 +41,8 @@ export class UserMapper {
       initials: this.toInitials(name),
       role: this.toRole(o.role),
       status: this.toStatus(o.status),
+      origin: this.toOrigin(o.origin),
+      createdBy: this.toCreator(o.createdBy),
       createdAt: str(o.createdAt),
       agentAccess: this.toAgentAccess(o.agentAccess),
     };
@@ -88,6 +93,20 @@ export class UserMapper {
     return typeof raw === 'string' && ROLE_VALUES.has(raw)
       ? (raw as UserRoleTypes)
       : UserRoleTypes.User;
+  }
+
+  // Unknown or absent: no mark, nothing assumed (RANCH-86).
+  private toOrigin(raw: unknown): UserOriginTypes | null {
+    return typeof raw === 'string' && ORIGIN_VALUES.has(raw)
+      ? (raw as UserOriginTypes)
+      : null;
+  }
+
+  private toCreator(raw: unknown): IUserCreator | null {
+    if (!raw || typeof raw !== 'object') return null;
+    const o = raw as Record<string, unknown>;
+    if (typeof o.id !== 'string' || o.id === '') return null;
+    return { id: o.id, name: str(o.name) };
   }
 
   private toStatus(raw: unknown): UserStatusTypes {

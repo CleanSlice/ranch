@@ -3,6 +3,7 @@ import type {
   IRestartAgentsResult,
   ITemplateData,
   IUpdateTemplateData,
+  TemplateAudienceTypes,
 } from './template.types';
 
 /**
@@ -21,4 +22,13 @@ export abstract class ITemplateGateway {
   /** Limit the Documents MCP tools the template's agents get; null = every tool (CLEAN-209). */
   abstract setTools(id: string, toolNames: string[] | null): Promise<ITemplateData>;
   abstract restartAgents(templateId: string): Promise<IRestartAgentsResult>;
+  /**
+   * Change who sees it (RANCH-61). Throws TemplateAudienceHasUserAgents when
+   * lowering it from users would leave Users' agents and `agents` is absent.
+   */
+  abstract setAudience(
+    id: string,
+    audience: TemplateAudienceTypes,
+    opts?: { agents?: 'keep' | 'deny'; version?: string },
+  ): Promise<ITemplateData>;
 }

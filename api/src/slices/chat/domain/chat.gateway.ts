@@ -211,6 +211,25 @@ export abstract class IChatGateway {
     externalUserId: string,
     agentIds?: readonly string[],
   ): Promise<IUnseenChat[]>;
+
+  /**
+   * The bridle conversation of this agent under this client id (RANCH-79):
+   * the open one when there is one, a closed (`archived`) one otherwise,
+   * null when the index has neither. Its row id, whether it is closed, when
+   * it began and when it last had a message. What a share link asks to tell
+   * whether a presented value is the name of a conversation, and to take an
+   * id from before visitors had a proof only for a conversation somebody is
+   * still in. Nothing of what was said is read.
+   */
+  abstract bridleConversationNamed(
+    agentId: string,
+    externalUserId: string,
+  ): Promise<{
+    id: string;
+    archived: boolean;
+    createdAt: Date;
+    lastMessageAt: Date;
+  } | null>;
 }
 
 export interface IChatChange {

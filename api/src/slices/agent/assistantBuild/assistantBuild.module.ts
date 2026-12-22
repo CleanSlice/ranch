@@ -5,6 +5,7 @@ import { TemplateModule } from '#/agent/template/template.module';
 import { SettingModule } from '#/setting/setting.module';
 import { UserModule } from '#/user/user/user.module';
 import { AssistantBuildService } from './domain/assistantBuild.service';
+import { AssistantPromotionService } from './domain/assistantPromotion.service';
 import { AssistantSettingService } from './domain/assistantSetting.service';
 import { AssistantSettingController } from './assistantSetting.controller';
 import { AssistantSettingTool } from './assistantSetting.tool';
@@ -30,6 +31,8 @@ import { AssistantSettingTool } from './assistantSetting.tool';
   controllers: [AssistantSettingController],
   providers: [
     AssistantBuildService,
+    // Which agent is the assistant, and what the Owner accepts with it.
+    AssistantPromotionService,
     // The settings the assistant is served: the values the Owner approved.
     AssistantSettingService,
     AssistantSettingTool,
@@ -37,6 +40,7 @@ import { AssistantSettingTool } from './assistantSetting.tool';
   ],
   exports: [
     AssistantBuildService,
+    AssistantPromotionService,
     AssistantSettingService,
     ASSISTANT_BUILD_RESOLVER,
   ],

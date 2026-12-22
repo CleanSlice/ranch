@@ -6,3 +6,4 @@ export {
   ShareResolvedDto,
   ShareSkillDto,
 } from './shareResolve.dto';
+export { ShareVisitorDto, ShareVisitorRequestDto } from './shareVisitor.dto';

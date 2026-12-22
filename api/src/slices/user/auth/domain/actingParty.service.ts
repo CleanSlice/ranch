@@ -90,7 +90,16 @@ export class ActingPartyService {
 
     if (!bearerSub.startsWith(AGENT_SUB_PREFIX)) {
       const role = highestPersonRole(bearer?.roles);
-      return role ? { kind: 'person', userId: bearerSub, role } : GUEST;
+      if (!role) return GUEST;
+      // The session the person's own token belongs to (RANCH-79): what a
+      // change of their own password keeps.
+      const ownSid = typeof bearer?.sid === 'string' ? bearer.sid : '';
+      return {
+        kind: 'person',
+        userId: bearerSub,
+        role,
+        ...(ownSid ? { sid: ownSid } : {}),
+      };
     }
 
     if (!actor || typeof actor !== 'object') return GUEST;
@@ -162,7 +171,8 @@ export class ActingPartyService {
     if (!role) {
       return this.refuse(bearerSub, `user ${userId} holds no person role`);
     }
-    return { kind: 'person', userId: user.id, role };
+    // `sid`: the session the person sent the message from, just checked.
+    return { kind: 'person', userId: user.id, role, sid };
   }
 
   /** One line per refusal, never the token. */

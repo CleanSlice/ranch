@@ -27,6 +27,9 @@ export default defineNuxtConfig({
     // by every install that pulls it, and its holder could claim their
     // addresses. Read by the server only.
     googleSiteVerification: '',
+    // The same for Bing Webmaster Tools: the `content` of its `msvalidate.01`
+    // tag. Run time only, NUXT_BING_SITE_VERIFICATION, for the same reason.
+    bingSiteVerification: '',
     public: {
       // The address this install is published under, for example
       // https://ranch.example.com. Empty, the default, means the install is

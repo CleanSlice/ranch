@@ -47,6 +47,13 @@ export interface ISourceData {
   type: SourceTypes;
   name: string;
   url: string | null;
+  /**
+   * Who named `url` (RANCH-79): the address of the sitemap that listed it,
+   * `SOURCE_ANNOUNCED_BY_UNKNOWN` for a sitemap row older than the column,
+   * null for a url a person typed. The page is fetched under the judgement
+   * that follows from it (`OutsideAddressService.announced`).
+   */
+  announcedBy?: string | null;
   mimeType: string | null;
   content: string | null;
   sizeBytes: number | null;
@@ -199,11 +206,22 @@ export interface ISourceRetryOutcome {
   error: string | null;
 }
 
+/**
+ * What `announcedBy` holds on a sitemap row stored before the column
+ * existed: a sitemap that is no longer known, so no host vouches for it.
+ */
+export const SOURCE_ANNOUNCED_BY_UNKNOWN = 'unknown';
+
 export interface ICreateSourceData {
   knowledgeId: string;
   type: SourceTypes;
   name: string;
   url?: string;
+  /**
+   * The sitemap that named `url`. Left out for a url a person typed: only
+   * that one is judged with the Owner's internal host list (RANCH-79).
+   */
+  announcedBy?: string;
   mimeType?: string;
   content?: string;
   sizeBytes?: number;

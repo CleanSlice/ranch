@@ -128,24 +128,23 @@ cd cli
 npm version patch          # or minor / major  → edits package.json
 cd ..
 
-# 2. Commit and push the version bump
+# 2. Commit and push/merge the version bump to main
 git add cli/package.json
 git commit -m "chore(cli): release v$(node -p "require('./cli/package.json').version")"
 git push
-
-# 3. Tag and push — this triggers the workflow
-VERSION=$(node -p "require('./cli/package.json').version")
-git tag "cli-v$VERSION"
-git push origin "cli-v$VERSION"
 ```
 
-The workflow will:
+Merging a version bump under `cli/` to `main` triggers `.github/workflows/publish-cli.yaml`, which:
 
-- check out the repo,
-- install deps with bun,
-- verify the tag (`cli-v0.1.0`) matches `cli/package.json` version,
-- run `bun run build` to produce `dist/ranch.mjs`,
-- `npm publish --provenance --access public` from `cli/`.
+- checks out `main`,
+- installs deps with bun,
+- runs `bun run build` and verifies `node dist/ranch.mjs --version` matches `cli/package.json`,
+- runs `npm pack --dry-run`,
+- runs `npm publish --provenance --access public` from `cli/`,
+- creates and pushes the `cli-v<version>` git tag,
+- creates the `Ranch CLI v<version>` GitHub release (`--latest=false`).
+
+Do not create and push a `cli-v*` tag by hand — `publish-cli.yaml` creates that tag after publishing, and a manual tag push triggers a duplicate publish of the same version.
 
 **Manual publish (one-off, e.g. to test on the `next` dist-tag):**
 GitHub → **Actions → Publish CLI → Run workflow** and pick a dist-tag.

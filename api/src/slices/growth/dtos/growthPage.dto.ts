@@ -76,6 +76,10 @@ export class GrowthGithubWeekDto {
   @NullNum('Sum of daily unique visitors GitHub reports this week.') uniques!:
     | number
     | null;
+  @NullStr(
+    'Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.',
+  )
+  through!: string | null;
   @NullNum("This week's new stars divided by those visitors, a fraction.")
   conversion!: number | null;
   @NullNum("Last week's conversion.") lastWeekConversion!: number | null;

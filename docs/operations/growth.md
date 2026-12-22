@@ -20,6 +20,10 @@ with `log_growth_activity`.
 unique visitors over the week: GitHub does not give the latter. Conversion is
 new stars divided by that sum.
 
+GitHub publishes a day's traffic late. Today and yesterday (UTC) stay without
+a figure until it does, and the card names the last day its sum covers. An
+older day GitHub leaves out had no visitors and counts as 0.
+
 The funnel is not a strict subset: stars also come from links that skip the
 site, so the last step can be larger than the clicks before it.
 

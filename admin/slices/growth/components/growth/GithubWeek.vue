@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { GrowthPageDto } from '#api/data';
 import { Card, CardContent } from '#theme/components/ui/card';
-import { formatNumber, formatPercent } from '#common/utils/format';
+import { formatCalendarDay, formatNumber, formatPercent } from '#common/utils/format';
 
 const props = defineProps<{ page: GrowthPageDto }>();
 const gh = computed(() => props.page.githubWeek);
+const connected = computed(
+  () => props.page.sources.find((s) => s.source === 'github_traffic')?.connected ?? false,
+);
 const lastWeek = computed(() => {
   const label = props.page.thisWeek?.week;
   const n = label ? Number(label.slice(1)) - 1 : 0;
@@ -22,8 +25,11 @@ const lastWeek = computed(() => {
           <template v-if="gh.conversion !== null">{{ formatPercent(gh.conversion) }} became stars</template>
           <template v-if="gh.lastWeekConversion !== null"> · {{ lastWeek }} {{ formatPercent(gh.lastWeekConversion) }}</template>
         </span>
-        <span class="text-muted-foreground text-xs">Sum of daily uniques, as GitHub reports</span>
+        <span class="text-muted-foreground text-xs">Sum of daily uniques through {{ formatCalendarDay(gh.through) }}: GitHub publishes a day late</span>
       </template>
+      <span v-else-if="connected" class="text-muted-foreground text-sm">
+        No figure for this week yet: GitHub publishes a day late.
+      </span>
       <span v-else class="text-muted-foreground text-sm">
         Not connected. GitHub shows traffic to a token with push access; set it in Settings → Growth.
       </span>

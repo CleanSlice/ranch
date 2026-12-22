@@ -125,8 +125,23 @@ describe('GrowthCollectorService', () => {
     );
     expect(traffic).toHaveLength(14);
     expect(traffic.find((d) => d.date === '2026-12-23')?.uniques).toBe(380);
-    expect(traffic.find((d) => d.date === '2026-12-24')?.uniques).toBe(0);
+    expect(traffic.find((d) => d.date === '2026-12-22')?.uniques).toBe(0);
     expect(traffic.find((d) => d.date === '2026-12-11')?.uniques).toBe(0);
+  });
+
+  it('stores no figure for a day GitHub has not published, clearing an early 0 (RANCH-102)', async () => {
+    const { gateway, collector } = setup();
+    await gateway.upsertDays([
+      { date: '2026-12-24', source: 'github_traffic', views: 0, uniques: 0 },
+    ]);
+    await collector.collect('manual', gateway.now);
+    const [today] = await gateway.listDays(
+      ['github_traffic'],
+      '2026-12-24',
+      '2026-12-24',
+    );
+    expect(today.uniques).toBeNull();
+    expect(today.views).toBeNull();
   });
 
   it('runs one collection at a time', async () => {

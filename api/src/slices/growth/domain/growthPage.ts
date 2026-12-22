@@ -116,6 +116,8 @@ export interface IGrowthPage {
   } | null;
   githubWeek: {
     uniques: number | null;
+    /** The last day of this week GitHub has published; null when none yet. */
+    through: string | null;
     conversion: number | null;
     lastWeekConversion: number | null;
   } | null;
@@ -178,6 +180,21 @@ function sum(
     if (typeof v === 'number') total = (total ?? 0) + v;
   }
   return total;
+}
+
+/** The last day in a range GitHub gave visitors for. */
+function trafficThrough(
+  days: IGrowthDay[],
+  from: string,
+  to: string,
+): string | null {
+  let last: string | null = null;
+  for (const d of days) {
+    if (d.source !== 'github_traffic' || !inRange(d, from, to)) continue;
+    if (typeof d.uniques === 'number' && (!last || d.date > last))
+      last = d.date;
+  }
+  return last;
 }
 
 function clicksIn(
@@ -399,6 +416,7 @@ export function buildGrowthPage(input: IGrowthPageInput): IGrowthPage {
     thisWeek,
     githubWeek: {
       uniques: weekUniques,
+      through: trafficThrough(days, monday, today),
       conversion: conversion(weekStars, weekUniques),
       lastWeekConversion: conversion(prevStars, prevUniques),
     },

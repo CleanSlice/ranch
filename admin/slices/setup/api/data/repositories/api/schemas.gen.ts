@@ -9863,6 +9863,12 @@ export const GrowthGithubWeekDtoSchema = {
       nullable: true,
       description: "Sum of daily unique visitors GitHub reports this week.",
     },
+    through: {
+      type: "string",
+      nullable: true,
+      description:
+        "Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.",
+    },
     conversion: {
       type: "number",
       nullable: true,
@@ -9875,7 +9881,7 @@ export const GrowthGithubWeekDtoSchema = {
       description: "Last week's conversion.",
     },
   },
-  required: ["uniques", "conversion", "lastWeekConversion"],
+  required: ["uniques", "through", "conversion", "lastWeekConversion"],
 } as const;
 
 export const GrowthFigureDtoSchema = {

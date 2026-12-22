@@ -123,6 +123,24 @@ describe('buildGrowthPage', () => {
     const page = buildGrowthPage(input());
     expect(page.githubWeek?.uniques).toBe(1170);
     expect(page.githubWeek?.conversion).toBeCloseTo(140 / 1170, 6);
+    expect(page.githubWeek?.through).toBe('2026-12-24');
+  });
+
+  it('has no visitors, not 0, while GitHub has published no day of the week (RANCH-102)', () => {
+    const base = input();
+    const unpublished = (d: IGrowthDay) =>
+      d.source === 'github_traffic' && d.date >= '2026-12-21';
+    const page = buildGrowthPage({
+      ...base,
+      days: base.days.map((d) =>
+        unpublished(d) ? { ...d, views: null, uniques: null } : d,
+      ),
+    });
+    expect(page.githubWeek).toMatchObject({
+      uniques: null,
+      through: null,
+      conversion: null,
+    });
   });
 
   it('fills the tracker: statuses, dashes before collection, nothing in the future', () => {

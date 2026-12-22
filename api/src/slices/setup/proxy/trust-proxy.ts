@@ -37,3 +37,31 @@ export function trustLoadBalancer(
 ): void {
   app.set('trust proxy', resolveTrustedProxyHops(raw));
 }
+
+/**
+ * The client's address for a connection Express does not see as a request —
+ * a WebSocket handshake (RANCH-55) — read the way `trust proxy` reads it:
+ * the socket's own peer, then the `X-Forwarded-For` entries from the right,
+ * one per trusted hop. Entries further left were written by the client and
+ * are never taken. An IPv4 address carried as IPv6 is given back as IPv4.
+ */
+export function clientAddress(
+  peer: string | undefined,
+  forwardedFor: string | string[] | undefined,
+  hops: number,
+): string | null {
+  const header = Array.isArray(forwardedFor)
+    ? forwardedFor.join(',')
+    : (forwardedFor ?? '');
+  const chain = [
+    peer ?? '',
+    ...header
+      .split(',')
+      .map((entry) => entry.trim())
+      .filter((entry) => entry !== '')
+      .reverse(),
+  ];
+  const picked = chain[Math.min(hops, chain.length - 1)] ?? '';
+  const address = picked.startsWith('::ffff:') ? picked.slice(7) : picked;
+  return address === '' ? null : address;
+}

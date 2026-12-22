@@ -264,8 +264,11 @@ export interface BridleRateLimited {
   code: 'RATE_LIMITED';
   /** Milliseconds until a request will be accepted. Always > 0. */
   retryAfterMs: number;
-  /** The window that set the wait. */
-  window: 'minute' | 'hour' | 'day';
+  /**
+   * The window that set the wait. `visitor`: this visitor's own day is used
+   * up (RANCH-55), not the agent's allowance — other visitors still get in.
+   */
+  window: 'minute' | 'hour' | 'day' | 'visitor';
 }
 
 /** The subset of {@link BridleSendAck} the hub itself can produce. */
@@ -293,6 +296,12 @@ export type IBridleAgentLimitEvent =
 export interface IBridleSendOptions {
   /** Id minted by the browser; becomes the message id end to end. */
   clientMessageId?: string;
+  /**
+   * The sender's address behind the trusted proxies, given only for a
+   * visitor without an account — an anonymous visitor or a share-link guest
+   * (RANCH-55). It is counted against their day and never stored or logged.
+   */
+  visitorAddress?: string | null;
   /** The sending socket: its prompt/capabilities go to the agent, and it is
    * the one socket that does NOT get the `user_message` echo. */
   socketId?: string;

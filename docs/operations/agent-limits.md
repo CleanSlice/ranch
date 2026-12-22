@@ -72,6 +72,35 @@ Not seen by the platform at all, so **not covered by these limits**:
 Also not counted: a message to an agent that is offline (it is refused as
 offline), and a resend of a message that was already accepted.
 
+## A visitor's own day
+
+An agent's limits are one allowance shared by everyone, so one person with a
+script could use up a public agent's day and leave it answering nobody. Every
+visitor without an account therefore also has a day of their own (RANCH-55):
+
+- **Who:** an anonymous visitor of a public agent (landing, embed) and a
+  share-link guest. Signed-in people, operators and other agents are not
+  counted here; signed-in people still count toward the agent's limits.
+- **How many:** one number for the whole installation, per agent: Settings →
+  Bridle → **Messages per visitor, per day**
+  (`integrations.visitor_messages_per_day`). Empty is 30, 0 switches it off. A change is in force within 30 seconds.
+- **Counted by address:** the client address as the API sees it behind its
+  trusted proxies (`TRUSTED_PROXY_HOPS`, default 1: on the Hetzner
+  installation the load balancer passes the client to Traefik by proxy
+  protocol, and Traefik is the one hop). Browsers and private windows on one
+  machine share an address; an office behind one address shares the day,
+  which is why the default is generous; a VPN gets round it.
+- **Asked first, counted last:** a visitor past their day is refused before
+  the agent's allowance is touched, and a message the agent's own limit
+  refuses costs the visitor nothing.
+- **Private:** the address is held in the API's memory with the agent id for
+  as long as its day needs it, never written to the database, a transcript
+  or a log. A restart of the API forgets every count.
+- **What they see:** "You have used today's messages for this chat" with the
+  wait, instead of "This agent has reached its message limit"; on the
+  landing, with the sign-up link. HTTP callers get `429 RATE_LIMITED` with
+  `window: "visitor"`.
+
 ## What a person sees
 
 A notice on the message field: "This agent has reached its message limit. Try

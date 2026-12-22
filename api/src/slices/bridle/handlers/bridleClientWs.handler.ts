@@ -18,6 +18,10 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
+  clientAddress,
+  resolveTrustedProxyHops,
+} from '#/setup/proxy/trust-proxy';
+import {
   AuthErrorCodes,
   classifyJwtError,
   isCallToken,
@@ -821,6 +825,17 @@ export class BridleClientWsHandler
         // an Owner or Admin must reach an agent that is at its limit, to test
         // it and to fix it. Everyone else is a visitor (CLEAN-224).
         source: client.data?.isAdmin === true ? 'operator' : 'visitor',
+        // A visitor without an account is counted by address (RANCH-55),
+        // read behind the trusted proxies as Express reads req.ip.
+        ...(kind !== 'jwt'
+          ? {
+              visitorAddress: clientAddress(
+                client.handshake?.address,
+                client.handshake?.headers?.['x-forwarded-for'],
+                resolveTrustedProxyHops(process.env.TRUSTED_PROXY_HOPS),
+              ),
+            }
+          : {}),
         ...(clientMessageId ? { clientMessageId, withAck: true } : {}),
       },
     );

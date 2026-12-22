@@ -34,7 +34,12 @@ export const LIMIT_READY_MS = 2000;
 export const LIMIT_RECHECK_MS = 2000;
 
 function isWindow(value: unknown): value is BridleLimitWindows {
-  return value === 'minute' || value === 'hour' || value === 'day';
+  return (
+    value === 'minute' ||
+    value === 'hour' ||
+    value === 'day' ||
+    value === 'visitor'
+  );
 }
 
 function waitOf(value: unknown): number | null {

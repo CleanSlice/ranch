@@ -889,7 +889,8 @@ export const useBridleStore = defineStore('bridle', () => {
    */
   function recheckLimit(agentId: string) {
     const limit = limits.value[agentId];
-    if (!limit || limit.window === 'minute') return;
+    // Neither a minute window nor a visitor's own day is ever announced.
+    if (!limit || limit.window === 'minute' || limit.window === 'visitor') return;
     cancelLimitRecheck(agentId);
     limitRechecks.set(
       agentId,

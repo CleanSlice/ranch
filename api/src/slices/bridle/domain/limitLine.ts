@@ -10,6 +10,17 @@
  * whole minutes, whole hours. English only — it is server text, shown as
  * received.
  */
+/**
+ * The line for a visitor whose own day is used up (RANCH-55), for a caller
+ * that does not render the refusal itself. About the visitor, not the agent:
+ * everyone else can still talk to it.
+ */
+export function visitorLimitLine(retryAfterMs: number): string {
+  const hours = Math.max(1, Math.ceil(retryAfterMs / 3_600_000));
+  const wait = hours === 1 ? '1 hour' : `${hours} hours`;
+  return `You have used today's messages for this chat. Try again in about ${wait}.`;
+}
+
 export function limitFallbackLine(retryAfterMs: number): string {
   const seconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
   let wait: string;

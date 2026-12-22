@@ -426,6 +426,16 @@ const CALM_SWITCH =
         other agents. Not covered: Telegram and the agent's scheduled runs.
       </p>
 
+      <!-- RANCH-55: the second, global allowance a visitor meets first. -->
+      <p class="text-xs text-muted-foreground" data-limits-visitor>
+        On top of these, every visitor without an account (an anonymous
+        visitor or a share-link guest) has a daily limit of their own, the
+        same for all agents and counted by address: 30 messages a day unless
+        changed in
+        <NuxtLink to="/settings/bridle" class="underline underline-offset-2">Settings → Bridle</NuxtLink>.
+        Signed-in people are not counted there.
+      </p>
+
       <!-- Right now and the last hour: the limit store's record, as it is. -->
       <div class="grid gap-5 border-t pt-3.5" data-load-view>
         <div v-if="!load" class="space-y-4">

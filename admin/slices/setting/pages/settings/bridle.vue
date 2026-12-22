@@ -25,6 +25,19 @@ const fields = [
   },
 ];
 
+// A visitor without an account has a day of their own (RANCH-55), for
+// every public agent and share link at once.
+const visitorFields = [
+  {
+    group: 'integrations',
+    name: 'visitor_messages_per_day',
+    label: 'Messages per visitor, per day',
+    placeholder: '30',
+    description:
+      'For each visitor without an account — an anonymous visitor of a public agent or a share-link guest — counted by address, per agent. Empty is 30, 0 is off. Signed-in people are not counted. The agent\'s own request limits still cap the total.',
+  },
+];
+
 const apiUrl = useRuntimeConfig().public.apiUrl as string;
 </script>
 
@@ -34,6 +47,12 @@ const apiUrl = useRuntimeConfig().public.apiUrl as string;
       title="Bridle chat hub — agent auth"
       description="Agents connect to this URL on startup. Must include the /ws/agent namespace. Empty = default http://host.k3d.internal:3333/ws/agent (local k3d reaching host api)."
       :fields="fields"
+    />
+
+    <SettingForm
+      title="Visitor limit"
+      description="How many messages one visitor without an account may send to one agent in a day. It protects a public agent's shared request limit from one person using it all up."
+      :fields="visitorFields"
     />
 
     <Card>

@@ -10,7 +10,7 @@ import { applyUpgrade, detectPackageManager } from "../utils/upgrade";
 export const upgradeCommand = defineCommand({
   meta: {
     name: "upgrade",
-    description: "Update Ranch CLI to the latest version from GitHub",
+    description: "Update Ranch CLI (checks GitHub for a newer version, installs via npm or bun)",
   },
   args: {
     check: {

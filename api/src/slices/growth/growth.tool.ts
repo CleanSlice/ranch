@@ -45,11 +45,12 @@ export class GrowthTool {
       "The Growth page's figures: the GitHub stars goal and how far along it " +
       'is (`headline`: new stars since the start, the plan to date, `gap` ' +
       'ahead or behind, about how many a week are needed from here), ' +
-      '`thisWeek` (stars against the week plan), `githubWeek` (GitHub ' +
-      'unique visitors up to the day `through`, as GitHub publishes a day ' +
-      'late, and the share that starred) and `figures` (site ' +
+      '`thisWeek` (stars against the week plan), and over `period` `github` ' +
+      '(GitHub unique visitors on the days from `since` to `through`: GitHub ' +
+      'keeps 14 days and publishes a day late, so name those days; and the ' +
+      'share that starred) and `figures` (site ' +
       'visitors, clicks to GitHub, npm downloads, install prompts copied, ' +
-      'demo questions; each with last week) over `period`: `goal` (default) ' +
+      'demo questions; each with last week). `period` is `goal` (default) ' +
       'or `week`. Pass `week` as a label such as W4 or a date inside it to ' +
       "also get that week's tracker row. A null figure is not collected or " +
       'not connected: say so, never zero. `goal: null` means no goal has ' +
@@ -98,7 +99,7 @@ export class GrowthTool {
       goal: page.goal,
       headline: page.headline,
       thisWeek: page.thisWeek,
-      githubWeek: page.githubWeek,
+      github: page.github,
       figures: page.figures,
       ...(row !== undefined ? { week: row } : {}),
     });

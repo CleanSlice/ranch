@@ -106,7 +106,7 @@ const sources = computed(() => props.page.sources.filter((s) => s.connected || s
       </Table>
     </CardContent>
     <div class="text-muted-foreground flex flex-wrap items-center justify-between gap-3 border-t px-6 py-3 text-xs">
-      <span>* Sum of daily unique visitors, as GitHub reports them; conversion = new stars ÷ that sum.</span>
+      <span>* Sum of daily unique visitors, as GitHub reports them; conversion = new stars ÷ that sum, over the days that have visitors.</span>
       <div class="flex flex-wrap items-center gap-4">
         <span
           v-for="s in sources"

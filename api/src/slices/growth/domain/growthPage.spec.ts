@@ -120,14 +120,38 @@ describe('buildGrowthPage', () => {
   });
 
   it('divides this week’s stars by the sum of daily GitHub visitors', () => {
-    const page = buildGrowthPage(input());
-    expect(page.githubWeek?.uniques).toBe(1170);
-    expect(page.githubWeek?.conversion).toBeCloseTo(140 / 1170, 6);
-    expect(page.githubWeek?.through).toBe('2026-12-24');
+    const page = buildGrowthPage(input({ period: 'week' }));
+    expect(page.github?.uniques).toBe(1170);
+    expect(page.github?.conversion).toBeCloseTo(140 / 1170, 6);
+    expect(page.github?.since).toBe('2026-12-21');
+    expect(page.github?.through).toBe('2026-12-24');
+  });
+
+  it('counts GitHub visitors since the goal start when the period is the goal (RANCH-103)', () => {
+    const page = buildGrowthPage(input({ period: 'goal' }));
+    expect(page.github?.uniques).toBe(400 + 200 + 1170);
+    expect(page.github?.since).toBe('2026-12-14');
+    expect(page.github?.through).toBe('2026-12-24');
+  });
+
+  it('leaves stars of days without visitors out of the share (RANCH-103)', () => {
+    const base = input({ period: 'goal' });
+    const page = buildGrowthPage({
+      ...base,
+      starDays: [
+        { date: '2026-12-02', source: 'github_stars', stars: 50 },
+        { date: '2026-12-21', source: 'github_stars', stars: 8 },
+      ],
+      days: [traffic('2026-12-21', 100)],
+    });
+    expect(page.headline?.newStars).toBe(58);
+    expect(page.github?.conversion).toBeCloseTo(0.08, 6);
+    expect(page.tracker[0].conversion).toBeNull();
+    expect(page.tracker[3].conversion).toBeCloseTo(0.08, 6);
   });
 
   it('has no visitors, not 0, while GitHub has published no day of the week (RANCH-102)', () => {
-    const base = input();
+    const base = input({ period: 'week' });
     const unpublished = (d: IGrowthDay) =>
       d.source === 'github_traffic' && d.date >= '2026-12-21';
     const page = buildGrowthPage({
@@ -136,8 +160,9 @@ describe('buildGrowthPage', () => {
         unpublished(d) ? { ...d, views: null, uniques: null } : d,
       ),
     });
-    expect(page.githubWeek).toMatchObject({
+    expect(page.github).toMatchObject({
       uniques: null,
+      since: null,
       through: null,
       conversion: null,
     });

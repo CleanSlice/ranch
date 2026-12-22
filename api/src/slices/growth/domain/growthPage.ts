@@ -114,9 +114,11 @@ export interface IGrowthPage {
     plan: number;
     diff: number;
   } | null;
-  githubWeek: {
+  /** GitHub visitors over the period (RANCH-103). */
+  github: {
     uniques: number | null;
-    /** The last day of this week GitHub has published; null when none yet. */
+    /** The first and last day the sum covers; null when it covers none. */
+    since: string | null;
     through: string | null;
     conversion: number | null;
     lastWeekConversion: number | null;
@@ -182,19 +184,39 @@ function sum(
   return total;
 }
 
-/** The last day in a range GitHub gave visitors for. */
-function trafficThrough(
+/** The days in a range GitHub gave visitors for, in order. */
+function trafficDates(days: IGrowthDay[], from: string, to: string): string[] {
+  return days
+    .filter(
+      (d) =>
+        d.source === 'github_traffic' &&
+        typeof d.uniques === 'number' &&
+        inRange(d, from, to),
+    )
+    .map((d) => d.date)
+    .sort();
+}
+
+/**
+ * The share of visitors who starred. Only stars of days that have visitors
+ * count: GitHub keeps 14 days and publishes late, and a day without visitors
+ * would raise the share (RANCH-103).
+ */
+function starShare(
+  starDays: IGrowthDay[],
   days: IGrowthDay[],
   from: string,
   to: string,
-): string | null {
-  let last: string | null = null;
-  for (const d of days) {
-    if (d.source !== 'github_traffic' || !inRange(d, from, to)) continue;
-    if (typeof d.uniques === 'number' && (!last || d.date > last))
-      last = d.date;
-  }
-  return last;
+): number | null {
+  const covered = new Set(trafficDates(days, from, to));
+  return conversion(
+    starsIn(
+      starDays.filter((d) => covered.has(d.date)),
+      from,
+      to,
+    ),
+    sum(days, 'github_traffic', 'uniques', from, to),
+  );
 }
 
 function clicksIn(
@@ -281,7 +303,7 @@ export function buildGrowthPage(input: IGrowthPageInput): IGrowthPage {
       goal: null,
       headline: null,
       thisWeek: null,
-      githubWeek: null,
+      github: null,
       figures: null,
       stars: [],
       activities: [],
@@ -336,7 +358,7 @@ export function buildGrowthPage(input: IGrowthPageInput): IGrowthPage {
       gained,
       status: actual === null ? null : statusOf(w, actual, carried[i], today),
       ghUniques,
-      conversion: conversion(gained, ghUniques),
+      conversion: started ? starShare(starDays, days, from, to) : null,
       siteVisitors: started
         ? sum(days, 'site', 'visitors', w.monday, to)
         : null,
@@ -354,15 +376,6 @@ export function buildGrowthPage(input: IGrowthPageInput): IGrowthPage {
   const prevMonday = addDays(monday, -7);
   const prevSunday = addDays(monday, -1);
   const weekStars = starsIn(starDays, monday, today);
-  const prevStars = starsIn(starDays, prevMonday, prevSunday);
-  const weekUniques = sum(days, 'github_traffic', 'uniques', monday, today);
-  const prevUniques = sum(
-    days,
-    'github_traffic',
-    'uniques',
-    prevMonday,
-    prevSunday,
-  );
 
   const thisWeek =
     current === -1
@@ -379,12 +392,13 @@ export function buildGrowthPage(input: IGrowthPageInput): IGrowthPage {
           };
         })();
 
-  // The period of the figures, the funnel and the site sources (FR-013).
+  // The period of the figures, GitHub visitors, the funnel and the site sources (FR-013).
   const from = input.period === 'week' ? monday : goal.startDate;
   const figure = (source: GrowthSource, field: DayField): IFigure => ({
     value: sum(days, source, field, from, today),
     lastWeek: sum(days, source, field, prevMonday, prevSunday),
   });
+  const traffic = trafficDates(days, from, today);
   const periodClicks = clicksIn(days, from, today);
 
   const utcToday = todayIn('UTC', input.now);
@@ -414,11 +428,12 @@ export function buildGrowthPage(input: IGrowthPageInput): IGrowthPage {
       neededPerWeek: neededPerWeek(goal.target, newStars, today, goal.endDate),
     },
     thisWeek,
-    githubWeek: {
-      uniques: weekUniques,
-      through: trafficThrough(days, monday, today),
-      conversion: conversion(weekStars, weekUniques),
-      lastWeekConversion: conversion(prevStars, prevUniques),
+    github: {
+      uniques: sum(days, 'github_traffic', 'uniques', from, today),
+      since: traffic[0] ?? null,
+      through: traffic.at(-1) ?? null,
+      conversion: starShare(starDays, days, from, today),
+      lastWeekConversion: starShare(starDays, days, prevMonday, prevSunday),
     },
     figures: {
       siteVisitors: figure('site', 'visitors'),

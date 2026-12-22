@@ -72,15 +72,14 @@ export class GrowthThisWeekDto {
   @Num('Stars minus plan.') diff!: number;
 }
 
-export class GrowthGithubWeekDto {
-  @NullNum('Sum of daily unique visitors GitHub reports this week.') uniques!:
-    | number
-    | null;
-  @NullStr(
-    'Last day of this week GitHub has published, YYYY-MM-DD; null when none yet.',
-  )
+export class GrowthGithubDto {
+  @NullNum('Sum of daily unique visitors GitHub reports over the period.')
+  uniques!: number | null;
+  @NullStr('First day the sum covers, YYYY-MM-DD; null when it covers none.')
+  since!: string | null;
+  @NullStr('Last day the sum covers, YYYY-MM-DD; null when it covers none.')
   through!: string | null;
-  @NullNum("This week's new stars divided by those visitors, a fraction.")
+  @NullNum('New stars of the covered days divided by visitors, a fraction.')
   conversion!: number | null;
   @NullNum("Last week's conversion.") lastWeekConversion!: number | null;
 }
@@ -221,8 +220,8 @@ export class GrowthPageDto implements IGrowthPage {
     description: 'Null outside the goal.',
   })
   thisWeek!: GrowthThisWeekDto | null;
-  @ApiProperty({ type: GrowthGithubWeekDto, nullable: true })
-  githubWeek!: GrowthGithubWeekDto | null;
+  @ApiProperty({ type: GrowthGithubDto, nullable: true })
+  github!: GrowthGithubDto | null;
   @ApiProperty({ type: GrowthFiguresDto, nullable: true })
   figures!: GrowthFiguresDto | null;
   @ApiProperty({ type: [GrowthStarsWeekDto] }) stars!: GrowthStarsWeekDto[];

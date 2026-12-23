@@ -49,6 +49,7 @@ ranch/
 │       ├── bridle/       #   chat (sessions, messages, streaming)
 │       ├── browser/      #   shared browser-pool sessions and VNC 2FA handoff
 │       ├── chat/         #   chat session index, calibration, and activity
+│       ├── growth/       #   daily growth metrics (stars, traffic, analytics, npm)
 │       ├── integration/  #   user-connected external service accounts
 │       ├── llm/          #   LLM provider config
 │       ├── log/          #   Agent logs
@@ -69,7 +70,7 @@ ranch/
 │   └── slices/           #   agent, analytics, bridle, chat, common, profile, seo,
 │                         #   setup, share, template, user
 ├── admin/                # Nuxt admin panel
-│   └── slices/           #   agent (incl. peer), bridle, chat, common, llm, mcpServer,
+│   └── slices/           #   agent (incl. peer), bridle, chat, common, growth, llm, mcpServer,
 │                         #   paddock, rancher, reins, sessions, setting, setup,
 │                         #   share, skill, usage, user
 ├── cli/                  # @cleanslice/ranch — published to npm

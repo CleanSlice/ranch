@@ -3,7 +3,7 @@ import { consola } from "consola";
 import { join } from "node:path";
 import { ensureRanchRoot } from "../utils/setup";
 import { tryRun } from "../utils/exec";
-import { freePorts } from "../utils/ports";
+import { DEV_PORT_NUMBERS, freePorts } from "../utils/ports";
 
 export const downCommand = defineCommand({
   meta: {
@@ -14,7 +14,7 @@ export const downCommand = defineCommand({
     const root = await ensureRanchRoot();
 
     consola.start("Freeing dev ports...");
-    freePorts([3000, 3001, 3002, 3333]);
+    freePorts(DEV_PORT_NUMBERS);
 
     consola.start("Stopping docker compose (api and LightRAG)...");
     await tryRun("docker", ["compose", "-f", "api/docker-compose.yml", "--profile", "rag", "down"], { cwd: root });

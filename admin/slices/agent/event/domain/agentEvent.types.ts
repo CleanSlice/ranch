@@ -1,6 +1,7 @@
 /** What a sender, or Ranch itself, said about an agent. */
 // `limited`: running, but without some of its tool servers (CLEAN-245).
-export type AgentEventStatusTypes = 'failed' | 'unreachable' | 'limited' | 'recovered';
+// `job_failed`: running, but a scheduled job did not run (RANCH-105).
+export type AgentEventStatusTypes = 'failed' | 'unreachable' | 'limited' | 'job_failed' | 'recovered';
 export type AgentEventWitnessTypes = 'ranch' | 'external';
 export type AgentIncidentStateTypes = 'open' | 'closed';
 /** The webhook queues the first and the last; the bot says something at every step. */
@@ -48,7 +49,7 @@ export interface IAgentIncident {
   agentId: string | null;
   agentName: string;
   state: AgentIncidentStateTypes;
-  status: 'failed' | 'unreachable' | 'limited';
+  status: 'failed' | 'unreachable' | 'limited' | 'job_failed';
   reason: string | null;
   witnesses: string[];
   ranchWitnessed: boolean;

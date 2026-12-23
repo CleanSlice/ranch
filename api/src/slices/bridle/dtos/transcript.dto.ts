@@ -68,6 +68,14 @@ export class TranscriptMessageDto {
   interim?: boolean;
 
   @ApiPropertyOptional({
+    example: true,
+    description:
+      'User messages only (RANCH-105): the prompt of a scheduled job, which ' +
+      'the agent sent itself. Show it as scheduled, not as the person.',
+  })
+  scheduled?: boolean;
+
+  @ApiPropertyOptional({
     type: [SourceEntryDto],
     description:
       'Assistant messages that cited sources (CLEAN-138): the list under the bubble, in citation order. Absent when the answer drew on nothing.',

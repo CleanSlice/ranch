@@ -630,6 +630,33 @@ describe('ChatGateway.recordActivity, by the hour', () => {
     ]);
   });
 
+  it('moves the conversation on for a scheduled prompt and counts it nowhere (RANCH-105)', async () => {
+    const { gw, rows, hours } = newGateway();
+    // First as the event that creates the row, then on an existing one.
+    await gw.recordActivity(
+      'agent-1',
+      activity({ eventId: 'e1', ts: 1000, scheduled: true, preview: 'topics' }),
+    );
+    expect(Object.values(rows)[0]).toMatchObject({
+      messageCount: 0,
+      userMessageCount: 0,
+      preview: 'topics',
+    });
+    await gw.recordActivity('agent-1', activity({ eventId: 'e2', ts: 2000 }));
+    await gw.recordActivity(
+      'agent-1',
+      activity({ eventId: 'e3', ts: 3000, scheduled: true, preview: 'again' }),
+    );
+
+    expect(Object.values(rows)[0]).toMatchObject({
+      messageCount: 1,
+      userMessageCount: 1,
+      preview: 'again',
+      lastIndexedEventId: 'e3',
+    });
+    expectHoursToEqualTotals(rows, hours);
+  });
+
   it('adds a new event to the lifetime totals and to its hour in one transaction', async () => {
     const { gw, rows, hours, prisma } = newGateway();
     await gw.recordActivity(

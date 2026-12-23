@@ -133,6 +133,37 @@ describe('ChatSyncService.syncAll', () => {
    * meets the archived file under that same key — so the closed conversation
    * stays ONE row, the visitor's, and is not indexed a second time.
    */
+  it('indexes a scheduled prompt without counting it (RANCH-105)', async () => {
+    const path = 'data/sessions/telegram:9.jsonl';
+    const { chats, upserts } = chatsStub([]);
+    const files = fileStub([{ path, size: 10 }], {
+      [path]: jsonl(
+        { id: 'u1', type: 'user', ts: 1, data: { text: 'hi' } },
+        { id: 'a1', type: 'assistant', ts: 2, data: { text: 'hello' } },
+        {
+          id: 's1',
+          type: 'user',
+          ts: 3,
+          data: { text: 'topics', scheduled: true },
+        },
+      ),
+    });
+    const service = new ChatSyncService(
+      files,
+      new TranscriptReaderService(files),
+      chats,
+      agentsStub,
+    );
+
+    await service.syncAll();
+
+    expect(upserts[0]).toMatchObject({
+      messageCount: 2,
+      userMessageCount: 1,
+      preview: 'topics',
+    });
+  });
+
   describe('a conversation a share visitor closed', () => {
     const ARCHIVED_KEY = 'bridle:share-ab12.2026-10-02T09-14-03-512Z.archived';
     const ARCHIVED_PATH = `data/sessions/${ARCHIVED_KEY}.jsonl`;

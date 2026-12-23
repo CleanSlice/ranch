@@ -124,8 +124,8 @@ export class ChatMapper {
       preview: a.preview,
       lastRole: a.role,
       lastMessageAt: new Date(a.ts),
-      messageCount: 1,
-      userMessageCount: a.role === 'user' ? 1 : 0,
+      messageCount: a.scheduled === true ? 0 : 1,
+      userMessageCount: a.role === 'user' && a.scheduled !== true ? 1 : 0,
       lastIndexedEventId: a.eventId,
       lastIndexedSize: 0, // realtime doesn't know the S3 size; reconcile sets it
       archived: false,

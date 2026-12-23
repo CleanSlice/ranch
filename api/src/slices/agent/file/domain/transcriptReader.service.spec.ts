@@ -40,6 +40,27 @@ const ATTACHMENTS = [
   },
 ];
 
+describe('TranscriptReaderService — scheduled prompts (RANCH-105)', () => {
+  it('says which user turns a scheduled job sent, and nothing about the rest', async () => {
+    const reader = new TranscriptReaderService(
+      fakeFiles(
+        [
+          line({
+            id: 's1',
+            type: 'user',
+            ts: 1,
+            data: { text: 'topics', scheduled: true },
+          }),
+          line({ id: 'u1', type: 'user', ts: 2, data: { text: 'hi' } }),
+        ].join('\n') + '\n',
+      ),
+    );
+    const messages = await reader.read('agent-1', PATH);
+    expect(messages[0]).toMatchObject({ id: 's1', scheduled: true });
+    expect(messages[1]).not.toHaveProperty('scheduled');
+  });
+});
+
 describe('TranscriptReaderService — typed text vs agent-facing text', () => {
   it('returns the typed text and keeps the full string as agentText', async () => {
     const full = `распарси\n\n${NEW_BLOCK}`;

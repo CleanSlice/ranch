@@ -6,6 +6,7 @@ import { AgentStatusService } from './domain/agentStatus.service';
 import { AgentDeployService } from './domain/agentDeploy.service';
 import { DeployTracker } from './domain/deployTracker';
 import { AgentStatusChanges } from './domain/agentStatusChanges';
+import { AgentJobFailures } from './domain/agentJobFailures';
 import { AgentToolStateService } from './domain/agentToolState.service';
 import { AgentGateway } from './data/agent.gateway';
 import { AgentMapper } from './data/agent.mapper';
@@ -49,6 +50,7 @@ import { UserModule } from '#/user/user/user.module';
     AgentDeployService,
     DeployTracker,
     AgentStatusChanges,
+    AgentJobFailures,
     AgentToolStateService,
     AgentAdminTool,
     {
@@ -64,6 +66,8 @@ import { UserModule } from '#/user/user/user.module';
     // Room on the cluster, asked before a person creates an agent (RANCH-64).
     AgentStatusService,
     AgentStatusChanges,
+    // Jobs that did not run: written by the hub, heard by the incidents (RANCH-105).
+    AgentJobFailures,
     // What each agent's runtime says about its tool servers (CLEAN-245): the
     // hub writes it, the incident machinery listens to it.
     AgentToolStateService,

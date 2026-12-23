@@ -4,6 +4,7 @@ import { BridlePartTypes, type IBridleMessageData } from '../../stores/bridle'
 import BridleAvatar from './Avatar.vue'
 import BridleBubble from './Bubble.vue'
 import BridleMarkdown from './Markdown.vue'
+import BridleScheduled from './Scheduled.vue'
 import BridleSources from './Sources.vue'
 import ProposalCard from './ProposalCard.vue'
 import { AlertCircle, FileText, Info, Loader2, X } from 'lucide-vue-next'
@@ -115,8 +116,17 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- A scheduled job's prompt: a user turn nobody typed (RANCH-105). -->
+  <BridleScheduled
+    v-if="isUser && message.scheduled"
+    :data-message-id="message.id"
+    :text="message.text"
+    :time="timeOfDay"
+  />
+
   <!-- data-* are hooks for browser checks: which message, whose, in what state. -->
   <div
+    v-else
     :data-message-id="message.id"
     :data-role="message.role"
     :data-delivery="delivery"

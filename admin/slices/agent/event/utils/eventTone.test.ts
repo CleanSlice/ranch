@@ -55,6 +55,7 @@ describe('statusTone', () => {
     expect(statusTone('failed')).toEqual({ label: 'Failed', tone: 'danger' });
     expect(statusTone('unreachable')).toEqual({ label: 'Unreachable', tone: 'warning' });
     expect(statusTone('limited')).toEqual({ label: 'Limited tools', tone: 'warning' });
+    expect(statusTone('job_failed')).toEqual({ label: 'Job not run', tone: 'warning' });
     expect(statusTone('recovered')).toEqual({ label: 'Recovered', tone: 'success' });
     expect(statusTone('degraded').label).toBe('degraded');
   });

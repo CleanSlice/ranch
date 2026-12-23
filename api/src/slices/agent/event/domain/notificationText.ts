@@ -85,8 +85,8 @@ export function renderOpened(
   environment: string | null = null,
 ): INotificationMessage {
   const name = escapeSlack(payload.agentName);
-  if (payload.status === 'limited') {
-    return renderLimitedOpened(payload, consoleUrl, environment);
+  if (isUp(payload.status)) {
+    return renderUpOpened(payload, consoleUrl, environment);
   }
   const headline = `${envLabel(environment)}Agent ${payload.status}: ${name}`;
   // An agent going down is the one message that should reach people who are
@@ -165,18 +165,27 @@ export interface IRootState {
   clause: string;
 }
 
+/** The troubles of an agent that is up: they are not an outage. */
+function isUp(status: string | undefined): boolean {
+  return status === 'limited' || status === 'job_failed';
+}
+
 /**
- * An agent that runs without some of its tool servers (CLEAN-245). It is up
- * and answering, so the channel is not mentioned: this is for whoever looks,
- * not a page. The cause names the servers and never carries an error text.
+ * An agent that runs without some of its tool servers (CLEAN-245), or whose
+ * scheduled job did not run (RANCH-105). It is up and answering, so the
+ * channel is not mentioned: this is for whoever looks, not a page. The cause
+ * names the servers, or the job, and never carries an error text.
  */
-function renderLimitedOpened(
+function renderUpOpened(
   payload: IOpenedNotificationPayload,
   consoleUrl: string | null,
   environment: string | null,
 ): INotificationMessage {
   const name = escapeSlack(payload.agentName);
-  const what = `«${name}» is running without some of its tools`;
+  const what =
+    payload.status === 'job_failed'
+      ? `A scheduled job of «${name}» did not run`
+      : `«${name}» is running without some of its tools`;
   const headline = `${envLabel(environment)}${what}`;
   const cause = payload.reason
     ? `: ${escapeSlack(cut(payload.reason, REASON_SHOWN_MAX))}.`
@@ -223,11 +232,17 @@ export function rootStateOf(incident: IAgentIncidentData): IRootState {
             reaction: 'red_circle',
             clause: `without some of its tools since ${iso(incident.openedAt)}`,
           }
-        : {
-            emoji: '🔴',
-            reaction: 'red_circle',
-            clause: `down since ${iso(incident.openedAt)}`,
-          };
+        : incident.status === 'job_failed'
+          ? {
+              emoji: '🟠',
+              reaction: 'red_circle',
+              clause: `a scheduled job did not run ${iso(incident.openedAt)}`,
+            }
+          : {
+              emoji: '🔴',
+              reaction: 'red_circle',
+              clause: `down since ${iso(incident.openedAt)}`,
+            };
   }
   const closedAt = incident.closedAt ?? incident.lastFailureAt;
   switch (incident.resolution) {
@@ -320,6 +335,21 @@ export function renderReply(
   payload: INotificationPayload,
 ): INotificationMessage {
   const name = escapeSlack(payload.agentName);
+  if (
+    (payload.kind === 'opened' || payload.kind === 'joined') &&
+    payload.status === 'job_failed'
+  ) {
+    const lines = [
+      `🟠 *A scheduled job did not run* — ${slackDate(payload.occurredAt)}`,
+    ];
+    if (payload.reason) {
+      lines.push(
+        `*Cause:* ${escapeSlack(cut(payload.reason, REASON_SHOWN_MAX))}`,
+      );
+    }
+    lines.push(...reportedBy(payload));
+    return message(`Scheduled job did not run: ${name}`, lines);
+  }
   switch (payload.kind) {
     case 'opened': {
       const limited = payload.status === 'limited';

@@ -62,9 +62,20 @@ describe('formatChatExport', () => {
     const out = formatChatExport('csv', SESSION, MESSAGES);
     expect(out.ext).toBe('csv');
     const lines = out.body.trim().split('\n');
-    expect(lines[0]).toBe('id,role,ts,datetime,text,attachments');
+    expect(lines[0]).toBe('id,role,ts,datetime,text,attachments,scheduled');
     expect(lines[1]).toContain('"hello, ""quoted"""'); // embedded quote escaped
     expect(lines[1]).toContain('"user"');
+  });
+
+  it('a scheduled prompt is not exported as the user (RANCH-105)', () => {
+    const prompt: TranscriptMessage[] = [
+      { id: 'm1', role: 'user', text: 'topics', ts: 1000, scheduled: true },
+    ];
+    const md = formatChatExport('markdown', SESSION, prompt).body;
+    expect(md).toContain('**Scheduled**');
+    expect(md).not.toContain('**User**');
+    const row = formatChatExport('csv', SESSION, prompt).body.split('\n')[1];
+    expect(row.endsWith(',true')).toBe(true);
   });
 
   describe('messages with attachments', () => {
@@ -112,7 +123,7 @@ describe('formatChatExport', () => {
       const lines = out.body.trim().split('\n');
       expect(lines[1]).toContain('"распарси","invoice.xlsx; photo.png"');
       expect(lines[1]).not.toContain('[Attached file:');
-      expect(lines[2].endsWith(',""')).toBe(true);
+      expect(lines[2].endsWith(',"",')).toBe(true);
     });
 
     it('json → keeps attachments and agentText as-is', () => {

@@ -2,15 +2,22 @@ export type AgentEventStatusTypes =
   | 'failed'
   | 'unreachable'
   | 'limited'
+  | 'job_failed'
   | 'recovered';
 
 /**
  * What opens or joins an incident. 'limited' (CLEAN-245) is an agent that
  * runs without some of its tool servers: up, answering, and not whole.
+ * 'job_failed' (RANCH-105) is a scheduled job that did not run on an agent
+ * that is otherwise up.
  */
-export type AgentTroubleStatusTypes = 'failed' | 'unreachable' | 'limited';
+export type AgentTroubleStatusTypes =
+  | 'failed'
+  | 'unreachable'
+  | 'limited'
+  | 'job_failed';
 
-/** What an outside sender may post. 'unreachable' and 'limited' are Ranch's own words. */
+/** What an outside sender may post. The other statuses are Ranch's own words. */
 export const EXTERNAL_EVENT_STATUSES = ['failed', 'recovered'] as const;
 export type ExternalEventStatusTypes = (typeof EXTERNAL_EVENT_STATUSES)[number];
 

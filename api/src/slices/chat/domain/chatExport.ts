@@ -82,7 +82,9 @@ function toMarkdown(
   head.push('', '## Transcript', '');
 
   const body = messages.map((m) => {
-    const role = m.role.charAt(0).toUpperCase() + m.role.slice(1);
+    const role = m.scheduled
+      ? 'Scheduled'
+      : m.role.charAt(0).toUpperCase() + m.role.slice(1);
     // Attachments are listed by name: the export shows what the person sent,
     // not the extracted contents the model was fed (those live in agentText
     // and are deliberately left out of the human-readable formats).
@@ -106,7 +108,7 @@ function csvCell(v: string): string {
 }
 
 function toCsv(messages: TranscriptMessage[]): string {
-  const rows = ['id,role,ts,datetime,text,attachments'];
+  const rows = ['id,role,ts,datetime,text,attachments,scheduled'];
   for (const m of messages) {
     rows.push(
       [
@@ -116,6 +118,7 @@ function toCsv(messages: TranscriptMessage[]): string {
         csvCell(iso(m.ts)),
         csvCell(m.text),
         csvCell((m.attachments ?? []).map((a) => a.name).join('; ')),
+        m.scheduled ? 'true' : '',
       ].join(','),
     );
   }

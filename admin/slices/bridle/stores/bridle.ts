@@ -150,6 +150,8 @@ export interface IBridleMessageData {
    * thinking block — the flow never shows it as a bubble.
    */
   interim?: true
+  /** Replayed user turns only: a scheduled job's prompt, which nobody typed (RANCH-105). */
+  scheduled?: true
   /**
    * Replayed user turns with attachments only: the full text the model
    * received (typed text + inlined attachment blocks). Shown on demand under
@@ -460,6 +462,8 @@ interface ITranscriptPageMessage {
   sources?: unknown[]
   /** Narration before a tool call, not an answer (CLEAN-189). */
   interim?: boolean
+  /** A scheduled job's prompt, which nobody typed (RANCH-105). */
+  scheduled?: boolean
 }
 
 interface ITranscriptPage {
@@ -581,6 +585,7 @@ function toBridleMessage(m: ITranscriptPageMessage): IBridleMessageData {
     // A replayed answer keeps its sources (CLEAN-138): the list is history too.
     ...(sources.length ? { sources } : {}),
     ...(m.interim === true ? { interim: true as const } : {}),
+    ...(m.scheduled === true ? { scheduled: true as const } : {}),
   }
 }
 

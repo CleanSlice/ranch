@@ -301,7 +301,10 @@ export class ChatSyncService implements OnModuleInit, OnModuleDestroy {
       filterTransient: true,
     });
     const last = messages[messages.length - 1];
-    const userMessageCount = messages.reduce(
+    // A scheduled job's prompt moves the conversation on and is nobody's
+    // message: the live write counts it the same way (RANCH-105).
+    const sent = messages.filter((m) => !m.scheduled);
+    const userMessageCount = sent.reduce(
       (n, m) => (m.role === 'user' ? n + 1 : n),
       0,
     );
@@ -310,7 +313,7 @@ export class ChatSyncService implements OnModuleInit, OnModuleDestroy {
       ...meta,
       title: null,
       size,
-      messageCount: messages.length,
+      messageCount: sent.length,
       userMessageCount,
       lastMessageAt: last ? new Date(last.ts) : new Date(0),
       preview: last ? last.text.slice(0, PREVIEW_MAX) : null,

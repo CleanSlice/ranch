@@ -55,6 +55,7 @@ function makeHandler(agents: { id: string; name: string }[]) {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
   const tokenOf = (agentId: string, isAdmin = false) =>
     acting.jwt.sign(agentBearer(agentId, isAdmin), { expiresIn: '1h' });

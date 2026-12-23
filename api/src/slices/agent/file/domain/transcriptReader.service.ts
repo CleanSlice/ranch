@@ -48,6 +48,12 @@ export interface TranscriptMessage {
    * A console replays it inside the thinking timeline, not as a reply.
    */
   interim?: true;
+  /**
+   * `user` only (RANCH-105): the prompt of a scheduled job, which the agent
+   * sent itself. Nobody wrote it, so it is neither shown nor counted as the
+   * person's message. Absent on turns stored before the runtime marked them.
+   */
+  scheduled?: true;
 }
 
 export interface ReadTranscriptOptions {
@@ -86,6 +92,8 @@ interface RawEvent {
   data?: {
     text?: string;
     transient?: boolean;
+    /** `user` only: a cron job's prompt (runtime ≥ 0.45.0). */
+    scheduled?: boolean;
     name?: string;
     params?: unknown;
     result?: unknown;
@@ -235,6 +243,9 @@ export class TranscriptReaderService {
         ...(attachments.length ? { attachments } : {}),
         ...(split.agentText !== undefined
           ? { agentText: split.agentText }
+          : {}),
+        ...(evt.type === 'user' && evt.data?.scheduled === true
+          ? { scheduled: true as const }
           : {}),
       });
     });

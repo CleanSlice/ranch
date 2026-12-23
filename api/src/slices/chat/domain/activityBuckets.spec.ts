@@ -97,6 +97,13 @@ describe('bucketByHour', () => {
   });
 });
 
+describe('bucketByHour, a scheduled prompt (RANCH-105)', () => {
+  it('counts for nobody', () => {
+    const ts = at('2026-11-20T09:10:00Z');
+    expect(bucketByHour([{ role: 'user', ts, scheduled: true }])).toEqual([]);
+  });
+});
+
 describe('hourOf', () => {
   it('is the UTC start of the hour, whatever the zone of the machine', () => {
     expect(hourOf(at('2026-03-29T01:59:59.999Z'))).toEqual(

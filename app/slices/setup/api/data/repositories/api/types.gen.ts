@@ -771,9 +771,13 @@ export type CreateAgentDto = {
   limits?: SetAgentLimitsDto | null;
   knowledgeIds?: Array<string>;
   /**
-   * When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.
+   * When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.
    */
   isAdmin?: boolean;
+  /**
+   * With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).
+   */
+  builtFromFingerprint?: string;
 };
 
 export type UpdateAgentDto = {
@@ -801,9 +805,13 @@ export type UpdateAgentDto = {
   limits?: SetAgentLimitsDto | null;
   knowledgeIds?: Array<string>;
   /**
-   * When true, the agent is created as the Ranch admin on first deploy: any existing admin is demoted (and redeployed without RANCH_ADMIN), and this agent boots with RANCH_ADMIN=true + a service token. Single-admin invariant is enforced.
+   * When true, the agent is created as the Ranch assistant: any existing one becomes an ordinary agent and is restarted, and this agent starts as the assistant. Owner only, and only with `builtFromFingerprint`: without it the answer is a 409 that carries what the agent would be built from.
    */
   isAdmin?: boolean;
+  /**
+   * With `isAdmin`: the fingerprint of what this agent would be built from, as the 409 of the same request without it listed it (RANCH-79).
+   */
+  builtFromFingerprint?: string;
   /**
    * Enable debug mode — emits the prompt-debug event stream and verbose pod logs (LOG_LEVEL=debug). The verbose-log half applies on the next agent restart; the prompt-debug stream flips live.
    */
@@ -812,6 +820,129 @@ export type UpdateAgentDto = {
    * true makes this agent the landing page’s demo agent and takes the flag off the agent that had it; false takes it off this one. Only a public agent can have it (400 FEATURED_NEEDS_PUBLIC), replacing an agent the caller cannot manage is refused (403 FEATURED_HELD_ELSEWHERE), and a save that makes the agent private clears it (RANCH-53).
    */
   isFeatured?: boolean;
+};
+
+export type BuiltFromTemplateDto = {
+  id: string;
+  /**
+   * Null when the template is gone.
+   */
+  name: string | null;
+  image: string | null;
+  version: string | null;
+  /**
+   * Files the template copies into the agent at each restart.
+   */
+  files: number;
+};
+
+export type BuiltFromSkillDto = {
+  id: string;
+  name: string;
+  title: string;
+};
+
+export type BuiltFromToolServerDto = {
+  id: string;
+  name: string;
+  url: string;
+  transport: string;
+  authType: string;
+  /**
+   * Whether a credential is stored for it. Never the credential.
+   */
+  hasCredential: boolean;
+  enabled: boolean;
+  builtIn: boolean;
+};
+
+export type BuiltFromModelDto = {
+  id: string;
+  label: string | null;
+  provider: string | null;
+  model: string | null;
+};
+
+export type BuiltFromKnowledgeDto = {
+  id: string;
+  name: string;
+};
+
+export type BuiltFromChannelDto = {
+  type: string;
+  name: string | null;
+};
+
+export type BuiltFromFileDto = {
+  path: string;
+  size: number;
+};
+
+export type BuiltFromStateDto = {
+  folder: string;
+  files: number;
+};
+
+export type BuiltFromWorkspaceDto = {
+  /**
+   * Files a restart keeps as they are: identity files of its own, skills that are not its template’s, and what its template does not bring. The first hundred by path.
+   */
+  kept: Array<BuiltFromFileDto>;
+  /**
+   * How many such files there are in all.
+   */
+  keptTotal: number;
+  /**
+   * Files in the folders the runtime writes to (data, memory, sessions, workspace) that somebody wrote through Ranch instead: the console, a tool or an import. Part of the fingerprint. The first hundred by path.
+   */
+  written: Array<BuiltFromFileDto>;
+  /**
+   * How many such files there are in all.
+   */
+  writtenTotal: number;
+  /**
+   * What those folders hold, counted by folder. What the pod itself wrote there is not part of the fingerprint.
+   */
+  state: Array<BuiltFromStateDto>;
+};
+
+export type AgentBuiltFromDto = {
+  /**
+   * Null for an agent that is not created yet.
+   */
+  agentId: string | null;
+  name: string;
+  isAssistant: boolean;
+  /**
+   * One string for the whole build, more than is listed here included: the contents of the skills, every file of the template, every kept file, and row fields that are not lines of the list (the template’s manifest, its own model credential and default resources, the agent’s resources, its channel files with the groups a bot answers in, and the agents it is connected to). Not included: the contents of its knowledge bases, the files the pod itself wrote, and who has been given access to the agent. Sent back with the promotion.
+   */
+  fingerprint: string;
+  template: BuiltFromTemplateDto;
+  skills: Array<BuiltFromSkillDto>;
+  toolServers: Array<BuiltFromToolServerDto>;
+  model: BuiltFromModelDto | null;
+  knowledge: Array<BuiltFromKnowledgeDto>;
+  /**
+   * Names of its secrets.
+   */
+  secrets: Array<string>;
+  channels: Array<BuiltFromChannelDto>;
+  workspace: BuiltFromWorkspaceDto;
+};
+
+export type PromoteAdminDto = {
+  /**
+   * The fingerprint of GET /agents/:id/built-from as the Owner read it. Without it, or with one that is not the build as it is now, the answer is a 409 that carries the list again.
+   */
+  fingerprint?: string;
+};
+
+export type AssistantBuildRefusalDto = {
+  statusCode: number;
+  error: string;
+  code: "ASSISTANT_BUILD_UNSEEN" | "ASSISTANT_BUILD_CHANGED";
+  message: string;
+  builtFrom: AgentBuiltFromDto;
 };
 
 export type FileNodeDto = {
@@ -1385,6 +1516,10 @@ export type TranscriptMessageDto = {
    */
   interim?: boolean;
   /**
+   * User messages only (RANCH-105): the prompt of a scheduled job, which the agent sent itself. Show it as scheduled, not as the person.
+   */
+  scheduled?: boolean;
+  /**
    * Assistant messages that cited sources (CLEAN-138): the list under the bubble, in citation order. Absent when the answer drew on nothing.
    */
   sources?: Array<SourceEntryDto>;
@@ -1919,9 +2054,9 @@ export type KnowledgeQueryResultDto = {
    */
   answer: string | null;
   /**
-   * no_relevant_content: the base holds nothing relevant. partial_refusal: the retrieval model declined in its own words; the documents may still hold it.
+   * no_relevant_content: the base holds nothing relevant. partial_refusal: the retrieval model declined in its own words; the documents may still hold it. shared_pool: the base still shares its index with other bases and the answer was not written from this base’s documents alone, so it is not shown.
    */
-  reason?: "no_relevant_content" | "partial_refusal";
+  reason?: "no_relevant_content" | "partial_refusal" | "shared_pool";
   knowledgeId: string;
   /**
    * false while this base is still being re-processed into its own area — answers may be incomplete.
@@ -2353,6 +2488,10 @@ export type ChatMessageDto = {
    * Assistant messages only (CLEAN-189): the model went on to call tools in the same response, so this is narration between steps, not the answer. The history shows it inside a thinking block, the way the live chat did (CLEAN-242).
    */
   interim?: boolean;
+  /**
+   * User messages only (RANCH-105): the prompt of a scheduled job, which the agent sent itself. Show it as scheduled, not as the person.
+   */
+  scheduled?: boolean;
   /**
    * Assistant messages that cited sources (CLEAN-138): the list under the bubble, in citation order. Absent when the answer drew on nothing.
    */
@@ -3516,9 +3655,9 @@ export type AgentEventDto = {
   agentRef: string;
   agentName: string | null;
   /**
-   * `limited` is Ranch's own word, like `unreachable`: the agent runs without some of its tool servers.
+   * `limited` is Ranch's own word, like `unreachable`: the agent runs without some of its tool servers. So is `job_failed`: a scheduled job did not run.
    */
-  status: "failed" | "unreachable" | "limited" | "recovered";
+  status: "failed" | "unreachable" | "limited" | "job_failed" | "recovered";
   /**
    * As received. Never translated or reformatted.
    */
@@ -3570,7 +3709,7 @@ export type AgentIncidentDto = {
   agentId: string | null;
   agentName: string;
   state: "open" | "closed";
-  status: "failed" | "unreachable" | "limited";
+  status: "failed" | "unreachable" | "limited" | "job_failed";
   reason: string | null;
   /**
    * Sender names, Ranch included.
@@ -4541,13 +4680,21 @@ export type GrowthThisWeekDto = {
   diff: number;
 };
 
-export type GrowthGithubWeekDto = {
+export type GrowthGithubDto = {
   /**
-   * Sum of daily unique visitors GitHub reports this week.
+   * Sum of daily unique visitors GitHub reports over the period.
    */
   uniques: number | null;
   /**
-   * This week's new stars divided by those visitors, a fraction.
+   * First day the sum covers, YYYY-MM-DD; null when it covers none.
+   */
+  since: string | null;
+  /**
+   * Last day the sum covers, YYYY-MM-DD; null when it covers none.
+   */
+  through: string | null;
+  /**
+   * New stars of the covered days divided by visitors, a fraction.
    */
   conversion: number | null;
   /**
@@ -4756,7 +4903,7 @@ export type GrowthPageDto = {
    * Null outside the goal.
    */
   thisWeek: GrowthThisWeekDto | null;
-  githubWeek: GrowthGithubWeekDto | null;
+  github: GrowthGithubDto | null;
   figures: GrowthFiguresDto | null;
   stars: Array<GrowthStarsWeekDto>;
   activities: Array<GrowthActivityViewDto>;
@@ -6070,6 +6217,22 @@ export type AgentControllerFindAdminResponses = {
   200: unknown;
 };
 
+export type AgentControllerBuiltFromData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/agents/{id}/built-from";
+};
+
+export type AgentControllerBuiltFromResponses = {
+  200: AgentBuiltFromDto;
+};
+
+export type AgentControllerBuiltFromResponse =
+  AgentControllerBuiltFromResponses[keyof AgentControllerBuiltFromResponses];
+
 export type AgentControllerDemoteAdminData = {
   body?: never;
   path: {
@@ -6084,7 +6247,7 @@ export type AgentControllerDemoteAdminResponses = {
 };
 
 export type AgentControllerPromoteAdminData = {
-  body?: never;
+  body: PromoteAdminDto;
   path: {
     id: string;
   };
@@ -6092,9 +6255,19 @@ export type AgentControllerPromoteAdminData = {
   url: "/agents/{id}/promote-admin";
 };
 
-export type AgentControllerPromoteAdminResponses = {
-  201: unknown;
+export type AgentControllerPromoteAdminErrors = {
+  409: AssistantBuildRefusalDto;
 };
+
+export type AgentControllerPromoteAdminError =
+  AgentControllerPromoteAdminErrors[keyof AgentControllerPromoteAdminErrors];
+
+export type AgentControllerPromoteAdminResponses = {
+  200: AgentDto;
+};
+
+export type AgentControllerPromoteAdminResponse =
+  AgentControllerPromoteAdminResponses[keyof AgentControllerPromoteAdminResponses];
 
 export type AgentControllerRestartData = {
   body?: never;

@@ -136,6 +136,7 @@ export class ChatMapper {
         : {}),
       ...(sources.length ? { sources } : {}),
       ...(dto.interim === true ? { interim: true as const } : {}),
+      ...(dto.scheduled === true ? { scheduled: true as const } : {}),
     };
   }
 

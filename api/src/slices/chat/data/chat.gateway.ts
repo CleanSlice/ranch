@@ -174,6 +174,8 @@ export class ChatGateway extends IChatGateway {
         const counted = await this.countActivity(tx, agentId, a);
         // A repeated event: the totals did not move, so neither does the hour.
         if (!counted) return;
+        // Nobody wrote a scheduled prompt: the totals did not count it either.
+        if (a.scheduled === true) return;
 
         const fromPerson = a.role === 'user';
         const hour = hourOf(a.ts);
@@ -281,8 +283,14 @@ export class ChatGateway extends IChatGateway {
         ],
       },
       data: {
-        messageCount: { increment: 1 },
-        ...(a.role === 'user' ? { userMessageCount: { increment: 1 } } : {}),
+        ...(a.scheduled === true
+          ? {}
+          : {
+              messageCount: { increment: 1 },
+              ...(a.role === 'user'
+                ? { userMessageCount: { increment: 1 } }
+                : {}),
+            }),
         lastMessageAt: new Date(a.ts),
         preview: a.preview,
         lastRole: a.role,

@@ -44,6 +44,12 @@ sum(userMessages)                 = userMessageCount
 sum(userMessages + agentMessages) = messageCount
 ```
 
+The prompt of a scheduled job (`scheduled`, runtime 0.45.0 and later) is
+stored as a user turn, but nobody wrote it: it moves the conversation's
+preview and time on and is counted in neither, by the live write and by the
+pass alike (RANCH-105). Prompts stored before that carry no mark and stay
+counted.
+
 The transaction is given 15 seconds to get a connection, not Prisma's
 default two: under a burst it waits its turn, as the single statement it
 replaced did, instead of failing and losing the event from the totals too.

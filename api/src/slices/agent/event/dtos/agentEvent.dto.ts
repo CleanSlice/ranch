@@ -82,9 +82,9 @@ export class AgentEventDto {
   agentName: string | null;
 
   @ApiProperty({
-    enum: ['failed', 'unreachable', 'limited', 'recovered'],
+    enum: ['failed', 'unreachable', 'limited', 'job_failed', 'recovered'],
     description:
-      "`limited` is Ranch's own word, like `unreachable`: the agent runs without some of its tool servers.",
+      "`limited` is Ranch's own word, like `unreachable`: the agent runs without some of its tool servers. So is `job_failed`: a scheduled job did not run.",
   })
   status: AgentEventStatusTypes;
 
@@ -183,8 +183,8 @@ export class AgentIncidentDto {
   @ApiProperty({ enum: ['open', 'closed'] })
   state: 'open' | 'closed';
 
-  @ApiProperty({ enum: ['failed', 'unreachable', 'limited'] })
-  status: 'failed' | 'unreachable' | 'limited';
+  @ApiProperty({ enum: ['failed', 'unreachable', 'limited', 'job_failed'] })
+  status: 'failed' | 'unreachable' | 'limited' | 'job_failed';
 
   @ApiProperty({ nullable: true, type: String })
   reason: string | null;

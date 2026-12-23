@@ -188,7 +188,7 @@ const items = computed(() => foldThinking(messages.value));
 const navItems = computed<INavMapItem[]>(() =>
   messages.value
     .filter((m) => m.role === 'user' || (m.role === 'assistant' && !m.interim))
-    .map((m) => ({ id: m.id, isUser: m.role === 'user', snippet: snippet(m.text) }))
+    .map((m) => ({ id: m.id, isUser: m.role === 'user' && !m.scheduled, snippet: snippet(m.text) }))
     .filter((mi) => mi.snippet.length > 0),
 );
 

@@ -52,6 +52,8 @@ const STATUSES: Record<string, IToneLabel> = {
   unreachable: { label: 'Unreachable', tone: 'warning' },
   // Up and answering, without some of its tool servers (CLEAN-245).
   limited: { label: 'Limited tools', tone: 'warning' },
+  // Up and answering, but a scheduled job did not run (RANCH-105).
+  job_failed: { label: 'Job not run', tone: 'warning' },
   recovered: { label: 'Recovered', tone: 'success' },
 };
 

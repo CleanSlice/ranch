@@ -96,8 +96,17 @@ function onBubbleKeydown(event: KeyboardEvent) {
 </script>
 
 <template>
+  <!-- A scheduled job's prompt: a user turn nobody typed (RANCH-105). -->
+  <BridleChatScheduled
+    v-if="isUser && message.scheduled"
+    :data-message-id="message.id"
+    :text="message.text"
+    :time="timeLabel"
+  />
+
   <!-- data-* are hooks for browser checks: which message, whose, in what state. -->
   <div
+    v-else
     class="flex items-start gap-2"
     :class="isUser ? 'justify-end' : 'justify-start'"
     :data-message-id="message.id"

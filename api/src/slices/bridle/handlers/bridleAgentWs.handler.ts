@@ -16,6 +16,7 @@ import {
   type IBridleThinkingEvent,
 } from '../domain';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import { AgentJobFailures } from '#/agent/agent/domain/agentJobFailures';
 import { AgentToolStateService } from '#/agent/agent/domain/agentToolState.service';
 import {
   ChatSourceService,
@@ -50,6 +51,7 @@ import { AgentServiceCheck, bearerOf } from '../guards/agentService.check';
  *   "thinking"    { clientId, turnId, step?, done?, ts }
  *   "sources"     { clientId, messageId, text, sources[], ts }   (CLEAN-138)
  *   "tool_state"  { phase, since, startedAt, servers[] }   (CLEAN-245; the runtime's own tool servers)
+ *   "job_failed"  { jobId, jobName, channel, ts }   // a scheduled job did not run: its channel is not connected (RANCH-105)
  *   "sync_done"   { requestId, pushed, error? }
  *   "ping"        {}
  *
@@ -76,6 +78,8 @@ export class BridleAgentWsHandler
     private readonly chatSources: ChatSourceService,
     @Inject(forwardRef(() => AgentToolStateService))
     private readonly toolState: AgentToolStateService,
+    @Inject(forwardRef(() => AgentJobFailures))
+    private readonly jobFailures: AgentJobFailures,
   ) {}
 
   handleConnection(client: Socket) {
@@ -371,6 +375,24 @@ export class BridleAgentWsHandler
     if (!agentId || !this.hub.isAgentSocket(agentId, client.id)) return;
     const tools = this.toolState.accept(agentId, data);
     this.hub.setAgentTools(agentId, client.id, tools);
+  }
+
+  /**
+   * A scheduled job that did not run (RANCH-105). Recorded for the people who
+   * manage the agent; no client of the agent hears of it.
+   */
+  @SubscribeMessage('job_failed')
+  handleJobFailed(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: unknown,
+  ) {
+    this.ensureRegistered(client);
+    // agentId comes from the authenticated socket, never from the payload.
+    const agentId = client.data?.agentId as string | undefined;
+    if (!agentId || !this.hub.isAgentSocket(agentId, client.id)) return;
+    if (!this.jobFailures.accept(agentId, data)) {
+      this.logger.warn(`Dropped an invalid job_failed from agent ${agentId}`);
+    }
   }
 
   @SubscribeMessage('ping')

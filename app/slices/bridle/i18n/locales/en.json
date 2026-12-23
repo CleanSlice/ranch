@@ -9,6 +9,7 @@
     "error": "Failed to reach agent",
     "you": "You",
     "agent": "Agent",
+    "scheduled": "Scheduled job",
     "dismiss": "Dismiss",
     "attach": "Attach a file",
     "attach_limit": "You can attach up to {count} files",

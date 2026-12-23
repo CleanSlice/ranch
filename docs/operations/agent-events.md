@@ -13,6 +13,13 @@ team gets one message in Slack when the trouble starts and one when it is
 over, and the admin console keeps the record (**Events** in the sidebar, and
 the **Events** section of each agent).
 
+Ranch also records two troubles of an agent that is up: **Limited tools**
+(`agent-tools-state.md`) and **Job not run**, when a scheduled job was due on
+a channel the agent is not connected to. The runtime reports the second one;
+the reason names the job and the channel. Connect the channel or switch the
+job off. The incident closes on its own after ten quiet minutes, so a job that
+is still broken opens a new one at its next run.
+
 An event from outside is a second witness. **It never changes an agent's
 status** — Ranch's own watch stays the only source of that.
 

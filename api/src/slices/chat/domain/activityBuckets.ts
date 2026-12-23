@@ -4,6 +4,7 @@ const HOUR_MS = 3_600_000;
 export interface IActivityMessage {
   role: string;
   ts: number;
+  scheduled?: boolean;
 }
 
 /** The messages of one conversation in one UTC hour (CLEAN-261). */
@@ -36,6 +37,8 @@ export function bucketByHour(
   const byHour = new Map<number, IActivityBucket>();
   for (const message of messages) {
     if (message.role !== 'user' && message.role !== 'assistant') continue;
+    // A scheduled job's prompt (RANCH-105): the live write skips it too.
+    if (message.scheduled) continue;
     if (!Number.isFinite(message.ts)) continue;
     const hour = hourOf(message.ts);
     let bucket = byHour.get(hour.getTime());

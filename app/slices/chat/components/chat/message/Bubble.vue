@@ -106,6 +106,13 @@ function onCopy() {
     </div>
   </div>
 
+  <!-- A scheduled job's prompt: a user turn nobody typed (RANCH-105) -->
+  <BridleChatScheduled
+    v-else-if="isUser && message.scheduled"
+    :text="message.text"
+    :time="time"
+  />
+
   <!-- User message: the live chat's bubble on the right, time below. Files
        the person sent are named above the text; their contents never render
        here. -->

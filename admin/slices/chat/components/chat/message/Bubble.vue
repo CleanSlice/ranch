@@ -2,6 +2,7 @@
 import BridleAvatar from '#bridle/components/bridle/Avatar.vue';
 import BridleBubble from '#bridle/components/bridle/Bubble.vue';
 import BridleMarkdown from '#bridle/components/bridle/Markdown.vue';
+import BridleScheduled from '#bridle/components/bridle/Scheduled.vue';
 import BridleSources from '#bridle/components/bridle/Sources.vue';
 import { formatBytes } from '#bridle/utils/attachment';
 import { FileText, Paperclip, ThumbsUp, ThumbsDown } from 'lucide-vue-next';
@@ -90,6 +91,9 @@ function onCopy() {
   <div v-else-if="role === 'system'" class="my-1 text-center text-xs text-muted-foreground">
     {{ message.text }}
   </div>
+
+  <!-- A scheduled job's prompt: a user turn nobody typed (RANCH-105) -->
+  <BridleScheduled v-else-if="isUser && message.scheduled" :text="message.text" :time="time" />
 
   <!-- User message: the live chat's row, mirrored to the right. Files the
        person sent are named above the text; their contents never render here. -->

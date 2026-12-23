@@ -8,6 +8,7 @@ import {
 } from '@nestjs/common';
 import { Subscription } from 'rxjs';
 import {
+  AgentJobFailures,
   AgentStatusChanges,
   IAgentGateway,
   IAgentStatusChange,
@@ -78,6 +79,7 @@ export class AgentEventService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AgentEventService.name);
   private statusSub: Subscription | null = null;
   private toolSub: Subscription | null = null;
+  private jobSub: Subscription | null = null;
   // When each key's recent requests arrived, oldest first (takeSlot).
   private readonly slots = new Map<string, number[]>();
 
@@ -88,6 +90,7 @@ export class AgentEventService implements OnModuleInit, OnModuleDestroy {
     private readonly statusChanges: AgentStatusChanges,
     private readonly worker: AgentNotificationWorker,
     private readonly toolState: AgentToolStateService,
+    private readonly jobFailures: AgentJobFailures,
   ) {}
 
   onModuleInit(): void {
@@ -98,6 +101,18 @@ export class AgentEventService implements OnModuleInit, OnModuleDestroy {
       void this.onToolAlert(alert).catch((err) =>
         this.logger.warn(
           `Could not record tool alert of agent ${alert.agentId}: ${(err as Error).message}`,
+        ),
+      );
+    });
+    // A scheduled job that did not run (RANCH-105). Same care.
+    this.jobSub = this.jobFailures.failures$().subscribe((failure) => {
+      void this.recordRanchTrouble(failure.agentId, 'job_failed', {
+        reason: failure.reason,
+        at: failure.at,
+        ranchStatus: null,
+      }).catch((err) =>
+        this.logger.warn(
+          `Could not record a missed job of agent ${failure.agentId}: ${(err as Error).message}`,
         ),
       );
     });
@@ -115,6 +130,7 @@ export class AgentEventService implements OnModuleInit, OnModuleDestroy {
 
   onModuleDestroy(): void {
     this.toolSub?.unsubscribe();
+    this.jobSub?.unsubscribe();
     this.statusSub?.unsubscribe();
   }
 

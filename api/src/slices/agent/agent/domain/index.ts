@@ -1,6 +1,8 @@
 export * from './agent.types';
 export { IAgentGateway } from './agent.gateway';
 export { AgentStatusChanges } from './agentStatusChanges';
+export { AgentJobFailures } from './agentJobFailures';
+export type { IAgentJobFailure } from './agentJobFailures';
 export { AgentToolStateService } from './agentToolState.service';
 export * from './toolState.types';
 export type { IAgentStatusChange } from './agentStatusChanges';

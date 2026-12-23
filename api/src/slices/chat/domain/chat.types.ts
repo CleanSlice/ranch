@@ -241,6 +241,8 @@ export interface IChatActivity {
   role: 'user' | 'assistant';
   ts: number; // unix ms
   preview: string;
+  /** A scheduled job's prompt (RANCH-105): moves the conversation on, counts as nobody's message. */
+  scheduled?: boolean;
 }
 
 export type ChatSentiment = 'positive' | 'neutral' | 'negative' | 'mixed';

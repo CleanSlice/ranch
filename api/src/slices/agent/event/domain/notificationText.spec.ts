@@ -174,6 +174,32 @@ describe('an agent without some of its tools (CLEAN-245)', () => {
   });
 });
 
+describe('a scheduled job that did not run (RANCH-105)', () => {
+  const missed = opened({
+    status: 'job_failed',
+    reason:
+      'Scheduled job "Daily topics" did not run: its channel telegram is not connected',
+    witness: 'ranch',
+    senderName: 'Ranch',
+    tool: null,
+    ranchStatus: null,
+  });
+
+  it('is said in one sentence and pages nobody', () => {
+    const message = renderOpened(missed, CONSOLE);
+    expect(message.text).toContain(
+      'A scheduled job of «Support Bot» did not run: Scheduled job "Daily topics"',
+    );
+    expect(bodyOf(message)).not.toContain('<!channel>');
+  });
+
+  it('the thread says the same thing, not "Failed"', () => {
+    const body = bodyOf(renderReply(missed));
+    expect(body).toContain('🟠 *A scheduled job did not run*');
+    expect(body).not.toContain('Failed');
+  });
+});
+
 describe('renderClosed', () => {
   const closed = (
     over: Partial<IClosedNotificationPayload> = {},

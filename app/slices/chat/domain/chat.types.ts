@@ -78,6 +78,8 @@ export interface IChatMessage {
    * the live chat showed it (CLEAN-242).
    */
   interim?: true;
+  /** User turns only (RANCH-105): a scheduled job's prompt, which nobody typed. */
+  scheduled?: true;
 }
 
 /**

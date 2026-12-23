@@ -30,6 +30,16 @@ export interface IAttachFailureResult {
   outcome: 'opened' | 'joined';
 }
 
+/**
+ * Whether Ranch itself saw the agent not well, so that it can later say the
+ * agent recovered. A job that did not run says nothing of the kind: the agent
+ * was up all along, and ten quiet minutes do not mean the job is fixed, so
+ * such an incident closes as "no further reports" (RANCH-105).
+ */
+function sawAgentDown(input: IAttachFailureInput): boolean {
+  return input.witness === 'ranch' && input.status !== 'job_failed';
+}
+
 // Each round can lose one race: an open to another opener, a join to the
 // sweep closing the incident. Losing both in a row three times over is not a
 // race any more.
@@ -83,7 +93,7 @@ export class AgentIncidentService {
         const joined = await this.gateway.touchIncidentFailure(
           open.id,
           input.receivedAt,
-          input.witness === 'ranch',
+          sawAgentDown(input),
           input.senderName,
           reply,
           JOINED_REPLY_GAP_MS,
@@ -112,7 +122,7 @@ export class AgentIncidentService {
           agentName: input.agentName,
           status: input.status,
           reason: input.reason,
-          ranchWitnessed: input.witness === 'ranch',
+          ranchWitnessed: sawAgentDown(input),
           // A sender's clock may run ahead; an incident cannot have started
           // after we heard of it.
           openedAt:
@@ -194,8 +204,7 @@ export class AgentIncidentService {
             : incident.lastFailureAt;
         if (now.getTime() - upAt.getTime() < QUIET_MS) continue;
 
-        // Nobody but an outside sender ever saw this agent down: say so,
-        // rather than claim a recovery Ranch cannot vouch for.
+        // Ranch never saw this agent down itself: say so, rather than claim a recovery Ranch cannot vouch for.
         const resolution = incident.ranchWitnessed
           ? 'recovered'
           : 'unconfirmed';

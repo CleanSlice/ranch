@@ -209,6 +209,8 @@ export interface IBridleMessage {
    * and nothing with it is ever persisted.
    */
   interim?: true;
+  /** From the transcript: a scheduled job's prompt, which nobody typed (RANCH-105). */
+  scheduled?: true;
 }
 
 // ── Sources (what an answer drew on) ───────────────────────────

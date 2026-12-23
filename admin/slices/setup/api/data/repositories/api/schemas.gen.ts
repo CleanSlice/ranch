@@ -3331,6 +3331,12 @@ export const TranscriptMessageDtoSchema = {
       description:
         "Assistant bubbles only: the model went on to call tools in the same response, so this is narration between steps, not the answer. Render it inside the thinking timeline, not as a reply.",
     },
+    scheduled: {
+      type: "boolean",
+      example: true,
+      description:
+        "User messages only (RANCH-105): the prompt of a scheduled job, which the agent sent itself. Show it as scheduled, not as the person.",
+    },
     sources: {
       description:
         "Assistant messages that cited sources (CLEAN-138): the list under the bubble, in citation order. Absent when the answer drew on nothing.",
@@ -5377,6 +5383,12 @@ export const ChatMessageDtoSchema = {
       example: true,
       description:
         "Assistant messages only (CLEAN-189): the model went on to call tools in the same response, so this is narration between steps, not the answer. The history shows it inside a thinking block, the way the live chat did (CLEAN-242).",
+    },
+    scheduled: {
+      type: "boolean",
+      example: true,
+      description:
+        "User messages only (RANCH-105): the prompt of a scheduled job, which the agent sent itself. Show it as scheduled, not as the person.",
     },
     sources: {
       description:
@@ -7820,8 +7832,8 @@ export const AgentEventDtoSchema = {
     },
     status: {
       type: "string",
-      enum: ["failed", "unreachable", "limited", "recovered"],
-      description: `\`limited\` is Ranch's own word, like \`unreachable\`: the agent runs without some of its tool servers.`,
+      enum: ["failed", "unreachable", "limited", "job_failed", "recovered"],
+      description: `\`limited\` is Ranch's own word, like \`unreachable\`: the agent runs without some of its tool servers. So is \`job_failed\`: a scheduled job did not run.`,
     },
     reason: {
       type: "string",
@@ -7956,7 +7968,7 @@ export const AgentIncidentDtoSchema = {
     },
     status: {
       type: "string",
-      enum: ["failed", "unreachable", "limited"],
+      enum: ["failed", "unreachable", "limited", "job_failed"],
     },
     reason: {
       type: "string",

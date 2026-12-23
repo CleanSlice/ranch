@@ -189,6 +189,7 @@ export class BridleMapper {
         // Narration before a tool call (CLEAN-189): the store folds it into
         // the thinking timeline rather than showing a bubble.
         ...(m.interim === true ? { interim: true as const } : {}),
+        ...(m.scheduled === true ? { scheduled: true as const } : {}),
       };
     });
     // Proposal cards (CLEAN-112) take their place by creation time.

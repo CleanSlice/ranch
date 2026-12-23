@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Subject } from 'rxjs';
 import {
+  AgentJobFailures,
   AgentStatusChanges,
   IAgentGateway,
   IToolAlert,
@@ -605,6 +606,7 @@ function harness() {
   const kick = jest.spyOn(worker, 'kick').mockImplementation(() => undefined);
   const statusChanges = new AgentStatusChanges();
   const toolAlerts = new Subject<IToolAlert>();
+  const jobFailures = new AgentJobFailures();
   const service = new AgentEventService(
     gateway,
     incidents,
@@ -612,6 +614,7 @@ function harness() {
     statusChanges,
     worker,
     { alerts$: () => toolAlerts } as never,
+    jobFailures,
   );
   return {
     gateway,
@@ -620,6 +623,7 @@ function harness() {
     service,
     statusChanges,
     toolAlerts,
+    jobFailures,
     addAgent,
     setStatus,
     removeAgent,
@@ -1363,6 +1367,37 @@ describe('AgentEventService — an agent without some of its tools (CLEAN-245)',
   });
 });
 
+describe('AgentEventService — a scheduled job that did not run (RANCH-105)', () => {
+  const flush = async () => {
+    for (let i = 0; i < 10; i += 1) await Promise.resolve();
+  };
+  const report = { jobName: 'Daily topics', channel: 'telegram' };
+
+  it('opens an incident that names the job; the next miss joins it', async () => {
+    const h = harness();
+    h.addAgent('a1', 'running', 'Support Bot');
+    h.service.onModuleInit();
+
+    h.jobFailures.accept('a1', report);
+    await flush();
+    h.jobFailures.accept('a1', report);
+    await flush();
+
+    expect(h.gateway.incidents).toHaveLength(1);
+    expect(h.gateway.incidents[0]).toMatchObject({
+      status: 'job_failed',
+      // The agent was up all along: this must not close as "recovered".
+      ranchWitnessed: false,
+    });
+    expect(h.gateway.events.map((e) => e.outcome)).toEqual([
+      'opened',
+      'joined',
+    ]);
+    expect(h.gateway.events[0].reason).toContain('"Daily topics"');
+    h.service.onModuleDestroy();
+  });
+});
+
 describe('AgentNotificationWorker — the outbox', () => {
   const ADDRESS = 'https://hooks.slack.com/services/T000/B000/SECRETSECRET';
 
@@ -1861,7 +1896,8 @@ describe('the environment label (CLEAN-167)', () => {
     const updates = h.botCalls.filter((c) => c.method === 'update');
     expect(roots[0].body).toContain('*[dev-client-1] Agent a1 — incident #1');
     expect(roots[0].text).toBe('[dev-client-1] Agent a1 — incident #1');
-    for (const u of updates) expect(u.body).toContain('[dev-client-1] Agent a1');
+    for (const u of updates)
+      expect(u.body).toContain('[dev-client-1] Agent a1');
     for (const r of replies) expect(r.body).not.toContain('[dev-client-1]');
   });
 

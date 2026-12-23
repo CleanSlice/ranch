@@ -24,6 +24,11 @@ into this repository. It is public, history included. A link to a task on the
 team's tracker (`https://tasks.dreamvention.com/dreamvention/browse/RANCH-<n>/`)
 is not an internal address: it may go into a pull request or a spec.
 
+Commit subjects follow Conventional Commits (`feat(bridle): thinking event relay`).
+Commit as this clone's own `user.name` and `user.email`; never overwrite them.
+`RANCH-<n>` in commits and specs is the team's task id; `CLEAN-<n>` in older
+ones is the tracker it replaced.
+
 ## Engineering rules
 
 **OpenAPI:** if SDK/types or `api/swagger-spec.json` are missing, regenerate first (`cd api && bun run generate:swagger` or `bun run build`, then `cd admin && bun run build:api` / `cd app && bun run build:api`). Ask where the schema is only after that fails. Do not hand-write types that OpenAPI should emit.

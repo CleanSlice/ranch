@@ -1389,10 +1389,9 @@ clears it.
 ## Keeping this rule where coding agents look
 
 `CLAUDE.md` states the rule and links here. The graft skill
-(`.claude/skills/graft/SKILL.md`) and the Cursor graft rule
-(`.cursor/rules/graft.mdc`) carry a short pointer block between
+(`.claude/skills/graft/SKILL.md`) carries a short pointer block between
 `<!-- ranch:agent-tools:start -->` and `<!-- ranch:agent-tools:end -->`.
-`graft init` rewrites those files; `node scripts/ensure-agent-tools-rule.mjs`
+`graft init` rewrites that file; `node scripts/ensure-agent-tools-rule.mjs`
 puts the block back (it is idempotent and `make init` runs it).
 
 ## Review checklist

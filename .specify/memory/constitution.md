@@ -104,8 +104,8 @@ regenerate before asking where the schema is.
 **The team's work carries a task id.** Every branch, commit, and PR the team
 makes carries a `RANCH-<n>` id; `CLEAN-<n>` in older work is the tracker it
 replaced. The tracker itself, time tracking, and the merge and rollout order are
-the team's delivery rules, which are not kept in this public repository: the
-project card at `.cursor/rules/project.mdc` says where a team member finds them.
+the team's delivery rules, which are not kept in this public repository:
+`CLAUDE.md` says where a team member finds them.
 
 **No real names.** The repository is public and licensed for redistribution. A
 plan, a spec and the code they lead to name no client, partner, or real agent:

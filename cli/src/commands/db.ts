@@ -4,6 +4,12 @@ import { join } from "node:path";
 import { ensureRanchRoot } from "../utils/setup";
 import { runOrThrow, tryRun } from "../utils/exec";
 
+export const VALID_DB_ACTIONS = ["start", "stop", "reset", "studio"] as const;
+
+export function isValidDbAction(action: string): boolean {
+  return (VALID_DB_ACTIONS as readonly string[]).includes(action);
+}
+
 export const dbCommand = defineCommand({
   meta: {
     name: "db",
@@ -17,6 +23,11 @@ export const dbCommand = defineCommand({
     },
   },
   async run({ args }) {
+    if (!isValidDbAction(args.action)) {
+      consola.error(`Unknown action: ${args.action}. Use ${VALID_DB_ACTIONS.join(" | ")}.`);
+      process.exit(1);
+    }
+
     const root = await ensureRanchRoot();
     const apiDir = join(root, "api");
 
@@ -44,9 +55,6 @@ export const dbCommand = defineCommand({
         await runOrThrow("bun", ["run", "studio"], { cwd: apiDir });
         break;
       }
-      default:
-        consola.error(`Unknown action: ${args.action}. Use start | stop | reset | studio.`);
-        process.exit(1);
     }
   },
 });

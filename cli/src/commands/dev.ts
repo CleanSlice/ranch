@@ -18,6 +18,12 @@ import { ensureBrowserPoolImage } from "../utils/ghcr";
 import { maybeUpdatePlatform } from "../utils/platform-update";
 import { isSwitchedOff } from "../utils/flags";
 
+export const VALID_DEV_TARGETS = ["api", "app", "admin"] as const;
+
+export function isValidDevTarget(target: string): boolean {
+  return (VALID_DEV_TARGETS as readonly string[]).includes(target);
+}
+
 export const devCommand = defineCommand({
   meta: {
     name: "dev",
@@ -48,15 +54,15 @@ export const devCommand = defineCommand({
     },
   },
   async run({ args }) {
+    const target = args.target;
+    if (target && !isValidDevTarget(target)) {
+      consola.error(`Unknown target: ${target}. Use ${VALID_DEV_TARGETS.join(" | ")}.`);
+      process.exit(1);
+    }
+
     const root = await ensureRanchRoot();
 
     await maybeUpdatePlatform(root);
-
-    const target = args.target;
-    if (target && !["api", "app", "admin"].includes(target)) {
-      consola.error(`Unknown target: ${target}. Use api | app | admin.`);
-      process.exit(1);
-    }
 
     const needsDocker = !target || target === "api";
     const needsK3d = !isSwitchedOff(args, "k3d") && needsDocker;

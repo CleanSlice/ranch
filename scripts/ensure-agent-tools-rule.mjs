@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 /**
- * Puts the agent-tools rule pointer back into the graft-owned guidance files
- * (CLEAN-109). `graft init` rewrites `.claude/skills/graft/SKILL.md` and
- * `.cursor/rules/graft.mdc` wholesale, so a rule written into them by hand is
- * lost on the next init; this script re-inserts a short fenced block that
- * points at the canonical doc. Idempotent: run it as often as you like.
+ * Puts the agent-tools rule pointer back into the graft-owned guidance file
+ * (CLEAN-109). `graft init` rewrites `.claude/skills/graft/SKILL.md`
+ * wholesale, so a rule written into it by hand is lost on the next init;
+ * this script re-inserts a short fenced block that points at the canonical doc.
+ * Idempotent: run it as often as you like.
  *
  *   node scripts/ensure-agent-tools-rule.mjs
  */
@@ -30,7 +30,7 @@ const BLOCK = [
   '',
 ].join('\n');
 
-const targets = ['.claude/skills/graft/SKILL.md', '.cursor/rules/graft.mdc'];
+const targets = ['.claude/skills/graft/SKILL.md'];
 
 let changed = 0;
 for (const rel of targets) {

@@ -37,6 +37,8 @@ export-1a/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/
+# `graft init` writes rules for Cursor too; the team does not use it
+/.cursor/
 
 # CLEAN-215: browser-check output (screenshots, raw lighthouse runs); the medians in measurements/*.json are committed
 specs/026-app-console-redesign/shots/

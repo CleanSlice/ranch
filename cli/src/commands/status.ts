@@ -1,6 +1,7 @@
 import { defineCommand } from "citty";
 import { consola } from "consola";
 import { execSync } from "node:child_process";
+import { DEV_PORTS } from "../utils/ports";
 
 function portInUse(port: number): string | null {
   try {
@@ -45,14 +46,7 @@ export const statusCommand = defineCommand({
   async run() {
     consola.box("Ranch local status");
 
-    const ports = [
-      // What `ranch dev` really opens: PORT in api/.env, and the two
-      // `nuxt dev --port` values in app/ and admin/package.json.
-      { port: 3333, name: "api" },
-      { port: 3000, name: "app" },
-      { port: 3001, name: "admin" },
-    ];
-    for (const { port, name } of ports) {
+    for (const { port, name } of DEV_PORTS) {
       const pid = portInUse(port);
       consola.log(`  ${pid ? "✔" : "·"} ${name.padEnd(8)} :${port} ${pid ? `(pid ${pid})` : "idle"}`);
     }

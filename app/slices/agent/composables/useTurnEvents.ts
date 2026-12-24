@@ -26,6 +26,7 @@ export function useTurnEvents(
 ) {
   const { indicator } = useAgentIndicator(agentId);
   const { t } = useI18n();
+  const { tell } = useTurnNotices();
 
   const said = shallowRef<{ key: string; params: Record<string, string> } | null>(null);
 
@@ -60,6 +61,8 @@ export function useTurnEvents(
       const name = toValue(agentName) ?? '';
       said.value = { key: SAY_KEYS[event], params: { name } };
       mark(event, name);
+      const id = toValue(agentId);
+      if (id && event !== 'started') void tell(id, event);
     },
   );
 

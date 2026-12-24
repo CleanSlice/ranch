@@ -26,6 +26,7 @@ analytics at all.
 | `signup_viewed`, `signup_submitted`, `signup_completed`, `login_completed` | What was typed in a form: name, email, password |
 | `chat_started`, `agent_created`, `agent_shared`, `agent_pinned` | Message text, agent names and instructions, template names, files, knowledge |
 | On the landing page, for the admin Growth page (RANCH-89): `github_clicked` with `place` (`hero`, `header`, `menu`, `footer` or `closing`), `video_opened` (first play), `video_finished`, `demo_question_sent` (a question to the demo agent), `install_prompt_copied` | Where the visitor went on GitHub, what they asked the demo agent, the copied text |
+| Browser notifications (RANCH-112): `notifications_enabled`, `notifications_blocked` (the browser refused), `notification_opened` with `reason` (`replied`, `needs_you` or `failed`) | Which agent it was about, the text of the notification, how many were shown |
 | After consent and sign-in: the account's id and its role | Email, name, any other person property |
 
 There is no session recording, no automatic click capture, no heatmap, no
@@ -141,8 +142,8 @@ production: every page it opens there is counted.
 
 A new event is one line in `app/slices/analytics/domain/events.ts`, the closed
 catalogue; a name that is not there does not compile at a call site and is
-dropped in the browser if sent anyway. Only `github_clicked` takes a property,
-`place`, a union of fixed strings; any property added later is a boolean or
+dropped in the browser if sent anyway. Only `github_clicked` (`place`) and
+`notification_opened` (`reason`) take a property, a union of fixed strings; any property added later is a boolean or
 such a union, never free text. Call `trackEvent('<name>')` from the store action that owns the action,
 not from a button, so it is counted once.
 

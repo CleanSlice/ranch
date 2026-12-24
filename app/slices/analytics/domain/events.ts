@@ -1,3 +1,4 @@
+import type { TurnNotices } from '#agent/utils/turnNotice';
 import type { RepoLinkPlace } from '#common/utils/githubStars';
 
 /**
@@ -5,8 +6,8 @@ import type { RepoLinkPlace } from '#common/utils/githubStars';
  *
  * The list is closed on purpose: an event that is not here does not compile at
  * a call site and is dropped by `scrubEvent` if it is sent anyway. Adding one
- * is a code change a reviewer sees. Only `github_clicked` carries a property
- * (`place`, a fixed union); a
+ * is a code change a reviewer sees. Only `github_clicked` (`place`) and
+ * `notification_opened` (`reason`) carry a property, each a fixed union; a
  * property added later is a boolean or a union of fixed strings, never a free
  * `string`, so that text a person wrote can never travel in it (FR-010).
  */
@@ -25,6 +26,10 @@ export const ANALYTICS_EVENTS = [
   'video_finished',
   'demo_question_sent',
   'install_prompt_copied',
+  // Browser notifications (RANCH-112).
+  'notifications_enabled',
+  'notifications_blocked',
+  'notification_opened',
 ] as const;
 
 export type AnalyticsEvents = (typeof ANALYTICS_EVENTS)[number];
@@ -32,8 +37,15 @@ export type AnalyticsEvents = (typeof ANALYTICS_EVENTS)[number];
 /** Which landing link led to GitHub: a fixed place, never a free string. */
 type GithubClickProps = { place: RepoLinkPlace };
 
+/** Which moment of a turn brought the person back. */
+type NotificationOpenedProps = { reason: TurnNotices };
+
 export type AnalyticsEventProps = {
-  [K in AnalyticsEvents]: K extends 'github_clicked' ? GithubClickProps : Record<string, never>;
+  [K in AnalyticsEvents]: K extends 'github_clicked'
+    ? GithubClickProps
+    : K extends 'notification_opened'
+      ? NotificationOpenedProps
+      : Record<string, never>;
 };
 
 const NAMES: ReadonlySet<string> = new Set(ANALYTICS_EVENTS);

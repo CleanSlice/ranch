@@ -137,6 +137,13 @@
     "title_needs_you": "◆ {name} is waiting for you",
     "title_failed": "✕ {name} did not finish"
   },
+  "notices": {
+    "label": "Browser notifications",
+    "off": "Turn on to hear from your agents while Ranch is in a background tab.",
+    "on": "You are told when an agent replies, waits for your decision or does not finish, while Ranch is open in a background tab.",
+    "blocked": "Your browser blocks notifications from this site. Allow them in the site settings next to the address, then turn this on.",
+    "unsupported": "Notifications do not work in this browser here. They need a desktop browser and an address that starts with https."
+  },
   "sheet": {
     "label": "Agent sheet",
     "fold": "Fold the sheet",

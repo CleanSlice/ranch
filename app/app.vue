@@ -5,6 +5,7 @@
 const { locale } = useI18n();
 useHead({ htmlAttrs: { lang: locale } });
 const maintenanceShown = useMaintenanceShown();
+useFeedNotices();
 </script>
 
 <template>

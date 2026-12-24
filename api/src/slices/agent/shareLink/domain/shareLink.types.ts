@@ -206,6 +206,8 @@ export interface IShareResolved {
   /** The agent's own description, else its template's, else null. */
   description: string | null;
   skills: IShareSkill[];
+  /** What the empty chat offers to ask (RANCH-108); its template's list. */
+  exampleQuestions: string[];
   /** null ⇒ the agent has no request limits. */
   limits: IShareLimits | null;
   attachments: IShareAttachments;

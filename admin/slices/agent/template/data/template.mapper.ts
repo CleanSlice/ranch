@@ -46,6 +46,7 @@ export class TemplateMapper {
           : {},
       defaultResources: this.toResources(o.defaultResources),
       defaultKnowledgeIds: strList(o.defaultKnowledgeIds),
+      exampleQuestions: strList(o.exampleQuestions),
       skillIds: strList(o.skillIds),
       mcpServerIds: strList(o.mcpServerIds),
       // An older API build sends none → every tool (CLEAN-209).
@@ -95,6 +96,7 @@ export class TemplateMapper {
       defaultConfig: input.defaultConfig,
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
+      exampleQuestions: input.exampleQuestions,
       audience: input.audience,
       llmCredentialId: input.llmCredentialId,
     };
@@ -126,6 +128,7 @@ export class TemplateMapper {
       defaultConfig: input.defaultConfig,
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
+      exampleQuestions: input.exampleQuestions,
       llmCredentialId: input.llmCredentialId,
     };
   }

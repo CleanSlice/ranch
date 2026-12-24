@@ -1480,6 +1480,7 @@ describe('becoming the assistant on the routes: the Owner says yes to what the a
       { summary: () => 'unknown' } as never,
       world.build,
       promotion,
+      world.templates,
     );
   const tool = () =>
     new RancherTool(

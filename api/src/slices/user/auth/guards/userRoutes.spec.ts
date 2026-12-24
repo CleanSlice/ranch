@@ -41,6 +41,8 @@ const EXPECTED_USER_ROUTES = [
   'GET /agents',
   'GET /agents/status',
   'GET /agents/:id',
+  // What its empty chat offers to ask (RANCH-108).
+  'GET /agents/:id/example-questions',
   // The assistant, for a User it is switched on for (CLEAN-240): reach
   // decides, and the view is a reader's.
   'GET /agents/admin/current',

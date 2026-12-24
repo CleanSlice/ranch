@@ -1,11 +1,28 @@
 import type { Request } from 'express';
+import { z } from 'zod';
 import { callerParty, err, ok, type ToolResult } from '#/mcp/tooling';
-import type { ITemplateData } from './domain/template.types';
+import {
+  EXAMPLE_QUESTION_LENGTH_MAX,
+  EXAMPLE_QUESTIONS_MAX,
+  type ITemplateData,
+} from './domain/template.types';
 import {
   notYoursMessage,
   type TemplateNeedTypes,
   type TemplateVisibilityService,
 } from './domain/templateVisibility.service';
+
+/** `exampleQuestions` of create_template and update_template (RANCH-108). */
+export const exampleQuestionsParam = z
+  .array(z.string().trim().min(1).max(EXAMPLE_QUESTION_LENGTH_MAX))
+  .max(EXAMPLE_QUESTIONS_MAX)
+  .optional()
+  .describe(
+    'FULL list of questions an empty chat with its agents offers as buttons ' +
+      '(replaces, not appends; [] removes them). At most 4, short, in the ' +
+      'language of the people who write to the agent. Share visitors see them, ' +
+      'and a change shows at once, without a restart.',
+  );
 
 /**
  * The template visibility rule (RANCH-61) for the assistant's template

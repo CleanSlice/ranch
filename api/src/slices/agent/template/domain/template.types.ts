@@ -14,6 +14,10 @@ export function isTemplateAudience(v: unknown): v is TemplateAudienceTypes {
   );
 }
 
+/** An empty chat offers this many questions, each this long at most (RANCH-108). */
+export const EXAMPLE_QUESTIONS_MAX = 4;
+export const EXAMPLE_QUESTION_LENGTH_MAX = 200;
+
 export interface ITemplateData {
   id: string;
   name: string;
@@ -23,6 +27,8 @@ export interface ITemplateData {
   defaultResources: { cpu: string; memory: string };
   paddockConfig: Record<string, unknown>;
   defaultKnowledgeIds: string[];
+  /** What an empty chat with one of its agents offers to ask (RANCH-108). */
+  exampleQuestions: string[];
   sourceUrl: string | null;
   sourceType: string | null;
   manifestJson: Record<string, unknown> | null;
@@ -48,6 +54,7 @@ export interface ICreateTemplateData {
   defaultResources?: { cpu: string; memory: string };
   paddockConfig?: Record<string, unknown>;
   defaultKnowledgeIds?: string[];
+  exampleQuestions?: string[];
   sourceUrl?: string;
   sourceType?: string;
   manifestJson?: Record<string, unknown>;
@@ -68,6 +75,7 @@ export interface IUpdateTemplateData {
   defaultResources?: { cpu: string; memory: string };
   paddockConfig?: Record<string, unknown>;
   defaultKnowledgeIds?: string[];
+  exampleQuestions?: string[];
   sourceUrl?: string | null;
   sourceType?: string | null;
   manifestJson?: Record<string, unknown> | null;

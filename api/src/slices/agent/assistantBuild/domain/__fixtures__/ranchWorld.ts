@@ -170,6 +170,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     defaultResources: { cpu: '500m', memory: '512Mi' },
     paddockConfig: {},
     defaultKnowledgeIds: [],
+    exampleQuestions: [],
     sourceUrl: null,
     sourceType: null,
     manifestJson: null,

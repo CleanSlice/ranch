@@ -491,6 +491,7 @@ onBeforeUnmount(() => {
           :conversation="conversation"
           :title="agentName"
           :show-header="false"
+          :example-questions="resolved?.exampleQuestions"
         />
       </div>
     </template>

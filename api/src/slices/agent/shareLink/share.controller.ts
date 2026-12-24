@@ -77,6 +77,7 @@ export class ShareController {
         title: skill.title,
         description: skill.description,
       })),
+      exampleQuestions: [...resolved.exampleQuestions],
       limits: resolved.limits && {
         perMinute: resolved.limits.perMinute,
         perHour: resolved.limits.perHour,

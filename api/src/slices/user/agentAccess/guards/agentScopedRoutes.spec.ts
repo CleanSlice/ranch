@@ -86,6 +86,7 @@ const SCOPED: Record<string, string> = {
   // The agent itself, as a reader.
   'GET /agents/:id': 'id',
   'GET /agents/:id/tools': 'id',
+  'GET /agents/:id/example-questions': 'id',
   // Owner only; the Owner is never restricted, the marker is for the day
   // the role changes.
   // What the Owner reads before a promotion, and sends back with it (RANCH-79).

@@ -221,6 +221,10 @@ export type TemplateDto = {
   };
   defaultKnowledgeIds: Array<string>;
   /**
+   * Questions an empty chat with one of its agents offers as buttons (RANCH-108).
+   */
+  exampleQuestions: Array<string>;
+  /**
    * IDs of skills attached to this template.
    */
   skillIds: Array<string>;
@@ -282,6 +286,10 @@ export type CreateTemplateDto = {
   };
   defaultKnowledgeIds?: Array<string>;
   /**
+   * Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.
+   */
+  exampleQuestions?: Array<string>;
+  /**
    * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
    */
   audience?: "private" | "admins" | "users";
@@ -308,6 +316,10 @@ export type UpdateTemplateDto = {
     [key: string]: unknown;
   };
   defaultKnowledgeIds?: Array<string>;
+  /**
+   * Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.
+   */
+  exampleQuestions?: Array<string>;
   /**
    * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
    */
@@ -1692,6 +1704,10 @@ export type ShareResolvedDto = {
    * The skills of the agent's template. Empty when it has none.
    */
   skills: Array<ShareSkillDto>;
+  /**
+   * Questions the empty chat offers as buttons, from the template (RANCH-108). Empty when none are set.
+   */
+  exampleQuestions: Array<string>;
   /**
    * Null when the agent has no request limits.
    */
@@ -6125,6 +6141,22 @@ export type AgentControllerUpdateData = {
 export type AgentControllerUpdateResponses = {
   200: unknown;
 };
+
+export type GetAgentExampleQuestionsData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/agents/{id}/example-questions";
+};
+
+export type GetAgentExampleQuestionsResponses = {
+  200: Array<string>;
+};
+
+export type GetAgentExampleQuestionsResponse =
+  GetAgentExampleQuestionsResponses[keyof GetAgentExampleQuestionsResponses];
 
 export type GetAgentMetricsData = {
   body?: never;

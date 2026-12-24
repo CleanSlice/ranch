@@ -46,6 +46,8 @@ watch(
   { immediate: true },
 );
 const agent = computed(() => agentStore.byId(props.id));
+// Asked on every open: a change on the template shows without a restart.
+onMounted(() => void agentStore.fetchExampleQuestions(props.id));
 // Nothing is known of this agent yet and the answer is still on its way: a
 // cold load by address. The chat is there all the same (the conversation the
 // browser keeps, or placeholders, and the composer); "unavailable" is said
@@ -346,6 +348,7 @@ const initials = computed(() => {
         :tool-view="toolView"
         :agent-state="queueAgentState"
         :can-decide-for="canDecideFor"
+        :example-questions="agentStore.exampleQuestionsFor(id)"
       >
       <!-- Launch overlay — covers the transcript while the pod is bouncing,
            never the composer: what is written meanwhile waits in the queue

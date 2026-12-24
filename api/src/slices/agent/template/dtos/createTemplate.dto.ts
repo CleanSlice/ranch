@@ -1,6 +1,17 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsString, IsOptional, IsObject, IsArray, IsIn } from 'class-validator';
 import {
+  ArrayMaxSize,
+  IsString,
+  IsOptional,
+  IsObject,
+  IsArray,
+  IsIn,
+  Matches,
+  MaxLength,
+} from 'class-validator';
+import {
+  EXAMPLE_QUESTION_LENGTH_MAX,
+  EXAMPLE_QUESTIONS_MAX,
   TEMPLATE_AUDIENCES,
   type TemplateAudienceTypes,
 } from '../domain/template.types';
@@ -43,6 +54,23 @@ export class CreateTemplateDto {
   @IsArray()
   @IsString({ each: true })
   defaultKnowledgeIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: EXAMPLE_QUESTIONS_MAX,
+    description:
+      'Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(EXAMPLE_QUESTIONS_MAX)
+  @IsString({ each: true })
+  @Matches(/\S/, {
+    each: true,
+    message: 'each value in exampleQuestions must not be blank',
+  })
+  @MaxLength(EXAMPLE_QUESTION_LENGTH_MAX, { each: true })
+  exampleQuestions?: string[];
 
   @ApiPropertyOptional({
     enum: TEMPLATE_AUDIENCES,

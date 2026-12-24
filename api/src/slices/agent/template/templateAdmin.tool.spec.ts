@@ -30,6 +30,7 @@ const templateRow = (
   defaultResources: { cpu: '500m', memory: '512Mi' },
   paddockConfig: {},
   defaultKnowledgeIds: [],
+  exampleQuestions: [],
   sourceUrl: null,
   sourceType: null,
   manifestJson: null,
@@ -166,6 +167,7 @@ describe('create_template', () => {
       image: 'ghcr.io/org/sales:1',
       defaultResources: { cpu: '1', memory: '1Gi' },
       defaultKnowledgeIds: ['kb-1'],
+      exampleQuestions: ['What does the basic plan cost?'],
     };
     const text = textOf(await tool.createTemplate(args, null, operator()));
     // The caller becomes its creator; private unless asked (RANCH-61).

@@ -56,6 +56,9 @@ export class ShareMapper {
       agentStatus: typeof o.agentStatus === 'string' ? o.agentStatus : '',
       description: this.toTextOrNull(o.description),
       skills: this.toSkills(o.skills),
+      exampleQuestions: Array.isArray(o.exampleQuestions)
+        ? o.exampleQuestions.filter((q): q is string => typeof q === 'string')
+        : [],
       limits: this.toLimits(o.limits),
       attachments: this.toAttachments(o.attachments),
     };

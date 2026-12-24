@@ -519,6 +519,14 @@ export const TemplateDtoSchema = {
         type: "string",
       },
     },
+    exampleQuestions: {
+      description:
+        "Questions an empty chat with one of its agents offers as buttons (RANCH-108).",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
     skillIds: {
       description: "IDs of skills attached to this template.",
       type: "array",
@@ -599,6 +607,7 @@ export const TemplateDtoSchema = {
     "defaultConfig",
     "defaultResources",
     "defaultKnowledgeIds",
+    "exampleQuestions",
     "skillIds",
     "toolAllowlist",
     "mcpServerIds",
@@ -639,6 +648,15 @@ export const CreateTemplateDtoSchema = {
       type: "object",
     },
     defaultKnowledgeIds: {
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    exampleQuestions: {
+      maxItems: 4,
+      description:
+        "Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.",
       type: "array",
       items: {
         type: "string",
@@ -685,6 +703,15 @@ export const UpdateTemplateDtoSchema = {
       type: "object",
     },
     defaultKnowledgeIds: {
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    exampleQuestions: {
+      maxItems: 4,
+      description:
+        "Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.",
       type: "array",
       items: {
         type: "string",
@@ -3654,6 +3681,15 @@ export const ShareResolvedDtoSchema = {
         $ref: "#/components/schemas/ShareSkillDto",
       },
     },
+    exampleQuestions: {
+      description:
+        "Questions the empty chat offers as buttons, from the template (RANCH-108). Empty when none are set.",
+      example: ["Where is my order?"],
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
     limits: {
       nullable: true,
       description: "Null when the agent has no request limits.",
@@ -3673,6 +3709,7 @@ export const ShareResolvedDtoSchema = {
     "agentStatus",
     "description",
     "skills",
+    "exampleQuestions",
     "limits",
     "attachments",
   ],

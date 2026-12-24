@@ -71,6 +71,11 @@ function build(opts: { resolved?: IMcpServerData[]; agent?: unknown } = {}) {
     detail: jest.fn((): unknown => null),
   };
   const stub = {} as never;
+  const templates = {
+    findById: jest.fn<Promise<{ exampleQuestions: string[] } | null>, [string]>(
+      () => Promise.resolve({ exampleQuestions: ['Where is my order?'] }),
+    ),
+  };
   const controller = new AgentController(
     agentGateway as never,
     stub,
@@ -88,8 +93,9 @@ function build(opts: { resolved?: IMcpServerData[]; agent?: unknown } = {}) {
     toolState as never,
     noAssistantBuild(),
     stub,
+    templates as never,
   );
-  return { controller, mcpResolver, agentGateway, toolState };
+  return { controller, mcpResolver, agentGateway, toolState, templates };
 }
 
 const asOwner = {
@@ -98,6 +104,19 @@ const asOwner = {
 
 const asAgent = (id: string) =>
   ({ user: { sub: `agent:${id}`, roles: ['agent'] } }) as unknown as Request;
+
+describe('AgentController.getExampleQuestions (RANCH-108)', () => {
+  it('answers the questions of its template, and none when that is gone', async () => {
+    const { controller, templates } = build();
+    expect(await controller.getExampleQuestions('ag-1')).toEqual([
+      'Where is my order?',
+    ]);
+    expect(templates.findById).toHaveBeenCalledWith('tpl-1');
+
+    templates.findById.mockResolvedValueOnce(null);
+    expect(await controller.getExampleQuestions('ag-1')).toEqual([]);
+  });
+});
 
 describe('AgentController.getMcps', () => {
   it('hands the runtime what the resolver decided, in wire shape, credential included', async () => {
@@ -269,6 +288,7 @@ function buildForLimits(
     { summary: () => null, detail: () => null } as never,
     noAssistantBuild(),
     promotion as never,
+    stub,
   );
   return {
     controller,

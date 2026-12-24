@@ -641,6 +641,21 @@ describe('update_template — the model agents run on (RANCH-64)', () => {
     ]);
   });
 
+  it('hands the example questions over, an empty list included (RANCH-108)', async () => {
+    const { tool, templates } = build();
+    for (const exampleQuestions of [['Where is my order?'], []]) {
+      await tool.updateTemplate(
+        { id: 'tpl-1', exampleQuestions },
+        null,
+        forOwner(),
+      );
+    }
+    expect(templates.update.mock.calls).toEqual([
+      ['tpl-1', { exampleQuestions: ['Where is my order?'] }],
+      ['tpl-1', { exampleQuestions: [] }],
+    ]);
+  });
+
   it('refuses one that does not exist or cannot chat, and changes nothing', async () => {
     const { tool, templates } = build();
     for (const id of ['llm-gone', 'llm-embed']) {

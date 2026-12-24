@@ -161,6 +161,7 @@ function makeService() {
           // Deliberate extra keys, top level and nested: the controller must
           // not pass any of them through.
           skills: [{ title: 'Orders', description: null, body: 'do-not-leak' }],
+          exampleQuestions: ['Where is my order?'],
           limits: { perMinute: null, perHour: 20, perDay: 100, used: 7 },
           attachments: {
             maxPerMessage: 5,
@@ -405,6 +406,7 @@ describe('ShareController.resolve (visitor side)', () => {
       agentStatus: AGENT_STATUS,
       description: 'Answers questions about orders.',
       skills: [{ title: 'Orders', description: null }],
+      exampleQuestions: ['Where is my order?'],
       limits: { perMinute: null, perHour: 20, perDay: 100 },
       attachments: {
         maxPerMessage: 5,

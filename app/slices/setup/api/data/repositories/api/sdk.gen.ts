@@ -83,6 +83,8 @@ import type {
   AgentControllerFindByIdData,
   AgentControllerFindByIdResponse,
   AgentControllerUpdateData,
+  GetAgentExampleQuestionsData,
+  GetAgentExampleQuestionsResponse,
   GetAgentMetricsData,
   GetAgentMetricsResponse,
   GetAgentToolStateData,
@@ -1675,6 +1677,22 @@ export class AgentsService {
         "Content-Type": "application/json",
         ...options?.headers,
       },
+    });
+  }
+
+  /**
+   * Questions an empty chat with the agent offers as buttons, from its template (RANCH-108). Any signed-in account that reaches the agent, whether or not it sees the template. Empty when none are set.
+   */
+  public static getAgentExampleQuestions<ThrowOnError extends boolean = false>(
+    options: Options<GetAgentExampleQuestionsData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetAgentExampleQuestionsResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{id}/example-questions",
+      ...options,
     });
   }
 

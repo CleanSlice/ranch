@@ -35,6 +35,13 @@ export class TemplateDto {
 
   @ApiProperty({
     type: [String],
+    description:
+      'Questions an empty chat with one of its agents offers as buttons (RANCH-108).',
+  })
+  exampleQuestions: string[];
+
+  @ApiProperty({
+    type: [String],
     description: 'IDs of skills attached to this template.',
   })
   skillIds: string[];

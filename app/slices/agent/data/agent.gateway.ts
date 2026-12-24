@@ -206,6 +206,16 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
+  getExampleQuestions(id: string): Promise<string[] | null> {
+    return this.execute(async () => {
+      const res = await AgentsService.getAgentExampleQuestions({ path: { id } });
+      const list = unwrapEnvelope<unknown>(res.data);
+      return Array.isArray(list)
+        ? list.filter((q): q is string => typeof q === 'string')
+        : null;
+    });
+  }
+
   // Same reading as the limits: no answer is "not known", never "all fine".
   getToolState(id: string): Promise<IAgentToolState | null> {
     return this.execute(async () => {

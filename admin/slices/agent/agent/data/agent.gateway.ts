@@ -251,6 +251,16 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
+  exampleQuestions(id: string): Promise<string[]> {
+    return this.execute(async () => {
+      const res = await AgentsService.getAgentExampleQuestions({ path: { id } });
+      const list = unwrapEnvelope<unknown>(res.data);
+      return Array.isArray(list)
+        ? list.filter((q): q is string => typeof q === 'string')
+        : [];
+    });
+  }
+
   toolState(id: string): Promise<IAgentToolState | null> {
     return this.execute(async () => {
       const res = await AgentsService.getAgentToolState({ path: { id } });

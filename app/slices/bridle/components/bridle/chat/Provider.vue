@@ -52,6 +52,8 @@ const props = withDefaults(
      * of that (a share link, the landing); the API decides in the end.
      */
     canDecideFor?: (agentId: string) => boolean;
+    /** What the empty chat offers to ask, from the agent's template (RANCH-108). */
+    exampleQuestions?: string[];
   }>(),
   {
     showHeader: true,
@@ -336,7 +338,10 @@ watch([() => queue.value.length, heldReason], async () => {
   if (follow) scrollToBottom();
 });
 
-const inputRef = ref<{ requestEdit: (id: string) => void } | null>(null);
+const inputRef = ref<{
+  requestEdit: (id: string) => void;
+  fill: (text: string) => void;
+} | null>(null);
 
 function onSubmit(text: string) {
   const conversation = activeConversation.value;
@@ -550,6 +555,23 @@ onBeforeUnmount(() => {
             <p class="mt-1 max-w-xs text-xs text-muted-foreground">
               {{ $t('chat.starter_hint') }}
             </p>
+            <!-- The template's own questions (RANCH-108): picked into the
+                 message box, and sent by the person. -->
+            <div
+              v-if="exampleQuestions?.length"
+              class="mt-5 flex w-full max-w-md flex-col gap-2"
+              data-example-questions
+            >
+              <button
+                v-for="(question, i) in exampleQuestions"
+                :key="i"
+                type="button"
+                class="rounded-lg border bg-background px-3 py-2 text-left text-sm wrap-anywhere text-foreground transition-colors hover:bg-muted"
+                @click="inputRef?.fill(question)"
+              >
+                {{ question }}
+              </button>
+            </div>
           </div>
           </slot>
 

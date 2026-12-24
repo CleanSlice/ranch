@@ -447,6 +447,10 @@ export const useAgentStore = defineStore('agent', () => {
     return getService().metrics(id);
   }
 
+  function fetchExampleQuestions(id: string) {
+    return getService().exampleQuestions(id);
+  }
+
   function fetchToolState(id: string) {
     return getService().toolState(id);
   }
@@ -480,6 +484,7 @@ export const useAgentStore = defineStore('agent', () => {
     fetchLogSummary,
     fetchEnv,
     fetchMetrics,
+    fetchExampleQuestions,
     fetchToolState,
     isPendingRestart,
     markPendingRestart,

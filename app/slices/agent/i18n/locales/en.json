@@ -139,8 +139,8 @@
   },
   "notices": {
     "label": "Browser notifications",
-    "off": "Turn on to hear from your agents while Ranch is in a background tab.",
-    "on": "You are told when an agent replies, waits for your decision or does not finish, while Ranch is open in a background tab.",
+    "off": "Turn on to hear from your agents while you work in another tab or program.",
+    "on": "You are told when an agent replies, waits for your decision or does not finish, while you work in another tab or program. Nothing comes? Check the notification settings of your computer.",
     "blocked": "Your browser blocks notifications from this site. Allow them in the site settings next to the address, then turn this on.",
     "unsupported": "Notifications do not work in this browser here. They need a desktop browser and an address that starts with https."
   },

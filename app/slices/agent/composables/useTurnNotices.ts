@@ -12,8 +12,29 @@ import {
 } from '#agent/utils/turnNotice';
 
 const CLAIMS_KEY = 'agent:noticeClaims';
-/** A hidden tab lets a visible one claim the moment first. */
-const YIELD_MS = 300;
+
+/** Hidden, or in plain sight beside the program the person works in (RANCH-115). */
+const isAway = () => document.hidden || !document.hasFocus();
+
+const PRESENCE = 'agent:presence';
+/** How long the other tabs have to say that the person is in one of them. */
+const ANSWER_MS = 300;
+
+function usedElsewhere(): Promise<boolean> {
+  return new Promise((resolve) => {
+    const channel = new BroadcastChannel(PRESENCE);
+    const finish = (used: boolean) => {
+      clearTimeout(timer);
+      channel.close();
+      resolve(used);
+    };
+    const timer = setTimeout(finish, ANSWER_MS, false);
+    channel.onmessage = (e) => {
+      if (e.data === 'here') finish(true);
+    };
+    channel.postMessage('anyone?');
+  });
+}
 
 // Set in the browser only, by `refresh`; the server always renders "off".
 const permission = ref<NotificationPermission | null>('default');
@@ -98,7 +119,7 @@ export function useNoticeSwitch() {
 
 /**
  * `tell` shows a moment of an agent's turn as a browser notification while
- * the tab is hidden. It names the agent and the moment, never the answer.
+ * the person is not in this window. It names the agent and the moment, never the answer.
  */
 export function useTurnNotices() {
   const { state } = useNoticeSwitch();
@@ -123,10 +144,9 @@ export function useTurnNotices() {
   }
 
   async function tell(agentId: string, event: TurnNotices) {
-    if (state.value !== 'on') return;
-    if (document.hidden) await new Promise((resolve) => setTimeout(resolve, YIELD_MS));
-    // A tab in front claims it too, so that the hidden ones stay silent.
-    if (!(await claim(agentId, event)) || !document.hidden) return;
+    if (state.value !== 'on' || !isAway()) return;
+    if ((await usedElsewhere()) || !isAway()) return;
+    if (!(await claim(agentId, event))) return;
     const agent = agentStore.byId(agentId) ?? (await agentStore.fetchById(agentId));
     if (!agent || state.value !== 'on') return;
     // `renotify` is in every browser that needs it and not in the DOM types.
@@ -160,13 +180,20 @@ export function useFeedNotices() {
   const { tell } = useTurnNotices();
   if (!import.meta.client) return;
 
+  let presence: BroadcastChannel | null = null;
   onMounted(() => {
+    const channel = new BroadcastChannel(PRESENCE);
+    channel.onmessage = (e) => {
+      if (e.data === 'anyone?' && !isAway()) channel.postMessage('here');
+    };
+    presence = channel;
     watch(() => auth.user?.id, refresh, { immediate: true });
     // Another tab turned it on or off, or the browser's setting was changed.
     window.addEventListener('storage', refresh);
     window.addEventListener('focus', refresh);
   });
   onBeforeUnmount(() => {
+    presence?.close();
     window.removeEventListener('storage', refresh);
     window.removeEventListener('focus', refresh);
   });

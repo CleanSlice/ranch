@@ -26,8 +26,9 @@ import { isReleasedBuild } from '#/setup/releasedBuild';
 
 /**
  * Why a submit failed, in words a person can act on. Only a run from source
- * gets the command: there a refused connection means `ranch dev` runs without
- * its cluster (RANCH-113). A deployment keeps the generic reason, see deploy().
+ * gets the command: there a refused connection means `ranch dev` was started
+ * without its cluster or lost it (RANCH-113). A deployment keeps the generic
+ * reason, see deploy().
  */
 export function submitFailureReason(
   err: unknown,
@@ -35,7 +36,7 @@ export function submitFailureReason(
 ): string {
   const code = (err as { cause?: { code?: string } } | null)?.cause?.code;
   return code === 'ECONNREFUSED' && !isReleasedBuild(env)
-    ? 'The local cluster is not running, so agents cannot start. Stop Ranch, run `ranch dev` without --no-k3d, then start the agent again.'
+    ? 'Ranch cannot reach the local cluster, so agents cannot start. Restart `ranch dev`, without --no-k3d, then start the agent again.'
     : 'workflow submit failed';
 }
 

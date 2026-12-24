@@ -279,6 +279,30 @@ describe("a turn, frame by frame", () => {
   });
 });
 
+describe("a turn that fell silent", () => {
+  test("is never called done while the transcript is asked how it ended", async () => {
+    const { store, conv, wire, key } = await open();
+    store.submit(conv, "hello", null);
+    wire.sent[0].answer({ status: "accepted", messageId: "x", ts: Date.now() } as never);
+    await settle();
+
+    const real = globalThis.setTimeout;
+    let giveUp: () => void = () => {};
+    globalThis.setTimeout = ((run: () => void, ms?: number) => {
+      if (ms !== 75_000) return real(run, ms);
+      giveUp = run;
+      return 0;
+    }) as never;
+    frames(wire).typing();
+    globalThis.setTimeout = real;
+
+    giveUp();
+    expect(phaseOf(store, key) === "done").toBe(false);
+    await settle();
+    expect(phaseOf(store, key)).toBe("unfinished");
+  });
+});
+
 describe("a turn this view did not send", () => {
   test("gets a clock from its first frame", async () => {
     const { store, wire, key } = await open();

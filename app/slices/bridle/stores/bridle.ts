@@ -453,6 +453,8 @@ export const useBridleStore = defineStore('bridle', () => {
    * cannot say: it is true from the send, before the agent has the message.
    */
   const tookTurn = ref<Record<string, boolean>>({});
+  /** A silent turn whose end is being looked up: not over until it is known how. */
+  const lookingUp = ref<Record<string, boolean>>({});
   /**
    * When the last frame of the turn arrived. Not reactive on purpose: it
    * changes on every frame of a stream, and what reads it (the quiet state,
@@ -779,7 +781,7 @@ export const useBridleStore = defineStore('bridle', () => {
       connection: connectionFor(key),
       agentOnline: agentOnlineFor(key),
       delivery,
-      answering: isAnswering(key),
+      answering: isAnswering(key) || lookingUp.value[key] === true,
       tookTurn: tookTurn.value[key] === true,
       steps,
       streaming: messages.some((m) => m.streaming === true),
@@ -1237,6 +1239,9 @@ export const useBridleStore = defineStore('bridle', () => {
     const streaming = messagesFor(key).filter((m) => m.streaming === true);
     const open =
       isPending(key) || hasOpenThinking(key) || streaming.length > 0;
+    // Without this the turn reads as answered while the transcript is asked,
+    // and the person is told "replied" right before "did not finish".
+    if (open) lookingUp.value[key] = true;
     pending.value[key] = false;
     closeAllTurns(key);
     for (const message of streaming) message.streaming = false;
@@ -1244,6 +1249,7 @@ export const useBridleStore = defineStore('bridle', () => {
     if (!(await recoverFromTranscript(conv))) {
       errors.value[key] = { key: 'chat.error_turn_unfinished' };
     }
+    delete lookingUp.value[key];
   }
 
   /**
@@ -2618,6 +2624,7 @@ export const useBridleStore = defineStore('bridle', () => {
     composingLoaded.clear();
     turnStartedAt.value = {};
     tookTurn.value = {};
+    lookingUp.value = {};
     lastFrameAt.clear();
     blocksBeforeTurn.clear();
     openHere.value = {};

@@ -107,26 +107,32 @@ const loadingFirst = computed(
 );
 
 // Current user's 👍/👎 per messageId.
-const feedbackByMsg = ref<Record<string, number>>({});
+const feedbackByMsg = ref<Record<string, { rating: number; comment: string | null }>>({});
 async function loadFeedback() {
   try {
     const fb = await chatStore.feedback(props.chatId);
-    const map: Record<string, number> = {};
-    for (const f of fb) map[f.messageId] = f.rating;
-    feedbackByMsg.value = map;
+    feedbackByMsg.value = Object.fromEntries(fb.map((f) => [f.messageId, f]));
   } catch {
     // The conversation reads the same without the marks.
   }
 }
 async function onRate(messageId: string, rating: 1 | -1) {
-  const current = feedbackByMsg.value[messageId];
+  const current = feedbackByMsg.value[messageId]?.rating;
   if (current === rating) {
     await chatStore.unrate(props.chatId, messageId); // toggle off
     delete feedbackByMsg.value[messageId];
   } else {
-    await chatStore.rate(props.chatId, messageId, rating);
-    feedbackByMsg.value[messageId] = rating;
+    try {
+      await chatStore.rate(props.chatId, messageId, rating);
+    } catch {
+      return; // Not saved, so not marked.
+    }
+    feedbackByMsg.value[messageId] = { rating, comment: null };
   }
+}
+async function onComment(messageId: string, comment: string) {
+  await chatStore.rate(props.chatId, messageId, -1, comment);
+  feedbackByMsg.value[messageId] = { rating: -1, comment };
 }
 
 // ── Cited sources (CLEAN-138) ──────────────────────────────────
@@ -386,7 +392,9 @@ onBeforeUnmount(() => {
                 <ChatMessageBubble
                   :message="item.message"
                   :thinking="item.thinking"
-                  :rating="feedbackByMsg[item.message.id] ?? null"
+                  :rating="feedbackByMsg[item.message.id]?.rating ?? null"
+                  :comment="feedbackByMsg[item.message.id]?.comment"
+                  :save-comment="(text: string) => onComment(item.message!.id, text)"
                   @rate="(r: 1 | -1) => onRate(item.message!.id, r)"
                   @open-source="(n: number) => onOpenSource(item.message!.id, n)"
                   @rate-source="(n: number, r: 1 | -1 | null) => onRateSource(item.message!.id, n, r)"

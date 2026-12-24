@@ -71,7 +71,7 @@ const {
   loadLatest,
   loadOlder,
 } = useChatTranscript(props.id, reading);
-const { feedbackByMsg, rate, load: loadFeedback } = useChatFeedback(props.id, reading);
+const { feedbackByMsg, othersByMsg, rate, comment, load: loadFeedback } = useChatFeedback(props.id, reading);
 
 // Both composables load when the page mounts, and ask nothing about a chat
 // that is not known to be readable. The chat is no longer known by then, so
@@ -221,7 +221,7 @@ async function onRateSource(messageId: string, n: number, rating: 1 | -1 | null)
       </Button>
     </div>
 
-    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <div class="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_300px]">
       <!-- Feed -->
       <div
         ref="scroller"
@@ -263,7 +263,10 @@ async function onRateSource(messageId: string, n: number, rating: 1 | -1 | null)
               :message="item.message"
               :tools="item.tools"
               :thinking="item.thinking"
-              :rating="feedbackByMsg[item.message.id] ?? null"
+              :rating="feedbackByMsg[item.message.id]?.rating ?? null"
+              :comment="feedbackByMsg[item.message.id]?.comment"
+              :save-comment="(text: string) => comment(item.message!.id, text)"
+              :others="othersByMsg[item.message.id]"
               @rate="(r: 1 | -1) => rate(item.message!.id, r)"
               @open-source="onOpenSource"
               @rate-source="onRateSource"

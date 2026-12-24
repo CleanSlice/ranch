@@ -6,6 +6,7 @@ import BridleScheduled from '#bridle/components/bridle/Scheduled.vue';
 import BridleSources from '#bridle/components/bridle/Sources.vue';
 import { formatBytes } from '#bridle/utils/attachment';
 import { FileText, Paperclip, ThumbsUp, ThumbsDown } from 'lucide-vue-next';
+import type { IChatFeedback } from '#chat/domain';
 import type { IChatMessage } from '#chat/stores/chat';
 import type { IThinkingBlock } from '#bridle/stores/bridle';
 import { formatMessageTime, type IToolEvent } from '#chat/utils/transcript';
@@ -26,6 +27,11 @@ const props = defineProps<{
   tools?: IToolEvent[];
   thinking?: IThinkingBlock | null;
   rating?: number | null;
+  /** What the current user wrote with their 👎 (RANCH-110). */
+  comment?: string | null;
+  saveComment: (text: string) => Promise<void>;
+  /** What other people said of this answer (RANCH-110). */
+  others?: IChatFeedback[];
 }>();
 const emit = defineEmits<{
   rate: [rating: 1 | -1];
@@ -55,6 +61,13 @@ const summaryText = computed(() =>
     .replace(/\s*\[END ARCHIVED CONTEXT\]\s*$/i, '')
     .trim(),
 );
+
+// The field is offered on the click that rates, not on every rated answer.
+const asking = ref(false);
+function onRate(rating: 1 | -1) {
+  asking.value = rating === -1 && props.rating !== -1;
+  emit('rate', rating);
+}
 
 const copied = ref(false);
 function onCopy() {
@@ -153,7 +166,7 @@ function onCopy() {
               rating === 1 && 'text-green-600',
             )
           "
-          @click="emit('rate', 1)"
+          @click="onRate(1)"
         >
           <ThumbsUp class="size-3.5" />
         </button>
@@ -166,7 +179,7 @@ function onCopy() {
               rating === -1 && 'text-red-600',
             )
           "
-          @click="emit('rate', -1)"
+          @click="onRate(-1)"
         >
           <ThumbsDown class="size-3.5" />
         </button>
@@ -178,6 +191,23 @@ function onCopy() {
           {{ copied ? 'Copied' : 'Copy' }}
         </button>
       </div>
+
+      <ChatMessageWhatWrong
+        v-if="asking && rating === -1"
+        :save="saveComment"
+        @close="asking = false"
+      />
+      <p
+        v-else-if="comment"
+        class="px-1 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground"
+        data-own-comment
+      >Your comment: {{ comment }}</p>
+      <p
+        v-for="f in others"
+        :key="f.id"
+        class="px-1 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground"
+        data-others-feedback
+      ><span class="font-medium" :class="f.rating === -1 && 'text-red-600'">{{ f.source === 'admin' ? 'Operator' : 'User' }}: {{ f.rating === -1 ? 'not helpful' : 'helpful' }}</span><template v-if="f.comment"> — {{ f.comment }}</template></p>
     </div>
   </div>
 </template>

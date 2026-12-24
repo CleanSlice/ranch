@@ -31,11 +31,14 @@ export abstract class IChatGateway {
   abstract sync(agentId?: string): Promise<IChatSyncResult | null>;
   abstract summarize(id: string): Promise<IChatSession | null>;
   abstract feedback(id: string, scope: ChatScope): Promise<IChatFeedback[]>;
+  /** What other people said of the answers (RANCH-110); a supervised chat only. */
+  abstract othersFeedback(id: string): Promise<IChatFeedback[]>;
   abstract rate(
     id: string,
     messageId: string,
     rating: 1 | -1,
     scope: ChatScope,
+    comment?: string,
   ): Promise<void>;
   abstract unrate(id: string, messageId: string, scope: ChatScope): Promise<void>;
   abstract exportChat(

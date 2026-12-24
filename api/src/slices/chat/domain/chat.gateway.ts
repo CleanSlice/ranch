@@ -120,6 +120,9 @@ export abstract class IChatGateway {
     authorId: string,
   ): Promise<IChatFeedbackData[]>;
 
+  /** Everybody's feedback across a session, newest first (RANCH-110). */
+  abstract listFeedback(sessionId: string): Promise<IChatFeedbackData[]>;
+
   // ── What a statistics view reads (CLEAN-258, docs/statistics.md) ──
 
   /**

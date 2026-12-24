@@ -38,6 +38,13 @@ function make(found = chat(RANCH)) {
     findById: jest.fn(async () => found),
     list: jest.fn(async () => ({ items: [found], total: 1 })),
   };
+  const ownerId = (OWNER as unknown as { user: { sub: string } }).user.sub;
+  const listFeedback = jest.fn(async () => [
+    { messageId: 'm1', rating: -1, comment: 'Wrong price', authorId: 'user-7' },
+    { messageId: 'm1', rating: 1, comment: null, authorId: null },
+    { messageId: 'm2', rating: -1, comment: 'Mine', authorId: ownerId },
+  ]);
+  Object.assign(chats, { listFeedback });
   const reader = { read: jest.fn(async () => []) };
   const sync = { syncAll: jest.fn(async () => ({ scannedAgents: 0 })) };
   const agents = {
@@ -81,7 +88,7 @@ function make(found = chat(RANCH)) {
     participants as never,
     topics as never,
   );
-  return { controller, chats, reader, sync, insight };
+  return { controller, chats, reader, sync, insight, listFeedback };
 }
 
 describe('ChatController — the conversations of the Ranch admin agent', () => {
@@ -146,6 +153,22 @@ describe('ChatController — the conversations of the Ranch admin agent', () => 
     await expect(
       controller.detail('chat-1', ADMIN as never),
     ).resolves.toMatchObject({ externalUserId: 'admin' });
+  });
+});
+
+describe('ChatController — what other people said of the answers (RANCH-110)', () => {
+  it('answers everybody’s but the caller’s own', async () => {
+    const { controller } = make();
+    const others = await controller.othersFeedback('chat-1', OWNER as never);
+    expect(others.map((f) => f.comment)).toEqual(['Wrong price', null]);
+  });
+
+  it('a chat the caller may not read answers 404 and reads no feedback', async () => {
+    const { controller, listFeedback } = make();
+    await expect(
+      controller.othersFeedback('chat-1', ADMIN as never),
+    ).rejects.toMatchObject({ status: 404 });
+    expect(listFeedback).not.toHaveBeenCalled();
   });
 });
 

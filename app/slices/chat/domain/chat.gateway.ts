@@ -30,7 +30,12 @@ export abstract class IChatGateway {
   ): Promise<IChatMessagesResult>;
   abstract syncMine(agentId?: string): Promise<IChatSyncResult | null>;
   abstract feedback(id: string): Promise<IChatFeedback[]>;
-  abstract rate(id: string, messageId: string, rating: 1 | -1): Promise<void>;
+  abstract rate(
+    id: string,
+    messageId: string,
+    rating: 1 | -1,
+    comment?: string,
+  ): Promise<void>;
   abstract unrate(id: string, messageId: string): Promise<void>;
   abstract exportChat(
     id: string,

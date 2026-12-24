@@ -80,13 +80,18 @@ export const useChatStore = defineStore('chat', () => {
     return getService().feedback(id, scope);
   }
 
+  function othersFeedback(id: string) {
+    return getService().othersFeedback(id);
+  }
+
   function rate(
     id: string,
     messageId: string,
     rating: 1 | -1,
     scope: ChatScope = 'supervised',
+    comment?: string,
   ) {
-    return getService().rate(id, messageId, rating, scope);
+    return getService().rate(id, messageId, rating, scope, comment);
   }
 
   function unrate(id: string, messageId: string, scope: ChatScope = 'supervised') {
@@ -110,6 +115,7 @@ export const useChatStore = defineStore('chat', () => {
     sync,
     summarize,
     feedback,
+    othersFeedback,
     rate,
     unrate,
     exportChat,

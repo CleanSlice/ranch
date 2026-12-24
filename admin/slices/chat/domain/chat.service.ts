@@ -57,13 +57,18 @@ export class ChatService {
     return this.gateway.feedback(id, scope);
   }
 
+  othersFeedback(id: string): Promise<IChatFeedback[]> {
+    return this.gateway.othersFeedback(id);
+  }
+
   rate(
     id: string,
     messageId: string,
     rating: 1 | -1,
     scope: ChatScope = 'supervised',
+    comment?: string,
   ): Promise<void> {
-    return this.gateway.rate(id, messageId, rating, scope);
+    return this.gateway.rate(id, messageId, rating, scope, comment);
   }
 
   unrate(

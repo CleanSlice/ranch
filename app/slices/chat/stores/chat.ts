@@ -294,8 +294,13 @@ export const useChatStore = defineStore('chat', () => {
     return getService().feedback(id);
   }
 
-  function rate(id: string, messageId: string, rating: 1 | -1) {
-    return getService().rate(id, messageId, rating);
+  function rate(
+    id: string,
+    messageId: string,
+    rating: 1 | -1,
+    comment?: string,
+  ) {
+    return getService().rate(id, messageId, rating, comment);
   }
 
   function unrate(id: string, messageId: string) {

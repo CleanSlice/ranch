@@ -451,6 +451,8 @@ export class ChatTool implements IConditionallyListedTool {
       '(default 20) with role, text and timestamp, plus the name, type and ' +
       'size of any files the person attached (never their contents). ' +
       '`agentId` / `agentName` say which agent the conversation is with. ' +
+      'An answer people rated carries `ratings`: 1 helpful, -1 not helpful, ' +
+      'with the comment they left, by the `user` or an `operator`. ' +
       '`summary` turns are compaction markers for older history. When ' +
       '`hasMore` is true, pass `nextCursor` back to read the older page. ' +
       'Add tool_call / tool_result to `types` only to debug what the agent ' +
@@ -528,6 +530,15 @@ export class ChatTool implements IConditionallyListedTool {
     const messages = debug
       ? page.messages
       : TranscriptReaderService.withoutAgentText(page.messages);
+    const feedback = await this.chats.listFeedback(session.id);
+    const ratingsOf = (messageId: string) =>
+      feedback
+        .filter((f) => f.messageId === messageId)
+        .map((f) => ({
+          rating: f.rating,
+          comment: f.comment,
+          by: f.source === 'admin' ? 'operator' : 'user',
+        }));
     return ok({
       chatId: session.id,
       agentId: session.agentId,
@@ -539,6 +550,9 @@ export class ChatTool implements IConditionallyListedTool {
         ts: m.ts,
         ...(m.attachments?.length ? { attachments: m.attachments } : {}),
         ...(m.agentText !== undefined ? { agentText: m.agentText } : {}),
+        ...(feedback.some((f) => f.messageId === m.id)
+          ? { ratings: ratingsOf(m.id) }
+          : {}),
       })),
       nextCursor: page.nextCursor,
       hasMore: page.hasMore,

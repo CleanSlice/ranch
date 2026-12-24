@@ -1,8 +1,10 @@
 import { trackEvent } from '#analytics/composables/useAnalytics';
 import { SAY_KEYS } from '#agent/utils/turnEvents';
 import {
+  askedKey,
   claimNotice,
   feedNotices,
+  mayAsk,
   noticeState,
   noticesKey,
   type NoticeClaims,
@@ -16,6 +18,8 @@ const YIELD_MS = 300;
 // Set in the browser only, by `refresh`; the server always renders "off".
 const permission = ref<NotificationPermission | null>('default');
 const wanted = ref(false);
+/** The account asked on this page, for a browser that keeps nothing. */
+let askedHere: string | null = null;
 
 /** Null where a page cannot notify: no API, plain http, or Android, whose API only throws. */
 function readPermission(): NotificationPermission | null {
@@ -36,6 +40,7 @@ function readStorage(key: string | null): string | null {
 export function useNoticeSwitch() {
   const auth = useAuthStore();
   const key = () => noticesKey(auth.user?.id ?? null);
+  const asked = () => askedKey(auth.user?.id ?? null);
 
   function refresh() {
     permission.value = readPermission();
@@ -55,6 +60,12 @@ export function useNoticeSwitch() {
 
   async function turnOn() {
     if (readPermission() === null) return;
+    askedHere = asked();
+    try {
+      if (askedHere) window.localStorage.setItem(askedHere, '1');
+    } catch {
+      // Storage is blocked: `askedHere` holds until the page is reloaded.
+    }
     permission.value = await Notification.requestPermission();
     if (permission.value === 'granted') {
       keep(true);
@@ -64,10 +75,23 @@ export function useNoticeSwitch() {
     }
   }
 
+  /**
+   * After a message was sent: the person is about to wait, so this is when
+   * the question makes sense. Called in the click itself, since browsers
+   * open the window only from one.
+   */
+  function askOnce() {
+    const account = asked();
+    if (!account) return;
+    const already = askedHere === account || readStorage(account) !== null;
+    if (mayAsk(readPermission(), already)) void turnOn();
+  }
+
   return {
     state: computed(() => noticeState(permission.value, wanted.value)),
     refresh,
     turnOn,
+    askOnce,
     turnOff: () => keep(false),
   };
 }

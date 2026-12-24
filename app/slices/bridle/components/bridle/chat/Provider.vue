@@ -343,6 +343,8 @@ const inputRef = ref<{
   fill: (text: string) => void;
 } | null>(null);
 
+const emit = defineEmits<{ /** The person's message was taken: sent, or queued. */ submitted: [] }>();
+
 function onSubmit(text: string) {
   const conversation = activeConversation.value;
   if (!conversation) return 'ignored' as const;
@@ -351,6 +353,7 @@ function onSubmit(text: string) {
   // message. The watcher below would not — it only follows a reader who was
   // already at the bottom.
   if (result === 'sent') void nextTick(scrollToBottom);
+  if (result === 'sent' || result === 'queued') emit('submitted');
   return result;
 }
 

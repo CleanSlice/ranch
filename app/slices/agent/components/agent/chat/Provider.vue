@@ -14,6 +14,7 @@ const props = defineProps<{
 }>();
 
 const agentStore = useAgentStore();
+const { askOnce } = useNoticeSwitch();
 const authStore = useAuthStore();
 
 // The request is for `refresh` and for knowing when it has answered; what
@@ -349,6 +350,7 @@ const initials = computed(() => {
         :agent-state="queueAgentState"
         :can-decide-for="canDecideFor"
         :example-questions="agentStore.exampleQuestionsFor(id)"
+        @submitted="askOnce"
       >
       <!-- Launch overlay — covers the transcript while the pod is bouncing,
            never the composer: what is written meanwhile waits in the queue

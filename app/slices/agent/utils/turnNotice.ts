@@ -11,10 +11,24 @@ export type TurnNotices = Exclude<TurnEvents, 'started'>;
 export type NoticeStates = 'unsupported' | 'blocked' | 'off' | 'on';
 
 const NOTICES_PREFIX = 'agent:notices:';
+const ASKED_PREFIX = 'agent:noticesAsked:';
 
 /** The choice is per account in one browser, like everything the account keeps there. */
 export function noticesKey(userId: string | null): string | null {
   return userId ? NOTICES_PREFIX + userId : null;
+}
+
+/** Set once this account was asked for the browser's permission, whatever it answered. */
+export function askedKey(userId: string | null): string | null {
+  return userId ? ASKED_PREFIX + userId : null;
+}
+
+/**
+ * The browser's window may open by itself once, and only while there is no
+ * answer yet: a window closed without one is not to be met on every message.
+ */
+export function mayAsk(permission: NotificationPermission | null, asked: boolean): boolean {
+  return permission === 'default' && !asked;
 }
 
 export function noticeState(

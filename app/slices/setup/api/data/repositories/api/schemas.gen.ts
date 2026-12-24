@@ -5508,6 +5508,9 @@ export const CreateChatFeedbackDtoSchema = {
     },
     comment: {
       type: "string",
+      maxLength: 1000,
+      description:
+        "What was wrong, in the person’s words (RANCH-110). Whoever may read the conversation sees it. Left out, an earlier comment is removed.",
     },
   },
   required: ["messageId", "rating"],

@@ -142,14 +142,28 @@ export class ChatGateway extends BaseGateway implements IChatGateway {
     });
   }
 
+  othersFeedback(id: string): Promise<IChatFeedback[]> {
+    return this.execute(async () => {
+      const res = await ChatsService.listOthersChatFeedback({ path: { id } });
+      const dtos = unwrapEnvelope<ChatFeedbackDto[]>(res.data);
+      return dtos ? this.mapper.toFeedbackList(dtos) : [];
+    });
+  }
+
   rate(
     id: string,
     messageId: string,
     rating: 1 | -1,
     scope: ChatScope,
+    comment?: string,
   ): Promise<void> {
     return this.execute(async () => {
-      const options = { path: { id }, body: { messageId, rating } };
+      const options = {
+        path: { id },
+        body: { messageId, rating, comment },
+        // The client returns a refusal; a comment must not be lost to one.
+        throwOnError: true as const,
+      };
       if (scope === 'own') await ChatsService.createMyChatFeedback(options);
       else await ChatsService.createChatFeedback(options);
     });

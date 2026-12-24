@@ -178,6 +178,7 @@ const chats = {
   findById: jest.fn((id: string) =>
     Promise.resolve(CHATS.find((c) => c.id === id) ?? null),
   ),
+  listFeedback: jest.fn(() => Promise.resolve([])),
   /** The index, filtered the way the Prisma gateway filters it. */
   list: jest.fn(
     (filter: { agentId?: string; search?: string; agentScope?: IScope }) => {

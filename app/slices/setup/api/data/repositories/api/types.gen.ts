@@ -2552,6 +2552,9 @@ export type CreateChatFeedbackDto = {
    * 1 = 👍, -1 = 👎
    */
   rating: 1 | -1;
+  /**
+   * What was wrong, in the person’s words (RANCH-110). Whoever may read the conversation sees it. Left out, an earlier comment is removed.
+   */
   comment?: string;
 };
 
@@ -8403,6 +8406,22 @@ export type DeleteChatFeedbackResponses = {
 
 export type DeleteChatFeedbackResponse =
   DeleteChatFeedbackResponses[keyof DeleteChatFeedbackResponses];
+
+export type ListOthersChatFeedbackData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/chats/{id}/feedback/others";
+};
+
+export type ListOthersChatFeedbackResponses = {
+  200: Array<ChatFeedbackDto>;
+};
+
+export type ListOthersChatFeedbackResponse =
+  ListOthersChatFeedbackResponses[keyof ListOthersChatFeedbackResponses];
 
 export type ExportChatData = {
   body?: never;

@@ -411,6 +411,14 @@ export class ChatGateway extends IChatGateway {
     return records.map((r) => this.toFeedback(r));
   }
 
+  async listFeedback(sessionId: string): Promise<IChatFeedbackData[]> {
+    const records = await this.prisma.chatFeedback.findMany({
+      where: { sessionId },
+      orderBy: { createdAt: 'desc' },
+    });
+    return records.map((r) => this.toFeedback(r));
+  }
+
   async findSessionsByIds(
     ids: readonly string[],
     agentScope?: IChatAgentScope,

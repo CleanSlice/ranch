@@ -45,8 +45,13 @@ export class ChatService {
     return this.gateway.feedback(id);
   }
 
-  rate(id: string, messageId: string, rating: 1 | -1): Promise<void> {
-    return this.gateway.rate(id, messageId, rating);
+  rate(
+    id: string,
+    messageId: string,
+    rating: 1 | -1,
+    comment?: string,
+  ): Promise<void> {
+    return this.gateway.rate(id, messageId, rating, comment);
   }
 
   unrate(id: string, messageId: string): Promise<void> {

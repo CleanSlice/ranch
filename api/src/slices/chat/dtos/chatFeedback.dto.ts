@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsIn, IsInt, IsOptional, IsString } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CreateChatFeedbackDto {
   @ApiProperty({ description: 'Event.id of the rated assistant message' })
@@ -11,9 +11,14 @@ export class CreateChatFeedbackDto {
   @IsIn([1, -1])
   rating: number;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    maxLength: 1000,
+    description:
+      'What was wrong, in the person’s words (RANCH-110). Whoever may read the conversation sees it. Left out, an earlier comment is removed.',
+  })
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   comment?: string;
 }
 

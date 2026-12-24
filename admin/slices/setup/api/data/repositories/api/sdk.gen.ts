@@ -277,6 +277,8 @@ import type {
   CreateChatFeedbackResponse,
   DeleteChatFeedbackData,
   DeleteChatFeedbackResponse,
+  ListOthersChatFeedbackData,
+  ListOthersChatFeedbackResponse,
   ExportChatData,
   GetMyChatsData,
   GetMyChatsResponse,
@@ -3754,6 +3756,22 @@ export class ChatsService {
       ThrowOnError
     >({
       url: "/chats/{id}/feedback/{messageId}",
+      ...options,
+    });
+  }
+
+  /**
+   * What other people said of the answers in a chat: their 👍/👎 and the comment left with it (RANCH-110). `source` is `app` for the person the conversation is with, `admin` for an operator.
+   */
+  public static listOthersChatFeedback<ThrowOnError extends boolean = false>(
+    options: Options<ListOthersChatFeedbackData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      ListOthersChatFeedbackResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/chats/{id}/feedback/others",
       ...options,
     });
   }

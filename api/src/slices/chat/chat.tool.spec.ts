@@ -89,7 +89,7 @@ const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
 
 interface Harness {
   tool: ChatTool;
-  chats: jest.Mocked<Pick<IChatGateway, 'list' | 'findById'>>;
+  chats: jest.Mocked<Pick<IChatGateway, 'list' | 'findById' | 'listFeedback'>>;
   reader: jest.Mocked<Pick<TranscriptReaderService, 'read'>>;
   sync: jest.Mocked<Pick<ChatSyncService, 'syncAll'>>;
   insight: jest.Mocked<Pick<ChatInsightService, 'summarize' | 'isEnabled'>>;
@@ -142,6 +142,7 @@ function harness(access: AgentAccessService = openAccess()): Harness {
   const chats = {
     list: jest.fn().mockResolvedValue({ items: [session()], total: 1 }),
     findById: jest.fn().mockResolvedValue(session()),
+    listFeedback: jest.fn().mockResolvedValue([]),
   } as unknown as Harness['chats'];
   const reader = {
     read: jest.fn().mockResolvedValue(turns(6)),
@@ -421,6 +422,29 @@ describe('get_chat_messages', () => {
     expect(body.messages[19].text).toBe('turn 25');
     expect(body.hasMore).toBe(true);
     expect(body.nextCursor).toBe('5');
+  });
+
+  it('says how an answer was rated and what was wrong with it (RANCH-110)', async () => {
+    const { tool, chats } = harness();
+    chats.listFeedback.mockResolvedValue([
+      {
+        id: 'f-1',
+        sessionId: 'chat-1',
+        messageId: 'evt-2',
+        rating: -1,
+        comment: 'Wrong price',
+        source: 'app',
+        authorId: 'user-7',
+        createdAt: new Date(0),
+      },
+    ]);
+    const body = parse(
+      await tool.getChatMessages({ id: 'chat-1' }, null, operator()),
+    );
+    expect(body.messages[1].ratings).toEqual([
+      { rating: -1, comment: 'Wrong price', by: 'user' },
+    ]);
+    expect(body.messages[0]).not.toHaveProperty('ratings');
   });
 
   it('returns role, text and ts per message, with attachment metadata and no model-facing text', async () => {

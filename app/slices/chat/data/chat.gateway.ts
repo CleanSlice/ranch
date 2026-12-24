@@ -86,11 +86,18 @@ export class ChatGateway extends BaseGateway implements IChatGateway {
     });
   }
 
-  rate(id: string, messageId: string, rating: 1 | -1): Promise<void> {
+  rate(
+    id: string,
+    messageId: string,
+    rating: 1 | -1,
+    comment?: string,
+  ): Promise<void> {
     return this.execute(async () => {
       await ChatsService.createMyChatFeedback({
         path: { id },
-        body: { messageId, rating },
+        body: { messageId, rating, comment },
+        // The client returns a refusal; a comment must not be lost to one.
+        throwOnError: true,
       });
     });
   }

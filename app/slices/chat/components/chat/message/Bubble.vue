@@ -21,6 +21,9 @@ const props = defineProps<{
   message: IChatMessage;
   thinking?: IBridleThinkingBlock | null;
   rating?: number | null;
+  /** What the current user wrote with their 👎 (RANCH-110). */
+  comment?: string | null;
+  saveComment: (text: string) => Promise<void>;
 }>();
 const emit = defineEmits<{
   rate: [rating: 1 | -1];
@@ -67,6 +70,13 @@ const summaryText = computed(() =>
     .replace(/\s*\[END ARCHIVED CONTEXT\]\s*$/i, '')
     .trim(),
 );
+
+// The field is offered on the click that rates, not on every rated answer.
+const asking = ref(false);
+function onRate(rating: 1 | -1) {
+  asking.value = rating === -1 && props.rating !== -1;
+  emit('rate', rating);
+}
 
 const copied = ref(false);
 function onCopy() {
@@ -170,7 +180,7 @@ function onCopy() {
           :aria-label="$t('message.helpful')"
           class="rounded p-0.5 text-muted-foreground/60 transition-colors hover:text-foreground"
           :class="rating === 1 && 'text-emerald-600'"
-          @click="emit('rate', 1)"
+          @click="onRate(1)"
         >
           <Icon name="thumbs-up" :size="14" />
         </button>
@@ -179,7 +189,7 @@ function onCopy() {
           :aria-label="$t('message.not_helpful')"
           class="rounded p-0.5 text-muted-foreground/60 transition-colors hover:text-foreground"
           :class="rating === -1 && 'text-rose-600'"
-          @click="emit('rate', -1)"
+          @click="onRate(-1)"
         >
           <Icon name="thumbs-down" :size="14" />
         </button>
@@ -191,6 +201,17 @@ function onCopy() {
           {{ t(copied ? 'message.copied' : 'message.copy') }}
         </button>
       </div>
+
+      <ChatMessageWhatWrong
+        v-if="asking && rating === -1"
+        :save="saveComment"
+        @close="asking = false"
+      />
+      <p
+        v-else-if="comment"
+        class="px-1 text-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground"
+        data-own-comment
+      >{{ $t('message.comment_yours', { text: comment }) }}</p>
     </div>
   </div>
 </template>

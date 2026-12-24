@@ -382,6 +382,22 @@ export class ChatController {
   }
 
   @ApiOperation({
+    description:
+      'What other people said of the answers in a chat: their 👍/👎 and the comment left with it (RANCH-110). `source` is `app` for the person the conversation is with, `admin` for an operator.',
+    operationId: 'listOthersChatFeedback',
+  })
+  @ApiOkResponse({ type: [ChatFeedbackDto] })
+  @Get(':id/feedback/others')
+  async othersFeedback(
+    @Param('id') id: string,
+    @Req() req: AuthedRequest,
+  ): Promise<ChatFeedbackDto[]> {
+    await this.requireChat(id, req);
+    const all = await this.chats.listFeedback(id);
+    return all.filter((f) => f.authorId !== req.user?.sub);
+  }
+
+  @ApiOperation({
     description: 'Download a chat transcript as json / markdown / csv.',
     operationId: 'exportChat',
   })

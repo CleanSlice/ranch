@@ -225,7 +225,7 @@ function makePrismaStub() {
   const fbMatch = (r: Record<string, any>, w: Record<string, any>) =>
     r.sessionId === w.sessionId &&
     (w.messageId === undefined || r.messageId === w.messageId) &&
-    r.authorId === w.authorId;
+    (w.authorId === undefined || r.authorId === w.authorId);
 
   const chatFeedback = {
     upsert: jest.fn(
@@ -1178,6 +1178,7 @@ describe('ChatGateway feedback', () => {
     await gw.upsertFeedback(fb({ authorId: 'u2', messageId: 'm2' }));
     expect(await gw.listFeedbackByAuthor('c1', 'u1')).toHaveLength(1);
     expect(await gw.listFeedbackByAuthor('c1', 'u2')).toHaveLength(1);
+    expect(await gw.listFeedback('c1')).toHaveLength(2);
   });
 });
 

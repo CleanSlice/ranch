@@ -32,7 +32,7 @@
 | Layer | Technology |
 |---|---|
 | Backend | NestJS, Prisma, PostgreSQL |
-| Frontend | Nuxt 3, Vue 3, Pinia, Tailwind, shadcn-vue |
+| Frontend | Nuxt 4, Vue 3, Pinia, Tailwind, shadcn-vue |
 | Infrastructure | Terraform, Hetzner Cloud, k3s |
 | Deployment | ArgoCD (GitOps), Argo Workflows |
 | Runtime | Bun |
@@ -44,27 +44,35 @@
 ranch/
 ├── api/                  # NestJS backend
 │   └── src/slices/
-│       ├── setup/        #   prisma, init, health
-│       ├── user/         #   auth + user
 │       ├── agent/        #   agent, file, pod, secret, template, templateFile, peer
-│       ├── workflow/     #   Argo Workflows integration
+│       ├── aws/          #   AWS-backed integrations (S3, etc.)
 │       ├── bridle/       #   chat (sessions, messages, streaming)
+│       ├── browser/      #   shared browser-pool sessions and VNC 2FA handoff
+│       ├── chat/         #   chat session index, calibration, and activity
+│       ├── growth/       #   daily growth metrics (stars, traffic, analytics, npm)
+│       ├── integration/  #   user-connected external service accounts
+│       ├── llm/          #   LLM provider config
+│       ├── log/          #   Agent logs
 │       ├── mcp/          #   MCP runtime hosted at /mcp/*
 │       ├── mcpServer/    #   MCP server registry
-│       ├── llm/          #   LLM provider config
-│       ├── skill/        #   Reusable agent skills
+│       ├── paddock/      #   evaluation scenarios and runs
 │       ├── rancher/      #   Per-tenant ranch (workspace) management
-│       ├── reins/        #   Access control / API keys
+│       ├── reins/        #   knowledge / RAG (knowledge, source, lightrag)
 │       ├── setting/      #   System settings
+│       ├── setup/        #   prisma, init, health
+│       ├── skill/        #   Reusable agent skills
+│       ├── stats/        #   installation and user statistics
+│       ├── upgrade/      #   instance and platform upgrades
 │       ├── usage/        #   Usage metering
-│       ├── log/          #   Agent logs
-│       └── aws/          #   AWS-backed integrations (S3, etc.)
+│       ├── user/         #   auth + user
+│       └── workflow/     #   Argo Workflows integration
 ├── app/                  # Nuxt user dashboard
-│   └── slices/           #   setup, agent, bridle, share, template, user, common
+│   └── slices/           #   agent, analytics, bridle, chat, common, profile, seo,
+│                         #   setup, share, template, user
 ├── admin/                # Nuxt admin panel
-│   └── slices/           #   setup, agent (incl. peer), bridle, llm, mcpServer,
-│                         #   rancher,
-│                         #   reins, setting, skill, usage, user, common
+│   └── slices/           #   agent (incl. peer), bridle, chat, common, growth, llm, mcpServer,
+│                         #   paddock, rancher, reins, sessions, setting, setup,
+│                         #   share, skill, usage, user
 ├── cli/                  # @cleanslice/ranch — published to npm
 ├── rancher/              # Default agent template ("rancher" agent)
 ├── terraform/            # Hetzner infrastructure

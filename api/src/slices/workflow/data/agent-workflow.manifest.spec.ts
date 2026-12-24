@@ -1,4 +1,5 @@
 import {
+  agentImagePullPolicy,
   buildAgentEnv,
   IAgentWorkflowManifestInput,
 } from './agent-workflow.manifest';
@@ -44,6 +45,21 @@ function manifestInput(
     telegram,
   };
 }
+
+describe('agentImagePullPolicy', () => {
+  test('asks the registry unless a local install says the image is there', () => {
+    expect(agentImagePullPolicy({})).toBe('Always');
+    expect(agentImagePullPolicy({ AGENT_IMAGE_PULL_POLICY: '' })).toBe(
+      'Always',
+    );
+    expect(agentImagePullPolicy({ AGENT_IMAGE_PULL_POLICY: 'Never' })).toBe(
+      'Always',
+    );
+    expect(
+      agentImagePullPolicy({ AGENT_IMAGE_PULL_POLICY: 'IfNotPresent' }),
+    ).toBe('IfNotPresent');
+  });
+});
 
 describe('buildAgentEnv telegram injection', () => {
   test('tombstoned/unconfigured channel (empty config from getForAgent) injects no TELEGRAM_* vars', () => {

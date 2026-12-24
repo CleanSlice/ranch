@@ -18,6 +18,8 @@ ranch where                  Show which Ranch root the CLI is using
 
 `ranch dev` also accepts `--no-k3d` (skip starting k3d), `--no-install` (skip installing dependencies) and `--no-test` (skip running the tests).
 
+With the cluster, `ranch dev` also downloads the agent runtime image (`ghcr.io/cleanslice/runtime:latest`) into it, and updates it on every start. Agents then start from that copy, without network access. There is no need to clone the runtime repository.
+
 Run `ranch --help` or `ranch <cmd> --help` for the full list.
 
 ## Install

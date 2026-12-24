@@ -57,6 +57,8 @@ ranch dev
 
 Now agents run as real pods on your machine. This first start is slow, because it pulls every image, the knowledge stack included: Ollama, LightRAG and its own PostgreSQL. The two Ollama models that stack uses are fetched on first use rather than at startup; `make lightrag-up` pulls them up front instead, about 3 GB. To start a single app, name it: `ranch dev admin`.
 
+**One repository is enough.** What answers in an agent's pod is a separate open-source project, the [runtime](https://github.com/CleanSlice/runtime). You do not clone it: `ranch dev` downloads its published image (about 500 MB) into the local cluster and updates it on every start. Clone it only to change it: [Work on the agent runtime](docs/guides/development.md#work-on-the-agent-runtime).
+
 | Open | To |
 |---|---|
 | http://localhost:3001 | set things up in the admin panel |

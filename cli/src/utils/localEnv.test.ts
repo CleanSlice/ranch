@@ -5,7 +5,7 @@ const KUBECONFIG = "/home/someone/.kube/ranch-local.yaml";
 
 describe("k3dDevEnv", () => {
   test("fills in the cluster's kubeconfig and the host MCP address when nothing sets them", () => {
-    expect(k3dDevEnv({}, {}, KUBECONFIG)).toEqual({
+    expect(k3dDevEnv({}, {}, KUBECONFIG, false)).toEqual({
       KUBECONFIG,
       RANCH_MCP_URL: LOCAL_RANCH_MCP_URL,
     });
@@ -20,18 +20,29 @@ describe("k3dDevEnv", () => {
       { RANCH_MCP_URL: "http://example.com/mcp/mcp", KUBECONFIG: "" },
       {},
       KUBECONFIG,
+      false,
     );
     expect(env).toEqual({});
   });
 
   test("never replaces a value the shell already exports", () => {
-    const env = k3dDevEnv({}, { KUBECONFIG: "/elsewhere.yaml" }, KUBECONFIG);
+    const env = k3dDevEnv({}, { KUBECONFIG: "/elsewhere.yaml" }, KUBECONFIG, false);
     expect(env).toEqual({ RANCH_MCP_URL: LOCAL_RANCH_MCP_URL });
   });
 
   test("an empty shell variable counts as unset", () => {
-    const env = k3dDevEnv({}, { KUBECONFIG: "" }, KUBECONFIG);
+    const env = k3dDevEnv({}, { KUBECONFIG: "" }, KUBECONFIG, false);
     expect(env.KUBECONFIG).toBe(KUBECONFIG);
+  });
+
+  test("agents may use the cluster's own runtime image only once it is there", () => {
+    expect(k3dDevEnv({}, {}, KUBECONFIG, true).AGENT_IMAGE_PULL_POLICY).toBe("IfNotPresent");
+    expect(k3dDevEnv({}, {}, KUBECONFIG, false)).not.toHaveProperty("AGENT_IMAGE_PULL_POLICY");
+  });
+
+  test("a pull policy the person chose is kept", () => {
+    const env = k3dDevEnv({ AGENT_IMAGE_PULL_POLICY: "Always" }, {}, KUBECONFIG, true);
+    expect(env).not.toHaveProperty("AGENT_IMAGE_PULL_POLICY");
   });
 });
 

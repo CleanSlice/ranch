@@ -70,7 +70,7 @@ export interface ITerminalLine {
 
 /**
  * The end of a `ranch dev` run. The CLI lines are its own strings
- * (@cleanslice/ranch 0.1.13, src/commands/dev.ts); the last four are what the
+ * (@cleanslice/ranch 0.1.17, src/commands/dev.ts); the last four are what the
  * API (`main.ts`) and the two Nuxt dev servers print once they listen.
  * Turbo's other output between them is folded into "…".
  */
@@ -80,6 +80,8 @@ export function devTerminal(ports: ILocalPorts = LOCAL_PORTS): ITerminalLine[] {
     { text: '◐ Testing api + app + admin...', tone: 'start' },
     { text: '✔ Tests passed', tone: 'ok' },
     { text: '✔ k3d cluster ranch: ready (kubeconfig: ~/.kube/ranch-local.yaml)', tone: 'ok' },
+    { text: '◐ Fetching the agent runtime (ghcr.io/cleanslice/runtime:latest)...', tone: 'start' },
+    { text: '✔ Agent runtime ready', tone: 'ok' },
     { text: '◐ Starting LightRAG stack (Ollama + Postgres + LightRAG)...', tone: 'start' },
     { text: '◐ Starting api + app + admin (dev)...', tone: 'start' },
     { text: '…', tone: 'muted' },

@@ -87,7 +87,7 @@ ${installCommand('bun')}   # or: ${installCommand('npm')}
 ranch dev
 \`\`\`
 
-The first run offers to clone the repository, then starts the API, both web apps, PostgreSQL and a local k3d cluster, so agents run as real pods. The first start is slow: it pulls every image, and the knowledge stack fetches about 3 GB of models on first use. \`ranch down\` stops everything.
+The first run offers to clone the repository, then starts the API, both web apps, PostgreSQL and a local k3d cluster, so agents run as real pods. The agents' runtime is a separate open-source image (https://github.com/CleanSlice/runtime) that \`ranch dev\` downloads by itself: only one repository is cloned. The first start is slow: it pulls every image, and the knowledge stack fetches about 3 GB of models on first use. \`ranch down\` stops everything.
 
 ${addresses}
 

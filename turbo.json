@@ -4,7 +4,7 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["KUBECONFIG", "RANCH_MCP_URL"]
+      "passThroughEnv": ["KUBECONFIG", "RANCH_MCP_URL", "AGENT_IMAGE_PULL_POLICY"]
     },
     "build": {
       "outputs": ["dist/**", ".nuxt/**", ".output/**"]

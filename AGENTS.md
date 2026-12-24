@@ -50,15 +50,18 @@ the foreground and never exits on its own: start it as a background process and
 write its output to a log you can read.
 
 What it does, in order: installs dependencies, runs the tests of all three
-apps, starts PostgreSQL, the k3d cluster and the knowledge stack, then the
-three apps. The first start takes a while: Docker pulls every image, and the
-knowledge stack fetches about 3 GB of models on first use. Later starts take
-seconds.
+apps, starts PostgreSQL and the k3d cluster, downloads the agent runtime into
+it, starts the knowledge stack, then the three apps. The first start takes a
+while: Docker pulls every image, and the knowledge stack fetches about 3 GB of
+models on first use. Later starts take seconds.
 
 - If the tests fail, tell the person which ones, then start with
   `ranch dev --no-test`.
 - `ranch dev --no-k3d` leaves the cluster and the knowledge stack out: faster,
   but no agent can run.
+- Do not clone [CleanSlice/runtime](https://github.com/CleanSlice/runtime). It is what
+  runs inside an agent's pod, and `ranch dev` downloads its published image. If
+  the log says the runtime could not be fetched, check access to ghcr.io.
 
 ### 3. Wait for the three addresses
 

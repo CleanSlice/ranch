@@ -40,6 +40,11 @@ export abstract class IAgentGateway {
    */
   abstract getLimitsEnabled(id: string): Promise<boolean | null>;
   /**
+   * What the agent's empty chat offers to ask (RANCH-108), set on its
+   * template. Null when the API gave no answer.
+   */
+  abstract getExampleQuestions(id: string): Promise<string[] | null>;
+  /**
    * Which tool servers the agent is missing (CLEAN-245). The API answers a
    * manager of the agent only; null when it gave no answer.
    */

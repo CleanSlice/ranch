@@ -25,6 +25,7 @@ function template(
     defaultResources: { cpu: '2000m', memory: '2Gi' },
     paddockConfig: {},
     defaultKnowledgeIds: ['kb-1'],
+    exampleQuestions: [],
     sourceUrl: null,
     sourceType: null,
     manifestJson: null,

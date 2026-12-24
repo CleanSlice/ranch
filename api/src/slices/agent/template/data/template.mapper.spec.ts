@@ -20,6 +20,7 @@ const row = (over: Record<string, unknown>): Template =>
     defaultResources: { cpu: '2000m', memory: '2Gi' },
     paddockConfig: {},
     defaultKnowledgeIds: [],
+    exampleQuestions: [],
     sourceUrl: null,
     sourceType: 'git',
     manifestJson: null,

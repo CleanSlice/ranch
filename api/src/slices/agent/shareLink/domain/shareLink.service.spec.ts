@@ -488,7 +488,12 @@ describe('ShareLinkService.resolveForVisitor', () => {
 
   it('returns exactly the allowlisted keys', async () => {
     const { service, infoSpies } = newService(describedAgent(), {
-      template: { id: 'tpl-1', description: 'Tpl', skillIds: ['s1'] },
+      template: {
+        id: 'tpl-1',
+        description: 'Tpl',
+        skillIds: ['s1'],
+        exampleQuestions: ['Where is my order?'],
+      },
       skills: [
         {
           id: 's1',
@@ -508,6 +513,7 @@ describe('ShareLinkService.resolveForVisitor', () => {
       'agentStatus',
       'attachments',
       'description',
+      'exampleQuestions',
       'limits',
       'skills',
     ]);
@@ -518,6 +524,7 @@ describe('ShareLinkService.resolveForVisitor', () => {
     expect(resolved.skills).toEqual([
       { title: 'Orders', description: 'Tracks orders' },
     ]);
+    expect(resolved.exampleQuestions).toEqual(['Where is my order?']);
     expect(resolved.limits).toEqual({
       perMinute: null,
       perHour: 20,
@@ -569,7 +576,12 @@ describe('ShareLinkService.resolveForVisitor', () => {
 
   it('still answers when the skills cannot be read', async () => {
     const { service } = newService(describedAgent(), {
-      template: { id: 'tpl-1', description: 'Tpl', skillIds: ['s1'] },
+      template: {
+        id: 'tpl-1',
+        description: 'Tpl',
+        skillIds: ['s1'],
+        exampleQuestions: ['Where is my order?'],
+      },
       skills: new Error('db down'),
     });
     const { token } = await service.share('agent-1', 'user-1');

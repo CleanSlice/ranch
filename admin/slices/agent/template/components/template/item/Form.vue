@@ -31,6 +31,8 @@ const form = reactive<{
   image: string;
   defaultResources: { cpu: string; memory: string };
   defaultKnowledgeIds: string[];
+  /** One per line. */
+  exampleQuestions: string;
   llmCredentialId: string;
 }>({
   name: props.initialValues?.name ?? '',
@@ -41,8 +43,25 @@ const form = reactive<{
     memory: props.initialValues?.defaultResources?.memory ?? '2Gi',
   },
   defaultKnowledgeIds: [...(props.initialValues?.defaultKnowledgeIds ?? [])],
+  exampleQuestions: (props.initialValues?.exampleQuestions ?? []).join('\n'),
   llmCredentialId: props.initialValues?.llmCredentialId ?? LLM_NONE,
 });
+
+// The same limits the API checks (RANCH-108).
+const QUESTIONS_MAX = 4;
+const QUESTION_LENGTH_MAX = 200;
+const questions = computed(() =>
+  form.exampleQuestions.split('\n').map((q) => q.trim()).filter(Boolean),
+);
+
+function questionsProblem(): string | undefined {
+  if (questions.value.length > QUESTIONS_MAX) {
+    return `At most ${QUESTIONS_MAX} questions, one per line`;
+  }
+  if (questions.value.some((q) => q.length > QUESTION_LENGTH_MAX)) {
+    return `A question can have up to ${QUESTION_LENGTH_MAX} characters`;
+  }
+}
 
 // The models an agent can run on: active ones that chat. The one the
 // template already names stays listed whatever its state, so an edit shows
@@ -60,7 +79,7 @@ function modelLabel(l: ILlmCredentialData): string {
   return l.status === 'active' ? name : `${name} — ${l.status}`;
 }
 
-const errors = reactive<Partial<Record<'name' | 'image' | 'cpu' | 'memory', string>>>({});
+const errors = reactive<Partial<Record<'name' | 'image' | 'cpu' | 'memory' | 'questions', string>>>({});
 
 function validate(): boolean {
   errors.name = form.name.trim() ? undefined : 'Name is required';
@@ -68,7 +87,8 @@ function validate(): boolean {
   // Below the pod's request an agent from it would never start (RANCH-67).
   errors.cpu = cpuProblem(form.defaultResources.cpu) ?? undefined;
   errors.memory = memoryProblem(form.defaultResources.memory) ?? undefined;
-  return !errors.name && !errors.image && !errors.cpu && !errors.memory;
+  errors.questions = questionsProblem();
+  return !Object.values(errors).some(Boolean);
 }
 
 function toggleKnowledge(id: string, checked: boolean | 'indeterminate'): void {
@@ -94,6 +114,7 @@ function onSubmit(): void {
       memory: form.defaultResources.memory.trim() || '2Gi',
     },
     defaultKnowledgeIds: [...form.defaultKnowledgeIds],
+    exampleQuestions: questions.value,
     llmCredentialId:
       form.llmCredentialId && form.llmCredentialId !== LLM_NONE
         ? form.llmCredentialId
@@ -119,6 +140,30 @@ function onSubmit(): void {
           <Label for="description">Description</Label>
           <Input id="description" v-model="form.description" placeholder="Short summary" />
         </div>
+      </CardContent>
+    </Card>
+
+    <Card>
+      <CardHeader>
+        <CardTitle>Example questions</CardTitle>
+        <CardDescription>
+          Shown as buttons in an empty chat with an agent from this template, on share pages too.
+        </CardDescription>
+      </CardHeader>
+      <CardContent class="grid max-w-xl gap-2">
+        <Label for="example-questions">Questions</Label>
+        <Textarea
+          id="example-questions"
+          v-model="form.exampleQuestions"
+          :rows="4"
+          placeholder="Where is my order?"
+          aria-describedby="example-questions-hint"
+          :aria-invalid="!!errors.questions"
+        />
+        <p v-if="errors.questions" class="text-xs text-destructive" data-field-error="questions">{{ errors.questions }}</p>
+        <p id="example-questions-hint" class="text-xs text-muted-foreground">
+          One per line, up to {{ QUESTIONS_MAX }}. A click puts the question into the message box; the person sends it.
+        </p>
       </CardContent>
     </Card>
 

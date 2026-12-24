@@ -88,6 +88,10 @@ export class AgentService {
     return this.gateway.metrics(id);
   }
 
+  exampleQuestions(id: string): Promise<string[]> {
+    return this.gateway.exampleQuestions(id);
+  }
+
   toolState(id: string): Promise<IAgentToolState | null> {
     return this.gateway.toolState(id);
   }

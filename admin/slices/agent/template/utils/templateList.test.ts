@@ -16,6 +16,7 @@ const t = (
   defaultConfig: {},
   defaultResources: { cpu: '1000m', memory },
   defaultKnowledgeIds: [],
+  exampleQuestions: [],
   skillIds: [],
   mcpServerIds: [],
   toolAllowlist: null,

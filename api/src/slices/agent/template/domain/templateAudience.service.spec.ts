@@ -35,6 +35,7 @@ function tpl(
     defaultResources: { cpu: '1', memory: '1Gi' },
     paddockConfig: {},
     defaultKnowledgeIds: [],
+    exampleQuestions: [],
     sourceUrl: null,
     sourceType: null,
     manifestJson: null,

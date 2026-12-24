@@ -36,6 +36,7 @@ export class TemplateMapper {
       paddockConfig:
         (record.paddockConfig as unknown as Record<string, unknown>) ?? {},
       defaultKnowledgeIds: record.defaultKnowledgeIds,
+      exampleQuestions: record.exampleQuestions,
       // Every answer about a template is built from this entity, by every
       // route and tool, so this is where a credential stops (RANCH-79,
       // write-only since CLEAN-275): the manifest in its read form and the
@@ -80,6 +81,7 @@ export class TemplateMapper {
         memory: '2Gi',
       }) as unknown as Prisma.InputJsonValue,
       defaultKnowledgeIds: data.defaultKnowledgeIds ?? [],
+      exampleQuestions: data.exampleQuestions ?? [],
       ...(data.paddockConfig !== undefined && {
         paddockConfig: data.paddockConfig as unknown as Prisma.InputJsonValue,
       }),

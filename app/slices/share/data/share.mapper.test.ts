@@ -7,6 +7,7 @@ const FULL = {
   agentStatus: 'running',
   description: 'Answers questions about orders.',
   skills: [{ title: 'Orders', description: 'Tracks orders' }],
+  exampleQuestions: ['Where is my order?'],
   limits: { perMinute: null, perHour: 20, perDay: 100 },
   attachments: {
     maxPerMessage: 5,
@@ -34,6 +35,7 @@ describe('ShareMapper.toResolved', () => {
       agentStatus: 'running',
       description: null,
       skills: [],
+      exampleQuestions: [],
       limits: null,
       attachments: null,
     });

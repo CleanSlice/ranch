@@ -39,6 +39,9 @@ export const useAgentStore = defineStore('agent', () => {
   // a record whole — a status poll would wipe a field it does not carry. An
   // id that is absent has not been answered yet; the sheet then says nothing.
   const limitsEnabled = ref<Record<string, boolean>>({});
+  // What an agent's empty chat offers to ask, by agent id (RANCH-108).
+  // Beside the records for the same reason as the limits.
+  const exampleQuestions = ref<Record<string, string[]>>({});
   // Which tool servers an agent is missing, by agent id (CLEAN-245). Beside
   // the records for the same reason as the limits: its own endpoint, asked
   // only for a manager and only while the record's `toolState` says there is
@@ -69,6 +72,7 @@ export const useAgentStore = defineStore('agent', () => {
     agents.value = [];
     links.value = [];
     limitsEnabled.value = {};
+    exampleQuestions.value = {};
     toolStates.value = {};
     identityFiles.value = {};
     refreshFailed.value = {};
@@ -148,6 +152,23 @@ export const useAgentStore = defineStore('agent', () => {
       // Keep what we have.
     }
     return limitsEnabled.value[id];
+  }
+
+  function exampleQuestionsFor(id: string): string[] | undefined {
+    return exampleQuestions.value[id];
+  }
+
+  // No answer leaves what we have; the chat works without them.
+  async function fetchExampleQuestions(id: string) {
+    const generation = accountGeneration;
+    try {
+      const questions = await getService().getExampleQuestions(id);
+      if (questions && generation === accountGeneration) {
+        exampleQuestions.value[id] = questions;
+      }
+    } catch {
+      // Keep what we have.
+    }
   }
 
   // Undefined until a manager's request has been answered.
@@ -327,6 +348,7 @@ export const useAgentStore = defineStore('agent', () => {
       (l) => l.agentId !== id && l.peerAgentId !== id,
     );
     delete limitsEnabled.value[id];
+    delete exampleQuestions.value[id];
     delete refreshFailed.value[id];
   }
 
@@ -389,6 +411,8 @@ export const useAgentStore = defineStore('agent', () => {
     limitsEnabled,
     limitsEnabledFor,
     fetchLimitsEnabled,
+    exampleQuestionsFor,
+    fetchExampleQuestions,
     toolStates,
     toolStateFor,
     fetchToolState,

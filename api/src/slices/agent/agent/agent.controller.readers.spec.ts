@@ -155,6 +155,7 @@ function build(
     { summary: () => null, detail: () => null } as never,
     noAssistantBuild(),
     stub,
+    stub,
   );
   return { controller, agentGateway, deploy, mcpResolver, pins };
 }

@@ -42,6 +42,7 @@ import { AgentStatusService } from './domain/agentStatus.service';
 import { AssistantPromotionService } from '#/agent/assistantBuild/domain/assistantPromotion.service';
 import { AssistantBuildService } from '#/agent/assistantBuild/domain/assistantBuild.service';
 import { AgentPermissionService } from './domain/agentPermission.service';
+import { ITemplateGateway } from '#/agent/template/domain';
 import { toReaderView } from './domain/agentReaderView';
 import {
   FEATURED_HELD_ELSEWHERE,
@@ -182,6 +183,7 @@ export class AgentController {
     private toolState: AgentToolStateService,
     private build: AssistantBuildService,
     private promotion: AssistantPromotionService,
+    private templates: ITemplateGateway,
   ) {}
 
   /** The agents of a list this caller reaches, in the order given (CLEAN-231). */
@@ -462,6 +464,22 @@ export class AgentController {
     const agent = await this.syncStatus(id);
     if (!agent) throw new NotFoundException('Agent not found');
     return this.presentOne(agent, req);
+  }
+
+  @Get(':id/example-questions')
+  @Roles(UserRoleTypes.User)
+  @AgentScoped('id')
+  @ApiOperation({
+    operationId: 'getAgentExampleQuestions',
+    summary:
+      "Questions an empty chat with the agent offers as buttons, from its template (RANCH-108). Any signed-in account that reaches the agent, whether or not it sees the template. Empty when none are set.",
+  })
+  @ApiOkResponse({ type: String, isArray: true })
+  async getExampleQuestions(@Param('id') id: string): Promise<string[]> {
+    const agent = await this.agentGateway.findById(id);
+    if (!agent) throw new NotFoundException('Agent not found');
+    const template = await this.templates.findById(agent.templateId);
+    return template?.exampleQuestions ?? [];
   }
 
   @Get(':id/metrics')

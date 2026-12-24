@@ -33,6 +33,20 @@ const props = withDefaults(
 const emit = defineEmits<{ restart: []; toggleRunning: [] }>();
 
 const authStore = useAuthStore();
+const agentStore = useAgentStore();
+
+// What the empty chat offers to ask, from the agent's template (RANCH-108).
+// The chat works without them, so a request that fails leaves the plain line.
+const exampleQuestions = ref<string[]>([]);
+watch(
+  () => props.agent.id,
+  async (id) => {
+    exampleQuestions.value = [];
+    const questions = await agentStore.fetchExampleQuestions(id).catch(() => []);
+    if (id === props.agent.id) exampleQuestions.value = questions;
+  },
+  { immediate: true },
+);
 
 // The conversation is for anybody who can open the agent; what manages the
 // agent from inside it is not (CLEAN-232). For a viewer who may not manage
@@ -174,7 +188,22 @@ watch(
         :tool-notice="toolNotice"
         :initial-debug-enabled="agent.debugEnabled"
         class="h-full w-full gap-0"
-      />
+      >
+        <template v-if="exampleQuestions.length" #empty="{ fill }">
+          <div class="flex w-full max-w-md flex-col gap-2 px-2" data-example-questions>
+            <p class="mb-2 text-center">Start a conversation with the agent</p>
+            <button
+              v-for="(question, i) in exampleQuestions"
+              :key="i"
+              type="button"
+              class="rounded-lg border bg-background px-3 py-2 text-left text-sm wrap-anywhere text-foreground transition-colors hover:bg-muted"
+              @click="fill(question)"
+            >
+              {{ question }}
+            </button>
+          </div>
+        </template>
+      </BridleProvider>
       <Transition
         enter-active-class="transition-opacity duration-200"
         leave-active-class="transition-opacity duration-200"

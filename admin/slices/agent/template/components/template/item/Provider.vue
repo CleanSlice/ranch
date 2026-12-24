@@ -345,7 +345,7 @@ async function onDuplicate() {
   if (!t) return;
   const ok = await confirmStore.ask({
     title: 'Duplicate template',
-    description: `Create a copy of “${t.name}” with the same image, resources, knowledge bases, skills and MCP servers? Uploaded files and evaluation scenarios are not copied.`,
+    description: `Create a copy of “${t.name}” with the same image, resources, knowledge bases, example questions, skills and MCP servers? Uploaded files and evaluation scenarios are not copied.`,
     confirmLabel: 'Duplicate',
   });
   if (!ok) return;
@@ -359,6 +359,7 @@ async function onDuplicate() {
       defaultConfig: t.defaultConfig,
       defaultResources: { ...t.defaultResources },
       defaultKnowledgeIds: [...t.defaultKnowledgeIds],
+      exampleQuestions: [...t.exampleQuestions],
     });
     if (t.skillIds.length) await templateStore.setSkills(copy.id, t.skillIds);
     if (t.mcpServerIds.length) await templateStore.setMcps(copy.id, t.mcpServerIds);

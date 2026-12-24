@@ -104,6 +104,9 @@ export class TemplateGateway extends ITemplateGateway {
         ...(data.defaultKnowledgeIds !== undefined && {
           defaultKnowledgeIds: data.defaultKnowledgeIds,
         }),
+        ...(data.exampleQuestions !== undefined && {
+          exampleQuestions: data.exampleQuestions,
+        }),
         ...(data.paddockConfig !== undefined && {
           paddockConfig: data.paddockConfig as unknown as Prisma.InputJsonValue,
         }),

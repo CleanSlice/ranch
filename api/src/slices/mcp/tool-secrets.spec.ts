@@ -867,6 +867,7 @@ function templateTools() {
     defaultResources: { cpu: '2000m', memory: '2Gi' },
     paddockConfig: {},
     defaultKnowledgeIds: [],
+    exampleQuestions: [],
     sourceUrl: `https://deploy:${SENTINEL}@git.example.com/templates/docs-helper.git`,
     sourceType: 'git',
     manifestJson: {

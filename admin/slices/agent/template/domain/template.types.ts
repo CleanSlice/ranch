@@ -32,6 +32,8 @@ export interface ITemplateData {
   defaultConfig: Record<string, unknown>;
   defaultResources: ITemplateResources;
   defaultKnowledgeIds: string[];
+  /** What an empty chat with one of its agents offers to ask (RANCH-108). */
+  exampleQuestions: string[];
   skillIds: string[];
   mcpServerIds: string[];
   /** Documents MCP tool names agents of this template get; null = every tool (CLEAN-209). */
@@ -62,6 +64,7 @@ export interface ICreateTemplateData {
   defaultConfig?: Record<string, unknown>;
   defaultResources?: ITemplateResources;
   defaultKnowledgeIds?: string[];
+  exampleQuestions?: string[];
   /** Default private (RANCH-61). */
   audience?: TemplateAudienceTypes;
   /** Null: each creation picks one (RANCH-64). */
@@ -75,6 +78,7 @@ export interface IUpdateTemplateData {
   defaultConfig?: Record<string, unknown>;
   defaultResources?: ITemplateResources;
   defaultKnowledgeIds?: string[];
+  exampleQuestions?: string[];
   /** Null clears it: each creation picks one again (RANCH-64). */
   llmCredentialId?: string | null;
 }

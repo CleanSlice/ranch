@@ -127,6 +127,14 @@ export class ShareResolvedDto {
   skills: ShareSkillDto[];
 
   @ApiProperty({
+    type: [String],
+    description:
+      'Questions the empty chat offers as buttons, from the template (RANCH-108). Empty when none are set.',
+    example: ['Where is my order?'],
+  })
+  exampleQuestions: string[];
+
+  @ApiProperty({
     nullable: true,
     type: ShareLimitsDto,
     description: 'Null when the agent has no request limits.',

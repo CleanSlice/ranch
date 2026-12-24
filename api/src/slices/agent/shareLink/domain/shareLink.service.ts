@@ -165,7 +165,8 @@ export class ShareLinkService implements OnModuleInit, OnModuleDestroy {
     const agent = await this.agents.findById(link.agentId);
     if (!agent) throw this.notFound();
 
-    const { templateDescription, skills } = await this.readTemplate(agent);
+    const { templateDescription, skills, exampleQuestions } =
+      await this.readTemplate(agent);
 
     // Every key is named: this is the one place an anonymous caller reads
     // about an agent, so nothing reaches it by being on a record.
@@ -175,13 +176,14 @@ export class ShareLinkService implements OnModuleInit, OnModuleDestroy {
       agentStatus: agent.status,
       description: describeForVisitor(agent.config, templateDescription),
       skills: skillsForVisitor(skills),
+      exampleQuestions,
       limits: limitsForVisitor(this.limits.getLimits(agent.id)),
       attachments: attachmentsForVisitor(),
     };
   }
 
   /**
-   * The template's description and skills, or nothing. The link and the agent
+   * The template's description, skills and questions, or nothing. The link and the agent
    * are what make a share page work; this is what decorates it, so a template
    * that is gone or a lookup that fails costs the visitor a few lines of the
    * info panel and never the chat.
@@ -189,12 +191,15 @@ export class ShareLinkService implements OnModuleInit, OnModuleDestroy {
   private async readTemplate(agent: IAgentData): Promise<{
     templateDescription: string | null;
     skills: { title: string; description: string | null }[];
+    exampleQuestions: string[];
   }> {
     let templateDescription: string | null = null;
+    let exampleQuestions: string[] = [];
     try {
       const template = await this.templates.findById(agent.templateId);
-      if (!template) return { templateDescription, skills: [] };
+      if (!template) return { templateDescription, skills: [], exampleQuestions };
       templateDescription = template.description ?? null;
+      exampleQuestions = template.exampleQuestions ?? [];
       const skillIds = template.skillIds ?? [];
       const found = skillIds.length
         ? await this.skills.findByIds(skillIds)
@@ -205,9 +210,9 @@ export class ShareLinkService implements OnModuleInit, OnModuleDestroy {
       const skills = [...found].sort(
         (a, b) => skillIds.indexOf(a.id) - skillIds.indexOf(b.id),
       );
-      return { templateDescription, skills };
+      return { templateDescription, skills, exampleQuestions };
     } catch {
-      return { templateDescription, skills: [] };
+      return { templateDescription, skills: [], exampleQuestions };
     }
   }
 

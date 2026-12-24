@@ -230,7 +230,24 @@ watch(queued, (list) => {
   }
 });
 
-defineExpose({ requestEdit });
+/**
+ * An example question picked in the empty chat (RANCH-108). Not sent: the
+ * person reads it and sends it. Another pick replaces it; what they typed
+ * themselves stays.
+ */
+let filled = '';
+function fill(text: string) {
+  draft.value = draft.value === filled ? text : withLinkDraft(draft.value, text);
+  filled = draft.value;
+  void nextTick(() => {
+    const el = textareaRef.value;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  });
+}
+
+defineExpose({ requestEdit, fill });
 
 function openPicker() {
   if (!canAttach.value) return;

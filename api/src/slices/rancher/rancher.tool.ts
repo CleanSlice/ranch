@@ -45,6 +45,7 @@ import {
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { agentResourceProblems } from '#/agent/pod/domain';
 import {
+  exampleQuestionsParam,
   templateForTool,
   templatesForTool,
 } from '#/agent/template/templateToolAccess';
@@ -812,7 +813,8 @@ export class RancherTool {
     description:
       'Update template fields in place. Pass only the fields you want to change. ' +
       'Useful for editing defaultConfig, paddockConfig (passThreshold, scenarios, ' +
-      'maxIterations, etc.), name, description, image, defaultResources, or ' +
+      'maxIterations, etc.), name, description, image, defaultResources, ' +
+      'exampleQuestions (what an empty chat offers to ask), or ' +
       'llmCredentialId (the model agents created from it run on; null lets ' +
       'each creation pick one). ' +
       BUILT_FROM_NOTE,
@@ -834,6 +836,7 @@ export class RancherTool {
         .nullable()
         .optional()
         .describe('LLM credential id — pick from list_llms; null clears it'),
+      exampleQuestions: exampleQuestionsParam,
     }),
   })
   async updateTemplate(
@@ -849,6 +852,7 @@ export class RancherTool {
       defaultResources?: { cpu: string; memory: string };
       paddockConfig?: Record<string, unknown>;
       llmCredentialId?: string | null;
+      exampleQuestions?: string[];
     },
     _context: unknown,
     httpRequest: Request & { user?: IAuthTokenPayload },

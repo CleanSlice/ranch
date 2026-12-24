@@ -66,6 +66,10 @@ export class AgentService {
     return this.gateway.getLimitsEnabled(id);
   }
 
+  getExampleQuestions(id: string): Promise<string[] | null> {
+    return this.gateway.getExampleQuestions(id);
+  }
+
   getToolState(id: string): Promise<IAgentToolState | null> {
     return this.gateway.getToolState(id);
   }

@@ -158,8 +158,12 @@ watch(
 // A host that offers starter requests (the Rancher's first screen, RANCH-31)
 // puts one into the box and stops there: the person reads what they are
 // about to ask, and sends it themselves.
+// Another pick replaces it; what they typed themselves stays (RANCH-108).
+let filled = ''
 function fill(text: string) {
-  input.value = text
+  input.value = input.value === filled ? text : withLinkDraft(input.value, text)
+  filled = input.value
+  void nextTick(() => textareaEl()?.focus())
 }
 
 defineExpose({ requestEdit, fill })

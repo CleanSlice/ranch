@@ -83,6 +83,7 @@ function onCancel(): void {
           defaultConfig: template.defaultConfig,
           defaultResources: template.defaultResources,
           defaultKnowledgeIds: template.defaultKnowledgeIds,
+          exampleQuestions: template.exampleQuestions,
           llmCredentialId: template.llmCredentialId,
         }"
         :submitting="submitting"

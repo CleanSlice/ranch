@@ -34,6 +34,8 @@ import {
  */
 export const useActivityStore = defineStore('activity', () => {
   const byAgent = ref<ActivityMap>({});
+  /** The first snapshot has landed: what changes from here on is news. */
+  const caughtUp = ref(false);
   const connection = ref<'idle' | 'connecting' | 'live' | 'lost'>('idle');
 
   let socket: Socket | null = null;
@@ -105,6 +107,7 @@ export const useActivityStore = defineStore('activity', () => {
       exchanges?: IExchangeWire[];
     };
     byAgent.value = fromSnapshot(body.data?.agents ?? body.agents ?? []);
+    caughtUp.value = true;
     exchanges.value = exchangesFromSnapshot(
       exchanges.value,
       body.data?.exchanges ?? body.exchanges ?? [],
@@ -163,6 +166,7 @@ export const useActivityStore = defineStore('activity', () => {
     socket?.removeAllListeners();
     socket?.disconnect();
     socket = null;
+    caughtUp.value = false;
     connection.value = 'idle';
   }
 
@@ -204,6 +208,7 @@ export const useActivityStore = defineStore('activity', () => {
 
   return {
     byAgent,
+    caughtUp,
     connection,
     forAgent,
     drawnExchanges,

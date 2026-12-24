@@ -14,6 +14,7 @@ import { IUserGateway, UserRoleTypes } from '#/user/user/domain';
 import {
   buildAgentWorkflow,
   buildAgentEnv,
+  agentImagePullPolicy,
   IAgentWorkflowManifestInput,
 } from './agent-workflow.manifest';
 
@@ -193,7 +194,7 @@ export class ArgoWorkflowGateway extends IWorkflowGateway {
       agentName: data.agentName,
       templateId: data.templateId,
       image: data.image,
-      imagePullPolicy: 'Always',
+      imagePullPolicy: agentImagePullPolicy(process.env),
       cpu: data.resources.cpu,
       memory: data.resources.memory,
       isAdmin: data.isAdmin,

@@ -22,6 +22,22 @@ import { carriesOwnAgentGuard, OWN_AGENT_GUARD_SKILL } from './ownAgentGuard';
 import { IUserGateway } from '#/user/user/domain/user.gateway';
 import { captureBackgroundError } from '#/setup/sentry';
 import { servingAssistant } from '#/setting/domain';
+import { isReleasedBuild } from '#/setup/releasedBuild';
+
+/**
+ * Why a submit failed, in words a person can act on. Only a run from source
+ * gets the command: there a refused connection means `ranch dev` runs without
+ * its cluster (RANCH-113). A deployment keeps the generic reason, see deploy().
+ */
+export function submitFailureReason(
+  err: unknown,
+  env: { RANCH_VERSION?: string | undefined },
+): string {
+  const code = (err as { cause?: { code?: string } } | null)?.cause?.code;
+  return code === 'ECONNREFUSED' && !isReleasedBuild(env)
+    ? 'The local cluster is not running, so agents cannot start. Stop Ranch, run `ranch dev` without --no-k3d, then start the agent again.'
+    : 'workflow submit failed';
+}
 
 @Injectable()
 export class AgentDeployService {
@@ -326,12 +342,14 @@ export class AgentDeployService {
       captureBackgroundError(err, 'agent.deploy');
       // Generic on purpose: statusReason is served on public agent endpoints,
       // and raw submit errors can carry internal detail (Argo endpoints,
-      // auth specifics). The full message is in the server log above.
+      // auth specifics). The one exception names no such detail: a run from
+      // source whose cluster is down (submitFailureReason). The full message
+      // is in the server log above.
       await this.agentGateway.updateStatus(
         agentId,
         'failed',
         undefined,
-        'workflow submit failed',
+        submitFailureReason(err, process.env),
       );
     }
   }

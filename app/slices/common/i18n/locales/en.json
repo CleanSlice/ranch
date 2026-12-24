@@ -357,6 +357,7 @@
     "step2_title": "Run {cmd}",
     "step2_body": "On the first run the CLI offers to clone CleanSlice/ranch or to use a copy you already have. Then it runs the tests and starts the API, both web apps, PostgreSQL and a k3d cluster.",
     "step2_slow": "The first start is slow: Docker pulls the images and about 3 GB of models for the knowledge stack. Later starts take seconds.",
+    "step2_runtime": "Agents run on a separate image, the Ranch runtime. The CLI downloads it for you, about 500 MB, so there is no second repository to clone.",
     "q_started": "Did it start?",
     "terminal_label": "The end of the ranch dev output",
     "terminal_note": "When these three addresses appear, everything is up. Turbo's output between the lines is folded.",

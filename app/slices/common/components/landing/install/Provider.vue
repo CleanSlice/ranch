@@ -76,6 +76,7 @@ const ADMIN_SHOT = {
           </h2>
           <p>{{ $t('install.step2_body') }}</p>
           <p>{{ $t('install.step2_slow') }}</p>
+          <p>{{ $t('install.step2_runtime') }}</p>
           <dl class="land-inst__addr">
             <div v-for="a in addresses" :key="a.key">
               <dt>{{ $t(`install.address_${a.key}`) }}</dt>

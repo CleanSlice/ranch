@@ -1,4 +1,4 @@
-import { AgentDeployService } from './agentDeploy.service';
+import { AgentDeployService, submitFailureReason } from './agentDeploy.service';
 import { WorkflowService } from '#/workflow/domain/workflow.service';
 import { IAgentGateway } from './agent.gateway';
 import { IAgentData } from './agent.types';
@@ -263,5 +263,25 @@ describe('AgentDeployService.createAgent', () => {
     expect(mocks.setAdmin).not.toHaveBeenCalled();
     expect(deploy).not.toHaveBeenCalled();
     expect(result).toEqual(agent());
+  });
+});
+
+describe('submitFailureReason (RANCH-113)', () => {
+  // What Node's fetch throws when nothing listens on the port.
+  const refused = Object.assign(new TypeError('fetch failed'), {
+    cause: { code: 'ECONNREFUSED' },
+  });
+
+  it('tells a run from source that its cluster is down and what to run', () => {
+    expect(submitFailureReason(refused, {})).toContain('ranch dev');
+  });
+
+  it('stays generic in a released build and for any other failure', () => {
+    expect(submitFailureReason(refused, { RANCH_VERSION: '0.3.203' })).toBe(
+      'workflow submit failed',
+    );
+    expect(submitFailureReason(new Error('http://argo: 500'), {})).toBe(
+      'workflow submit failed',
+    );
   });
 });

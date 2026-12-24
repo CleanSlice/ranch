@@ -76,6 +76,27 @@ After `ranch dev` (or `make dev`):
 so the API can submit real agent workflows against a local Kubernetes.
 Kubeconfig is written to `~/.kube/ranch-local.yaml`.
 
+### Work on the agent runtime
+
+An agent's pod runs the [runtime](https://github.com/CleanSlice/runtime), a separate
+repository. You need it only to change it: `ranch dev` downloads the published
+image, `ghcr.io/cleanslice/runtime:latest`, into the cluster on every start and
+lets agents use that copy (`AGENT_IMAGE_PULL_POLICY=IfNotPresent`). Started
+another way, with `make dev` for example, each agent start asks the registry.
+
+To run an agent on your own build:
+
+```bash
+git clone https://github.com/CleanSlice/runtime.git && cd runtime
+docker build -t ranch-runtime:dev .
+k3d image import ranch-runtime:dev -c ranch
+```
+
+Then put `ranch-runtime:dev` into **Image** on the agent's template and restart
+the agent. After a change, build, import and restart again. This needs
+`ranch dev`: with the default policy the cluster looks for the image in a
+registry and does not find it.
+
 ### The LightRAG stack
 
 For RAG-backed agents, a LightRAG + Ollama + Postgres stack ships behind the

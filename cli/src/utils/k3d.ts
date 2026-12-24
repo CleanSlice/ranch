@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { consola } from "consola";
 import { hasBinary } from "./bin";
+import { run } from "./exec";
 
 // `k3d cluster create --wait` pulls the k3s images on a first run, so it gets
 // minutes, not the 90 s a `cluster start` gets.
@@ -14,6 +15,9 @@ const READY_POLL_MS = 2_000;
 const API_READY_TIMEOUT_MS = 60_000;
 
 const CLUSTER = "ranch";
+const CLUSTER_NODE = `k3d-${CLUSTER}-server-0`;
+/** What an agent runs on unless its template names another image. The API's default. */
+export const RUNTIME_IMAGE = "ghcr.io/cleanslice/runtime:latest";
 export const K3D_NETWORK = "k3d-ranch";
 export const KUBECONFIG_LOCAL = join(homedir(), ".kube", "ranch-local.yaml");
 
@@ -297,6 +301,35 @@ export async function ensureK3dRunning(root: string): Promise<boolean> {
   }
   consola.success(`k3d cluster ${CLUSTER}: ready (kubeconfig: ${KUBECONFIG_LOCAL})`);
   return true;
+}
+
+/**
+ * Fetches the agent runtime into the cluster before the first agent needs it.
+ * Pulled inside the node, because pods use the node's image store and not
+ * Docker's. Runs on every start, which is also how a local install gets a
+ * newer `latest`. Returns whether the image is there: only then may agents
+ * start without asking the registry (see k3dDevEnv).
+ */
+export async function ensureRuntimeImage(): Promise<boolean> {
+  consola.start(`Fetching the agent runtime (${RUNTIME_IMAGE})...`);
+  const pulled = await run("docker", ["exec", CLUSTER_NODE, "crictl", "pull", RUNTIME_IMAGE]);
+  if (pulled === 0) {
+    consola.success("Agent runtime ready");
+    return true;
+  }
+  const cached = spawnSync(
+    "docker",
+    ["exec", CLUSTER_NODE, "crictl", "inspecti", "-q", RUNTIME_IMAGE],
+    { stdio: "ignore", windowsHide: true },
+  );
+  if (cached.status === 0) {
+    consola.warn("The agent runtime could not be updated (see above). Agents run on the copy already in the cluster.");
+    return true;
+  }
+  consola.warn(
+    `The agent runtime could not be fetched (see above). The first agent will try again, and it needs access to ghcr.io.`,
+  );
+  return false;
 }
 
 /**

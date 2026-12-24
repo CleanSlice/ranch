@@ -9,6 +9,7 @@ import {
   ensureK3dInstalled,
   ensureK3dNetwork,
   ensureK3dRunning,
+  ensureRuntimeImage,
 } from "../utils/k3d";
 import { k3dDevEnv, readApiEnv, warnIfHostAliasMissing } from "../utils/localEnv";
 import { ensurePortForwards } from "../utils/port-forward";
@@ -117,8 +118,9 @@ export const devCommand = defineCommand({
           { label: "Argo Workflows", namespace: "argo", service: "argo-workflows-server", port: 2746 },
         ]);
       }
+      const runtimeImageReady = clusterReady && (await ensureRuntimeImage());
       await warnIfHostAliasMissing();
-      devEnv = k3dDevEnv(readApiEnv(root), process.env, KUBECONFIG_LOCAL);
+      devEnv = k3dDevEnv(readApiEnv(root), process.env, KUBECONFIG_LOCAL, runtimeImageReady);
       consola.start("Starting LightRAG stack (Ollama + Postgres + LightRAG)...");
       await run("docker", ["compose", "-f", "api/docker-compose.yml", "--profile", "rag", "up", "-d"], { cwd: root });
     }

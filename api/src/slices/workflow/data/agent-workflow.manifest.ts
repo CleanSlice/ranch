@@ -15,6 +15,19 @@ import {
   AGENT_SLOT_MEM_BYTES,
 } from '#/agent/pod/domain';
 
+/**
+ * `Always`, so a restart picks up a newer image behind the same tag. A local
+ * install that already holds the runtime image (`ranch dev` fetches it) sets
+ * `IfNotPresent`, and its agents start without the registry (RANCH-113).
+ */
+export function agentImagePullPolicy(env: {
+  AGENT_IMAGE_PULL_POLICY?: string | undefined;
+}): 'Always' | 'IfNotPresent' {
+  return env.AGENT_IMAGE_PULL_POLICY === 'IfNotPresent'
+    ? 'IfNotPresent'
+    : 'Always';
+}
+
 export interface IAgentWorkflowManifestInput {
   agentId: string;
   agentName: string;

@@ -24,16 +24,24 @@ export const LOCAL_RANCH_MCP_URL = `http://${HOST_ALIAS}:3333/mcp/mcp`;
  * that file is missing it falls back to http://localhost:8080 and reports
  * "HTTP protocol is not allowed when skipTLSVerify is not set", which names
  * none of the real causes.
+ *
+ * AGENT_IMAGE_PULL_POLICY is passed only when the runtime image is in the
+ * cluster. The API's own default asks the registry at every agent start, so
+ * an install started without this CLI step never sticks to an old image.
  */
 export function k3dDevEnv(
   apiEnv: Record<string, string>,
   shellEnv: Record<string, string | undefined>,
   kubeconfig: string,
+  runtimeImageReady: boolean,
 ): Record<string, string> {
   const isSet = (key: string) => key in apiEnv || Boolean(shellEnv[key]);
   const out: Record<string, string> = {};
   if (!isSet("KUBECONFIG")) out.KUBECONFIG = kubeconfig;
   if (!isSet("RANCH_MCP_URL")) out.RANCH_MCP_URL = LOCAL_RANCH_MCP_URL;
+  if (runtimeImageReady && !isSet("AGENT_IMAGE_PULL_POLICY")) {
+    out.AGENT_IMAGE_PULL_POLICY = "IfNotPresent";
+  }
   return out;
 }
 

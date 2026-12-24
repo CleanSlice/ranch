@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { claimNotice, feedNotices, noticeState, noticesKey } from './turnNotice';
+import { claimNotice, feedNotices, mayAsk, noticeState, noticesKey } from './turnNotice';
 
 const at = (kind: string) => ({ kind, since: 1 });
 
@@ -16,6 +16,17 @@ describe('noticeState', () => {
   test('the choice belongs to an account', () => {
     expect(noticesKey(null)).toBe(null);
     expect(noticesKey('u1') === noticesKey('u2')).toBe(false);
+  });
+});
+
+describe('mayAsk', () => {
+  test('once, and only while the browser has no answer', () => {
+    expect(mayAsk('default', false)).toBe(true);
+    expect(mayAsk('default', true)).toBe(false);
+    // Allowed and then switched off in the profile: that is an answer.
+    expect(mayAsk('granted', false)).toBe(false);
+    expect(mayAsk('denied', false)).toBe(false);
+    expect(mayAsk(null, false)).toBe(false);
   });
 });
 

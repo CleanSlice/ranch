@@ -35,6 +35,7 @@
   "scripts": {
     "start": "bun run src/cli.ts",
     "build": "bun build src/cli.ts --target=node --format=esm --outfile=dist/ranch.mjs",
+    "test": "bun test src",
     "compile": "bun build src/cli.ts --compile --outfile=dist/ranch",
     "prepublishOnly": "bun run build && chmod +x dist/ranch.mjs"
   },

@@ -529,7 +529,9 @@ async function lights({ lang, width }) {
       };
       const at = await window.__pixels(loud);
       window.__dark = await window.__pixels(dark);
-      const near = [-1, 0, 1].flatMap((a) => [-1, 0, 1].map((b) => [a, b]));
+      const square = (list) => list.flatMap((a) => list.map((b) => [a, b]));
+      const near = square([-1, 0, 1]);
+      const about = square([-2, -1, 0, 1, 2]);
       window.__lines = [...document.querySelectorAll('.land-conn__trace')].map((el) => {
         const r = el.getBoundingClientRect();
         const css = getComputedStyle(el);
@@ -557,12 +559,18 @@ async function lights({ lang, width }) {
         const now = await window.__pixels(data);
         return window.__lines.map((line) => {
           const on = [];
+          let glow = 0;
           line.forEach(({ px, py, bend }, s) => {
-            if (!bend && near.some(([a, b]) => now(px + a, py + b, 0) - window.__dark(px + a, py + b, 0) > 25)) on.push(s);
+            if (bend) return;
+            // A browser smooths a line's own corner a little differently each time: up to 27.
+            const more = ([a, b]) => now(px + a, py + b, 0) - window.__dark(px + a, py + b, 0);
+            if (!near.some((by) => more(by) > 40)) return;
+            on.push(s);
+            glow = Math.max(glow, about.reduce((sum, by) => sum + more(by), 0));
           });
           if (!on.length) return null;
           const whole = line.slice(on[0], on.at(-1) + 1).filter((p) => !p.bend).length === on.length;
-          return { from: on[0], to: on.at(-1), whole };
+          return { from: on[0], to: on.at(-1), whole, glow };
         });
       };
       return [...document.querySelectorAll('.land-conn__trace')].map((el, i) => ({ name: el.parentElement.textContent.trim().split(/\s{2,}/)[0], bends: window.__lines[i].map((p) => p.bend) }));
@@ -579,6 +587,7 @@ async function lights({ lang, width }) {
   const SPAN = 2900;
   const wrong = [];
   const speeds = [];
+  const glows = [];
   for (const only of wide ? [null] : [0, 4, 8, 9, 10]) {
     await page.evaluate((only) => document.querySelectorAll('.land-conn__trace').forEach((el, i) => el.classList.toggle('e2e-out', only !== null && i !== only)), only);
     const frames = [];
@@ -608,12 +617,23 @@ async function lights({ lang, width }) {
       const steps = run.slice(1).flatMap((f, k) =>
         ['from', 'to'].map((e) => [run[k][e], f[e]]).filter(([a, b]) => Math.min(a, b) > start + 1 && Math.max(a, b) < end - 1 && !line.bends.slice(Math.min(a, b) - 2, Math.max(a, b) + 3).includes(true)),
       );
+      glows.push(...run.filter((f) => f.from > start + 1 && f.to < end - 1).map((f) => f.glow));
       // A line of 30 px gives too few of them to judge by.
       if (steps.length > 7) speeds.push(Math.round((steps.reduce((sum, [a, b]) => sum + b - a, 0) / steps.length) * (1000 / STEP)));
     }
   }
+  // And through the rest of the cycle, where no light may come back.
+  await page.evaluate(() => document.querySelectorAll('.land-conn__trace').forEach((el) => el.classList.remove('e2e-out')));
+  for (let t = SPAN; t < 7000; t += 200) {
+    await page.evaluate((t) => window.__lights().forEach((a) => {
+      const { delay, direction, duration } = a.effect.getTiming();
+      a.currentTime = delay + (direction === 'reverse' ? duration - 1 - t : t);
+    }), t);
+    (await page.evaluate((data) => window.__lit(data), await shot())).forEach((l, i) => l && wrong.push(`${lines[i].name}: is lit again at ${t}`));
+  }
   ok(wrong.length === 0, 'every light comes from behind one end of its line, goes one way and leaves behind the other', wrong.join('\n    '));
   ok(speeds.length >= (wide ? 9 : 3) && Math.max(...speeds) <= Math.min(...speeds) * 1.1, 'all lights go at one speed', speeds.join(', '));
+  ok(Math.min(...glows) > Math.max(...glows) * 0.75, 'no light gets paler on its way: no other line lies over it', `${Math.min(...glows)} to ${Math.max(...glows)}`);
   await context.close();
 }
 

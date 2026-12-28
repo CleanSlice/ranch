@@ -182,7 +182,8 @@ const paused = ref(false);
   grid-auto-rows: 1fr;
   gap: var(--gap);
 }
-/* No stacking context here: the line at z-index -1 goes behind the card. */
+/* No stacking context here, nor in a trace: every line, at z-index -2, goes
+   behind every light, at -1, and both go behind the cards. */
 .land-conn__card {
   position: relative;
   display: flex;
@@ -316,8 +317,9 @@ const paused = ref(false);
   --down: calc(1 - var(--up));
   --r: 0.9rem;
   position: absolute;
-  z-index: -1;
   pointer-events: none;
+  /* Safari 27 would take a light for its scroll anchor and scroll after it. */
+  overflow-anchor: none;
 }
 .land-conn__trace::before,
 .land-conn__trace::after {
@@ -327,6 +329,7 @@ const paused = ref(false);
 .land-conn__trace::after,
 .land-conn__trace i {
   position: absolute;
+  z-index: -2;
   min-height: 1px;
   border: 0 solid var(--conn-line);
 }
@@ -495,8 +498,8 @@ const paused = ref(false);
    One per line, going from who asks to what answers: a round glow follows the
    line, and its box is cut to a band along it, so the light bends with it. It
    comes from behind one end and leaves behind the other. Behind the far end the
-   way goes on unseen until it is 87.5rem long, whatever the line: so all lights
-   go at one speed, 12.5rem a second. The way is open and nothing ever stands
+   way goes on unseen until it is about 87.5rem long, whatever the line: so all
+   lights go at one speed, about 12.5rem a second. The way is open and nothing ever stands
    past its end, where some browsers start again from its beginning.
    The band is half a pixel wider than the line on each side: a browser may put
    the line itself that far away. One that lacks any part of this shows the
@@ -506,12 +509,12 @@ const paused = ref(false);
   display: none;
 }
 @supports (offset-path: shape(from 0 0, hline to 1px)) and (clip-path: shape(from 0 0, hline to 1px)) {
-  /* Over ::after, the line it runs on. Firefox paints nothing in a box without
-     a width, and the owner's middle line has none. */
+  /* Firefox paints nothing in a box without a width, and the owner's middle
+     line has none. */
   .land-conn__trace i {
     inset: 0;
     min-width: 1px;
-    z-index: 1;
+    z-index: -1;
     transform: scale(var(--side, 1), calc(1 - 2 * var(--up)));
     clip-path: shape(
       from -0.5px 0,
@@ -541,8 +544,9 @@ const paused = ref(false);
     );
     animation: land-conn-run 7s linear var(--start) infinite;
   }
-  /* The line is written from its other end. Its light ends its cycle where the
-     others begin theirs, so it sets out within the first three seconds too. */
+  /* The line is written from its other end, so its light is on it at the end of
+     its cycle. Four seconds earlier, it sets out within three seconds of its
+     --start. */
   .land-conn__group--ways .land-conn__trace i::after {
     animation-direction: reverse;
     animation-delay: calc(var(--start) - 4s);

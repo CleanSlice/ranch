@@ -233,7 +233,7 @@ All green, sections numbered 02 to 06. By eye: the lines join the cards at 1440,
 
 - [X] T061 Before the pull request, once: the whole test suite and the typecheck of every project this part touched (`cli`), then part 4 of `specs/052-first-impression/quickstart.md` from beginning to end. Note what was run and what was seen; a check that was not run is named as such
 - [X] T062 Raise the version in `cli/package.json` from 0.1.17 to 0.1.18; the merge publishes it to npm. Open the pull request "feat(cli): a banner with the facts of this start (RANCH-117)" into `main` in the shape of `CLAUDE.md`, *Pull request descriptions*, with a Before | After pair of screenshots. The CLI's tests do not run in CI, so the run is named by hand. The notes say that the message about PATH appears once
-- [ ] T063 After the merge, `npm view @cleanslice/ranch version` says 0.1.18; install it and run `ranch` once (`specs/052-first-impression/quickstart.md`, part 4)
+- [X] T063 After the merge, `npm view @cleanslice/ranch version` says 0.1.18; install it and run `ranch` once (`specs/052-first-impression/quickstart.md`, part 4)
 
 ---
 

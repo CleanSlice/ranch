@@ -110,7 +110,10 @@
     "queue_move_down": "Move down",
     "queue_replace": "Replace what you are writing with the queued message?",
     "queue_replace_yes": "Replace",
-    "queue_replace_cancel": "Cancel"
+    "queue_replace_cancel": "Cancel",
+    "starter_hello": "Say hello.",
+    "starter_examples": "Say hello, or start with an example.",
+    "new_chat_start": "Start"
   },
   "bridle": {
     "limit": {

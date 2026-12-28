@@ -246,8 +246,7 @@
     "entry_full": "You have {owned} of {quota} agents | You have {owned} of {quota} agent | You have {owned} of {quota} agents"
   },
   "identity": {
-    "title": "Personality of {name}",
-    "description": "Its character, what it knows about you and its routine. Its skills and settings stay as an administrator set them.",
+    "title": "Personality: {name}",
     "close": "Close",
     "files_label": "Files",
     "soul": "Character",

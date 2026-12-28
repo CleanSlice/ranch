@@ -17,7 +17,10 @@ import { BridleSourceKinds, type IBridleSource } from '#bridle/domain';
 const props = defineProps<{
   sources: IBridleSource[];
   messageId: string;
+  /** The bubbles' look (RANCH-137): chips in a row, or the classic list. */
+  look?: 'console' | 'classic';
 }>();
+const chips = computed(() => props.look !== 'classic');
 const emit = defineEmits<{
   /** A knowledge document the reader may open. */
   open: [n: number];
@@ -67,54 +70,74 @@ defineExpose({ reveal });
 </script>
 
 <template>
-  <div class="w-full px-1 text-xs" :data-sources-for="messageId">
+  <div
+    class="w-full"
+    :class="chips ? 'flex flex-wrap items-center gap-1.5 text-[13px]' : 'px-1 text-xs'"
+    :data-sources-for="messageId"
+  >
     <button
       type="button"
-      class="flex items-center gap-1 rounded px-1 py-0.5 text-muted-foreground transition-colors hover:text-foreground"
+      class="flex items-center gap-1 rounded py-0.5 text-muted-foreground transition-colors hover:text-foreground"
+      :class="chips ? 'mr-0.5' : 'px-1'"
+      :title="chips ? $t(hidden ? 'chat.sources_show' : 'chat.sources_hide') : undefined"
       :aria-expanded="!hidden"
       :aria-controls="`${entryId(0)}-list`"
       @click="hidden = !hidden"
     >
-      <Icon :name="hidden ? 'eye' : 'eye-off'" :size="12" />
-      {{ $t(hidden ? 'chat.sources_show' : 'chat.sources_hide') }}
+      <template v-if="chips">
+        {{ $t('chat.sources_title') }}
+        <Icon v-if="hidden" name="chevron-right" :size="13" aria-hidden="true" />
+      </template>
+      <template v-else>
+        <Icon :name="hidden ? 'eye' : 'eye-off'" :size="12" />
+        {{ $t(hidden ? 'chat.sources_show' : 'chat.sources_hide') }}
+      </template>
     </button>
 
     <ol
       v-show="!hidden"
       :id="`${entryId(0)}-list`"
-      class="mt-1 flex flex-col gap-1"
+      :class="chips ? 'contents' : 'mt-1 flex flex-col gap-1'"
       :aria-label="$t('chat.sources_title')"
     >
       <li
         v-for="source in sources"
         :id="entryId(source.n)"
         :key="source.n"
-        class="flex min-w-0 items-start gap-1.5 rounded px-1 py-0.5 transition-colors"
-        :class="activeN === source.n && 'bg-primary/10'"
+        class="flex min-w-0 gap-1.5 transition-colors"
+        :class="[
+          chips
+            ? 'min-h-[30px] max-w-full items-center rounded-[9px] border bg-[#1f1726] px-2.5'
+            : 'items-start rounded px-1 py-0.5',
+          chips && (activeN === source.n ? 'border-primary/60' : 'border-white/10'),
+          !chips && activeN === source.n && 'bg-primary/10',
+        ]"
         :data-source-kind="source.kind"
       >
-        <span class="w-4 shrink-0 text-right tabular-nums text-muted-foreground">{{ source.n }}.</span>
+        <span class="shrink-0 tabular-nums text-muted-foreground" :class="!chips && 'w-4 text-right'">{{ source.n }}{{ chips ? '' : '.' }}</span>
         <Icon
+          v-if="!chips"
           :name="source.kind === BridleSourceKinds.Web ? 'globe' : 'book-open'"
           :size="12"
           class="mt-0.5 shrink-0 text-muted-foreground"
           :title="$t(source.kind === BridleSourceKinds.Web ? 'chat.source_kind_web' : 'chat.source_kind_knowledge')"
         />
-        <span class="min-w-0 flex-1 break-words">
+        <span class="min-w-0 flex-1" :class="chips ? 'truncate' : 'break-words'">
           <!-- A web source opens its page; the title is the page's own. -->
           <a
             v-if="source.kind === BridleSourceKinds.Web && source.url"
             :href="source.url"
             target="_blank"
             rel="noopener noreferrer"
-            class="text-primary underline-offset-2 hover:underline"
+            :class="chips ? 'text-foreground hover:text-primary' : 'text-primary underline-offset-2 hover:underline'"
             :title="$t('chat.source_open', { name: source.name })"
           >{{ source.name }}</a>
           <!-- A knowledge document opens through the citation, when the base allows it. -->
           <button
             v-else-if="source.kind === BridleSourceKinds.Knowledge && source.canOpen"
             type="button"
-            class="text-left text-primary underline-offset-2 hover:underline"
+            class="text-left"
+            :class="chips ? 'text-foreground hover:text-primary' : 'text-primary underline-offset-2 hover:underline'"
             :title="$t('chat.source_open', { name: source.name })"
             @click="emit('open', source.n)"
           >{{ source.name }}</button>
@@ -126,6 +149,9 @@ defineExpose({ reveal });
             v-if="source.kind === BridleSourceKinds.Knowledge && manyBases && source.knowledgeName"
             class="text-muted-foreground"
           > · {{ source.knowledgeName }}</span>
+          <span v-else-if="chips" class="ml-1.5 text-muted-foreground">{{
+            $t(source.kind === BridleSourceKinds.Web ? 'chat.source_kind_web' : 'chat.source_kind_knowledge')
+          }}</span>
         </span>
 
         <!-- Only our own sources can be rated: the verdict lands on the document. -->

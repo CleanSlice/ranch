@@ -3,7 +3,7 @@ import { canManageAgent, canShareAgent } from '#agent/utils/agentAccess';
 import { orbitSummary } from '#agent/utils/orbitSummary';
 import { inFirstLaunch } from '#agent/utils/firstLaunch';
 import type { AgentMenuAction } from '#agent/utils/agentMenu';
-import type { IAgentData } from '#agent/domain';
+import type { IAgentData, IdentityFileName } from '#agent/domain';
 const localePath = useLocalePath();
 
 const props = defineProps<{ id: string }>();
@@ -186,6 +186,11 @@ const chatTitle = computed(() => {
   return chatStore.currentFor(props.id)[0]?.title?.trim() || null;
 });
 
+// While a closed conversation is read, the right column is about it and not
+// about the agent (the prototype): the reading view draws its overview here.
+const overviewSlot = shallowRef<HTMLElement | null>(null);
+const readingClosed = computed(() => panelView.value.kind === 'conversation');
+
 // The small orbit's line: "7 of 10 running, errors: 1".
 const summary = computed(() => orbitSummary(agents.value ?? []));
 
@@ -224,6 +229,11 @@ function onSelect(id: string) {
 const deleting = ref<IAgentData | null>(null);
 // The agent whose Personality is open (RANCH-71), from its menu or the sheet.
 const editingIdentity = ref<IAgentData | null>(null);
+const editingFile = ref<IdentityFileName>('SOUL.md');
+function editIdentity(target: IAgentData | null, file: IdentityFileName = 'SOUL.md') {
+  editingFile.value = file;
+  editingIdentity.value = target;
+}
 // What a menu action could not do, said under the map; the menu itself has
 // closed by then. Keys and the agent's name, never text built here.
 const menuFailed = ref<{ actionKey: string; name: string; message: string } | null>(null);
@@ -246,7 +256,7 @@ async function onAct(action: AgentMenuAction, id: string) {
     return;
   }
   if (action === 'identity') {
-    editingIdentity.value = target;
+    editIdentity(target);
     return;
   }
   try {
@@ -352,6 +362,8 @@ function onDeleted(id: string) {
           :agent-id="id"
           :chat-id="panelView.kind === 'conversation' ? panelView.chatId : null"
           @open="toConversation"
+          :overview-to="overviewSlot"
+          @jumped="panel = null"
           @to-chat="toChat"
           @back="panelBack"
         />
@@ -360,13 +372,13 @@ function onDeleted(id: string) {
 
     <aside
       v-if="configShown"
-      class="flex w-[340px] shrink-0 flex-col gap-2 xl:w-[360px]"
+      class="flex w-[348px] shrink-0 flex-col gap-2"
       :aria-label="$t('workspace.config_label')"
       data-console-config
     >
       <button
         type="button"
-        class="console-card orbit-card relative h-[188px] shrink-0 overflow-hidden text-left"
+        class="console-card orbit-card relative h-[192px] shrink-0 overflow-hidden text-left"
         :class="orbitOpen && 'invisible'"
         :aria-label="$t('orbit.open')"
         data-orbit-mini
@@ -397,14 +409,16 @@ function onDeleted(id: string) {
              `/agents/:id` (see the page), and the configuration holds state
              that is one agent's own: a failed action, a restart in flight,
              the request for its record. -->
+        <div v-if="readingClosed" ref="overviewSlot" />
         <AgentWorkspaceSheet
+          v-else
           :key="id"
           :agent="agent"
           :pending="pending"
           :can-manage="canManageOpen"
           :can-share="canShareOpen"
           @delete="deleting = agent ?? null"
-          @identity="editingIdentity = agent ?? null"
+          @identity="(file) => editIdentity(agent ?? null, file)"
         />
       </div>
     </aside>
@@ -413,7 +427,7 @@ function onDeleted(id: string) {
          screen below it. -->
     <div
       v-if="panel === 'threads' && !threadsShown"
-      class="fixed inset-0 z-50 flex bg-background lg:inset-y-2 lg:left-2 lg:right-auto lg:w-[300px] lg:rounded-[14px] lg:border lg:border-white/10 lg:shadow-2xl"
+      class="fixed inset-0 z-50 flex bg-[#17111c] lg:inset-y-2 lg:left-2 lg:right-auto lg:w-[300px] lg:rounded-[14px] lg:border lg:border-white/10 lg:shadow-2xl"
       role="dialog"
       aria-modal="true"
       :aria-label="$t('workspace.threads_label')"
@@ -433,7 +447,7 @@ function onDeleted(id: string) {
     <!-- The configuration as a panel on a phone. -->
     <div
       v-if="panel === 'config' && !configShown"
-      class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-background"
+      class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-[#17111c]"
       role="dialog"
       aria-modal="true"
       :aria-label="$t('workspace.config_label')"
@@ -449,7 +463,9 @@ function onDeleted(id: string) {
           <Icon name="x" :size="18" />
         </button>
       </div>
+      <div v-if="readingClosed" ref="overviewSlot" />
       <AgentWorkspaceSheet
+        v-else
         :key="`panel:${id}`"
         :agent="agent"
         :pending="pending"
@@ -457,7 +473,7 @@ function onDeleted(id: string) {
         :can-share="canShareOpen"
         share-here
         @delete="deleting = agent ?? null"
-        @identity="editingIdentity = agent ?? null"
+        @identity="(file) => editIdentity(agent ?? null, file)"
       />
     </div>
 
@@ -476,7 +492,7 @@ function onDeleted(id: string) {
     />
 
     <AgentDeleteConfirm :agent="deleting" @close="deleting = null" @deleted="onDeleted" />
-    <AgentIdentityEditor :agent="editingIdentity" @close="editingIdentity = null" />
+    <AgentIdentityEditor :agent="editingIdentity" :file="editingFile" @close="editingIdentity = null" />
   </div>
 </template>
 
@@ -485,7 +501,7 @@ function onDeleted(id: string) {
    page, a hairline border, rounded. */
 .console-card {
   border: 1px solid rgba(255, 255, 255, 0.07);
-  border-radius: 14px;
+  border-radius: 16px;
   background: #17111c;
 }
 .orbit-card {

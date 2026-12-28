@@ -142,7 +142,8 @@ onBeforeUnmount(() => {
     <div class="shrink-0" :class="column ? 'px-2.5' : 'px-4 pt-4'">
       <div class="mx-auto flex w-full items-center gap-2" :class="!column && 'max-w-3xl'">
         <label
-          class="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border bg-card px-3 text-[13px] text-muted-foreground transition-colors focus-within:border-primary/60 focus-within:text-foreground"
+          class="flex h-9 min-w-0 flex-1 items-center gap-2 border px-3 text-[13px] text-muted-foreground transition-colors focus-within:border-primary/60 focus-within:text-foreground"
+          :class="column ? 'rounded-[10px] border-white/[0.09]' : 'rounded-full bg-card'"
         >
           <Icon name="search" :size="14" class="shrink-0" />
           <input
@@ -150,7 +151,7 @@ onBeforeUnmount(() => {
             v-model="text"
             type="search"
             class="history-search min-w-0 flex-1 bg-transparent text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
-            :placeholder="$t('history.search')"
+            :placeholder="$t(column ? 'history.search_short' : 'history.search')"
             :aria-label="$t('history.search')"
             data-history-search
             @keydown="onSearchKeydown"

@@ -68,7 +68,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown));
   <nav
     :aria-label="$t('console.nav_label')"
     class="console-nav flex h-full min-h-0 flex-col"
-    :class="panel ? 'w-full p-3' : collapsed ? 'w-[68px] px-2 py-3' : 'w-[260px] p-3'"
+    :class="panel ? 'w-full p-3' : collapsed ? 'w-[72px] px-2 py-2.5' : 'w-[260px] px-2 py-2.5'"
     data-console-nav
     :data-collapsed="collapsed ? '' : undefined"
   >

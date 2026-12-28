@@ -19,6 +19,8 @@ import { renderMarkdown } from '#bridle/utils/markdown';
 const props = defineProps<{
   block: IBridleThinkingBlock;
   agentName: string;
+  /** The bubbles' look (RANCH-137): see `Bubble.vue`. */
+  look?: 'console' | 'classic';
 }>();
 
 const isThinking = computed(
@@ -58,11 +60,33 @@ const statusKey = computed(() =>
 
 <template>
   <div
-    class="flex max-w-[85%] flex-col gap-1.5 px-1 sm:max-w-[75%]"
+    class="flex flex-col gap-1.5"
+    :class="look === 'classic' ? 'max-w-[85%] px-1 sm:max-w-[75%]' : 'max-w-full'"
     :role="isThinking ? 'status' : undefined"
     :aria-label="isThinking ? $t('chat.thinking', { name: agentName }) : undefined"
   >
-    <div class="flex items-center gap-1.5">
+    <!-- The console's: one quiet row, all of it the button (RANCH-137). -->
+    <component
+      :is="block.steps.length ? 'button' : 'div'"
+      v-if="look !== 'classic'"
+      :type="block.steps.length ? 'button' : undefined"
+      class="flex h-8 items-center gap-[7px] self-start rounded-[9px] text-[13px] text-muted-foreground"
+      :class="block.steps.length && '-ml-2 px-2 transition hover:bg-white/[0.07]'"
+      :aria-expanded="block.steps.length ? !collapsed : undefined"
+      :title="block.steps.length ? $t('chat.thinking_toggle') : undefined"
+      @click="block.steps.length && toggleBlock()"
+    >
+      <Icon name="sparkle" :size="14" aria-hidden="true" />
+      <span :class="isThinking && 'shimmer shimmer-duration-1600'">{{ $t(statusKey, { name: agentName }) }}</span>
+      <Icon
+        v-if="block.steps.length"
+        name="chevron-down"
+        :size="14"
+        :class="collapsed ? 'transition-transform' : 'rotate-180 transition-transform'"
+        aria-hidden="true"
+      />
+    </component>
+    <div v-else class="flex items-center gap-1.5">
       <span
         class="text-sm font-medium text-muted-foreground"
         :class="isThinking && 'shimmer shimmer-duration-1600'"

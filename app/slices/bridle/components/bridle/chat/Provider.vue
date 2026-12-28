@@ -520,8 +520,12 @@ onBeforeUnmount(() => {
         :data-chat-state="feedState"
         @scroll.passive="onScroll"
       >
-        <div class="mx-auto flex max-w-3xl flex-col gap-3 px-4 py-6"
-        :class="{ 'justify-center': feedState === 'empty' }"
+        <div
+          class="mx-auto flex flex-col px-4 py-6"
+          :class="[
+            look === 'classic' ? 'max-w-3xl gap-3' : 'w-full max-w-[752px] gap-5',
+            look === 'classic' && feedState === 'empty' && 'justify-center',
+          ]"
         >
           <!-- Earlier pages of the conversation. A button as well as a hint:
                a short page on a tall screen has nothing to scroll, and a
@@ -552,31 +556,43 @@ onBeforeUnmount(() => {
                calls, so a question picked there is sent like a typed one. -->
           <slot v-else-if="feedState === 'empty'" name="empty" :send="onSubmit">
           <div
-            class="mt-8 flex flex-col items-center text-center"
+            class="flex flex-col items-center text-center"
+            :class="look === 'classic' ? 'mt-8' : 'pt-[10vh]'"
           >
             <div
-              class="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/25 bg-linear-to-br from-primary/25 to-primary/5 text-lg font-semibold text-primary shadow-[0_0_0_8px_rgba(245,161,107,0.06)]"
+              class="flex h-14 w-14 items-center justify-center text-lg font-semibold"
+              :class="
+                look === 'classic'
+                  ? 'rounded-2xl border border-primary/25 bg-linear-to-br from-primary/25 to-primary/5 text-primary shadow-[0_0_0_8px_rgba(245,161,107,0.06)]'
+                  : 'rounded-[18px] border border-primary/60 bg-[#38293f] text-foreground'
+              "
             >
               {{ agentInitial }}
             </div>
-            <h3 class="mt-3 text-sm font-semibold">
+            <h3 class="font-semibold" :class="look === 'classic' ? 'mt-3 text-sm' : 'm-0 mt-4 text-[22px] leading-tight'">
               {{ title ?? $t('chat.agent') }}
             </h3>
-            <p class="mt-1 max-w-xs text-xs text-muted-foreground">
-              {{ $t('chat.starter_hint') }}
+            <p class="text-muted-foreground" :class="look === 'classic' ? 'mt-1 max-w-xs text-xs' : 'm-0 mt-1.5 text-sm'">
+              {{ $t(look === 'classic' ? 'chat.starter_hint' : exampleQuestions?.length ? 'chat.starter_examples' : 'chat.starter_hello') }}
             </p>
             <!-- The template's own questions (RANCH-108): picked into the
                  message box, and sent by the person. -->
             <div
               v-if="exampleQuestions?.length"
-              class="mt-5 flex w-full max-w-md flex-col gap-2"
+              class="mt-5 flex w-full gap-2"
+              :class="look === 'classic' ? 'max-w-md flex-col' : 'flex-wrap justify-center'"
               data-example-questions
             >
               <button
                 v-for="(question, i) in exampleQuestions"
                 :key="i"
                 type="button"
-                class="rounded-lg border bg-background px-3 py-2 text-left text-sm wrap-anywhere text-foreground transition-colors hover:bg-muted"
+                class="border text-left wrap-anywhere text-foreground transition-colors"
+                :class="
+                  look === 'classic'
+                    ? 'rounded-lg bg-background px-3 py-2 text-sm hover:bg-muted'
+                    : 'min-h-10 rounded-xl border-white/10 bg-[#1f1726] px-3.5 py-2 text-[13.5px] hover:bg-[#2a2131]'
+                "
                 @click="inputRef?.fill(question)"
               >
                 {{ question }}
@@ -605,7 +621,8 @@ onBeforeUnmount(() => {
               role="separator"
             >
               <span
-                class="rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                class="text-muted-foreground"
+                :class="look === 'classic' ? 'rounded-full bg-muted px-2.5 py-0.5 text-[11px] font-medium' : 'text-xs'"
                 :title="dayTitle(item.ts)"
               >
                 {{ item.labelKey ? $t(item.labelKey) : item.label }}
@@ -615,6 +632,7 @@ onBeforeUnmount(() => {
                  above the answer it led to, below the message it answers. -->
             <div v-else class="flex items-start gap-2">
               <div
+                v-if="look === 'classic'"
                 class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-primary/25 to-primary/5 text-[11px] font-semibold text-primary"
                 :title="title"
               >
@@ -623,6 +641,7 @@ onBeforeUnmount(() => {
               <BridleChatThinking
                 :block="item.block"
                 :agent-name="agentLabel ?? $t('chat.agent')"
+                :look="look"
               />
             </div>
           </template>
@@ -637,6 +656,7 @@ onBeforeUnmount(() => {
             :aria-label="$t('chat.thinking', { name: agentLabel ?? $t('chat.agent') })"
           >
             <div
+              v-if="look === 'classic'"
               class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-primary/25 to-primary/5 text-[11px] font-semibold text-primary"
             >
               {{ agentInitial }}

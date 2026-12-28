@@ -64,15 +64,15 @@ async function confirm(event: Event) {
 <template>
   <AlertDialogRoot :open="!!agent" @update:open="onOpenChange">
     <AlertDialogPortal>
-      <AlertDialogOverlay class="fixed inset-0 z-50 bg-black/60" />
+      <AlertDialogOverlay class="fixed inset-0 z-50 bg-[rgba(9,6,12,0.7)]" />
       <AlertDialogContent
-        class="fixed left-1/2 top-1/2 z-50 w-[calc(100%-32px)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-2xl border bg-card p-5 text-card-foreground shadow-xl"
+        class="fixed left-1/2 top-1/2 z-50 w-[calc(100%-32px)] max-w-[420px] -translate-x-1/2 -translate-y-1/2 rounded-[18px] border border-white/12 bg-[#251c2c] p-[22px] text-foreground shadow-xl"
         data-agent-delete
       >
-        <AlertDialogTitle class="text-base font-semibold">
+        <AlertDialogTitle class="text-lg font-semibold">
           {{ $t('item.delete_title', { name: agent?.name ?? '' }) }}
         </AlertDialogTitle>
-        <AlertDialogDescription class="mt-2 text-sm text-muted-foreground">
+        <AlertDialogDescription class="mt-2 text-sm text-[#cfc5d3]">
           {{ $t('item.delete_body') }}
         </AlertDialogDescription>
         <p
@@ -83,20 +83,20 @@ async function confirm(event: Event) {
         >
           {{ failed || $t('item.delete_failed') }}
         </p>
-        <div class="mt-5 flex justify-end gap-2">
+        <div class="mt-[18px] flex justify-end gap-2">
           <AlertDialogCancel
-            class="rounded-full px-4 py-2 text-sm font-medium text-muted-foreground transition hover:text-foreground disabled:opacity-50"
+            class="h-10 rounded-[11px] px-3.5 text-sm transition hover:bg-white/[0.07] disabled:opacity-50"
             :disabled="busy"
           >
             {{ $t('item.delete_cancel') }}
           </AlertDialogCancel>
           <AlertDialogAction
-            class="inline-flex items-center gap-1.5 rounded-full bg-destructive px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90 disabled:opacity-60"
+            class="inline-flex h-10 items-center gap-1.5 rounded-[11px] bg-[#e8685c] px-4 text-sm font-semibold text-[#1b0b0a] transition hover:opacity-90 disabled:opacity-60"
             :disabled="busy"
             data-agent-delete-confirm
             @click="confirm"
           >
-            <Icon :name="busy ? 'loader-2' : 'trash-2'" :size="14" :class="busy ? 'animate-spin' : undefined" />
+            <Icon v-if="busy" name="loader-2" :size="14" class="animate-spin" />
             {{ $t(busy ? 'item.deleting' : 'item.delete') }}
           </AlertDialogAction>
         </div>

@@ -11,8 +11,18 @@ import { foldThinking, snippet, type INavMapItem } from '#chat/utils/transcript'
  * were on the conversation page this was moved from: one reader, so no second
  * copy to disagree with (the waiver in specs/036-agent-history-switch/plan.md).
  */
-const props = defineProps<{ chatId: string }>();
-const emit = defineEmits<{ back: []; 'to-chat': [] }>();
+const props = defineProps<{
+  chatId: string;
+  /** Where the overview is drawn: the workspace's right column, or its panel
+   *  on a phone (RANCH-137). None while that is folded. */
+  overviewTo?: HTMLElement | null;
+}>();
+const emit = defineEmits<{
+  back: [];
+  'to-chat': [];
+  /** A message was picked in the overview: a panel over the feed closes. */
+  jumped: [];
+}>();
 
 const chatStore = useChatStore();
 
@@ -180,14 +190,6 @@ function onExport(format: ChatExportFormat) {
   void chatStore.exportChat(props.chatId, format);
 }
 
-const heading = computed(() => {
-  const title = session.value?.title?.trim();
-  if (title) return title;
-  const summary = session.value?.summary?.trim();
-  if (summary) return summary.length > 80 ? `${summary.slice(0, 80)}…` : summary;
-  return null;
-});
-
 // Narration goes into a thinking block above its reply, as it did live (CLEAN-242).
 const items = computed(() => foldThinking(messages.value));
 
@@ -198,28 +200,8 @@ const navItems = computed<INavMapItem[]>(() =>
     .filter((mi) => mi.snippet.length > 0),
 );
 
-// ── Overview: beside the messages, or over them ─────────────────────────
-// 300 px for the Overview, a 24 px gap, and about 556 px left for the
-// messages: the narrowest the bubbles stay readable at their 85 % maximum
-// width. Measured on this view, not the window: the same window holds a wide
-// panel in the list view and a narrow one beside the orbit map.
-const OVERVIEW_BESIDE_MIN_PX = 880;
-
-const root = ref<HTMLElement | null>(null);
-const beside = ref(false);
-const overviewOpen = ref(false);
-const overviewToggle = ref<HTMLButtonElement | null>(null);
-let resize: ResizeObserver | null = null;
-
-function closeOverview(returnFocus = true) {
-  if (!overviewOpen.value) return;
-  overviewOpen.value = false;
-  if (returnFocus) void nextTick(() => overviewToggle.value?.focus());
-}
-
 function onJump(id: string) {
-  // Over the messages it is in the way of the one that was asked for.
-  closeOverview(false);
+  emit('jumped');
   void nextTick(() => {
     scroller.value
       ?.querySelector(`[data-msg-id="${id}"]`)
@@ -227,35 +209,11 @@ function onJump(id: string) {
   });
 }
 
-// Escape closes the Overview shown over the messages and nothing else; the
-// panel's own listener sees it open and leaves the key alone.
-function onKeydown(event: KeyboardEvent) {
-  if (event.key !== 'Escape' || !overviewOpen.value || beside.value) return;
-  event.preventDefault();
-  closeOverview();
-}
-
-onMounted(() => {
-  void open();
-  window.addEventListener('keydown', onKeydown, true);
-  if (root.value && typeof ResizeObserver !== 'undefined') {
-    resize = new ResizeObserver(([entry]) => {
-      if (!entry) return;
-      beside.value = entry.contentRect.width >= OVERVIEW_BESIDE_MIN_PX;
-      // Room appeared: it stands beside the messages now, nothing to close.
-      if (beside.value) overviewOpen.value = false;
-    });
-    resize.observe(root.value);
-  }
-});
-onBeforeUnmount(() => {
-  window.removeEventListener('keydown', onKeydown, true);
-  resize?.disconnect();
-});
+onMounted(() => void open());
 </script>
 
 <template>
-  <div ref="root" class="flex h-full min-h-0 flex-col" data-history-conversation>
+  <div class="flex h-full min-h-0 flex-col" data-history-conversation>
     <!-- Not found / not owned, or the request failed -->
     <div
       v-if="problem"
@@ -282,7 +240,7 @@ onBeforeUnmount(() => {
         class="mt-3 inline-flex items-center gap-1.5 text-sm text-muted-foreground transition-colors hover:text-foreground"
         @click="emit('back')"
       >
-        <Icon name="arrow-left" :size="15" /> {{ $t('history.back') }}
+        <Icon name="arrow-left" :size="15" /> {{ $t('session.to_current') }}
       </button>
     </div>
 
@@ -296,52 +254,20 @@ onBeforeUnmount(() => {
     </div>
 
     <template v-else>
-      <!-- The bar: the way back, what this is, and the Overview when it does
-           not fit beside the messages. One line at any width. -->
-      <div
-        class="flex min-h-11 shrink-0 items-center gap-2.5 border-b bg-card/60 px-3 py-1.5"
-        data-conversation-bar
-      >
-        <button
-          type="button"
-          class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full pl-2 pr-2.5 text-[12.5px] text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          @click="emit('back')"
-        >
-          <Icon name="arrow-left" :size="14" /> {{ $t('history.back') }}
-        </button>
-        <span class="h-5 w-px shrink-0 bg-border" aria-hidden="true" />
-        <h2 class="min-w-0 flex-1 truncate text-[13px] font-semibold">
-          {{ heading ?? $t('session.fallback_title') }}
-        </h2>
-        <span
-          class="shrink-0 rounded-full border px-1.5 py-px text-[10.5px] text-muted-foreground"
-        >
-          {{ $t('session.closed') }}
-        </span>
-        <button
-          v-if="!beside"
-          ref="overviewToggle"
-          type="button"
-          class="inline-flex h-7 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-xs transition"
-          :class="
-            overviewOpen
-              ? 'border-primary/60 bg-primary/10 text-primary'
-              : 'text-muted-foreground hover:text-foreground'
-          "
-          :aria-expanded="overviewOpen"
-          :title="$t(overviewOpen ? 'session.overview_hide' : 'session.overview_show')"
-          data-overview-toggle
-          @click="overviewOpen ? closeOverview() : (overviewOpen = true)"
-        >
-          <Icon name="panel-right" :size="13" />
-          <span class="max-[420px]:sr-only">{{ $t('session.overview') }}</span>
-        </button>
-      </div>
+      <Teleport v-if="overviewTo" :to="overviewTo">
+        <ChatHistoryOverview
+          :session="session"
+          :nav-items="navItems"
+          :nav-pending="loadingFirst"
+          @jump="onJump"
+          @export="onExport"
+        />
+      </Teleport>
 
       <div class="relative flex min-h-0 flex-1">
         <!-- Messages -->
-        <div ref="scroller" class="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-4">
-          <div class="mx-auto flex w-full max-w-3xl flex-col gap-4">
+        <div ref="scroller" class="min-h-0 min-w-0 flex-1 overflow-y-auto px-4 pb-3 pt-6">
+          <div class="mx-auto flex w-full max-w-[720px] flex-col gap-5">
             <div v-if="hasMore" class="flex justify-center">
               <button
                 type="button"
@@ -385,7 +311,7 @@ onBeforeUnmount(() => {
 
             <template v-for="item in items" :key="item.key">
               <!-- Narration with no reply after it -->
-              <div v-if="item.message === null" class="pl-11">
+              <div v-if="item.message === null">
                 <BridleChatThinking :block="item.thinking!" :agent-name="$t('chat.agent')" />
               </div>
               <div v-else :data-msg-id="item.message.id" class="scroll-mt-2">
@@ -404,46 +330,19 @@ onBeforeUnmount(() => {
           </div>
         </div>
 
-        <!-- Overview. With room: a column to the right, always there.
-             Without: over the messages, when asked for. -->
-        <aside
-          v-if="beside || overviewOpen"
-          class="overflow-y-auto p-3"
-          :class="
-            beside
-              ? 'w-[324px] shrink-0 border-l'
-              : 'absolute inset-0 z-20 bg-background'
-          "
-          :aria-label="$t('session.overview')"
-          :data-overview-mode="beside ? 'column' : 'overlay'"
-        >
-          <div :class="beside ? undefined : 'mx-auto w-full max-w-md'">
-            <ChatHistoryOverview
-              :session="session"
-              :nav-items="navItems"
-              :nav-pending="loadingFirst"
-              @jump="onJump"
-              @export="onExport"
-            />
-          </div>
-        </aside>
       </div>
 
       <!-- Where the composer was: this one is only read. -->
-      <div class="shrink-0 border-t px-4 pb-3.5 pt-2.5" data-read-only>
+      <div class="shrink-0 px-4 pb-4 pt-1.5" data-read-only>
         <div
-          class="mx-auto flex min-h-12 w-full max-w-3xl flex-wrap items-center gap-x-3.5 gap-y-2 rounded-2xl border border-dashed px-4 py-2 text-[13px] text-muted-foreground"
+          class="mx-auto flex w-full max-w-[752px] flex-wrap items-center gap-2.5 rounded-[18px] border border-white/10 bg-[#1f1726] py-2.5 pl-[18px] pr-2.5 text-sm text-[#cfc5d3]"
         >
-          <span class="flex min-w-[200px] flex-1 items-center gap-2">
-            <Icon name="lock" :size="14" class="shrink-0" />
-            {{ $t('session.read_only') }}
-          </span>
+          <span class="min-w-[180px] flex-1">{{ $t('session.read_only') }}</span>
           <button
             type="button"
-            class="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
+            class="h-10 shrink-0 rounded-[11px] bg-primary px-4 font-semibold text-primary-foreground transition hover:bg-[#ffb887]"
             @click="emit('to-chat')"
           >
-            <Icon name="message-square" :size="13" />
             {{ $t('session.to_current') }}
           </button>
         </div>

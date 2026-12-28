@@ -110,7 +110,10 @@
     "queue_move_down": "Вниз",
     "queue_replace": "Заменить то, что вы пишете, сообщением из очереди?",
     "queue_replace_yes": "Заменить",
-    "queue_replace_cancel": "Отмена"
+    "queue_replace_cancel": "Отмена",
+    "starter_hello": "Поздоровайтесь.",
+    "starter_examples": "Поздоровайтесь или начните с примера.",
+    "new_chat_start": "Начать"
   },
   "bridle": {
     "limit": {

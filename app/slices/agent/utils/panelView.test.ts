@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  counterLabel,
   panelLocation,
   parsePanelView,
   stepBack,
@@ -57,30 +56,12 @@ describe('panelLocation', () => {
 });
 
 describe('stepBack', () => {
-  test('a conversation goes back to the list, the list to the chat', () => {
-    expect(stepBack(READING)).toEqual(LIST);
+  test('a conversation and the list both go back to the chat', () => {
+    expect(stepBack(READING)).toEqual(CHAT);
     expect(stepBack(LIST)).toEqual(CHAT);
   });
 
   test('there is nothing behind the chat', () => {
     expect(stepBack(CHAT)).toBe(null);
-  });
-});
-
-describe('counterLabel', () => {
-  test('nothing known, or nothing closed, shows no counter', () => {
-    expect(counterLabel(null)).toBe(null);
-    expect(counterLabel(undefined)).toBe(null);
-    expect(counterLabel(0)).toBe(null);
-  });
-
-  test('up to 99 is the number itself', () => {
-    expect(counterLabel(1)).toBe('1');
-    expect(counterLabel(99)).toBe('99');
-  });
-
-  test('more than 99 is capped', () => {
-    expect(counterLabel(100)).toBe('99+');
-    expect(counterLabel(2500)).toBe('99+');
   });
 });

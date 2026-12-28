@@ -90,7 +90,7 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
       <Icon
         name="search"
         :size="14"
-        class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
+        class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
       />
       <input
         v-model="search"
@@ -98,8 +98,12 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
         type="search"
         :placeholder="$t('rail.search')"
         :aria-label="$t('rail.search')"
-        class="w-full rounded-full border bg-card/60 py-2 pl-8 pr-3 text-sm transition-colors placeholder:text-muted-foreground/70 focus:outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/25"
+        class="agent-rail__search h-[38px] w-full rounded-[11px] border border-white/[0.09] bg-[#17111c] pl-9 pr-10 text-[13.5px] transition-colors placeholder:text-muted-foreground focus:outline-none focus-visible:border-primary/60"
       />
+      <kbd
+        class="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 font-mono text-[11px] text-muted-foreground"
+        aria-hidden="true"
+      >⌘K</kbd>
     </div>
 
     <AgentOwnerFilter
@@ -109,6 +113,14 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
       :mine="ownCount"
       @update:model-value="$emit('update:ownerFilter', $event)"
     />
+
+    <div
+      v-if="!collapsed"
+      class="flex shrink-0 items-center justify-between px-2 text-xs text-muted-foreground"
+    >
+      <span>{{ $t('nav.agents') }}</span>
+      <span class="font-mono" data-rail-total>{{ agents?.length ?? 0 }}</span>
+    </div>
 
     <!-- Placeholder rows rather than an empty column while the list loads. -->
     <div v-if="pending && !hasAgents" class="flex flex-col gap-1">
@@ -181,3 +193,10 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
     </div>
   </div>
 </template>
+
+<style scoped>
+/* The key cap stands where the browser would draw its clear button. */
+.agent-rail__search::-webkit-search-cancel-button {
+  appearance: none;
+}
+</style>

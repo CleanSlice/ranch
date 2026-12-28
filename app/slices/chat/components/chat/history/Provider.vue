@@ -9,11 +9,14 @@ const props = defineProps<{
   agentId: string;
   /** The conversation to read, or null for the list. */
   chatId: string | null;
+  /** Where a conversation's overview is drawn (`Conversation.vue`). */
+  overviewTo?: HTMLElement | null;
 }>();
 const emit = defineEmits<{
   open: [chatId: string];
   'to-chat': [];
   back: [];
+  jumped: [];
 }>();
 
 const chatStore = useChatStore();
@@ -41,6 +44,8 @@ onBeforeUnmount(() => {
       v-if="chatId"
       :key="chatId"
       :chat-id="chatId"
+      :overview-to="overviewTo"
+      @jumped="emit('jumped')"
       @back="emit('back')"
       @to-chat="emit('to-chat')"
     />

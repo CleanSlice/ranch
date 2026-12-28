@@ -54,8 +54,8 @@ const syncing = computed(() => list.value?.syncing ?? false);
       </button>
     </div>
 
-    <div class="threads__new relative shrink-0 px-2.5 pb-2">
-      <BridleChatNewChat :conversation="conversation" @confirmed="emit('to-chat')" />
+    <div class="shrink-0 px-2.5 pb-2">
+      <BridleChatNewChat column :conversation="conversation" @confirmed="emit('to-chat')" />
     </div>
 
     <div class="min-h-0 flex-1">
@@ -71,29 +71,3 @@ const syncing = computed(() => list.value?.syncing ?? false);
     </div>
   </div>
 </template>
-
-<style scoped>
-/* New chat as the column's first row, as wide as the column (the prototype):
-   the trigger is the bridle's own button, so only its shape is changed. */
-.threads__new :deep(button[aria-haspopup='dialog']) {
-  width: 100%;
-  height: 40px;
-  justify-content: flex-start;
-  gap: 9px;
-  padding: 0 12px;
-  border-radius: 11px;
-  border-color: rgba(255, 255, 255, 0.1);
-  background: #221929;
-  font-size: 14px;
-}
-.threads__new :deep(button[aria-haspopup='dialog']:hover) {
-  background: #2a2131;
-}
-/* Its confirmation, as wide as the column and under the button, instead of
-   hanging off the column's left edge over the agents. */
-.threads__new :deep([role='dialog']) {
-  left: 10px;
-  right: 10px;
-  width: auto;
-}
-</style>

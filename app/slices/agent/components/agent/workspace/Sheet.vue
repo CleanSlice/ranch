@@ -29,7 +29,7 @@ const props = defineProps<{
   /** On a phone the chat's bar has no Share: the configuration panel offers it. */
   shareHere?: boolean;
 }>();
-defineEmits<{ delete: []; identity: [] }>();
+defineEmits<{ delete: []; identity: [file: IdentityFileName] }>();
 
 // The template's name, from the templates the person is offered (RANCH-64);
 // null when the offer does not hold it, and the id is shown as before.
@@ -486,14 +486,14 @@ const failedKey = computed(() => {
           type="button"
           class="agent-sheet__btn"
           data-sheet-identity
-          @click="$emit('identity')"
+          @click="$emit('identity', identityTab)"
         >
           <Icon name="pencil" :size="14" />
           {{ $t('workspace.edit') }}
         </button>
       </div>
       <div
-        class="grid grid-cols-3 gap-0.5 rounded-[10px] bg-white/[0.04] p-0.5"
+        class="grid grid-cols-3 gap-0.5 rounded-[10px] bg-[#0f0b13] p-[3px]"
         role="group"
         :aria-label="$t('identity.files_label')"
       >
@@ -502,7 +502,7 @@ const failedKey = computed(() => {
           :key="tab.name"
           type="button"
           class="h-8 rounded-[8px] text-[13px] transition"
-          :class="identityTab === tab.name ? 'bg-white/[0.09] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground'"
+          :class="identityTab === tab.name ? 'bg-[#2a2131] text-foreground' : 'text-muted-foreground hover:text-foreground'"
           :aria-pressed="identityTab === tab.name"
           :data-identity-tab="tab.name"
           @click="identityTab = tab.name"
@@ -659,8 +659,8 @@ html[data-motion='off'] .agent-sheet__turn-flip {
   height: 36px;
   padding: 0 12px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #221929;
   font-size: 13.5px;
   font-weight: 500;
   color: var(--foreground);
@@ -668,7 +668,10 @@ html[data-motion='off'] .agent-sheet__turn-flip {
 }
 .agent-sheet__btn:hover,
 .agent-sheet__icon:hover {
-  background: rgba(255, 255, 255, 0.08);
+  background: #2a2131;
+}
+.agent-sheet__icon[aria-pressed='true'] {
+  color: var(--primary);
 }
 .agent-sheet__icon {
   display: grid;
@@ -677,8 +680,8 @@ html[data-motion='off'] .agent-sheet__turn-flip {
   width: 38px;
   height: 36px;
   border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #221929;
   color: var(--foreground);
   transition: background-color 150ms;
 }

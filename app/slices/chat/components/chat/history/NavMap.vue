@@ -8,13 +8,9 @@ defineEmits<{ jump: [id: string] }>();
 <template>
   <div
     v-if="items.length"
-    class="flex flex-col gap-2 rounded-xl border border-border/70 bg-card px-4 pb-2 pt-3.5"
+    class="flex flex-col gap-2"
   >
-    <span
-      class="text-xs font-semibold uppercase tracking-wider text-muted-foreground/70"
-    >
-      {{ $t('session.navigation') }}
-    </span>
+    <h3 class="m-0 text-[13px] font-semibold">{{ $t('session.navigation') }}</h3>
     <div class="-mx-2 flex max-h-64 flex-col overflow-y-auto">
       <button
         v-for="mi in items"

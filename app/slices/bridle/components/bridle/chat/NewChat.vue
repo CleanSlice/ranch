@@ -18,7 +18,12 @@ import { newChatHintKey } from '#bridle/utils/newChat';
  * header strip (which carries `relative`), closed by Escape, an outside click
  * or Cancel.
  */
-const props = defineProps<{ conversation: IBridleConversation }>();
+const props = defineProps<{
+  conversation: IBridleConversation;
+  /** In the conversations column (RANCH-137): as wide as the column, and the
+   *  confirmation opens under the button, in its flow, instead of over it. */
+  column?: boolean;
+}>();
 const emit = defineEmits<{ confirmed: [] }>();
 
 const bridleStore = useBridleStore();
@@ -120,7 +125,11 @@ onBeforeUnmount(() => close(false));
     <button
       ref="trigger"
       type="button"
-      class="inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted disabled:opacity-60"
+      :class="
+        column
+          ? 'flex h-10 w-full items-center gap-[9px] rounded-[11px] border border-white/10 bg-[#221929] px-3 text-sm font-medium transition hover:bg-[#2a2131] disabled:opacity-60'
+          : 'inline-flex items-center gap-1.5 rounded-full border bg-background px-3 py-1.5 text-xs font-medium text-foreground transition hover:bg-muted disabled:opacity-60'
+      "
       aria-haspopup="dialog"
       :aria-expanded="open"
       :aria-describedby="hintId"
@@ -130,8 +139,8 @@ onBeforeUnmount(() => close(false));
       @click="ask"
     >
       <Icon
-        :name="busy ? 'loader-2' : 'message-square-plus'"
-        :size="13"
+        :name="busy ? 'loader-2' : column ? 'pencil' : 'message-square-plus'"
+        :size="column ? 16 : 13"
         :class="busy ? 'animate-spin' : undefined"
       />
       {{ $t('chat.new_chat') }}
@@ -142,19 +151,27 @@ onBeforeUnmount(() => close(false));
 
     <div
       v-if="open"
-      class="absolute right-4 top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-lg"
+      :class="
+        column
+          ? 'mt-2 rounded-xl border border-[rgba(242,163,110,0.35)] bg-[#251c2c] p-3'
+          : 'absolute right-4 top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-lg'
+      "
       role="dialog"
       aria-modal="true"
       :aria-label="$t('chat.new_chat')"
     >
-      <p class="text-xs leading-snug text-foreground">
+      <p class="m-0 text-foreground" :class="column ? 'text-[13px] leading-[1.45]' : 'text-xs leading-snug'">
         {{ $t(confirmKey) }}
       </p>
-      <div class="mt-3 flex items-center justify-end gap-1.5">
+      <div class="flex items-center gap-1.5" :class="column ? 'mt-2.5' : 'mt-3 justify-end'">
         <button
           ref="cancelButton"
           type="button"
-          class="inline-flex items-center rounded-md border bg-background px-2.5 py-1 text-[11px] font-medium transition hover:bg-muted"
+          :class="
+            column
+              ? 'h-[34px] rounded-[9px] px-3 text-[13px] text-[#cfc5d3] transition hover:bg-white/[0.07]'
+              : 'inline-flex items-center rounded-md border bg-background px-2.5 py-1 text-[11px] font-medium transition hover:bg-muted'
+          "
           @click="close()"
         >
           {{ $t('chat.new_chat_cancel') }}
@@ -162,11 +179,15 @@ onBeforeUnmount(() => close(false));
         <button
           ref="confirmButton"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition hover:opacity-90"
+          :class="
+            column
+              ? 'order-first h-[34px] rounded-[9px] bg-primary px-3 text-[13px] font-semibold text-primary-foreground transition hover:bg-[#ffb887]'
+              : 'inline-flex items-center gap-1.5 rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground transition hover:opacity-90'
+          "
           @click="onConfirm"
         >
-          <Icon name="message-square-plus" :size="12" />
-          {{ $t('chat.new_chat_yes') }}
+          <Icon v-if="!column" name="message-square-plus" :size="12" />
+          {{ $t(column ? 'chat.new_chat_start' : 'chat.new_chat_yes') }}
         </button>
       </div>
     </div>

@@ -64,6 +64,10 @@ On the full map every way of choosing a node opens `AgentWorkspaceNodeMenu`: tod
 
 **Amended 2026-12-28 (user)**: the share page takes the new look; the landing's demo agent (`common/components/landing/agent/Dock.vue`) keeps today's. So `BridleChatBubble` gets a `look` prop, `'console'` (the new palette, default) or `'classic'` (today's primary-coloured bubble for the person, muted bubble with avatar for the agent); `BridleChatProvider` and `BridleChatMessage` pass it down, and the Dock passes `look="classic"` to its provider and to its own greeting bubble.
 
+## R8a. What the prototype draws and this work does not
+
+Found by shooting every state of the prototype beside the console (2026-12-28). These would be new capabilities, not a new look: Confirm / Decline on a file proposal in the chat (the card is read-only for a person here), and copy / rate under an answer of the live chat (both exist for a closed conversation only). Tool servers: R7.
+
 ## R9. Collapsing and breakpoints
 
 **Decision**: Three collapse flags (agents, conversations, configuration) are kept in `localStorage` under one key, `console:layout`, read by a `useConsoleLayout()` composable in `common` (the motion preference, `useMotionPref`, is the pattern). Widths: ≥ 1280 px all four columns; 1024–1279 px agents as avatars, conversations behind a button in the chat header, configuration beside the chat; < 1024 px one column with a top bar, lists and configuration as panels over the chat.

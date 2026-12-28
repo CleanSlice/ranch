@@ -8,7 +8,7 @@ import {
 /**
  * The agent panel's view, bound to the address of the agent page
  * (CLEAN-248). Every change is a push, so the browser's Back steps the same
- * way Escape does: conversation, list, chat.
+ * way Escape does: to the chat.
  *
  * Called once, by the workspace: it owns the Escape listener.
  */
@@ -43,8 +43,6 @@ export function useAgentPanelView(agentId: () => string) {
     if (view.value.kind === 'chat') return;
     // An open confirmation or panel closes itself.
     if (document.querySelector('[role="dialog"]')) return;
-    // The Overview shown over the messages closes itself.
-    if (document.querySelector('[data-overview-mode="overlay"]')) return;
     const target = event.target;
     if (target instanceof Element) {
       // The agents search clears itself with Escape.

@@ -14,9 +14,9 @@
     "load_failed": "Не удалось загрузить беседы",
     "more_failed": "Не удалось загрузить ещё",
     "retry": "Повторить",
-    "back": "История",
     "group_now": "Идёт сейчас",
-    "row_open": "открыт"
+    "row_open": "открыт",
+    "search_short": "Поиск по беседам"
   },
   "session": {
     "closed": "Закрыт",
@@ -42,9 +42,11 @@
     "sentiment_mixed": "смешанная",
     "read_only": "Беседа закрыта. Её можно только читать.",
     "to_current": "К текущему чату",
-    "overview": "Обзор",
-    "overview_show": "Показать обзор",
-    "overview_hide": "Скрыть обзор"
+    "overview": "Обзор беседы",
+    "outcome": "Результат",
+    "mood": "Тональность",
+    "language": "Язык",
+    "topics": "Темы"
   },
   "message": {
     "summarized": "Ранее в этой беседе — сводка",

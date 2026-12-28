@@ -1,7 +1,8 @@
 <template>
   <div
-    class="console-layout bg-background"
-    :class="signedIn ? 'flex h-dvh overflow-hidden' : 'min-h-screen flex flex-col'"
+    class="console-layout"
+    :data-visitor="signedIn ? undefined : ''"
+    :class="signedIn ? 'flex h-dvh overflow-hidden bg-[#0f0b13]' : 'min-h-screen flex flex-col bg-background'"
   >
     <!-- A visitor's header. Signed in, the console has none (RANCH-137): the
          agents column below carries the brand and the account menu. -->
@@ -132,7 +133,7 @@
     <!-- The agents column as a panel on a narrow screen (RANCH-137). -->
     <div
       v-if="signedIn && panel === 'agents'"
-      class="fixed inset-0 z-50 flex bg-background lg:hidden"
+      class="fixed inset-0 z-50 flex bg-[#0f0b13] lg:hidden"
       role="dialog"
       aria-modal="true"
       :aria-label="$t('console.nav_label')"
@@ -225,11 +226,12 @@ if (!authStore.isAuthenticated) {
 </script>
 
 <style>
-/* An agent's page never scrolls and the others do. The scrollbar's place is
-   kept on all of them, and an open dialog does not add its width once more, so
-   the header's links stand still (RANCH-117). Not scoped: both rules are for
-   the page around this layout. */
-html:has(.console-layout) {
+/* A visitor's pages scroll or do not. The scrollbar's place is kept on all of
+   them, and an open dialog does not add its width once more, so the header's
+   links stand still (RANCH-117). Signed in, the page itself never scrolls,
+   only what is inside the frame: no place is kept (RANCH-137). Not scoped:
+   both rules are for the page around this layout. */
+html:has(.console-layout[data-visitor]) {
   scrollbar-gutter: stable;
 }
 html:has(.console-layout) body {

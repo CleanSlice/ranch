@@ -54,7 +54,6 @@ const statusMeta = computed(() => {
         // not be told from "is deployed". Motion is kept for a change of
         // state and for work in progress.
         pulse: false,
-        text: 'text-emerald-700 dark:text-emerald-400',
       };
     case 'deploying':
     case 'pending':
@@ -66,7 +65,6 @@ const statusMeta = computed(() => {
         label: props.agent.status,
         dot: 'bg-amber-500',
         pulse: true,
-        text: 'text-amber-700 dark:text-amber-400',
       };
     case 'failed':
       return {
@@ -74,7 +72,6 @@ const statusMeta = computed(() => {
         label: props.agent.status,
         dot: 'bg-rose-500',
         pulse: false,
-        text: 'text-rose-700 dark:text-rose-400',
       };
     case 'unreachable':
       return {
@@ -82,7 +79,6 @@ const statusMeta = computed(() => {
         label: props.agent.status,
         dot: 'bg-orange-500',
         pulse: false,
-        text: 'text-orange-700 dark:text-orange-400',
       };
     case 'stopped':
       return {
@@ -90,7 +86,6 @@ const statusMeta = computed(() => {
         label: props.agent.status,
         dot: 'bg-muted-foreground',
         pulse: false,
-        text: 'text-muted-foreground',
       };
     default:
       return {
@@ -98,7 +93,6 @@ const statusMeta = computed(() => {
         label: props.agent.status,
         dot: 'bg-muted-foreground',
         pulse: false,
-        text: 'text-muted-foreground',
       };
   }
 });
@@ -133,7 +127,11 @@ const mark = computed(() =>
   ),
 );
 
-const updatedRelative = computed(() => relativeTime(props.agent.updatedAt));
+// Short here ("20 min", not "20 min ago"): it shares a line with the name.
+const updatedRelative = computed(() => {
+  const when = relativeTime(props.agent.updatedAt);
+  return when && { ...when, key: when.key.replace('relative_time.', 'relative_time_short.') };
+});
 
 // What the agent is doing in the viewer's conversation with it (CLEAN-285):
 // the same indicator the agent's header reads, so the row and the header
@@ -158,21 +156,20 @@ const TONE_TEXT: Record<string, string> = {
 <template>
   <button
     type="button"
-    class="group relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted/60"
+    class="relative flex min-h-12 w-full items-center gap-2.5 rounded-xl px-[9px] py-[7px] text-left transition"
     :class="[
-      active && 'bg-muted shadow-[inset_2px_0_0_0_var(--primary)] [--owner-mark-ring:var(--muted)]',
+      active ? 'bg-[#251c2c] [--owner-mark-ring:#251c2c]' : 'hover:bg-white/[0.07]',
       collapsed && 'justify-center px-0',
     ]"
     :title="collapsed ? agent.name : undefined"
     :aria-current="active ? 'true' : undefined"
     :data-activity-kind="indicator?.kind"
   >
-    <!-- The lamp at the row's edge (CLEAN-285): nothing while the agent has
-         nothing to report, so anything lit in the list is worth a look. Its
-         form says the state, colour only confirms it; working breathes
-         slowly in place, everything else stands still. -->
+    <!-- The lamp at the row's edge (CLEAN-285), only where the column is
+         folded and there are no words to say it: its form is the state,
+         colour only confirms it. -->
     <span
-      v-if="indicator && indicator.kind !== 'done'"
+      v-if="collapsed && indicator && indicator.kind !== 'done'"
       class="rail-lamp"
       aria-hidden="true"
       :data-form="indicator.form"
@@ -181,17 +178,18 @@ const TONE_TEXT: Record<string, string> = {
       data-rail-lamp
     />
     <span
-      class="relative flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-white/5 bg-linear-to-br from-[#4a3356] to-[#251b2b] text-xs font-semibold text-foreground shadow-sm transition group-hover:border-primary/30"
-      :class="active && 'border-primary/40'"
+      class="relative grid h-8 w-8 shrink-0 place-items-center rounded-[10px] border bg-[#38293f] text-[11px] font-semibold text-foreground"
+      :class="active ? 'border-primary' : 'border-white/12'"
     >
       {{ initials }}
       <AgentOwnerMark :mark="mark" />
+      <!-- The status, on the avatar; its words are beside it, or in the
+           button's name when the column is folded. -->
       <span
-        v-if="collapsed"
-        class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-background"
-        :class="statusMeta.dot"
+        class="absolute -bottom-[3px] -right-[3px] h-[9px] w-[9px] rounded-full ring-2 ring-[#0f0b13]"
+        :class="[statusMeta.dot, statusMeta.pulse && 'rail-dot--pulse']"
         aria-hidden="true"
-        data-collapsed-dot
+        data-status-dot
       />
     </span>
 
@@ -199,7 +197,7 @@ const TONE_TEXT: Record<string, string> = {
       {{ agent.name }},
       {{ indicator ? $t(indicator.labelKey, indicator.labelParams) : statusMeta.labelKey ? $t(statusMeta.labelKey) : statusMeta.label }}
     </span>
-    <span v-else class="min-w-0 flex-1">
+    <span v-else class="flex min-w-0 flex-1 flex-col leading-[1.3]">
       <span class="flex items-center gap-1.5">
         <span class="truncate text-sm font-medium" :title="agent.name">
           {{ agent.name }}
@@ -213,7 +211,7 @@ const TONE_TEXT: Record<string, string> = {
              one image with a name rather than as a bare svg. -->
         <span
           v-if="agent.pinned"
-          class="shrink-0 text-primary"
+          class="shrink-0 text-muted-foreground"
           role="img"
           :title="$t('sheet.pinned')"
           :aria-label="$t('sheet.pinned')"
@@ -242,19 +240,16 @@ const TONE_TEXT: Record<string, string> = {
         >
           <Icon name="shield" :size="13" />
         </span>
-      </span>
-      <span class="mt-0.5 flex items-center gap-1.5 text-xs">
-        <span class="relative flex h-1.5 w-1.5">
-          <span
-            v-if="statusMeta.pulse"
-            class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60"
-            :class="statusMeta.dot"
-          />
-          <span
-            class="relative inline-flex h-1.5 w-1.5 rounded-full"
-            :class="statusMeta.dot"
-          />
+        <!-- Gives its place to the pin button while the row is pointed at. -->
+        <span
+          v-if="updatedRelative"
+          class="ml-auto shrink-0 pl-1 text-[11.5px] text-muted-foreground group-focus-within:opacity-0 group-hover:opacity-0"
+          data-row-time
+        >
+          {{ $t(updatedRelative.key, { count: updatedRelative.count }) }}
         </span>
+      </span>
+      <span class="flex items-center gap-1.5 text-xs">
         <span
           v-if="indicator"
           class="truncate"
@@ -263,7 +258,7 @@ const TONE_TEXT: Record<string, string> = {
         >
           {{ $t(indicator.labelKey, indicator.labelParams) }}
         </span>
-        <span v-else :class="statusMeta.text">
+        <span v-else class="truncate" :class="agent.status === 'failed' ? 'text-[#f58f85]' : 'text-muted-foreground'">
           {{ statusMeta.labelKey ? $t(statusMeta.labelKey) : statusMeta.label }}
         </span>
         <span
@@ -274,12 +269,6 @@ const TONE_TEXT: Record<string, string> = {
         >
           {{ $t(toolMark === 'limited' ? 'tool_state.rail_limited' : 'tool_state.rail_connecting') }}
         </span>
-        <template v-if="updatedRelative">
-          <span class="text-muted-foreground/60">·</span>
-          <span class="truncate text-muted-foreground">
-            {{ $t(updatedRelative.key, { count: updatedRelative.count }) }}
-          </span>
-        </template>
       </span>
     </span>
   </button>
@@ -346,10 +335,15 @@ const TONE_TEXT: Record<string, string> = {
     opacity: 0.35;
   }
 }
+.rail-dot--pulse {
+  animation: rail-breathe 1.2s ease-in-out infinite;
+}
+html[data-motion='off'] .rail-dot--pulse,
 html[data-motion='off'] .rail-lamp {
   animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
+  .rail-dot--pulse,
   .rail-lamp {
     animation: none;
   }

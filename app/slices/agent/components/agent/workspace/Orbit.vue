@@ -564,7 +564,7 @@ function onKeydown(event: KeyboardEvent) {
         >
           {{ node.agent.name }}
         </span>
-        <span class="block font-mono text-[10px]" :style="{ color: node.meta.color }">
+        <span class="block text-[11px]" :style="{ color: node.meta.color }">
           {{ node.meta.labelKey ? $t(node.meta.labelKey) : node.agent.status }}
         </span>
       </span>
@@ -580,7 +580,7 @@ function onKeydown(event: KeyboardEvent) {
          is decoration. -->
     <p
       v-else-if="nodes.length"
-      class="pointer-events-none absolute inset-x-0 bottom-2 px-4 text-center font-mono text-[10.5px] leading-snug text-muted-foreground"
+      class="pointer-events-none absolute inset-x-0 bottom-2 px-4 text-center text-[12.5px] leading-snug text-muted-foreground"
       data-orbit-legend
     >
       {{ $t(linkPaths.length ? 'orbit.legend_links' : 'orbit.legend') }}

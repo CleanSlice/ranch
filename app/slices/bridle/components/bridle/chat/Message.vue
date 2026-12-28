@@ -153,6 +153,7 @@ function onBubbleKeydown(event: KeyboardEvent) {
         ref="sourcesList"
         :sources="message.sources"
         :message-id="message.id"
+        :look="look"
         @open="(n) => store.openSource(conversation, message.id, n)"
         @rate="(n, rating) => store.rateSource(conversation, message.id, n, rating)"
       />

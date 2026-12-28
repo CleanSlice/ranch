@@ -14,9 +14,9 @@
     "load_failed": "Couldn’t load the conversations",
     "more_failed": "Couldn’t load more",
     "retry": "Try again",
-    "back": "History",
     "group_now": "Going on now",
-    "row_open": "open"
+    "row_open": "open",
+    "search_short": "Search conversations"
   },
   "session": {
     "closed": "Closed",
@@ -42,9 +42,11 @@
     "sentiment_mixed": "mixed",
     "read_only": "This conversation is closed. You can only read it.",
     "to_current": "To the current chat",
-    "overview": "Overview",
-    "overview_show": "Show the overview",
-    "overview_hide": "Hide the overview"
+    "overview": "Conversation overview",
+    "outcome": "Outcome",
+    "mood": "Mood",
+    "language": "Language",
+    "topics": "Topics"
   },
   "message": {
     "summarized": "Earlier in this conversation — summarized",

@@ -24,8 +24,13 @@ services:
       timeout: 5s
       retries: 5
 
+  # MinIO's own images are gone from the public registries (RANCH-118). Silo is
+  # the maintained fork of it: the same API, MINIO_* variables and files in
+  # /data, so what an older start wrote stays readable. Pinned, because this
+  # image is not ours. The service is still called `minio`: the settings of
+  # existing installs point at the container `cleanslice-ranch-minio-1`.
   minio:
-    image: minio/minio:latest
+    image: &storage-image pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
     ports:
       - '9000:9000'
       - '9001:9001'
@@ -99,7 +104,7 @@ services:
       - k3d
 
   minio-init:
-    image: minio/mc:latest
+    image: *storage-image
     depends_on:
       minio:
         condition: service_healthy

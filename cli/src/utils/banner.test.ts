@@ -44,6 +44,16 @@ describe("shortenPath", () => {
     expect(shortenPath("/mnt/c/Users/bob/ranch", posix)).toBe("/mnt/c/Users/…/ranch");
     expect(shortenPath("E:\\backup\\USERS\\bob\\ranch", windows)).toBe("E:\\backup\\USERS\\…\\ranch");
     expect(shortenPath("/home/ann/backup/home/bob/ranch", posix)).toBe("~/backup/home/…/ranch");
+    // WSL and macOS keep the letters as they were typed.
+    expect(shortenPath("/mnt/c/users/bob/ranch", posix)).toBe("/mnt/c/users/…/ranch");
+    expect(shortenPath("/home/users/bob/ranch", posix)).toBe("/home/users/…/ranch");
+  });
+
+  test("the person's own name is hidden outside their home too, but not the project's", () => {
+    expect(shortenPath("D:\\Ann\\ranch", windows)).toBe("D:\\…\\ranch");
+    expect(shortenPath("/media/ann/USB/ranch", posix)).toBe("/media/…/USB/ranch");
+    expect(shortenPath("/data/anna/ranch", posix)).toBe("/data/anna/ranch");
+    expect(shortenPath("/opt/ranch", { ...posix, home: "/home/ranch" })).toBe("/opt/ranch");
   });
 
   test("a path that is too long keeps its end", () => {
@@ -93,10 +103,12 @@ describe("renderBanner", () => {
   });
 
   test("no line is as wide as the terminal, at the narrowest too", () => {
-    const deep = { ...facts, project: `/srv/${"folder/".repeat(20)}ranch` };
-    for (const columns of [55, 80, 120]) {
-      const widths = renderBanner(deep, { ...view, columns }).split("\n").map((line) => line.length);
-      expect(Math.max(...widths)).toBeLessThan(columns);
+    for (const name of ["folder/", "試作版/"]) {
+      const deep = { ...facts, project: `/srv/${name.repeat(20)}ranch` };
+      for (const columns of [55, 80, 120]) {
+        const widths = renderBanner(deep, { ...view, columns }).split("\n").map((line) => Bun.stringWidth(line));
+        expect(Math.max(...widths)).toBeLessThan(columns);
+      }
     }
   });
 
@@ -110,6 +122,7 @@ describe("renderBanner", () => {
       const painted = renderBanner(facts, { ...view, kind, color: true });
       expect(plain).not.toContain("\x1b");
       expect(painted).toContain("\x1b[38;5;215m");
+      expect(painted).toContain("\x1b[39m");
       expect(painted.replace(/\x1b\[[\d;]*m/g, "")).toBe(plain);
     }
   });
@@ -175,6 +188,8 @@ describe("bannerFacts", () => {
       { name: "admin", url: "http://localhost:3001" },
     ]);
     expect(bannerFacts({ start: true, target: "admin" }).addresses).toEqual([{ name: "admin", url: "http://localhost:3001" }]);
+    machine(project("PORT=4444 # 3333 is taken\n"));
+    expect(bannerFacts({ start: true, target: "api" }).addresses).toEqual([{ name: "api", url: "http://localhost:4444/api" }]);
   });
 
   test("3333 without a usable port in api/.env", () => {

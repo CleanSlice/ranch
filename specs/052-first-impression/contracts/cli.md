@@ -38,7 +38,7 @@ Streams, the list of commands and exit codes do not change. `ranch` without a co
 |---|---|---|
 | `cli` | always | the CLI's own package |
 | `ranch` | a project folder is known | `package.json` of the folder |
-| `project` | a project folder is known | the same search the start uses; the home part becomes `~`, another home becomes `…`; a long path keeps its end |
+| `project` | a project folder is known | the same search the start uses; the home part becomes `~`, the name in another home and a folder above the project named after the person become `…`; a long path keeps its end |
 | `api`, `app`, `admin` | a local start with a known folder; with a target only its own line | the port list `ranch status` uses; the API's port from `api/.env`, else 3333 |
 
 **The box about PATH** (macOS and Linux, the first run after `bun add -g`) comes after the banner, once. Today it comes first and repeats at every start.

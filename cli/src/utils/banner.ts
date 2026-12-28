@@ -41,6 +41,10 @@ export function bannerForm(
   };
 }
 
+/** Chinese, Japanese and Korean letters take two columns. */
+const cells = (text: string) =>
+  text.length + (text.match(/[\u1100-\u115f\u2e80-\ud7ff\uf900-\uffef]/g)?.length ?? 0);
+
 /** People share pictures of their terminal: no name of a person in the path. */
 export function shortenPath(
   path: string,
@@ -51,11 +55,16 @@ export function shortenPath(
   const own = home.replace(new RegExp(`[${slash}]+$`), "");
   const rest = path.slice(own.length);
   const inOwn = own !== "" && same(path).startsWith(same(own)) && new RegExp(`^([${slash}]|$)`).test(rest);
-  const short = (inOwn ? `~${rest}` : path).replace(
-    new RegExp(`([${slash}](?:Users|home)[${slash}])[^${slash}]+`, windows ? "gi" : "g"),
-    "$1…",
-  );
-  return short.length > max ? `…${short.slice(1 - max)}` : short;
+  const person = own.split(new RegExp(`[${slash}]`)).pop()?.toLowerCase();
+  let short = (inOwn ? `~${rest}` : path)
+    .replace(new RegExp(`((?:[${slash}](?:Users|home))+[${slash}])[^${slash}]+`, "gi"), "$1…")
+    // D:\Ann, /media/ann. The last folder is the project's own name and stays.
+    .replace(new RegExp(`[^${slash}]+(?=[${slash}])`, "g"), (folder) =>
+      folder.toLowerCase() === person ? "…" : folder,
+    );
+  if (cells(short) <= max) return short;
+  while (cells(short) >= max) short = short.replace(/^./su, "");
+  return `…${short}`;
 }
 
 interface Facts {
@@ -111,7 +120,7 @@ export function bannerFacts({ start, target }: BannerOptions): Facts {
       name,
       url:
         name === "api"
-          ? `http://localhost:${Number(readApiEnv(root).PORT) || port}/api`
+          ? `http://localhost:${parseInt(readApiEnv(root).PORT ?? "", 10) || port}/api`
           : `http://localhost:${port}`,
     })),
   };

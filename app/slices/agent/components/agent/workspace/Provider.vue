@@ -193,8 +193,14 @@ const summary = computed(() => orbitSummary(agents.value ?? []));
 // whatever opened it.
 const orbitOpen = ref(false);
 let orbitOpener: HTMLElement | null = null;
+// The small orbit on screen, which the full one flies out of and back into.
+const orbitOrigin = ref<HTMLElement | null>(null);
 function openOrbit() {
   orbitOpener = document.activeElement as HTMLElement | null;
+  orbitOrigin.value =
+    [...document.querySelectorAll<HTMLElement>('[data-orbit-mini]')].find(
+      (el) => el.offsetParent !== null,
+    ) ?? null;
   panel.value = null;
   orbitOpen.value = true;
 }
@@ -358,6 +364,7 @@ function onDeleted(id: string) {
       <button
         type="button"
         class="console-card orbit-card relative h-[188px] shrink-0 overflow-hidden text-left"
+        :class="orbitOpen && 'invisible'"
         :aria-label="$t('orbit.open')"
         data-orbit-mini
         @click="openOrbit"
@@ -451,6 +458,7 @@ function onDeleted(id: string) {
       :active-id="id"
       :pending="pending"
       :failed="menuFailed"
+      :origin="orbitOrigin"
       @close="closeOrbit"
       @select="onSelect"
       @act="onAct"

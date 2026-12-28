@@ -13,7 +13,6 @@ export interface FxTokens {
   spotSize: number;
   beamSeconds: number;
   borderBeamSeconds: number;
-  meteorCount: number;
   reducedMotion: boolean;
   noHover: boolean;
 }
@@ -22,7 +21,6 @@ const DEFAULTS: FxTokens = {
   spotSize: 320,
   beamSeconds: 6,
   borderBeamSeconds: 10,
-  meteorCount: 6,
   reducedMotion: false,
   noHover: false,
 };
@@ -44,7 +42,6 @@ export function useFxTokens() {
     fx.spotSize = num('--land-fx-spot-size', DEFAULTS.spotSize);
     fx.beamSeconds = num('--land-fx-beam-duration', DEFAULTS.beamSeconds);
     fx.borderBeamSeconds = num('--land-fx-border-beam-duration', DEFAULTS.borderBeamSeconds);
-    fx.meteorCount = Math.round(num('--land-fx-meteor-count', DEFAULTS.meteorCount));
 
     reduced = window.matchMedia('(prefers-reduced-motion: reduce)');
     hover = window.matchMedia('(hover: none)');

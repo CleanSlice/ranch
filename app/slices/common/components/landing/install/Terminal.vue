@@ -104,12 +104,14 @@ const lines = devTerminal();
 }
 
 /* The run plays once when the terminal comes into view (the page's reveal
-   observer adds .is-in to the step). Reduced motion: all lines at once. */
+   observer adds .is-in to the step). Reduced motion: all lines at once.
+   No :global() here: Vue drops what follows it, and the rule then animates
+   every revealed element of the landing. */
 @media (prefers-reduced-motion: no-preference) {
-  :global([data-reveal]) .land-term__line {
+  [data-reveal] .land-term__line {
     opacity: 0;
   }
-  :global([data-reveal].is-in) .land-term__line {
+  [data-reveal].is-in .land-term__line {
     animation: land-term-line 0.35s var(--land-ease) both;
     animation-delay: calc(0.25s + var(--i) * 0.16s);
   }

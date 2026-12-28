@@ -44,7 +44,6 @@
     "lede": "Ranch gives an agent your product's knowledge, its tools and a model of your choice. And gives you tests of its answers, a record of what it did and the cost of each agent. All on your own servers.",
     "cta_star": "Star on GitHub",
     "cta_signup": "Sign up free",
-    "cta_console": "Open console",
     "cmd_guide": "Step by step",
     "install_label": "How to install",
     "install_prompt": "Prompt",
@@ -332,9 +331,11 @@
     "eyebrow": "Next step",
     "title": "Your next agent starts here.",
     "lede": "Configure, deploy and run your AI agent with RANCH.",
-    "cta_start": "Get started",
-    "cta_console": "Open console",
-    "cta_agents": "Browse agents"
+    "copy": "Copy agent prompt",
+    "preview_title": "What you copy",
+    "paste": "Paste it into Claude Code, Codex or Cursor, opened in an empty folder.",
+    "touch_hint": "Copies a prompt that installs Ranch.",
+    "copy_failed": "Your browser did not allow copying. Select the text below and copy it."
   },
   "install": {
     "eyebrow": "Install",

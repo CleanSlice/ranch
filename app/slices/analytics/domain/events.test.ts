@@ -52,4 +52,12 @@ describe('event catalogue', () => {
     expect(ok.place).toBe('closing');
     expect(typeof bad).toBe('object');
   });
+
+  test('a copied prompt carries only its place', () => {
+    const ok: AnalyticsEventProps['install_prompt_copied'] = { place: 'closing' };
+    // @ts-expect-error a place outside the union does not compile
+    const bad: AnalyticsEventProps['install_prompt_copied'] = { place: 'anywhere' };
+    expect(ok.place).toBe('closing');
+    expect(typeof bad).toBe('object');
+  });
 });

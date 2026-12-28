@@ -27,6 +27,10 @@ GitHub publishes a day's traffic late. Today and yesterday (UTC) stay without
 a figure until it does, so the sum ends at the last published day. An older
 day GitHub leaves out had no visitors and counts as 0.
 
+"Install prompt copied" is one total over the three places the prompt is
+copied from: the hero, the closing section and the install guide. It drops at
+v0.3.212: until then copied shell commands were part of it.
+
 The funnel is not a strict subset: stars also come from links that skip the
 site, so the last step can be larger than the clicks before it.
 

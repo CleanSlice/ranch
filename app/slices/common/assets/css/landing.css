@@ -46,6 +46,10 @@
     rgba(255, 255, 255, 0) 100%
   );
 
+  /* Fine grain for a lit surface. At .12 no point of it moves the colour below
+     by more than 12 %, so text on it keeps its contrast. */
+  --land-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='128' height='128'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='128' height='128' filter='url(%23n)' opacity='.12'/%3E%3C/svg%3E");
+
   background: var(--land-bg);
   color: var(--land-text);
   font-family: var(--land-font);
@@ -137,7 +141,12 @@ html:has(body.landing-body),
   font-size: 0.85rem;
 }
 
-/* Controls */
+/* The landing's actions: two looks, two sizes (RANCH-117). `--main` is the one
+   thing a section asks for, `--second` stands beside it; the page has one
+   size and the header, with `--bar`, the height of the pills next to it.
+   The surface is painted once: grain, a light from above and the fill, then
+   the rim and the glow as one shadow. Under the pointer only the brightness
+   changes. */
 .land-btn {
   display: inline-flex;
   align-items: center;
@@ -145,119 +154,67 @@ html:has(body.landing-body),
   gap: 0.6rem;
   height: 3rem;
   padding: 0 1.4rem;
+  border: 0;
   border-radius: 999px;
+  font-family: inherit;
   font-size: 0.95rem;
   font-weight: 600;
   line-height: 1;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
   transition:
-    transform 0.35s var(--land-ease),
-    background-color 0.35s var(--land-ease),
-    border-color 0.35s var(--land-ease),
-    box-shadow 0.35s var(--land-ease);
+    filter 0.2s var(--land-ease),
+    transform 0.1s var(--land-ease);
 }
-.land-btn:hover {
-  transform: translateY(-2px);
+.land-btn--bar {
+  height: 3.25rem;
+  font-size: 0.875rem;
 }
-.land-btn:focus-visible {
-  outline: 2px solid var(--land-orange);
-  outline-offset: 3px;
-}
-.land-btn .land-arrow {
-  transition: transform 0.35s var(--land-ease);
-}
-.land-btn:hover .land-arrow {
-  transform: translateX(3px);
-}
-.land-btn--primary {
-  background: var(--land-text);
+.land-btn--main {
+  background:
+    var(--land-grain),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0) 58%),
+    var(--land-orange);
   color: #120c18;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.5),
+    inset 0 -1px 0 rgba(120, 52, 20, 0.28),
+    0 10px 32px -10px rgba(245, 161, 107, 0.6);
 }
-/* A primary or accent pill is lit from inside: a hot spot rests near the
-   arrow and follows the pointer along the pill. useButtonGlow writes two
-   variables on the pill under the cursor: `--hx`, the pointer's x inside the
-   pill (the spot), and `--gx`, its offset from the centre (the light that
-   falls under the pill leans the same way). Without the composable (touch,
-   reduced motion) the spot stays at rest and the light sits in the middle. */
-.land-btn--primary,
-.land-btn--accent {
-  position: relative;
-  overflow: hidden;
-  isolation: isolate;
+.land-btn--second {
+  background:
+    var(--land-grain),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 58%),
+    var(--land-surface-2);
+  color: var(--land-text);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.2),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.07),
+    0 10px 32px -10px rgba(150, 92, 176, 0.55);
 }
-.land-btn--primary::after,
-.land-btn--accent::after {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  top: 50%;
-  left: var(--hx, 86%);
-  width: 6.5em;
-  height: 6.5em;
-  margin: -3.25em 0 0 -3.25em;
-  border-radius: 50%;
-  background: radial-gradient(
-    closest-side,
-    #fffdf7 0%,
-    #ffd9b8 26%,
-    rgba(245, 161, 107, 0.62) 50%,
-    rgba(245, 161, 107, 0) 100%
-  );
-  opacity: 0.62;
-  pointer-events: none;
-  transition:
-    left 0.22s var(--land-ease),
-    opacity 0.35s var(--land-ease);
-}
-.land-btn--accent::after {
-  background: radial-gradient(
-    closest-side,
-    #fffaf0 0%,
-    #ffe3c4 30%,
-    rgba(255, 214, 170, 0.6) 55%,
-    rgba(255, 214, 170, 0) 100%
-  );
-}
-.land-btn--primary:hover::after,
-.land-btn--accent:hover::after {
-  opacity: 1;
-}
+/* A contrast theme drops the rim and leaves a faint fill: give it an edge. */
 @media (forced-colors: active) {
-  .land-btn--primary::after,
-  .land-btn--accent::after {
-    display: none;
+  .land-btn {
+    border: 1px solid ButtonText;
   }
 }
-.land-btn--primary:hover {
-  background: #fff;
-  box-shadow:
-    var(--gx, 0px) 12px 30px -8px rgba(245, 161, 107, 0.6),
-    0 14px 36px rgba(0, 0, 0, 0.4),
-    0 0 0 6px rgba(245, 161, 107, 0.12);
+@media (hover: hover) {
+  .land-btn--main:hover {
+    filter: brightness(1.07);
+  }
+  /* A near-black fill hardly changes at 1.07. */
+  .land-btn--second:hover {
+    filter: brightness(1.35);
+  }
 }
-.land-btn--ghost {
-  background: rgba(19, 14, 25, 0.35);
-  color: var(--land-text);
-  border: 1px solid var(--land-border-2);
-  font-weight: 500;
-  backdrop-filter: blur(10px);
+.land-btn:active {
+  transform: translateY(2px);
 }
-.land-btn--ghost:hover {
-  border-color: rgba(255, 255, 255, 0.3);
-  background: rgba(19, 14, 25, 0.55);
-}
-.land-btn--accent {
-  background: var(--land-orange);
-  color: #120c18;
-  box-shadow: 0 10px 40px rgba(245, 161, 107, 0.25);
-}
-.land-btn--accent:hover {
-  background: #f9b386;
-  box-shadow:
-    var(--gx, 0px) 14px 38px -6px rgba(245, 161, 107, 0.62),
-    0 0 0 6px rgba(245, 161, 107, 0.14);
+/* Light, not orange: an orange ring melts into the main button's glow. */
+.land-btn:focus-visible {
+  outline: 2px solid var(--land-text);
+  outline-offset: 3px;
 }
 
 /* Glass pill (navigation) */
@@ -384,15 +341,6 @@ html:has(body.landing-body),
     transform: translate(-50%, -6px) scale(1.06);
   }
 }
-@keyframes land-drift {
-  0%,
-  100% {
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    transform: translate3d(0, -10px, 0);
-  }
-}
 @keyframes land-node-breathe {
   0%,
   100% {
@@ -450,9 +398,7 @@ html:has(body.landing-body),
   --land-fx-spot-color: rgba(245, 161, 107, 0.12);
   --land-fx-beam-duration: 6;
   --land-fx-border-beam-duration: 10;
-  --land-fx-shimmer-duration: 6s;
   --land-fx-marquee-duration: 40s;
-  --land-fx-meteor-count: 6;
   --land-fx-reveal-blur: 12px;
 }
 

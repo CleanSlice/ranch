@@ -1,12 +1,9 @@
 <script setup lang="ts">
 import {
-  agentPromptParams,
   quickStartCommand,
   type InstallModes,
   type PackageManager,
 } from '#common/utils/installSetup';
-
-const { t } = useI18n();
 
 /**
  * Two ways in (RANCH-74). The prompt is the default: pasted into a coding
@@ -18,42 +15,39 @@ const modes: InstallModes[] = ['prompt', 'manual'];
 const mode = ref<InstallModes>('prompt');
 const pm = ref<PackageManager>('bun');
 
-const prompt = computed(() => t('hero.agent_prompt', { ...agentPromptParams() }));
+// Two texts, copied apart: only a copied prompt is counted, a shell line is not
+// (FR-012). With no clipboard nothing is said, the line stays selectable.
+const install = useInstallPrompt('hero');
+const { prompt } = install;
+const shell = useCopyText();
 const command = computed(() => quickStartCommand(pm.value));
+const copied = computed(() => install.copied.value || shell.copied.value);
+
+function copy() {
+  return mode.value === 'prompt' ? install.copy() : shell.copy(command.value);
+}
+
+function forget() {
+  install.reset();
+  shell.reset();
+}
 
 function pick(next: InstallModes) {
   mode.value = next;
-  copied.value = false;
+  forget();
 }
 
 function flipPm() {
   pm.value = pm.value === 'bun' ? 'npm' : 'bun';
-  copied.value = false;
+  forget();
 }
-
-const copied = ref(false);
-let timer: ReturnType<typeof setTimeout> | null = null;
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(mode.value === 'prompt' ? prompt.value : command.value);
-  } catch {
-    // No clipboard (insecure origin, denied permission): the line stays selectable.
-    return;
-  }
-  copied.value = true;
-  trackEvent('install_prompt_copied'); // RANCH-89; a no-op with analytics off
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => (copied.value = false), 2000);
-}
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer);
-});
 </script>
 
 <template>
-  <!-- The way to install Ranch, under the hero's buttons: a prompt for a
+  <!-- The way to install Ranch, above the hero's buttons: a prompt for a
        coding agent or the shell line, copied without leaving the first
-       screen. The step-by-step version is /install. -->
+       screen. A quiet bar: the filled button is the one below it. The
+       step-by-step version is /install. -->
   <div class="land-hero-cmd" :data-install-mode="mode">
     <div class="land-hero-cmd__bar land-glass">
       <div class="land-hero-cmd__modes" role="group" :aria-label="$t('hero.install_label')">
@@ -93,7 +87,6 @@ onBeforeUnmount(() => {
       <button
         type="button"
         class="land-hero-cmd__copy"
-        :class="{ 'is-lit': mode === 'prompt' }"
         data-install-copy
         @click="copy"
       >
@@ -165,8 +158,9 @@ onBeforeUnmount(() => {
   color: var(--land-text);
 }
 .land-hero-cmd__mode[aria-pressed='true'] {
-  background: var(--land-text);
-  color: #160f19;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--land-text);
+  box-shadow: inset 0 0 0 1px var(--land-border-2);
 }
 .land-hero-cmd__line {
   display: flex;
@@ -230,8 +224,7 @@ p.land-hero-cmd__line .land-hero-cmd__mark {
   cursor: pointer;
   transition:
     background-color 0.2s var(--land-ease),
-    color 0.2s var(--land-ease),
-    filter 0.2s var(--land-ease);
+    color 0.2s var(--land-ease);
 }
 .land-hero-cmd__labels {
   display: grid;
@@ -246,13 +239,6 @@ p.land-hero-cmd__line .land-hero-cmd__mark {
 }
 .land-hero-cmd__copy:hover {
   background: rgba(255, 255, 255, 0.14);
-}
-.land-hero-cmd__copy.is-lit {
-  background: var(--land-orange);
-  color: #1a1220;
-}
-.land-hero-cmd__copy.is-lit:hover {
-  filter: brightness(1.08);
 }
 .land-hero-cmd__mode:focus-visible,
 .land-hero-cmd__pm:focus-visible,

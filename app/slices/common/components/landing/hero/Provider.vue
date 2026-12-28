@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { repoLink } from '#common/utils/githubStars';
-
 // Signed-out on the server and in the first browser render, so the two agree
 // (RANCH-46): `useSignedInView`.
 const signedIn = useSignedInView();
+const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
 
 // The beam's loops hold while the stage is off screen or the tab is hidden.
 // Registered before the first await: lifecycle hooks need the instance.
@@ -37,7 +36,6 @@ const { featured, origin, ready, settled } = useFeaturedAgent();
 await ready;
 
 const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'];
-
 </script>
 
 <template>
@@ -70,52 +68,24 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
           {{ $t('hero.lede') }}
         </p>
 
-        <div class="land-hero__cta land-enter" style="--enter-delay: 500ms">
-          <NuxtLinkLocale
-            v-if="signedIn"
-            to="/agents"
-            class="land-btn land-btn--primary"
-          >
-            {{ $t('hero.cta_console') }}
-            <Icon name="arrow-right" :size="16" class="land-arrow" />
-          </NuxtLinkLocale>
-          <!-- For a visitor the first action is the repository: a star is what
-               the page is for (RANCH-14). A faint light sweeps the rim of the
-               pill every few seconds, as it did on the button it replaces. -->
-          <ShimmerButton
-            v-else
-            as="a"
-            :href="repoLink('hero')"
-            @click="trackEvent('github_clicked', { place: 'hero' })"
-            target="_blank"
-            rel="noopener"
-            class="land-btn land-btn--primary"
-            background="var(--land-text)"
-          >
-            <Icon name="star" :size="16" />
-            {{ $t('hero.cta_star') }}
-            <LandingGithubCount />
-          </ShimmerButton>
-          <a
-            v-if="signedIn"
-            :href="repoLink('hero')"
-            @click="trackEvent('github_clicked', { place: 'hero' })"
-            target="_blank"
-            rel="noopener"
-            class="land-btn land-btn--ghost"
-          >
-            <Icon name="star" :size="16" />
-            {{ $t('hero.cta_star') }}
-            <LandingGithubCount />
-          </a>
-          <!-- The demo chat is right below: the second action is the account
-               that comes after it (RANCH-15). -->
-          <NuxtLinkLocale v-else to="/register" class="land-btn land-btn--ghost" data-hero-signup>
-            {{ $t('hero.cta_signup') }}
-          </NuxtLinkLocale>
-        </div>
+        <LandingHeroCommand class="land-enter" style="--enter-delay: 500ms" />
 
-        <LandingHeroCommand class="land-enter" style="--enter-delay: 560ms" />
+        <!-- For a visitor the first action is the repository: a star is what
+             the page is for (RANCH-14). The account comes second (RANCH-15).
+             Signed in, the console is first. -->
+        <div class="land-hero__cta land-enter" style="--enter-delay: 560ms">
+          <template v-if="signedIn">
+            <LandingActionConsole />
+            <LandingActionRepo place="hero" look="second" />
+          </template>
+          <template v-else>
+            <LandingActionRepo place="hero" look="main" />
+            <NuxtLinkLocale :to="accountRoute" class="land-btn land-btn--second" data-hero-account>
+              {{ $t(accountKey) }}
+              <Icon name="arrow-right" :size="16" aria-hidden="true" />
+            </NuxtLinkLocale>
+          </template>
+        </div>
       </div>
 
       <div id="demo" ref="stageWrapEl" class="land-hero__stage land-enter land-enter--stage" style="--enter-delay: 620ms; --enter-dur: 1000ms">
@@ -170,7 +140,7 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
   align-items: center;
   text-align: center;
   gap: 1.5rem;
-  /* A definite width: the install command below the buttons does not wrap,
+  /* A definite width: the install command above the buttons does not wrap,
      and without it the column grew to that line and past a phone screen. */
   width: 100%;
   max-width: 74rem;
@@ -225,21 +195,14 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
   text-align: center;
   max-width: 38rem;
 }
+/* The columns depend on the window only, never on the words: the session, the
+   registration setting and the star count arrive after the page is shown, and
+   none of them may move anything. 17rem holds the longest label. */
 .land-hero__cta {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: 0.75rem;
-  margin-top: 0.25rem;
-}
-@media (max-width: 480px) {
-  .land-hero__cta {
-    flex-direction: column;
-    width: 100%;
-  }
-  .land-hero__cta .land-btn {
-    width: 100%;
-  }
+  width: min(100%, 35.75rem);
 }
 /* The demo panel is a scroll target ("Try the live demo"): leave room for
    the floating header above it. */

@@ -1,33 +1,13 @@
 <script setup lang="ts">
-import { AGENT_GUIDE_URL, agentPromptParams } from '#common/utils/installSetup';
-
-const { t } = useI18n();
+import { AGENT_GUIDE_URL } from '#common/utils/installSetup';
 
 /**
  * The other way in (RANCH-27): the same prompt the landing's first screen
  * copies (RANCH-74), for a visitor who would rather hand the steps below to a
  * coding agent. The prompt points to AGENTS.md, so the steps the agent runs
- * stay in one place.
+ * stay in one place. With no clipboard the text stays selectable.
  */
-const prompt = computed(() => t('hero.agent_prompt', { ...agentPromptParams() }));
-
-const copied = ref(false);
-let timer: ReturnType<typeof setTimeout> | null = null;
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(prompt.value);
-  } catch {
-    // No clipboard (insecure origin, denied permission): the text stays selectable.
-    return;
-  }
-  copied.value = true;
-  trackEvent('install_prompt_copied'); // RANCH-89; a no-op with analytics off
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => (copied.value = false), 2000);
-}
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer);
-});
+const { prompt, copied, copy } = useInstallPrompt('guide');
 </script>
 
 <template>

@@ -47,6 +47,12 @@ export function quickStartCommand(pm: PackageManager): string {
 /** The two ways in on the landing: a prompt for a coding agent, or the shell line. */
 export type InstallModes = 'prompt' | 'manual';
 
+/**
+ * Where the prompt was copied. `guide` is the install guide: `closing` already
+ * names that page's button in `RepoLinkPlace`.
+ */
+export type InstallPromptPlaces = 'hero' | 'closing' | 'guide';
+
 export interface ILocalAddress {
   key: 'admin' | 'console' | 'api';
   url: string;

@@ -4,17 +4,17 @@ import type { Ref } from 'vue';
  * Pauses every looping effect under `root` while the section is off screen
  * or the tab is hidden, and lets it run again when it comes back.
  *
- * CSS loops (border beam, marquee, meteors, shimmer) are paused through the
+ * CSS loops (border beam, marquee) are paused through the
  * `data-fx-paused` attribute and the `animation-play-state` rule in
  * landing.css, so they resume where they stopped instead of restarting.
  * SMIL beams (AnimatedBeam's <animate>) have no CSS play state, so every
  * <svg> under the root is paused and unpaused by method.
  *
- * One observer per section root: five on the landing, not one per effect.
+ * One observer per section root, not one per effect.
  * The 5 % threshold is "a sliver is visible": a beam that starts while the
  * section is still mostly below the fold is what pulls the eye down.
  */
-export function useFxPause(root: Ref<HTMLElement | null>, { threshold = 0.05 } = {}) {
+export function useFxPause(root: Ref<HTMLElement | null>) {
   let observer: IntersectionObserver | null = null;
   let visible = true;
 
@@ -44,7 +44,7 @@ export function useFxPause(root: Ref<HTMLElement | null>, { threshold = 0.05 } =
         visible = !!entry?.isIntersecting;
         apply();
       },
-      { threshold },
+      { threshold: 0.05 },
     );
     observer.observe(root.value);
     document.addEventListener('visibilitychange', onVisibility);

@@ -61,7 +61,7 @@ On the baseline the first three must **fail**, with the logo at 16, 96 and 16 px
 
 Contrast is measured on screenshots, not judged: the text of both looks against the lightest and the darkest pixel behind it, at rest, under the pointer and over the hero's beam, is at least 4.5:1 (FR-042). By eye: the grain at 100 % and 150 % zoom.
 
-`node specs/052-first-impression/e2e/load.mjs` (SC-010): baseline and branch side by side, five loads each per width, new profile per load, fixed network and processor limits. Passes when the median of the largest element is at most 1.05 of the baseline and unplanned movement is not higher. Repeated after part 3, which also extends `landing.mjs` with the scheme.
+`node specs/052-first-impression/e2e/load.mjs` (SC-010): baseline and branch side by side, on a machine that does nothing else, five loads each at 1440 px and thirteen at 390 px (there the element appears within a second and single loads of one build differ by a third), new profile per load, fixed network and processor limits. Passes when the median of the largest element is at most 1.05 of the baseline and unplanned movement is not higher. Repeated after part 3, which also extends `landing.mjs` with the scheme.
 
 ## 3. Connection scheme (Story 5)
 

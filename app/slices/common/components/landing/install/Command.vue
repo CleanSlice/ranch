@@ -5,23 +5,9 @@ const managers: PackageManager[] = ['bun', 'npm'];
 const pm = ref<PackageManager>('bun');
 const command = computed(() => installCommand(pm.value));
 
-const copied = ref(false);
-let timer: ReturnType<typeof setTimeout> | null = null;
-async function copy() {
-  try {
-    await navigator.clipboard.writeText(command.value);
-  } catch {
-    // No clipboard (insecure origin, denied permission): the line stays selectable.
-    return;
-  }
-  copied.value = true;
-  trackEvent('install_prompt_copied'); // RANCH-89; a no-op with analytics off
-  if (timer) clearTimeout(timer);
-  timer = setTimeout(() => (copied.value = false), 2000);
-}
-onBeforeUnmount(() => {
-  if (timer) clearTimeout(timer);
-});
+// A shell command is not the prompt: copied, not counted (RANCH-117). With no
+// clipboard the line stays selectable.
+const { copied, copy } = useCopyText();
 </script>
 
 <template>
@@ -40,7 +26,7 @@ onBeforeUnmount(() => {
           {{ option }}
         </button>
       </div>
-      <button type="button" class="land-cmd__copy" @click="copy">
+      <button type="button" class="land-cmd__copy" @click="copy(command)">
         <Icon :name="copied ? 'check' : 'copy'" :size="14" />
         <span>{{ $t(copied ? 'install.copied' : 'install.copy') }}</span>
       </button>

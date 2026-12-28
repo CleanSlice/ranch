@@ -8,7 +8,7 @@ A caller is never offered all of them. Who is calling decides: see
 [mcp.md](mcp.md), and [agent-tools.md](agent-tools.md) for what each
 word in the "For" column admits.
 
-199 tools.
+203 tools.
 
 ## Agents
 
@@ -222,9 +222,13 @@ word in the "For" column admits.
 | `get_user_assistant_access` | Show what the assistant offers a user | admin | read |
 | `get_user_templates` | Show which templates a user gets | admin | read |
 | `list_api_keys` | List API keys | admin | read |
+| `list_mcp_connections` | List everybody’s connected clients | owner | read |
+| `list_my_mcp_connections` | List my connected clients | person | read |
 | `list_users` | List users | admin | read |
 | `reset_user_assistant_access` | Return a user to their role’s assistant setting | admin | write |
 | `revoke_api_key` | Revoke an API key | admin | write, asks to confirm |
+| `revoke_mcp_connection` | Revoke anybody’s connected client | owner | write, asks to confirm |
+| `revoke_my_mcp_connection` | Revoke one of my connected clients | person | write, asks to confirm |
 | `set_assistant_role_access` | Set what a role gets from the assistant | owner | write, asks to confirm |
 | `set_role_agent_quota` | Set how many agents every user may create | admin | write |
 | `set_user_agent_access` | Change a user's agent access | admin | write, asks to confirm |

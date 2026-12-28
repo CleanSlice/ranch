@@ -38,6 +38,7 @@ export const APP_ROUTES: readonly IAppRoute[] = [
   { pattern: '/chats/:id', render: 'client', access: 'signed-in' },
   { pattern: '/templates', render: 'client', access: 'signed-in' },
   { pattern: '/profile', render: 'client', access: 'signed-in' },
+  { pattern: '/profile/connect', render: 'client', access: 'signed-in' },
   { pattern: '/share', render: 'client', access: 'visitor' },
 ];
 

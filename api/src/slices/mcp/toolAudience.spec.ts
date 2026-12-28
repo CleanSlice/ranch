@@ -95,6 +95,9 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'user/agentQuota/agentQuota.tool.ts': 'admin',
   'user/apiKey/apiKey.tool.ts': 'admin',
   'user/assistantAccess/assistantAccess.tool.ts': 'admin',
+  // A person's own MCP clients (RANCH-121): theirs to list and revoke. The
+  // two tools over everybody's are the Owner's, on the method.
+  'user/mcpConnection/mcpConnection.tool.ts': 'person',
   'user/templateAccess/templateAccess.tool.ts': 'admin',
   'user/user/user.tool.ts': 'admin',
 };
@@ -113,6 +116,9 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
 const METHOD_AUDIENCE: Record<string, ToolAudienceTypes> = {
   set_user_role: 'owner',
   delete_user: 'owner',
+  // Everybody's client connections (RANCH-121), as `GET /mcp-connections`.
+  list_mcp_connections: 'owner',
+  revoke_mcp_connection: 'owner',
   set_notification_destination: 'owner',
   send_test_notification: 'owner',
   remove_notification_destination: 'owner',

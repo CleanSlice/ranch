@@ -4,6 +4,9 @@ import { IconDotsVertical, IconShield, IconTrash } from '@tabler/icons-vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
 import { partState } from '#common/utils/partState';
 
+/** The built-in row of this installation's own tool server. */
+const RANCH_MCP_ID = 'mcp-ranch';
+
 const mcpServerStore = useMcpServerStore();
 // A server the Ranch assistant is handed is the Owner's to change
 // (CLEAN-271): for anybody else the row opens it to look at, with no Delete.
@@ -105,6 +108,16 @@ async function onRemove() {
               >
                 {{ m.description }}
               </p>
+              <!-- The same tool server takes a person's own MCP client (RANCH-121). -->
+              <NuxtLink
+                v-if="m.id === RANCH_MCP_ID"
+                to="/mcp-connections"
+                class="text-xs underline underline-offset-2"
+                data-connect-own-client
+                @click.stop
+              >
+                Connect your own client
+              </NuxtLink>
             </TableCell>
             <TableCell class="text-muted-foreground font-mono text-xs max-w-65 truncate" :title="m.url">{{ m.url }}</TableCell>
             <TableCell class="text-muted-foreground">{{ m.transport }}</TableCell>

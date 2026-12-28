@@ -4,7 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
-import { Reflector } from '@nestjs/core';
+import { ModuleRef, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
 import { Request } from 'express';
 import { SessionService } from '#/user/session/domain/session.service';
@@ -19,6 +19,10 @@ import {
   unauthorized,
 } from '../domain/auth.types';
 import { PUBLIC_METADATA_KEY } from './public.decorator';
+import { CLIENT_KEY_METADATA_KEY } from './acceptsClientKey.decorator';
+import { McpConnectionService } from '#/user/mcpConnection/domain/mcpConnection.service';
+import { CLIENT_KEY_PREFIX } from '#/user/mcpConnection/domain/mcpConnection.types';
+import { markClientKeyRequest } from '#/user/mcpConnection/domain/clientKeyLimits';
 
 /**
  * Verifies the `Authorization: Bearer <token>` header, decodes the JWT and
@@ -55,6 +59,15 @@ import { PUBLIC_METADATA_KEY } from './public.decorator';
  * person's behalf, CLEAN-232) are refused the same way, here and by every
  * other verifier: they are read from a tool call's `_meta` only.
  *
+ * A client key (`rmc_…`, RANCH-121) is what a person pastes into their own
+ * MCP client. It is no JWT, so it is told apart by its prefix before anything
+ * is verified: on a route marked `@AcceptsClientKey()`, which is the tool
+ * server's endpoints and no other, it is read as the person it belongs to,
+ * with the role the account has at this request and no session; on every
+ * other route it is `TOKEN_INVALID`. A key that is unknown, past its end, or
+ * of an account that is disabled or gone is `TOKEN_INVALID` too. This is the
+ * one bearer that costs a database read, and only those requests pay it.
+ *
  * Registered as the global APP_GUARD (app.module.ts). Routes tagged with
  * @Public() bypass this check entirely; publicRoutes.spec.ts pins that set.
  */
@@ -66,6 +79,10 @@ export class JwtAuthGuard implements CanActivate {
     private jwt: JwtService,
     private reflector: Reflector,
     private sessions: SessionService,
+    // Only to find the client key service, which lives in a slice that
+    // depends on this one. Absent in a spec that builds the guard by hand:
+    // a client key is then refused, like any bearer it cannot verify.
+    private moduleRef?: ModuleRef,
   ) {}
 
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
@@ -82,6 +99,9 @@ export class JwtAuthGuard implements CanActivate {
     const [scheme, token] = header.split(' ');
     if (scheme?.toLowerCase() !== 'bearer' || !token) {
       throw unauthorized(AuthErrorCodes.TokenMissing);
+    }
+    if (token.startsWith(CLIENT_KEY_PREFIX)) {
+      return this.clientKey(context, req, token);
     }
     let payload: IAuthTokenPayload;
     try {
@@ -141,6 +161,50 @@ export class JwtAuthGuard implements CanActivate {
       });
     }
     req.user = payload;
+    return true;
+  }
+
+  /**
+   * A person's client key (RANCH-121): accepted on a marked route as the
+   * person it belongs to, refused everywhere else. The key itself is never
+   * logged; neither is whose it was, since a key that fails names nobody.
+   */
+  private async clientKey(
+    context: ExecutionContext,
+    req: Request & { user?: IAuthTokenPayload },
+    key: string,
+  ): Promise<boolean> {
+    const accepted = this.reflector.getAllAndOverride<boolean>(
+      CLIENT_KEY_METADATA_KEY,
+      [context.getHandler(), context.getClass()],
+    );
+    if (!accepted) {
+      this.logger.warn(
+        `Rejected a client key outside the tool server ${req.method} ${req.url}`,
+      );
+      throw unauthorized(AuthErrorCodes.TokenInvalid);
+    }
+    let connections: McpConnectionService | undefined;
+    try {
+      connections = this.moduleRef?.get(McpConnectionService, {
+        strict: false,
+      });
+    } catch {
+      connections = undefined;
+    }
+    const person = await connections?.personOf(key);
+    if (!person) {
+      this.logger.warn(
+        `Rejected a client key (unknown, expired or of an account that is off) ${req.method} ${req.url}`,
+      );
+      throw unauthorized(AuthErrorCodes.TokenInvalid);
+    }
+    // The shape of a console token, without a session: the role is the
+    // account's now, read by `personOf`.
+    req.user = { sub: person.userId, email: '', roles: [person.role] };
+    // And said to be so: a tool that issues a credential refuses a call
+    // that arrived with a key (`clientKeyLimits.ts`).
+    markClientKeyRequest(req);
     return true;
   }
 

@@ -412,6 +412,13 @@ import type {
   SecretControllerReplaceResponse,
   LogControllerGetLogsData,
   LogControllerGetSummaryData,
+  McpConnectionControllerMineData,
+  McpConnectionControllerCreateData,
+  McpConnectionControllerRemoveMineData,
+  McpConnectionControllerRemoveMineResponse,
+  McpConnectionControllerAllData,
+  McpConnectionControllerRemoveData,
+  McpConnectionControllerRemoveResponse,
   UsageControllerFindForAgentData,
   UsageControllerReportData,
   UsageControllerReportResponse,
@@ -4761,6 +4768,92 @@ export class LogsService {
       ThrowOnError
     >({
       url: "/agents/{agentId}/logs/summary",
+      ...options,
+    });
+  }
+}
+
+export class McpConnectionsService {
+  /**
+   * The caller’s own client connections, expired ones included, and the address of the tool server to connect to. Never a key.
+   */
+  public static mcpConnectionControllerMine<
+    ThrowOnError extends boolean = false,
+  >(options?: Options<McpConnectionControllerMineData, ThrowOnError>) {
+    return (options?.client ?? _heyApiClient).get<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/mcp-connections",
+      ...options,
+    });
+  }
+
+  /**
+   * Create a connection for one MCP client. The key is returned in this answer and in no other; only its hash is stored. It opens the tool server only, acts as the caller’s account as it is at each request, and ends after `days` (30, 90 or 365; 90 when left out).
+   */
+  public static mcpConnectionControllerCreate<
+    ThrowOnError extends boolean = false,
+  >(options: Options<McpConnectionControllerCreateData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).post<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/mcp-connections",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * Revoke one of the caller’s own connections: the client’s next request is refused. A connection of another account answers 404, as one that does not exist.
+   */
+  public static mcpConnectionControllerRemoveMine<
+    ThrowOnError extends boolean = false,
+  >(options: Options<McpConnectionControllerRemoveMineData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).delete<
+      McpConnectionControllerRemoveMineResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/me/mcp-connections/{id}",
+      ...options,
+    });
+  }
+
+  /**
+   * Every account’s client connections. Never a key.
+   */
+  public static mcpConnectionControllerAll<
+    ThrowOnError extends boolean = false,
+  >(options?: Options<McpConnectionControllerAllData, ThrowOnError>) {
+    return (options?.client ?? _heyApiClient).get<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/mcp-connections",
+      ...options,
+    });
+  }
+
+  /**
+   * Revoke any account’s connection.
+   */
+  public static mcpConnectionControllerRemove<
+    ThrowOnError extends boolean = false,
+  >(options: Options<McpConnectionControllerRemoveData, ThrowOnError>) {
+    return (options.client ?? _heyApiClient).delete<
+      McpConnectionControllerRemoveResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/mcp-connections/{id}",
       ...options,
     });
   }

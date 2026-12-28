@@ -3909,6 +3909,14 @@ export type ReplaceSecretsDto = {
   };
 };
 
+export type CreateMcpConnectionDto = {
+  label: string;
+  /**
+   * How long the connection lasts, in days.
+   */
+  days?: 30 | 90 | 365;
+};
+
 export type ReportUsageDto = {
   date: string;
   /**
@@ -9961,6 +9969,71 @@ export type LogControllerGetSummaryData = {
 export type LogControllerGetSummaryResponses = {
   200: unknown;
 };
+
+export type McpConnectionControllerMineData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/me/mcp-connections";
+};
+
+export type McpConnectionControllerMineResponses = {
+  200: unknown;
+};
+
+export type McpConnectionControllerCreateData = {
+  body: CreateMcpConnectionDto;
+  path?: never;
+  query?: never;
+  url: "/me/mcp-connections";
+};
+
+export type McpConnectionControllerCreateResponses = {
+  201: unknown;
+};
+
+export type McpConnectionControllerRemoveMineData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/me/mcp-connections/{id}";
+};
+
+export type McpConnectionControllerRemoveMineResponses = {
+  204: void;
+};
+
+export type McpConnectionControllerRemoveMineResponse =
+  McpConnectionControllerRemoveMineResponses[keyof McpConnectionControllerRemoveMineResponses];
+
+export type McpConnectionControllerAllData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: "/mcp-connections";
+};
+
+export type McpConnectionControllerAllResponses = {
+  200: unknown;
+};
+
+export type McpConnectionControllerRemoveData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/mcp-connections/{id}";
+};
+
+export type McpConnectionControllerRemoveResponses = {
+  204: void;
+};
+
+export type McpConnectionControllerRemoveResponse =
+  McpConnectionControllerRemoveResponses[keyof McpConnectionControllerRemoveResponses];
 
 export type UsageControllerFindForAgentData = {
   body?: never;

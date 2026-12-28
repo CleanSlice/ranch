@@ -197,7 +197,10 @@ this fails in on purpose: an agent on an old runtime image loses its
 management tools until it is redeployed.
 
 A person who calls the MCP endpoint with their own console token is that
-person; the stated actor is ignored.
+person; the stated actor is ignored. The same holds for a person's own MCP
+client, which presents a client key (RANCH-121, `docs/mcp.md`): the guard
+turns the key into the person it belongs to, with the role the account has
+at that request, and from there it is a person's call like any other.
 
 ### The audiences
 
@@ -995,6 +998,7 @@ written once and no tool or route changes it.
 | `usage/usage.tool.ts` | `admin` | `usage/overview`: no role stated |
 | `user/agentAccess/agentAccess.tool.ts` | `admin` | `users/:id/agent-access`: Admin. Who may read and change whose access, and the ceiling, are the service's, the same for both |
 | `user/apiKey/apiKey.tool.ts` | `admin` | `api-keys`: Owner, Admin. Who is issued a key is `ApiKeyService.issue`'s, the same for both (RANCH-79) |
+| `user/mcpConnection/mcpConnection.tool.ts` | `person`; `owner` for `list_mcp_connections`, `revoke_mcp_connection` | `me/mcp-connections`: User, the caller's own MCP clients. `mcp-connections`: Owner, everybody's. Creating a connection has no tool: its key is shown once in the console, and a key said in a chat stays in the conversation (RANCH-121) |
 | `user/user/user.tool.ts` | `admin`; `owner` for `set_user_role`, `delete_user` | `users`: Admin. `users/:id/role` and `DELETE users/:id`: Owner |
 
 A route that states no role asks for Admin: `RolesGuard` is a global guard

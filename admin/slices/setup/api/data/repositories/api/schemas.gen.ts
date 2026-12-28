@@ -8424,6 +8424,23 @@ export const ReplaceSecretsDtoSchema = {
   required: ["store"],
 } as const;
 
+export const CreateMcpConnectionDtoSchema = {
+  type: "object",
+  properties: {
+    label: {
+      type: "string",
+      example: "Laptop, coding agent",
+    },
+    days: {
+      type: "number",
+      description: "How long the connection lasts, in days.",
+      enum: [30, 90, 365],
+      default: 90,
+    },
+  },
+  required: ["label"],
+} as const;
+
 export const ReportUsageDtoSchema = {
   type: "object",
   properties: {

@@ -101,6 +101,12 @@ const EXPECTED_USER_ROUTES = [
   // profile in the user console. The person is the token's and no parameter
   // names another; only conversations with agents they reach are counted.
   'GET /me/stats',
+  // Their own MCP clients (RANCH-121): the connections they made, a new one
+  // with its key shown once, and revoking one of their own. The person is
+  // the token's; a connection of another account answers 404.
+  'GET /me/mcp-connections',
+  'POST /me/mcp-connections',
+  'DELETE /me/mcp-connections/:id',
   // The MCP endpoints, open to every authenticated bearer (@AnyBearer in
   // app.module.ts). What a User may list and call there is decided per tool,
   // by its audience; toolAudience.spec.ts pins that.

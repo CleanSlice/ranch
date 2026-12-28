@@ -470,6 +470,95 @@ describe('SessionService — what a change to an account ends (RANCH-79, FR-036)
     expect(liveOf('user-ada')).toEqual([]);
   });
 
+  // RANCH-121: a person's client keys are a credential that outlives a
+  // session, so what ends the sessions for good ends them too.
+  it.each([
+    ['a new password', { password: true }],
+    ['disabling', { disabled: true }],
+    ['a deletion', { removed: true }],
+  ])(
+    '%s ends the account’s standing credentials, and waits for it',
+    async (_what, change) => {
+      const { service } = await twoSessions();
+      const ended: string[] = [];
+      service.onStandingCredentialsEnded(async (userId) => {
+        await Promise.resolve();
+        ended.push(userId);
+      });
+
+      await service.endAfterAccountChange({ userId: 'user-ada', ...change });
+
+      expect(ended).toEqual(['user-ada']);
+    },
+  );
+
+  it('a new password ends them also when the person set it themselves', async () => {
+    // The session it was typed in is kept; a key is never that session.
+    const { service, here } = await twoSessions();
+    const ended: string[] = [];
+    service.onStandingCredentialsEnded((userId) => {
+      ended.push(userId);
+      return Promise.resolve();
+    });
+
+    await service.endAfterAccountChange({
+      userId: 'user-ada',
+      password: true,
+      by: { userId: 'user-ada', sessionId: here },
+    });
+
+    expect(ended).toEqual(['user-ada']);
+  });
+
+  it('a change of role alone leaves them: they read the role at each use', async () => {
+    const { service } = await twoSessions();
+    const ended: string[] = [];
+    service.onStandingCredentialsEnded((userId) => {
+      ended.push(userId);
+      return Promise.resolve();
+    });
+
+    await service.endAfterAccountChange({ userId: 'user-ada', role: true });
+
+    expect(ended).toEqual([]);
+  });
+
+  it('ends the sessions first, so an open session cannot make a key behind the removal', async () => {
+    const { service, liveOf } = await twoSessions();
+    let liveWhenCredentialsEnded: unknown;
+    service.onStandingCredentialsEnded(() => {
+      liveWhenCredentialsEnded = liveOf('user-ada');
+      return Promise.resolve();
+    });
+
+    await service.endAfterAccountChange({ userId: 'user-ada', disabled: true });
+
+    expect(liveWhenCredentialsEnded).toEqual([]);
+  });
+
+  it('still ends the sessions when the credentials could not be ended', async () => {
+    const { service, liveOf } = await twoSessions();
+    service.onStandingCredentialsEnded(() =>
+      Promise.reject(new Error('database is away')),
+    );
+
+    await expect(
+      service.endAfterAccountChange({ userId: 'user-ada', disabled: true }),
+    ).rejects.toThrow('database is away');
+    expect(liveOf('user-ada')).toEqual([]);
+  });
+
+  it('fails the call when they could not be ended', async () => {
+    const { service } = await twoSessions();
+    service.onStandingCredentialsEnded(() =>
+      Promise.reject(new Error('database is away')),
+    );
+
+    await expect(
+      service.endAfterAccountChange({ userId: 'user-ada', password: true }),
+    ).rejects.toThrow('database is away');
+  });
+
   it.each([
     ['disabling', { disabled: true }],
     ['a change of role', { role: true }],

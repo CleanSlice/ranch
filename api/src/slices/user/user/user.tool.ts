@@ -31,6 +31,7 @@ import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.servic
 import { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { PASSWORD_MAX_LENGTH } from '#/user/auth/domain/passwordHash';
 import { SessionService } from '#/user/session/domain/session.service';
+import { clientKeyRefusal } from '#/user/mcpConnection/domain/clientKeyLimits';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 
@@ -172,6 +173,10 @@ export class UserTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
+    // A new account is a new way in, made with a password: not for a call
+    // that arrived with a client key (RANCH-121, `clientKeyLimits.ts`).
+    const viaKey = clientKeyRefusal(httpRequest);
+    if (viaKey) return ok(viaKey);
     // The same rule as POST /users (RANCH-8, FR-001, FR-004): a limited
     // Admin's new account gets a copy of the Admin's lists, in the
     // transaction that creates it.
@@ -255,6 +260,18 @@ export class UserTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
+    // A password or an email is how an account is signed in to; a client
+    // key changes neither, its own account's included (RANCH-121). Nor does
+    // it switch an account back on: that opens a way in as much as a new
+    // password does. A name, and disabling an account, stay open to it.
+    if (
+      password !== undefined ||
+      email !== undefined ||
+      (status !== undefined && status !== 'disabled')
+    ) {
+      const viaKey = clientKeyRefusal(httpRequest);
+      if (viaKey) return ok(viaKey);
+    }
     const target = await this.users.findById(userId);
     if (!target) return notFound(userId);
     // Who may change whom, the same function as UserController.update

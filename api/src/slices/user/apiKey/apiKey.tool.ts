@@ -15,6 +15,7 @@ import {
 } from '#/mcp/tooling';
 import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import type { IAuthTokenPayload } from '#/user/auth/domain';
+import { clientKeyRefusal } from '#/user/mcpConnection/domain/clientKeyLimits';
 import {
   ApiKeyIssueError,
   ApiKeyIssueErrorCodes,
@@ -196,6 +197,10 @@ export class ApiKeyTool implements IConditionallyListedTool {
     httpRequest: AuthedRequest,
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
+    // A person's own MCP client holds a key that ends and can be revoked;
+    // it does not get to mint one that does neither (RANCH-121).
+    const viaKey = clientKeyRefusal(httpRequest);
+    if (viaKey) return ok(viaKey);
     const issuer = issuerOf(httpRequest);
     if (!issuer) return err('Cannot tell who is calling; not creating a key.');
     const expiry = expiresAt ? new Date(expiresAt) : null;

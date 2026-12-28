@@ -512,8 +512,11 @@ onBeforeUnmount(() => {
       <div class="relative flex min-h-0 flex-1 flex-col">
       <div
         ref="scrollEl"
-        class="flex-1 min-h-0 overflow-y-auto bg-linear-to-b from-muted/20 via-background to-background"
-        :class="{ 'flex': feedState === 'empty' }"
+        class="flex-1 min-h-0 overflow-y-auto"
+        :class="[
+          look === 'classic' && 'bg-linear-to-b from-muted/20 via-background to-background',
+          { flex: feedState === 'empty' },
+        ]"
         :data-chat-state="feedState"
         @scroll.passive="onScroll"
       >
@@ -742,6 +745,7 @@ onBeforeUnmount(() => {
       <BridleChatInput
         v-else
         :key="composerEpoch"
+        :look="look"
         :conversation="activeConversation"
         :limit="limit"
         ref="inputRef"

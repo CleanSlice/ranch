@@ -127,7 +127,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown));
       />
     </div>
 
-    <div class="flex shrink-0 flex-col gap-0.5 border-t border-white/[0.06] pt-2">
+    <div class="flex shrink-0 flex-col gap-0.5 pt-2">
       <AgentCreateEntry
         v-if="newAgent.state !== 'hidden'"
         :entry="newAgent"

@@ -19,6 +19,9 @@ import {
 import { useFormat } from '#common/composables/useFormat';
 
 const props = defineProps<{
+  /** The console's look (RANCH-137): the composer floats on the chat, no
+   *  rule above it; `classic` keeps the strip the landing's demo agent has. */
+  look?: 'console' | 'classic';
   disabled?: boolean;
   conversation: IBridleConversation;
   /**
@@ -291,7 +294,8 @@ onMounted(() => {
 
 <template>
   <form
-    class="shrink-0 border-t bg-background"
+    class="shrink-0"
+    :class="look === 'classic' ? 'border-t bg-background' : 'bg-transparent'"
     @submit.prevent="onSubmit"
   >
     <div class="mx-auto w-full max-w-3xl px-4 py-3">

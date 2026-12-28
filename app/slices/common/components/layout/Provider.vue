@@ -92,7 +92,7 @@
          opens it as a panel. -->
     <aside
       v-if="signedIn"
-      class="console-layout__nav hidden shrink-0 border-r border-white/[0.06] bg-[#130e17] lg:flex"
+      class="console-layout__nav hidden shrink-0 lg:flex"
     >
       <AgentNavColumn />
     </aside>

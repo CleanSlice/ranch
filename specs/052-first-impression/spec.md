@@ -369,7 +369,7 @@ A signed-in person clicks the logo, the "Agents" link or "Open console". The pag
 - **SC-007**: With no template edited after the upgrade, every existing template has a picture on every card, and no card shows a zero count.
 - **SC-008**: For each of the three audiences a template can have, and for open and closed registration, a guest sees a template in exactly one of the six cases: offered to Users with registration open. In that case the guest receives none of the facts FR-031 forbids. The Ranch assistant's own template is seen by a guest in none of the six cases.
 - **SC-009**: The output of every command sent to a file is identical before and after the change, and in an interactive terminal the banner delays the start by less than a tenth of a second.
-- **SC-010**: In five page loads before and five after the change, on the same device and connection at 390 and 1440 px, the median time at which the largest element of the first screen appears grows by no more than 5%, and unplanned movement of the page while it loads is not higher than before.
+- **SC-010**: In at least five page loads before and as many after the change, on the same device and connection at 390 and 1440 px, the median time at which the largest element of the first screen appears grows by no more than 5%, and unplanned movement of the page while it loads is not higher than before.
 - **SC-011**: With less motion requested, nothing in the new section, the closing section's background, the row of technologies or the buttons moves by itself.
 - **SC-012**: For a prompt copied in the hero, in the closing section and in the install guide, the three recorded copies name three different places.
 

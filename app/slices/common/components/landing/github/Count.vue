@@ -14,15 +14,9 @@ const label = computed(() => format.compact(stars.value));
 
 <style scoped>
 .land-gh-count {
-  display: inline-flex;
-  align-items: center;
-  height: 1.35rem;
-  padding: 0 0.5rem;
-  border-radius: 999px;
   font-family: var(--land-mono);
-  font-size: 0.72rem;
-  letter-spacing: 0.02em;
+  font-size: 0.85em;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
-  background: color-mix(in srgb, currentColor 14%, transparent);
 }
 </style>

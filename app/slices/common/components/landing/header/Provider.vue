@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DOCS_URL, repoLink } from '#common/utils/githubStars';
+import { DOCS_URL } from '#common/utils/githubStars';
 import { sectionAtLine } from '#common/utils/landingSection';
 import { stripLocale } from '#locale/domain';
 const localePath = useLocalePath();
@@ -211,25 +211,13 @@ onBeforeUnmount(() => {
           >
             {{ $t('auth.sign_out') }}
           </button>
-          <NuxtLinkLocale to="/agents" class="land-btn land-btn--primary land-header__cta">
-            {{ $t('landing_nav.open_console') }}
-          </NuxtLinkLocale>
+          <LandingActionConsole bar />
         </template>
         <template v-else>
           <NuxtLinkLocale to="/login" class="land-header__link land-header__link--solo land-glass">
             {{ $t('auth.sign_in') }}
           </NuxtLinkLocale>
-          <a
-            :href="repoLink('header')"
-            @click="trackEvent('github_clicked', { place: 'header' })"
-            target="_blank"
-            rel="noopener"
-            class="land-btn land-btn--primary land-header__cta"
-          >
-            <Icon name="github" :size="16" />
-            {{ $t('landing_nav.github') }}
-            <LandingGithubCount />
-          </a>
+          <LandingActionRepo place="header" look="main" bar>{{ $t('landing_nav.github') }}</LandingActionRepo>
         </template>
       </div>
 
@@ -290,22 +278,16 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <template v-if="signedIn">
-            <button type="button" class="land-btn land-btn--ghost" @click="onLogout">
+            <button type="button" class="land-header__link land-header__link--solo" @click="onLogout">
               {{ $t('auth.sign_out') }}
             </button>
-            <NuxtLinkLocale to="/agents" class="land-btn land-btn--primary">
-              {{ $t('landing_nav.open_console') }}
-            </NuxtLinkLocale>
+            <LandingActionConsole bar />
           </template>
           <template v-else>
-            <NuxtLinkLocale to="/login" class="land-btn land-btn--ghost">
+            <NuxtLinkLocale to="/login" class="land-header__link land-header__link--solo">
               {{ $t('auth.sign_in') }}
             </NuxtLinkLocale>
-            <a :href="repoLink('menu')" @click="trackEvent('github_clicked', { place: 'menu' })" target="_blank" rel="noopener" class="land-btn land-btn--primary">
-              <Icon name="github" :size="16" />
-              {{ $t('landing_nav.github') }}
-              <LandingGithubCount />
-            </a>
+            <LandingActionRepo place="menu" look="main" bar>{{ $t('landing_nav.github') }}</LandingActionRepo>
           </template>
         </div>
       </div>
@@ -364,8 +346,9 @@ onBeforeUnmount(() => {
   color: var(--land-text);
 }
 
-/* Desktop layout from 1024px */
-@media (min-width: 1024px) {
+/* The row of links from 1280px: in Russian it is 1185px wide, and at 1024 it
+   ran off the screen (RANCH-117). */
+@media (min-width: 1280px) {
   .land-header__brand {
     height: 3.25rem;
     padding: 0 1rem 0 0.6rem;
@@ -391,9 +374,9 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   height: 2.4rem;
-  padding: 0 1rem;
+  padding: 0 0.55rem;
   border-radius: 999px;
-  font-size: 0.875rem;
+  font-size: 0.84rem;
   font-weight: 500;
   color: #c9c0d0;
   text-decoration: none;
@@ -405,12 +388,6 @@ onBeforeUnmount(() => {
   transition:
     color 0.3s var(--land-ease),
     background-color 0.3s var(--land-ease);
-}
-@media (min-width: 1024px) and (max-width: 1279px) {
-  .land-header__link {
-    padding: 0 0.7rem;
-    font-size: 0.84rem;
-  }
 }
 .land-header__link:hover,
 .land-header__link.router-link-active {
@@ -438,15 +415,12 @@ onBeforeUnmount(() => {
    shared `.land-glass`, which left "Sign in" as bare light text that
    vanished over a light part of the page. */
 .land-header__link--solo {
+  justify-content: center;
   height: 3.25rem;
   padding: 0 1.2rem;
   color: var(--land-text);
   background: rgba(19, 14, 25, 0.82);
   border: 1px solid var(--land-border);
-}
-.land-header__cta {
-  height: 3.25rem;
-  font-size: 0.875rem;
 }
 .land-header__locale {
   display: inline-flex;
@@ -522,12 +496,6 @@ onBeforeUnmount(() => {
 .land-header__menu-foot .land-header__locale {
   background: rgba(255, 255, 255, 0.04);
   border: 1px solid var(--land-border);
-  height: 3rem;
-}
-.land-header__menu-foot .land-btn {
-  height: 3rem;
-  padding: 0 1rem;
-  font-size: 0.9rem;
 }
 @media (max-width: 420px) {
   .land-header__menu-foot {
@@ -538,7 +506,7 @@ onBeforeUnmount(() => {
     justify-content: center;
   }
 }
-@media (min-width: 1024px) {
+@media (min-width: 1280px) {
   .land-header__menu {
     display: none;
   }

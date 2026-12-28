@@ -52,6 +52,16 @@ handed Ranch and Documents, 167 tools each, so 334 definitions for 167 tools;
 an ordinary agent with a knowledge base was handed Documents and Knowledge,
 three tools each, so six for three. After: 167 and three.
 
+Walked on a local stack on 2026-12-28, on a database seeded as an older build
+leaves it (Documents switched off and attached to both templates): the start
+removed both rows and their attachments, wrote `["query_attachment"]` into
+`agent_defaults.hidden_tools` and named it in the start report; every agent
+was handed Ranch and CleanSlice beside its template's own server; an agent
+with a knowledge base was offered `Ranch__query_knowledge` and
+`Ranch__list_knowledge_documents` once each, an agent without one neither;
+`query_attachment` was offered to nobody. A real runtime was not started: the
+lists were read with an MCP client holding an agent's token.
+
 1. Restart the assistant and the ordinary agent.
 2. `GET /agents/:id/mcps` for each: `Ranch` and `CleanSlice`, no `Knowledge`,
    no `Documents`.

@@ -1,0 +1,21 @@
+// A person's standing permission for one outside MCP client to call the tool
+// server as them (RANCH-121). No relation to User (repo convention: `userId`
+// is a key by convention, as on Session); the rows go with the account
+// through `AgentAccessService.onRemoved`.
+model McpConnection {
+  id         String    @id
+  userId     String
+  // What the person calls the client: "Laptop, coding agent".
+  label      String
+  // SHA-256 of the key: the only form of it that is kept, and what a lookup
+  // goes by.
+  keyHash    String    @unique
+  // The key's last four characters, to tell two rows apart.
+  prefix     String
+  lastUsedAt DateTime?
+  // Set once at creation and never changed: a connection ends by itself.
+  expiresAt  DateTime
+  createdAt  DateTime  @default(now())
+
+  @@index([userId])
+}

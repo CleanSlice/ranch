@@ -180,6 +180,10 @@ describe('every route asks for a role', () => {
         // What the start of the API found about how the installation is
         // configured (RANCH-79): which setting to change is the Owner's.
         'GET /start-report',
+        // Everybody's client connections (RANCH-121): a connection acts as
+        // its account, so reading and revoking another's is the Owner's.
+        'GET /mcp-connections',
+        'DELETE /mcp-connections/:id',
       ].sort(),
     );
   });

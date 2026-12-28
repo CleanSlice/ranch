@@ -40,6 +40,8 @@ import { LogModule } from './slices/log/log.module';
 import { UserModule } from './slices/user/user/user.module';
 import { AuthModule } from './slices/user/auth/auth.module';
 import { ApiKeyModule } from './slices/user/apiKey/apiKey.module';
+import { McpConnectionModule } from './slices/user/mcpConnection/mcpConnection.module';
+import { AcceptsClientKey } from './slices/user/auth/guards/acceptsClientKey.decorator';
 import { SessionModule } from './slices/user/session/session.module';
 import { SettingModule } from './slices/setting/setting.module';
 import { BridleModule } from './slices/bridle/bridle.module';
@@ -114,6 +116,7 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
     UserModule,
     AuthModule,
     ApiKeyModule,
+    McpConnectionModule,
     SessionModule,
     SettingModule,
     BridleModule,
@@ -150,10 +153,17 @@ import { UserBrowserStateModule } from './slices/user/browserState/browserState.
       // of the global RolesGuard and no agent could reach its tools. What a
       // caller may then list and call is decided per tool, for the party the
       // call is made for.
-      decorators: [AnyBearer()],
+      // And a person's own MCP client, with the key they made for it
+      // (RANCH-121): these endpoints are the only routes it opens.
+      decorators: [AnyBearer(), AcceptsClientKey()],
       // The session diagnostics list every live MCP session id. Stated on
       // the handler, so it wins over the class's @AnyBearer: operators only.
-      diagnosticDecorators: [Roles(UserRoleTypes.Admin)],
+      // A client key does not open them: it opens the tool server, not a
+      // list of everybody's sessions.
+      diagnosticDecorators: [
+        Roles(UserRoleTypes.Admin),
+        AcceptsClientKey(false),
+      ],
       // Stateful streamable-http: clients send `initialize`, get an
       // `Mcp-Session-Id`, then route subsequent calls to that session.
       // The module default is stateless, which breaks the standard MCP

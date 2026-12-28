@@ -75,6 +75,7 @@ const lines = computed(() => {
         :cy="ring.cy"
         :rx="ring.rx"
         :ry="ring.ry"
+        data-mini-ring
         fill="none"
         stroke="rgba(255,255,255,0.16)"
         stroke-dasharray="3 4"
@@ -93,15 +94,18 @@ const lines = computed(() => {
     <span
       v-for="node in nodes"
       :key="node.id"
+      :data-mini-node="node.id"
       class="absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center border bg-[#251b2b] font-semibold text-foreground"
       :class="
         node.active && !tiny
           ? 'h-[30px] w-[30px] rounded-[9px] border-2 text-[10px] shadow-[0_0_0_4px_rgba(242,163,110,0.18)]'
           : tiny
-            ? 'h-[7px] w-[7px] rounded-[2px]'
+            ? node.active
+              ? 'h-[10px] w-[10px] rounded-[3px] border-0'
+              : 'h-[6px] w-[6px] rounded-[2px] border-0'
             : 'h-[14px] w-[14px] rounded-[4px]'
       "
-      :style="{ left: `${node.x}px`, top: `${node.y}px`, borderColor: node.color, background: tiny ? node.color : undefined }"
+      :style="{ left: `${node.x}px`, top: `${node.y}px`, borderColor: node.color, background: tiny ? (node.active ? 'var(--primary)' : node.color) : undefined }"
     >
       <template v-if="node.active && !tiny">{{ node.initials }}</template>
     </span>

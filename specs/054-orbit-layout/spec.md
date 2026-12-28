@@ -163,6 +163,8 @@ Profile, Templates, Create agent, Connect a client and the first launch of a new
 **Orbit**
 
 - **FR-019**: A small Orbit MUST sit above the configuration, showing every agent on its ring with its status colour, the open agent marked, and a one-line summary of how many are running and how many have errors.
+- **FR-019a**: When the configuration column is folded, the small Orbit MUST stay, in a smaller form, at the right of the chat's header (user, 2026-12-28).
+- **FR-019b**: The full map MUST fly out of the small Orbit it was opened from and back into it: each agent travels between its dot and its place. With motion paused it simply appears (user, 2026-12-28).
 - **FR-020**: Choosing the small Orbit MUST open the full map over the console with a legend of counts per status, a search that dims non-matching agents, agents placed by resources (more CPU and memory nearer the centre, agents without a pod on the outer ring), lines between agents that can call each other, and a note explaining the layout.
 - **FR-021a**: On the full map a left click, a right click, a long press on a touch screen, and Enter, Space, the menu key or Shift+F10 on a focused node MUST all open the same agent menu (clarified 2026-12-28); a left click no longer opens the chat directly — Open chat is the menu's first item.
 - **FR-021**: Choosing an agent on the full map MUST open its menu with its name, status and resources and the actions allowed to the person: Open chat, Pin, Stop, Restart, Personality, Delete; a failed action MUST say which action failed for which agent.

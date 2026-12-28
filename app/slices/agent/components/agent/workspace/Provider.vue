@@ -192,6 +192,7 @@ const summary = computed(() => orbitSummary(agents.value ?? []));
 // The full orbit opens over the console; closing it gives the focus back to
 // whatever opened it.
 const orbitOpen = ref(false);
+const orbitOverlay = ref<{ close: () => void } | null>(null);
 let orbitOpener: HTMLElement | null = null;
 // The small orbit on screen, which the full one flies out of and back into.
 const orbitOrigin = ref<HTMLElement | null>(null);
@@ -211,7 +212,8 @@ function closeOrbit() {
 
 function onSelect(id: string) {
   panel.value = null;
-  orbitOpen.value = false;
+  // The map goes back to its place while the agent opens under it.
+  orbitOverlay.value?.close();
   if (id === props.id) return;
   void navigateTo(localePath(`/agents/${id}`));
 }
@@ -322,6 +324,7 @@ function onDeleted(id: string) {
         :threads-hidden="!threadsShown"
         :config-shown="configShown || panel === 'config'"
         :phone="!desktop"
+        :orbit-open="orbitOpen"
         @agents="panel = 'agents'"
         @threads="onThreadsButton"
         @config="onConfigButton"
@@ -374,11 +377,18 @@ function onDeleted(id: string) {
         <span class="absolute inset-x-3 bottom-8 top-4">
           <AgentWorkspaceOrbitMini :agents="agents" :active-id="id" :links="links" />
         </span>
-        <span class="absolute right-2 top-2 inline-flex items-center gap-1.5 rounded-[9px] bg-black/30 px-2 py-1 text-xs text-muted-foreground">
+        <span
+          class="absolute right-2 top-2 inline-flex items-center gap-1.5 rounded-[9px] bg-black/30 px-2 py-1 text-xs text-muted-foreground"
+          :class="orbitOpen ? 'opacity-0' : 'transition-opacity duration-300'"
+        >
           <Icon name="maximize-2" :size="12" aria-hidden="true" />
           {{ $t('orbit.title') }}
         </span>
-        <span class="absolute bottom-2.5 left-3 text-xs text-muted-foreground" data-orbit-summary>
+        <span
+          class="absolute bottom-2.5 left-3 text-xs text-muted-foreground"
+          :class="orbitOpen ? 'opacity-0' : 'transition-opacity duration-300'"
+          data-orbit-summary
+        >
           {{ $t('orbit.summary_running', { running: summary.running, total: summary.total }) }}<template v-if="summary.failed">, {{ $t('orbit.summary_failed', { count: summary.failed }) }}</template>
         </span>
       </button>
@@ -453,6 +463,7 @@ function onDeleted(id: string) {
 
     <AgentWorkspaceOrbitOverlay
       v-if="orbitOpen"
+      ref="orbitOverlay"
       :agents="agents"
       :links="links"
       :active-id="id"
@@ -475,12 +486,12 @@ function onDeleted(id: string) {
 .console-card {
   border: 1px solid rgba(255, 255, 255, 0.07);
   border-radius: 14px;
-  background: #16111a;
+  background: #17111c;
 }
 .orbit-card {
   background:
     radial-gradient(60% 60% at 50% 50%, rgba(201, 161, 228, 0.08), transparent 70%),
-    #16111a;
+    #17111c;
 }
 .orbit-card:hover {
   border-color: rgba(242, 163, 110, 0.35);

@@ -12,9 +12,9 @@ import { effectiveOwnerFilter, ownAgents, type OwnerFilterTypes } from '#agent/u
  * its button or Escape; the workspace puts the focus back.
  *
  * It flies out of the small orbit and back into it (the prototype: "one
- * block in three sizes"): the box starts on the small map's rectangle and
- * grows to its place, and because the map lays itself out for whatever size
- * it has, the nodes travel out to their rings on the way.
+ * block in three sizes"). The map is laid out once, at its full size; every
+ * node starts on its own dot of the small map and travels to its place, the
+ * rings grow with them, an empty panel grows behind, and the words come last.
  */
 const props = defineProps<{
   agents: IAgentData[] | null | undefined;
@@ -43,68 +43,158 @@ const shownOwnerFilter = computed(() => effectiveOwnerFilter(ownerFilter.value, 
 const legend = computed(() => orbitLegend(props.agents ?? []));
 
 // ── Flying out and back ─────────────────────────────────────────────────
-// The prototype's motion: 0.62 s on its own curve, for the box's place,
-// size and corners alike.
+// The prototype's motion: 0.62 s on its own curve.
 const FLIGHT_MS = 620;
 const EASE = 'cubic-bezier(.22,.8,.24,1)';
 const { paused: motionPaused } = useMotionPref();
 
-type Box = { top: number; left: number; width: number; height: number };
-function originBox(): Box | null {
-  if (!import.meta.client) return null;
-  const box = props.origin?.getBoundingClientRect();
-  return box && box.width ? { top: box.top, left: box.left, width: box.width, height: box.height } : null;
-}
-// Measured before the first paint, so the box is born on the small orbit.
-const fromBox = ref<Box | null>(originBox());
-const flies = computed(() => !!fromBox.value && !motionPaused.value);
-/** `small`: on the small orbit's rectangle; `big`: in its place. */
-const stage = ref<'small' | 'big'>(flies.value ? 'small' : 'big');
-const boxEl = ref<HTMLElement | null>(null);
+const flies = !!props.origin && !motionPaused.value;
+const flying = ref(flies);
+const root = ref<HTMLElement | null>(null);
+const panelEl = ref<HTMLElement | null>(null);
+const mapEl = ref<HTMLElement | null>(null);
+let flight: Animation[] = [];
 let closing = false;
-function measureOrigin() {
-  fromBox.value = originBox();
+
+/**
+ * Starts every part of the map between the small orbit and its place. Only
+ * the empty panel changes its size; everything with content moves by
+ * transform and opacity, so no frame lays the map out again.
+ */
+function startFlight(direction: 'out' | 'back'): Animation[] {
+  const origin = props.origin;
+  const map = mapEl.value;
+  const panel = panelEl.value;
+  if (!origin || !map || !panel || !root.value) return [];
+  const out = direction === 'out';
+  const started: Animation[] = [];
+  const move: KeyframeAnimationOptions = { duration: FLIGHT_MS, easing: EASE, fill: 'both' };
+  // The other end is the element's own style, so only the small one is said.
+  const run = (el: Element, small: Keyframe, timing = move) =>
+    started.push(el.animate([{ ...small, offset: out ? 0 : 1 }], timing));
+  // Words and lines stand in their final places, so they wait until the
+  // panel has reached them (400 ms on this curve), and go first.
+  const words: KeyframeAnimationOptions = out
+    ? { duration: 240, delay: 400, easing: 'ease-out', fill: 'both' }
+    : { duration: 140, easing: 'ease-out', fill: 'both' };
+  const middle = (r: DOMRect) => ({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+
+  const from = origin.getBoundingClientRect();
+  const to = panel.getBoundingClientRect();
+  const look = getComputedStyle(origin);
+  const box = (r: DOMRect, borderRadius: string, backgroundColor: string): Keyframe => ({
+    left: `${r.left}px`,
+    top: `${r.top}px`,
+    width: `${r.width}px`,
+    height: `${r.height}px`,
+    translate: '0 0',
+    borderRadius,
+    backgroundColor,
+  });
+  const big = getComputedStyle(panel);
+  const ends = [
+    box(from, look.borderRadius, look.backgroundColor),
+    box(to, big.borderRadius, big.backgroundColor),
+  ];
+  started.push(panel.animate(out ? ends : ends.reverse(), move));
+
+  // Each node from its dot. A node the small map does not have just fades.
+  const dots = new Map(
+    [...origin.querySelectorAll<HTMLElement>('[data-mini-node]')].map((el) => [el.dataset.miniNode, el]),
+  );
+  for (const node of map.querySelectorAll<HTMLElement>('[data-orbit-node]')) {
+    const dot = dots.get(node.dataset.agentId);
+    if (!dot) {
+      run(node, { opacity: 0 }, words);
+      continue;
+    }
+    const a = middle(dot.getBoundingClientRect());
+    const b = middle(node.getBoundingClientRect());
+    const k = dot.offsetWidth / node.offsetWidth;
+    run(node, { transform: `translate(${a.x - b.x}px, ${a.y - b.y}px) scale(${k})` });
+    // The marks on its corners are not on the dot.
+    for (const mark of node.children) run(mark, { opacity: 0 }, words);
+  }
+
+  // The rings as one group, about the hub.
+  const rings = map.querySelector<SVGGElement>('.agent-orbit__rings');
+  const outer = (el: ParentNode | null, selector: string) =>
+    [...(el?.querySelectorAll<SVGEllipseElement>(selector) ?? [])].at(-1);
+  const ring = outer(rings, 'ellipse');
+  const small = outer(origin, '[data-mini-ring]');
+  if (rings && ring?.ownerSVGElement && small?.ownerSVGElement) {
+    const at = (el: SVGEllipseElement) => ({
+      x: el.cx.baseVal.value,
+      y: el.cy.baseVal.value,
+      rx: el.rx.baseVal.value,
+      ry: el.ry.baseVal.value,
+    });
+    const svg = ring.ownerSVGElement.getBoundingClientRect();
+    const smallSvg = small.ownerSVGElement.getBoundingClientRect();
+    const b = at(ring);
+    const a = at(small);
+    const sx = a.rx / b.rx;
+    const sy = a.ry / b.ry;
+    const dx = smallSvg.left - svg.left + a.x - sx * b.x;
+    const dy = smallSvg.top - svg.top + a.y - sy * b.y;
+    run(rings, { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` });
+    const hub = map.querySelector('.agent-orbit__hub');
+    if (hub) {
+      const x = smallSvg.left + a.x - (svg.left + b.x);
+      const y = smallSvg.top + a.y - (svg.top + b.y);
+      run(hub, { transform: `translate(${x}px, ${y}px) scale(.2)`, opacity: 0 });
+    }
+  }
+
+  const late = root.value.querySelectorAll(
+    '[data-flight-late], .agent-orbit__label, [data-orbit-legend], .agent-orbit > svg > :not(defs, .agent-orbit__rings)',
+  );
+  for (const el of late) run(el, { opacity: 0 }, words);
+  run(root.value.querySelector('[data-flight-backdrop]')!, { opacity: 0 }, { ...move, easing: 'ease' });
+  return started;
 }
 
-const boxStyle = computed<Record<string, string>>(() => {
-  const transition = flies.value
-    ? ['top', 'left', 'width', 'height', 'transform', 'border-radius', 'box-shadow']
-        .map((k) => `${k} ${FLIGHT_MS}ms ${EASE}`)
-        .join(',')
-    : 'none';
-  if (stage.value === 'small' && fromBox.value) {
-    const f = fromBox.value;
-    return {
-      top: `${f.top}px`,
-      left: `${f.left}px`,
-      width: `${f.width}px`,
-      height: `${f.height}px`,
-      transform: 'none',
-      borderRadius: '14px',
-      boxShadow: '0 0 0 rgba(0,0,0,0)',
-      transition,
-    };
-  }
-  return {
-    top: '50%',
-    left: '50%',
-    width: 'min(1120px, calc(100vw - 16px))',
-    height: 'min(720px, calc(100dvh - 16px))',
-    transform: 'translate(-50%, -50%)',
-    borderRadius: '22px',
-    boxShadow: '0 40px 120px rgba(0,0,0,.6)',
-    transition,
-  };
-});
+/**
+ * Resolves when every part has landed (or was cancelled by an unmount). The
+ * timer is for a window that paints no frames, where animations never end:
+ * the map must still close there.
+ */
+const landed = (parts: Animation[]) =>
+  Promise.race([
+    Promise.allSettled(parts.map((part) => part.finished)),
+    new Promise((resolve) => setTimeout(resolve, FLIGHT_MS * 2)),
+  ]);
 
-function close() {
+async function close() {
   if (closing) return;
   closing = true;
-  measureOrigin();
-  if (!flies.value) return emit('close');
-  stage.value = 'small';
-  setTimeout(() => emit('close'), FLIGHT_MS);
+  if (flying.value && flight.length) {
+    // Still on its way out: turn round where it is.
+    for (const part of flight) part.reverse();
+  } else if (props.origin?.isConnected && !motionPaused.value) {
+    flying.value = true;
+    flight = startFlight('back');
+  }
+  await landed(flight);
+  emit('close');
 }
+defineExpose({ close });
+
+onMounted(async () => {
+  if (!flies) return;
+  // The map measures itself when it mounts and draws its nodes a tick later;
+  // both are before the first paint.
+  await nextTick();
+  flight = startFlight('out');
+  await landed(flight);
+  if (closing) return;
+  for (const part of flight) part.cancel();
+  flight = [];
+  flying.value = false;
+});
+onBeforeUnmount(() => {
+  for (const part of flight) part.cancel();
+});
 
 function onKeydown(event: KeyboardEvent) {
   if (event.key !== 'Escape') return;
@@ -118,38 +208,43 @@ function onKeydown(event: KeyboardEvent) {
 }
 onMounted(() => {
   document.addEventListener('keydown', onKeydown);
-  if (stage.value === 'small') {
-    // Laid out on the small orbit; reading its size commits that, so the
-    // change to `big` is a transition rather than a jump.
-    void boxEl.value?.getBoundingClientRect();
-    stage.value = 'big';
-  }
   searchEl.value?.focus({ preventScroll: true });
 });
 onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </script>
 
 <template>
-  <div class="fixed inset-0 z-40">
+  <div ref="root" class="fixed inset-0 z-40">
     <div
-      class="orbit-overlay__backdrop absolute inset-0 bg-[rgba(9,6,12,0.74)]"
-      :class="stage === 'small' && 'opacity-0'"
+      class="absolute inset-0 bg-[rgba(9,6,12,0.74)]"
       aria-hidden="true"
+      data-flight-backdrop
       @click="close"
+    />
+    <!-- The panel stands apart from what is on it, so it can grow without
+         laying the map out; its shadow only fades, a blur is dear to redraw. -->
+    <div
+      class="orbit-overlay__box shadow-[0_40px_120px_rgba(0,0,0,0.6)]"
+      aria-hidden="true"
+      data-flight-late
+    />
+    <div
+      ref="panelEl"
+      class="orbit-overlay__box orbit-overlay__panel border border-white/[0.14]"
+      aria-hidden="true"
     />
     <section
       role="dialog"
       aria-modal="true"
       :aria-label="$t('orbit.full_label')"
-      ref="boxEl"
-      class="fixed flex flex-col overflow-hidden border border-white/[0.14] bg-[#140e19]"
-      :style="boxStyle"
+      class="orbit-overlay__box flex flex-col"
+      :class="flying ? 'orbit-overlay--flying' : 'overflow-hidden'"
       data-orbit-full
-      :data-stage="stage"
+      :data-flying="flying ? '' : undefined"
     >
       <div
-        class="orbit-overlay__head flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-4"
-        :class="stage === 'small' && 'opacity-0'"
+        class="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 pt-4"
+        data-flight-late
       >
         <h2 class="m-0 text-lg font-semibold">{{ $t('orbit.title') }}</h2>
         <ul v-if="legend.length" class="m-0 flex list-none flex-wrap items-center gap-x-4 gap-y-1 p-0" data-orbit-legend-counts>
@@ -190,8 +285,9 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
         </button>
       </div>
 
-      <div class="agent-workspace__map min-h-0 flex-1">
+      <div ref="mapEl" class="min-h-0 flex-1">
         <AgentWorkspaceOrbit
+          :flown="flies"
           :agents="agents"
           :links="links"
           :active-id="activeId"
@@ -217,23 +313,41 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKeydown));
 </template>
 
 <style scoped>
-.orbit-overlay__backdrop {
-  transition: opacity 0.3s ease;
+/* One place for the panel, its shadow and the map on it (the prototype's
+   sizes): almost the whole screen on a phone, a margin around it above. */
+.orbit-overlay__box {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  width: calc(100vw - 16px);
+  height: calc(100dvh - 16px);
+  border-radius: 22px;
 }
-/* The header comes after the box has mostly opened, and goes first. */
-.orbit-overlay__head {
-  transition: opacity 0.35s ease 0.2s;
+@media (min-width: 1024px) {
+  .orbit-overlay__box {
+    width: min(1120px, calc(100vw - 120px));
+    height: min(720px, calc(100dvh - 80px));
+  }
 }
-.orbit-overlay__head.opacity-0 {
-  transition-delay: 0s;
-}
-.agent-workspace__map {
-  background:
+.orbit-overlay__panel {
+  background-color: #140e19;
+  background-image:
     radial-gradient(50% 50% at 50% 50%, rgba(201, 161, 228, 0.07), transparent 70%),
     radial-gradient(60% 40% at 50% 62%, rgba(245, 161, 107, 0.1), transparent 70%);
 }
-html[data-motion='off'] .orbit-overlay__backdrop,
-html[data-motion='off'] .orbit-overlay__head {
-  transition: none;
+/* On the way the nodes are outside the map's own box. */
+.orbit-overlay--flying {
+  pointer-events: none;
+}
+.orbit-overlay--flying :deep(.agent-orbit) {
+  overflow: visible;
+}
+.orbit-overlay--flying :deep(.agent-orbit > svg) {
+  overflow: visible;
+}
+/* A group's transform is about the drawing's corner, not its own middle. */
+:deep(.agent-orbit__rings) {
+  transform-origin: 0 0;
 }
 </style>

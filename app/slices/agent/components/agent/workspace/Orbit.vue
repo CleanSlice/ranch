@@ -32,6 +32,9 @@ const props = defineProps<{
   /** Agent-to-agent connections. Empty for everyone but operators, and the
    *  map is complete without them. */
   links?: ReadonlyArray<{ agentId: string; peerAgentId: string }>;
+  /** The nodes fly in from the small orbit (RANCH-137), so the map does not
+   *  play its own entrance on top of that. */
+  flown?: boolean;
 }>();
 
 // `act`: a choice from a node's menu (RANCH-69), run by the workspace.
@@ -108,6 +111,9 @@ onBeforeUnmount(() => observer?.disconnect());
 const NODE = 40;
 const NODE_ACTIVE = 48;
 const LABEL_GAP = 7;
+/** Below this the map has no room for names beside its nodes: twice the 120
+ *  px ring and two full names. */
+const NARROW_PX = 500;
 
 // Rings are ellipses: the map pane is wider than it is tall and the labels
 // of the outer ring need room on the sides, less above and below.
@@ -118,9 +124,12 @@ const geometry = computed(() => {
   // must not run into it. The sides keep room for an outer label in full.
   const cx = w / 2;
   const cy = h / 2 - 12;
-  const rx = Math.max(120, w / 2 - 132);
+  // On a phone there is no room beside a node: the names go under the nodes
+  // (see `nodes`), and the sides keep half of the widest one.
+  const narrow = w < NARROW_PX;
+  const rx = narrow ? Math.max(60, w / 2 - 50) : Math.max(120, w / 2 - 132);
   const ry = Math.max(100, h / 2 - 82);
-  return { cx, cy, rx, ry };
+  return { cx, cy, rx, ry, narrow };
 });
 
 const layout = computed(() => orbitLayout(props.agents ?? []));
@@ -152,7 +161,7 @@ interface PlacedNode {
 const LABEL_BLOCK_RAD = 0.24;
 
 const nodes = computed<PlacedNode[]>(() => {
-  const { cx, cy, rx, ry } = geometry.value;
+  const { cx, cy, rx, ry, narrow } = geometry.value;
   const placed = layout.value.nodes;
   return placed.map((node) => {
     let blocked = false;
@@ -175,11 +184,13 @@ const nodes = computed<PlacedNode[]>(() => {
     // Labels point away from the hub; the ring gaps are sized for them.
     const dx = Math.cos(node.angle) * side;
     const dy = Math.sin(node.angle) * side;
-    const ax = x + dx * (half + LABEL_GAP);
-    const ay = y + dy * (half + LABEL_GAP);
+    const ax = narrow ? x : x + dx * (half + LABEL_GAP);
+    const ay = narrow ? y + half + LABEL_GAP : y + dy * (half + LABEL_GAP);
     let labelAlign: PlacedNode['labelAlign'] = 'center';
-    let transform = dy > 0 ? 'translate(-50%, 0)' : 'translate(-50%, -100%)';
-    if (dx > 0.35) {
+    let transform = narrow || dy > 0 ? 'translate(-50%, 0)' : 'translate(-50%, -100%)';
+    if (narrow) {
+      // Under the node, whichever way it stands from the hub.
+    } else if (dx > 0.35) {
       labelAlign = 'left';
       transform = 'translate(0, -50%)';
     } else if (dx < -0.35) {
@@ -341,6 +352,7 @@ function onKeydown(event: KeyboardEvent) {
   <div
     ref="el"
     class="agent-orbit relative h-full w-full select-none overflow-hidden"
+    :class="flown && 'agent-orbit--flown'"
     role="group"
     :aria-label="$t('orbit.map_label')"
     @keydown="onKeydown"
@@ -368,6 +380,7 @@ function onKeydown(event: KeyboardEvent) {
           fill="none"
           stroke="rgba(201,161,228,0.2)"
           stroke-dasharray="3 7"
+          vector-effect="non-scaling-stroke"
           :style="ring.style"
         />
       </g>
@@ -547,7 +560,7 @@ function onKeydown(event: KeyboardEvent) {
       >
         <span
           class="block overflow-hidden text-ellipsis"
-          :class="node.active || (term && node.match) ? 'max-w-[180px]' : 'max-w-[104px]'"
+          :class="geometry.narrow ? 'max-w-[84px]' : node.active || (term && node.match) ? 'max-w-[180px]' : 'max-w-[104px]'"
         >
           {{ node.agent.name }}
         </span>
@@ -611,6 +624,13 @@ function onKeydown(event: KeyboardEvent) {
     agent-orbit-in 480ms cubic-bezier(0.2, 0.7, 0.2, 1) both,
     agent-orbit-alarm 2.4s ease-in-out 480ms infinite;
   animation-delay: var(--node-delay), calc(var(--node-delay) + 480ms);
+}
+.agent-orbit--flown .agent-orbit__node,
+.agent-orbit--flown .agent-orbit__label {
+  animation: none;
+}
+.agent-orbit--flown .agent-orbit__node--alarm {
+  animation: agent-orbit-alarm 2.4s ease-in-out infinite;
 }
 /* The rings drift (RANCH-64, research R8): besides the slow dash, each ring
    scales between 0.985 and 1.015 of its radius around the hub. The amplitude

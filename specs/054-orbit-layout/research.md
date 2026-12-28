@@ -36,6 +36,8 @@ Phase 0 of [plan.md](./plan.md). Each decision is checked against the code on `m
 
 **Decision**: `AgentWorkspaceOrbit` gains a `mini` mode (dots only: no labels, no hub logo, no node menu, no drift) used above the configuration; choosing it opens an overlay that holds today's map (legend, search with dimming, owner filter, node menu, failure line, explanatory note) and closes with its button or Escape, focus returning to the mini map (FR-019–FR-022). On a phone the mini map sits in the top bar.
 
+Built as its own component, `OrbitMini`, on the shared `orbitLayout`, not as a mode of `AgentWorkspaceOrbit`. The flight lays the full map out once and moves its parts by transform and opacity from the small map's measured dots; only an empty panel changes size. Resizing the live map instead was tried first and drew the full map crushed into the small box.
+
 On the full map every way of choosing a node opens `AgentWorkspaceNodeMenu`: today a left click emits `select` (opens the chat) and only right click, long press, the menu key or Shift+F10 open the menu; the left click, Enter and Space join them (FR-021a, the user's decision). The admin hub in the middle keeps opening its chat.
 
 **Rationale**: One layout function for all sizes keeps a node where the person saw it when the map grows (the prototype calls it "one block in three sizes"). The component already measures itself with a `ResizeObserver`, so it scales to its box.

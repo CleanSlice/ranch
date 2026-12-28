@@ -18,6 +18,8 @@ const props = defineProps<{
   /** Whether the configuration column is shown (pressed state). */
   configShown: boolean;
   phone?: boolean;
+  /** The full orbit is open: it took the small one's place. */
+  orbitOpen?: boolean;
 }>();
 const emit = defineEmits<{
   agents: [];
@@ -93,10 +95,13 @@ const statusWord = computed(() => {
     >
       <Icon name="panel-right" :size="18" />
     </button>
+    <!-- Without the configuration column the orbit does not go: it stands
+         here, small, as on a phone (the prototype). -->
     <button
-      v-if="phone"
+      v-if="phone || !configShown"
       type="button"
-      class="ml-1 h-11 w-[88px] shrink-0 overflow-hidden rounded-[12px] border border-white/10 bg-[#171119]"
+      class="ml-1 h-10 shrink-0 overflow-hidden rounded-[12px] border border-white/10 bg-[#221929] transition-colors hover:border-primary/40 focus-visible:outline-2 focus-visible:outline-primary"
+      :class="[phone ? 'w-[88px]' : 'w-[132px]', orbitOpen && 'invisible']"
       :aria-label="$t('orbit.open')"
       data-orbit-mini
       @click="emit('orbit')"

@@ -119,7 +119,8 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
       class="flex shrink-0 items-center justify-between px-2 text-xs text-muted-foreground"
     >
       <span>{{ $t('nav.agents') }}</span>
-      <span class="font-mono" data-rail-total>{{ agents?.length ?? 0 }}</span>
+      <!-- Nothing until the list is here: a 0 would say there are none. -->
+      <span v-if="agentStore.listed" class="font-mono" data-rail-total>{{ agents?.length ?? 0 }}</span>
     </div>
 
     <!-- Placeholder rows rather than an empty column while the list loads. -->

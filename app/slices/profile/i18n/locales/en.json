@@ -24,6 +24,10 @@
     "can": "What you can do",
     "session": "This browser: signed in",
     "to_agents": "Go to agents",
+    "clients_title": "Your clients",
+    "clients_count": "No client is connected | {count} client is connected | {count} clients are connected",
+    "clients_body": "Use the tools of this Ranch from a coding agent or an editor of your own.",
+    "clients_open": "Connect a client",
     "cap": {
       "create": "Create agents",
       "control": "Start, stop and restart agents",

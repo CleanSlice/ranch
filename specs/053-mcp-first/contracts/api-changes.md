@@ -9,7 +9,7 @@ All in `api/src/slices/user/mcpConnection/`.
 | `GET /me/mcp-connections` | User | `{ serverUrl, connections: [{ id, label, prefix, createdAt, lastUsedAt, expiresAt }] }`, the caller's own, expired ones included |
 | `POST /me/mcp-connections` | User | body `{ label, days }` with `days` one of 30, 90, 365 (90 when left out, anything else is 400); `{ connection, key }`. `key` is in this answer and in no other |
 | `DELETE /me/mcp-connections/:id` | User | 204; 404 for a row that is not the caller's, in the words used for a row that does not exist |
-| `GET /mcp-connections` | Owner | every person's rows, each with `userId` and the person's name |
+| `GET /mcp-connections` | Owner | every person's rows, each with `userId`; the console shows the name from its own users list |
 | `DELETE /mcp-connections/:id` | Owner | 204 |
 
 A key is accepted as `Authorization: Bearer <key>` on the tool server's

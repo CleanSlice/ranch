@@ -30,7 +30,7 @@
     "task": "RANCH-42"
   },
   {
-    "file": "app/slices/profile/pages/profile.vue",
+    "file": "app/slices/profile/pages/profile/index.vue",
     "reason": "The profile page waits for the agent fleet's first answer, through a promise its composable hands back.",
     "task": "RANCH-42"
   },

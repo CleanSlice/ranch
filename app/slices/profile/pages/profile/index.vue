@@ -268,6 +268,7 @@ async function onLogout() {
             :version="version"
           />
           <ProfileCapabilities :role="user.role" />
+          <ProfileClients />
           <ProfileSession @logout="onLogout" />
           <AgentNoticeSwitch />
           <AnalyticsConsentSwitch />

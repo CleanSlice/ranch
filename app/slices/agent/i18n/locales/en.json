@@ -93,22 +93,25 @@
     "search": "Search agents",
     "no_match": "No agent matches “{term}”.",
     "empty": "No agents yet.",
-    "switch": "Switch agent",
-    "close": "Close agent list",
     "admin_agent": "Ranch admin agent",
     "draft": "Unsent draft"
   },
   "orbit": {
     "map_label": "Agent map",
-    "view_label": "View",
-    "view_orbit": "Orbit",
-    "view_list": "List",
     "legend": "closer to the hub: more CPU and memory · outer ring: no pod",
     "legend_links": "closer to the hub: more CPU and memory · outer ring: no pod · lines: agents that can ask each other",
     "menu_open": "Open chat",
     "menu_delete": "Delete…",
     "menu_failed": "{action} failed for {name}.",
-    "menu_identity": "Personality"
+    "menu_identity": "Personality",
+    "title": "Orbit",
+    "open": "Open orbit",
+    "close": "Close orbit",
+    "full_label": "Agents orbit",
+    "search": "Find an agent",
+    "summary_running": "{running} of {total} running",
+    "summary_failed": "errors: {count}",
+    "menu_facts": "{status} · {cpu} CPU · {memory}"
   },
   "turn": {
     "no_connection": "No connection",
@@ -147,8 +150,6 @@
   },
   "sheet": {
     "label": "Agent sheet",
-    "fold": "Fold the sheet",
-    "unfold": "Unfold the sheet",
     "phase_sending_slow": "Still sending",
     "phase_steps": "no steps | {count} step | {count} steps",
     "turn_line": "What the agent is doing",
@@ -181,12 +182,7 @@
     "pin_failed": "Pin failed",
     "refresh_failed": "Couldn't refresh this agent. What you see was loaded earlier.",
     "refresh_retry": "Try again",
-    "view_label": "What the panel shows",
-    "view_chat": "Chat",
-    "view_history": "History",
-    "view_history_count": "History, no closed conversations | History, {count} closed conversation | History, {count} closed conversations",
-    "delete": "Delete agent",
-    "identity": "Personality"
+    "delete": "Delete agent"
   },
   "ownership": {
     "mine": "Created by you",
@@ -274,5 +270,25 @@
     "changed_elsewhere": "This file changed since you opened it. Reload to see it, then make your change again.",
     "load_failed": "Could not load the files.",
     "reload": "Reload"
+  },
+  "workspace": {
+    "threads_label": "Conversations",
+    "config_label": "Agent configuration",
+    "collapse_threads": "Collapse conversations",
+    "show_threads": "Show conversations",
+    "collapse_config": "Collapse configuration",
+    "show_config": "Show configuration",
+    "sync": "Sync",
+    "new_chat_title": "New chat",
+    "personality": "Personality",
+    "edit": "Edit",
+    "file_empty": "This file is empty.",
+    "about": "About the agent",
+    "tool_servers": "Tool servers",
+    "tool_servers_count": "{connected} of {total}",
+    "tool_servers_empty": "No tool servers to show yet.",
+    "tool_connected": "connected",
+    "tool_retrying": "retrying",
+    "tool_refused": "refused"
   }
 }

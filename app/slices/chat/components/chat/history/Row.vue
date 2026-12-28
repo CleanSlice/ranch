@@ -6,7 +6,14 @@ import { useFormat } from '#common/composables/useFormat';
  * One conversation in an agent's history (CLEAN-248). A button, not a link:
  * where it leads is the panel's business, so it only says it was picked.
  */
-const props = defineProps<{ session: IChatSession }>();
+const props = defineProps<{
+  session: IChatSession;
+  /** The conversations column (RANCH-137): one title line and one line of
+   *  facts, no card. */
+  compact?: boolean;
+  /** The conversation shown in the middle right now. */
+  current?: boolean;
+}>();
 defineEmits<{ pick: [] }>();
 
 const format = useFormat();
@@ -30,6 +37,40 @@ const resolvedKey = computed(() => {
 
 <template>
   <button
+    v-if="compact"
+    type="button"
+    class="history-row block w-full rounded-[10px] px-2.5 py-2 text-left transition hover:bg-white/[0.07] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
+    :class="current && 'bg-white/[0.08]'"
+    :aria-current="current ? 'true' : undefined"
+    data-history-row
+    :data-state="session.archived ? 'closed' : 'running'"
+    @click="$emit('pick')"
+  >
+    <span class="block truncate text-[13.5px] font-medium" :title="heading ?? undefined">
+      {{ heading ?? $t('session.fallback_title') }}
+    </span>
+    <span class="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+      <template v-if="!session.archived">
+        <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" aria-hidden="true" />
+        {{ $t('history.row_open') }}
+      </template>
+      <template v-else>
+        <time :datetime="session.lastMessageAt" :title="format.stampTitle(session.lastMessageAt)">
+          {{ format.stamp(session.lastMessageAt) }}
+        </time>
+        <span aria-hidden="true">·</span>
+        {{
+          $t(
+            'session.message_count',
+            { count: format.number(session.messageCount) },
+            session.messageCount,
+          )
+        }}
+      </template>
+    </span>
+  </button>
+  <button
+    v-else
     type="button"
     class="history-row flex w-full items-start gap-3 rounded-xl border bg-card px-3 py-2.5 text-left transition hover:border-foreground/20 hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
     data-history-row

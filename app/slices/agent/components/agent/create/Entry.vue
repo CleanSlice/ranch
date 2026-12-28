@@ -16,6 +16,9 @@ const props = defineProps<{
    *  the empty page. */
   labelKey: string;
   iconSize?: number;
+  /** The folded agents column (RANCH-137): the icon, the words kept for a
+   *  screen reader and the tooltip. */
+  iconOnly?: boolean;
 }>();
 
 const format = useFormat();
@@ -30,9 +33,10 @@ const reasonId = useId();
     to="/agents/create"
     :class="buttonClass"
     data-new-agent="enabled"
+    :title="iconOnly ? $t(labelKey) : undefined"
   >
     <Icon name="plus" :size="iconSize ?? 13" />
-    {{ $t(labelKey) }}
+    <span :class="iconOnly && 'sr-only'">{{ $t(labelKey) }}</span>
   </NuxtLinkLocale>
   <div v-else class="flex flex-col items-center gap-1.5" data-new-agent="disabled">
     <button
@@ -40,11 +44,12 @@ const reasonId = useId();
       :class="[buttonClass, 'cursor-not-allowed opacity-50 hover:opacity-50']"
       aria-disabled="true"
       :aria-describedby="reasonId"
+      :title="iconOnly ? $t(labelKey) : undefined"
     >
       <Icon name="plus" :size="iconSize ?? 13" />
-      {{ $t(labelKey) }}
+      <span :class="iconOnly && 'sr-only'">{{ $t(labelKey) }}</span>
     </button>
-    <span :id="reasonId" class="text-center text-[11px] text-muted-foreground">
+    <span :id="reasonId" class="text-center text-[11px] text-muted-foreground" :class="iconOnly && 'sr-only'">
       {{
         $t(
           'create.entry_full',

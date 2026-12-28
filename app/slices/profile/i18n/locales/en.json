@@ -1,6 +1,5 @@
 {
   "profile": {
-    "title": "Profile",
     "pass": "Pass",
     "pass_label": "Pass of {name}",
     "sign_label": "Personal sign of {name}",

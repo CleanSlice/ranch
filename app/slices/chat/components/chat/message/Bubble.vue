@@ -127,7 +127,7 @@ function onCopy() {
        the person sent are named above the text; their contents never render
        here. -->
   <div v-else-if="isUser" class="flex items-start justify-end gap-2">
-    <div class="flex min-w-0 max-w-[85%] flex-col items-end gap-1 sm:max-w-[75%]">
+    <div class="flex min-w-0 max-w-[78%] flex-col items-end gap-1">
       <BridleChatBubble user>
         <div
           v-if="message.attachments?.length"
@@ -137,7 +137,7 @@ function onCopy() {
             v-for="file in message.attachments"
             :key="file.id"
             :title="$t('message.attached_file_detail', { name: file.name, size: format.size(file.size) })"
-            class="inline-flex max-w-full items-center gap-1 rounded border border-primary-foreground/30 px-1.5 py-0.5 text-xs"
+            class="inline-flex max-w-full items-center gap-1 rounded border border-white/20 px-1.5 py-0.5 text-xs"
           >
             <Icon name="paperclip" :size="12" class="shrink-0" />
             <span class="truncate">{{ file.name }}</span>
@@ -151,8 +151,7 @@ function onCopy() {
 
   <!-- Assistant: the live chat's chip and bubble, actions row below -->
   <div v-else class="flex items-start justify-start gap-2">
-    <BridleChatAvatar />
-    <div class="flex min-w-0 max-w-[85%] flex-col items-start gap-1 sm:max-w-[75%]">
+    <div class="flex min-w-0 max-w-full flex-col items-start gap-1">
       <BridleChatThinking
         v-if="thinking"
         :block="thinking"

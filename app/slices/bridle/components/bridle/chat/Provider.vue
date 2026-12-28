@@ -54,9 +54,13 @@ const props = withDefaults(
     canDecideFor?: (agentId: string) => boolean;
     /** What the empty chat offers to ask, from the agent's template (RANCH-108). */
     exampleQuestions?: string[];
+    /** The bubbles' look (RANCH-137): the console's, or the classic one the
+     *  landing's demo agent keeps. */
+    look?: 'console' | 'classic';
   }>(),
   {
     showHeader: true,
+    look: 'console',
     toolView: null,
     agentState: null,
     canDecideFor: () => false,
@@ -585,6 +589,7 @@ onBeforeUnmount(() => {
               :conversation="activeConversation"
               :agent-name="title"
               :send-paused-by="sendPausedBy"
+              :look="look"
               @resend="onResend"
               @discard="onDiscard"
             />

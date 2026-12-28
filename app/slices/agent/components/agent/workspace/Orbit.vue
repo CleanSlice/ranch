@@ -15,7 +15,8 @@ import { ownerMark, type OwnerMarkTypes } from '#agent/utils/agentOwnership';
  * another are joined by a curved line, the way neurons are drawn.
  *
  * Nodes are real buttons, so the keyboard works the way it does anywhere
- * else: Tab reaches the map, arrows walk the ring, Enter opens the agent.
+ * else: Tab reaches the map, arrows walk the ring, Enter opens the agent's
+ * menu.
  * The dashed rings and the link lines are decoration (SVG, aria-hidden).
  */
 const props = defineProps<{
@@ -68,6 +69,25 @@ const needsPerson = computed(() => {
 });
 
 const authStore = useAuthStore();
+
+/**
+ * A left click, Enter or Space on a node opens the same menu a right click
+ * does (RANCH-137). The menu is a context menu placed where it was asked
+ * for, so the click is handed on as one: at the pointer, or at the node's
+ * middle when the keyboard pressed it.
+ */
+function openMenu(event: MouseEvent) {
+  const node = event.currentTarget as HTMLElement;
+  let { clientX, clientY } = event;
+  if (event.detail === 0) {
+    const box = node.getBoundingClientRect();
+    clientX = box.left + box.width / 2;
+    clientY = box.top + box.height / 2;
+  }
+  node.dispatchEvent(
+    new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX, clientY, button: 2 }),
+  );
+}
 
 const el = ref<HTMLElement | null>(null);
 const size = ref({ w: 0, h: 0 });
@@ -444,8 +464,9 @@ function onKeydown(event: KeyboardEvent) {
     </template>
 
     <template v-for="(node, index) in nodes" :key="node.id">
-      <!-- The node's menu (RANCH-69): right click, long press, or the menu
-           key on a focused node. The node stays the button it was. -->
+      <!-- The node's menu (RANCH-69): any click, a long press, Enter or
+           Space, or the menu key on a focused node (RANCH-137: a left click
+           no longer opens the chat, Open chat is the menu's first item). -->
       <AgentWorkspaceNodeMenu :agent="node.agent" @act="(action) => emit('act', action, node.agent.id)">
       <button
         type="button"
@@ -473,7 +494,7 @@ function onKeydown(event: KeyboardEvent) {
         :aria-label="`${node.agent.name} — ${node.meta.labelKey ? $t(node.meta.labelKey) : node.agent.status}${node.agent.pinned ? ` · ${$t('sheet.pinned')}` : ''}${node.mark ? ` · ${node.mark.kind === 'mine' ? $t('ownership.name_mine') : $t('ownership.name_by', { name: node.mark.name })}` : ''}`"
         :title="node.agent.name"
         :data-pinned="node.agent.pinned ? '' : undefined"
-        @click="emit('select', node.id)"
+        @click="openMenu"
       >
         {{ node.initials }}
         <span

@@ -24,6 +24,8 @@ const props = defineProps<{
    * the composer's own Send is, and described by the same notice.
    */
   sendPausedBy?: string;
+  /** The bubbles' look (RANCH-137): see `Bubble.vue`. */
+  look?: 'console' | 'classic';
 }>();
 const emit = defineEmits<{ resend: [id: string]; discard: [id: string] }>();
 
@@ -113,23 +115,26 @@ function onBubbleKeydown(event: KeyboardEvent) {
     :data-role="message.role"
     :data-delivery="delivery"
   >
-    <BridleChatAvatar v-if="!isUser" :name="agentName" />
+    <BridleChatAvatar v-if="!isUser && look === 'classic'" :name="agentName" />
 
     <!-- The column owns the width cap so the lines under the bubble wrap to
          the bubble's measure instead of running across the whole chat. -->
     <div
-      class="flex min-w-0 max-w-[85%] flex-col gap-1 sm:max-w-[75%]"
-      :class="isUser ? 'items-end' : 'items-start'"
+      class="flex min-w-0 flex-col gap-1"
+      :class="[
+        isUser ? 'items-end' : 'items-start',
+        look === 'classic' ? 'max-w-[85%] sm:max-w-[75%]' : isUser ? 'max-w-[78%]' : 'max-w-full',
+      ]"
     >
       <!-- Dimmed while on its way: not there yet, and looks it — without a
            word for as long as it is quick. -->
-      <BridleChatBubble :user="isUser" :dimmed="isSending || isSlow">
+      <BridleChatBubble :user="isUser" :dimmed="isSending || isSlow" :look="look ?? 'console'">
         <!-- Media above the text, the way every chat client orders it -->
         <BridleChatAttachmentList
           v-if="message.attachments?.length"
           :attachments="message.attachments"
           :conversation="conversation"
-          :on-primary="isUser"
+          :on-primary="isUser && look === 'classic'"
         />
         <template v-if="isUser">{{ message.text }}</template>
         <!-- A file change proposal (CLEAN-112): read-only card in this console. -->

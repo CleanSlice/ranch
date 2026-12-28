@@ -21,6 +21,10 @@ const props = defineProps<{
     createdBy?: IAgentCreatorLike | null;
   };
   active: boolean;
+  /** The agents column folded to avatars (RANCH-137): the name and the
+   *  status line go into the button's name, a dot on the avatar says the
+   *  status. */
+  collapsed?: boolean;
 }>();
 
 // Initials from name — fallback to the id when the name is missing.
@@ -155,7 +159,11 @@ const TONE_TEXT: Record<string, string> = {
   <button
     type="button"
     class="group relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-muted/60"
-    :class="active && 'bg-muted shadow-[inset_2px_0_0_0_var(--primary)] [--owner-mark-ring:var(--muted)]'"
+    :class="[
+      active && 'bg-muted shadow-[inset_2px_0_0_0_var(--primary)] [--owner-mark-ring:var(--muted)]',
+      collapsed && 'justify-center px-0',
+    ]"
+    :title="collapsed ? agent.name : undefined"
     :aria-current="active ? 'true' : undefined"
     :data-activity-kind="indicator?.kind"
   >
@@ -178,9 +186,20 @@ const TONE_TEXT: Record<string, string> = {
     >
       {{ initials }}
       <AgentOwnerMark :mark="mark" />
+      <span
+        v-if="collapsed"
+        class="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-background"
+        :class="statusMeta.dot"
+        aria-hidden="true"
+        data-collapsed-dot
+      />
     </span>
 
-    <span class="min-w-0 flex-1">
+    <span v-if="collapsed" class="sr-only">
+      {{ agent.name }},
+      {{ indicator ? $t(indicator.labelKey, indicator.labelParams) : statusMeta.labelKey ? $t(statusMeta.labelKey) : statusMeta.label }}
+    </span>
+    <span v-else class="min-w-0 flex-1">
       <span class="flex items-center gap-1.5">
         <span class="truncate text-sm font-medium" :title="agent.name">
           {{ agent.name }}

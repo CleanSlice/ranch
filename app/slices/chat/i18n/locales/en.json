@@ -14,7 +14,9 @@
     "load_failed": "Couldn’t load the conversations",
     "more_failed": "Couldn’t load more",
     "retry": "Try again",
-    "back": "History"
+    "back": "History",
+    "group_now": "Going on now",
+    "row_open": "open"
   },
   "session": {
     "closed": "Closed",

@@ -425,12 +425,12 @@ onBeforeUnmount(() => {
                    draft and the socket are the same. -->
               <Teleport v-if="chatWanted" :to="windowBodyEl" :disabled="!open || !windowBodyEl">
                 <div ref="chatEl" class="land-dock__chat">
-                  <BridleChatProvider :agent-id="agent.id" :title="agent.name" :show-header="false">
+                  <BridleChatProvider :agent-id="agent.id" :title="agent.name" :show-header="false" look="classic">
                     <!-- No empty field: the agent's side opens with a greeting and
                          three questions a visitor can send with one press. -->
                     <template #empty="{ send }">
                       <div class="land-dock__greet" data-stage-greeting>
-                        <BridleChatBubble>{{ $t('stage.greeting', { name: agent.name }) }}</BridleChatBubble>
+                        <BridleChatBubble look="classic">{{ $t('stage.greeting', { name: agent.name }) }}</BridleChatBubble>
                         <div class="land-dock__chips">
                           <button
                             v-for="key in starters"

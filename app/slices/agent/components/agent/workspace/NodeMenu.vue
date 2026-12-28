@@ -9,6 +9,7 @@ import {
 } from 'reka-ui';
 import type { IAgentData } from '#agent/domain';
 import { agentMenuItems, type AgentMenuAction } from '#agent/utils/agentMenu';
+import { agentStatusMeta } from '#agent/utils/agentStatus';
 
 /**
  * The menu of one agent on the orbit (RANCH-69): a right click on its node,
@@ -25,6 +26,8 @@ const emit = defineEmits<{ act: [action: AgentMenuAction] }>();
 
 const authStore = useAuthStore();
 const items = computed(() => agentMenuItems(authStore.role, props.agent));
+// The menu says which agent and how it stands (RANCH-137): status and resources.
+const status = computed(() => agentStatusMeta(props.agent.status));
 
 const ICONS: Record<AgentMenuAction, string> = {
   open: 'message-square',
@@ -65,8 +68,17 @@ const itemClass =
         data-orbit-menu
         :data-agent-id="agent.id"
       >
-        <div class="truncate px-2 pb-1 pt-0.5 text-xs font-medium text-muted-foreground">
-          {{ agent.name }}
+        <div class="px-2 pb-1.5 pt-1">
+          <strong class="block truncate text-sm font-semibold text-foreground">{{ agent.name }}</strong>
+          <span class="block truncate text-xs text-muted-foreground" data-orbit-menu-facts>
+            {{
+              $t('orbit.menu_facts', {
+                status: status.labelKey ? $t(status.labelKey) : agent.status,
+                cpu: agent.resources.cpu,
+                memory: agent.resources.memory,
+              })
+            }}
+          </span>
         </div>
         <template v-for="action in items" :key="action">
           <ContextMenuSeparator v-if="action === 'delete'" class="my-1 h-px bg-border" />

@@ -22,6 +22,10 @@ const props = defineProps<{
   /** "All" or "Mine" (CLEAN-259). View state of the workspace, which owns
    *  it, so the list on a phone and the one beside the chat agree. */
   ownerFilter: OwnerFilterTypes;
+  /** Folded to avatars (RANCH-137): no search, no filter, no pin buttons. */
+  collapsed?: boolean;
+  /** Without its own New agent button: the agents column has one at its foot. */
+  bare?: boolean;
 }>();
 
 // The drafts kept in the browser for these agents (CLEAN-285), read once,
@@ -82,7 +86,7 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
 
 <template>
   <div class="flex h-full min-h-0 flex-col gap-2">
-    <div class="relative shrink-0">
+    <div v-if="!collapsed" class="relative shrink-0">
       <Icon
         name="search"
         :size="14"
@@ -99,7 +103,7 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
     </div>
 
     <AgentOwnerFilter
-      v-if="ownCount > 0"
+      v-if="ownCount > 0 && !collapsed"
       :model-value="shownFilter"
       :total="agents?.length ?? 0"
       :mine="ownCount"
@@ -108,9 +112,9 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
 
     <!-- Placeholder rows rather than an empty column while the list loads. -->
     <div v-if="pending && !hasAgents" class="flex flex-col gap-1">
-      <div v-for="i in 5" :key="i" class="flex items-center gap-3 px-2.5 py-2">
+      <div v-for="i in 5" :key="i" class="flex items-center gap-3 px-2.5 py-2" :class="collapsed && 'justify-center px-0'">
         <div class="h-9 w-9 shrink-0 animate-pulse rounded-lg bg-muted" />
-        <div class="flex-1 space-y-1.5">
+        <div v-if="!collapsed" class="flex-1 space-y-1.5">
           <div class="h-3.5 w-28 animate-pulse rounded bg-muted" />
           <div class="h-3 w-20 animate-pulse rounded bg-muted/70" />
         </div>
@@ -128,6 +132,7 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
           <AgentWorkspaceRailItem
             :agent="agent"
             :active="agent.id === activeId"
+            :collapsed="collapsed"
             @click="$emit('select', agent.id)"
           />
           <!-- Pin without opening the agent (owner review): shown on hover
@@ -135,7 +140,7 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
                sibling of the row button, not a child. Not on the Ranch
                assistant: it is the first row as it is (CLEAN-269). -->
           <button
-            v-if="canPinAgent(agent)"
+            v-if="canPinAgent(agent) && !collapsed"
             type="button"
             class="agent-rail__pin absolute right-1.5 top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full border border-transparent text-muted-foreground opacity-0 transition hover:border-primary/40 hover:bg-background/70 hover:text-primary focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/60 group-hover:opacity-100 disabled:opacity-40"
             :aria-pressed="agent.pinned"
@@ -167,7 +172,7 @@ const hasAgents = computed(() => (props.agents?.length ?? 0) > 0);
 
     <!-- Pinned to the floor: creating an agent belongs with the list of
          agents. -->
-    <div v-if="newAgent.state !== 'hidden'" class="shrink-0 border-t pt-2">
+    <div v-if="newAgent.state !== 'hidden' && !bare" class="shrink-0 border-t pt-2">
       <AgentCreateEntry
         :entry="newAgent"
         label-key="list.create"

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ALWAYS_ON_MCP_IDS, KNOWLEDGE_MCP_ID } from '#mcpServer/domain';
+import { ALWAYS_ON_MCP_IDS } from '#mcpServer/domain';
 import type { IMcpServerData } from '#mcpServer/stores/mcpServer';
 import TemplateTile from '../Tile.vue';
 import TemplateItemToggle from '../item/Toggle.vue';
@@ -9,10 +9,10 @@ import TemplateItemToggle from '../item/Toggle.vue';
  * registered on this Ranch, each a row with a switch. Toggling edits the
  * parent's draft (`v-model:selected`); the "Unsaved changes" bar saves.
  *
- * The API's resolver hands CleanSlice and Documents to every agent and
- * Knowledge to any agent with knowledge bases, whatever the template says
- * (CLEAN-119). Those rows are drawn locked, in the state the resolver gives
- * them, and never enter the saved set.
+ * The API's resolver hands CleanSlice and Ranch to every agent, whatever the
+ * template says (CLEAN-119; one Ranch server since RANCH-120). Those rows
+ * are drawn locked, in the state the resolver gives them, and never enter
+ * the saved set.
  */
 const selected = defineModel<string[]>('selected', { required: true });
 
@@ -31,22 +31,17 @@ const selectedSet = computed(() => new Set(selected.value));
 function isAlwaysOn(m: IMcpServerData): boolean {
   return ALWAYS_ON_MCP_IDS.includes(m.id);
 }
-function isKnowledgeBuiltIn(m: IMcpServerData): boolean {
-  return m.id === KNOWLEDGE_MCP_ID;
-}
 function isLocked(m: IMcpServerData): boolean {
-  return isAlwaysOn(m) || isKnowledgeBuiltIn(m) || !m.enabled;
+  return isAlwaysOn(m) || !m.enabled;
 }
 /** What the switch shows: the resolver's verdict for locked rows, the draft otherwise. */
 function isOn(m: IMcpServerData): boolean {
   if (isAlwaysOn(m)) return m.enabled;
-  if (isKnowledgeBuiltIn(m)) return false;
   return selectedSet.value.has(m.id);
 }
 
 function lockNote(m: IMcpServerData): string | null {
   if (isAlwaysOn(m)) return 'Every agent gets this server whatever the template says. Turn it off for the whole Ranch on the MCP servers page.';
-  if (isKnowledgeBuiltIn(m)) return 'Attached automatically to agents that have a knowledge base; nothing to pick here.';
   if (!m.enabled) return 'Disabled on the MCP servers page; enable it there first.';
   return null;
 }
@@ -112,7 +107,6 @@ function toggle(m: IMcpServerData) {
               <span class="flex items-center gap-2 text-sm font-semibold">
                 {{ m.name }}
                 <Badge v-if="isAlwaysOn(m) && m.enabled" variant="outline" class="text-[10.5px]">Always on</Badge>
-                <Badge v-else-if="isKnowledgeBuiltIn(m)" variant="outline" class="text-[10.5px]">With knowledge bases</Badge>
                 <Badge v-if="!m.enabled" variant="outline" class="text-[10.5px]">Disabled</Badge>
               </span>
               <span v-if="m.description" class="text-[13px] leading-snug text-muted-foreground text-pretty">

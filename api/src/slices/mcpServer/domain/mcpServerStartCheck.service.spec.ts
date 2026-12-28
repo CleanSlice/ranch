@@ -2,6 +2,7 @@ import { Logger } from '@nestjs/common';
 import { StartReportService } from '#/setup/startChecks/startReport.service';
 import { outsideAddressServiceFor } from '#/setup/outsideAddress';
 import { McpServerStartCheckService } from './mcpServerStartCheck.service';
+import type { HiddenToolsService } from './hiddenTools';
 import type { IMcpServerGateway } from './mcpServer.gateway';
 import type { IMcpServerData } from './mcpServer.types';
 
@@ -13,9 +14,16 @@ import type { IMcpServerData } from './mcpServer.types';
 const row = (id: string, name: string, url: string): IMcpServerData =>
   ({ id, name, url }) as IMcpServerData;
 
+const hiding = (names: string[] | Error): HiddenToolsService =>
+  ({
+    names: () =>
+      names instanceof Error ? Promise.reject(names) : Promise.resolve(names),
+  }) as unknown as HiddenToolsService;
+
 function harness(
   rows: IMcpServerData[],
   policy: { internalHosts?: string[]; runFromSource?: boolean } = {},
+  hidden: string[] | Error = [],
 ) {
   const report = new StartReportService();
   const lookup = jest.fn(() => Promise.reject(new Error('asked the network')));
@@ -23,9 +31,46 @@ function harness(
     { findAll: () => Promise.resolve(rows) } as unknown as IMcpServerGateway,
     outsideAddressServiceFor(policy, { lookup }),
     report,
+    hiding(hidden),
   );
   return { check, report, lookup };
 }
+
+/**
+ * RANCH-120. A built-in server that was switched off left its tools hidden
+ * from agents when its row was retired. The Owner did not write that
+ * setting, so the start says it is there, for as long as it hides anything.
+ */
+describe('McpServerStartCheckService: tools hidden from agents', () => {
+  it('says nothing when nothing is hidden', async () => {
+    const { check, report } = harness([]);
+    await check.checkHiddenTools();
+
+    expect(report.read().lines).toEqual([]);
+  });
+
+  it('names the setting and the tools it hides', async () => {
+    const { check, report } = harness([], {}, [
+      'query_attachment',
+      'query_knowledge',
+    ]);
+    await check.checkHiddenTools();
+
+    expect(report.read().lines.map((line) => [line.kind, line.name])).toEqual([
+      [
+        'tools_hidden_from_agents',
+        'agent_defaults.hidden_tools: query_attachment, query_knowledge',
+      ],
+    ]);
+  });
+
+  it('does not stop a start when the list cannot be read', async () => {
+    const { check, report } = harness([], {}, new Error('database is away'));
+
+    await expect(check.checkHiddenTools()).resolves.toBeUndefined();
+    expect(report.read().lines).toEqual([]);
+  });
+});
 
 beforeEach(() => {
   jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
@@ -105,6 +150,7 @@ describe('McpServerStartCheckService', () => {
       } as unknown as IMcpServerGateway,
       outsideAddressServiceFor({}),
       report,
+      hiding([]),
     );
 
     await expect(check.check()).resolves.toBeUndefined();

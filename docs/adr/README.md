@@ -21,6 +21,7 @@ reads it. A record tells you why the rule is there. Write the rule first.
 | [no-real-names.md](no-real-names.md) | No client, partner or real agent name in the repository, only abstractions |
 | [upgrade-start-rules.md](upgrade-start-rules.md) | A released build refuses to start only on what is already unsafe; the rest is reported |
 | [outside-addresses.md](outside-addresses.md) | One rule, in one helper, for every address the API calls on someone's word |
+| [one-tool-server.md](one-tool-server.md) | Ranch has one tool server of its own; who is calling decides the tools, never which server |
 
 ## Shape
 

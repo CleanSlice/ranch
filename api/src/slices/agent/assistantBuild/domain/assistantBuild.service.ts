@@ -1,7 +1,10 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
 import { ITemplateGateway } from '#/agent/template/domain';
-import { INJECTED_MCP_IDS } from '#/mcpServer/domain/mcpServer.seeder';
+import {
+  INJECTED_MCP_IDS,
+  RETIRED_MCP_IDS,
+} from '#/mcpServer/domain/mcpServer.seeder';
 import type {
   AssistantIngredientTypes,
   IAssistantBuild,
@@ -133,6 +136,12 @@ export class AssistantBuildService implements IAssistantBuildResolver {
       mcpServer: unique([
         ...templates.flatMap((template) => template.mcpServerIds),
         ...INJECTED_MCP_IDS,
+        // The ids Knowledge and Documents had (RANCH-120). No agent is
+        // handed a row under them any more, but a build from before that
+        // hands one to every agent, with the agent's own token. So nobody
+        // but the Owner registers a server under such an id: after a
+        // rollback it would be every agent's, the assistant's included.
+        ...RETIRED_MCP_IDS,
       ]),
       llmCredential: unique([assistant?.llmCredentialId]),
       knowledge: unique([

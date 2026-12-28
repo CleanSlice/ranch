@@ -1219,13 +1219,9 @@ describe('`assistantDependency` on the lists and the details', () => {
     expect(flagged(await c.templates.findAll())).toEqual([OF_RANCH.template]);
     expect(flagged(await c.skills.findAll())).toEqual([OF_RANCH.skill]);
     expect(flagged(await c.servers.findAll())).toEqual(
-      [
-        RANCH_MCP_ID,
-        OF_RANCH.mcpServer,
-        CLEANSLICE_MCP_ID,
-        DOCUMENTS_MCP_ID,
-        KNOWLEDGE_MCP_ID,
-      ].sort(),
+      // The rows that exist: Knowledge and Documents were retired, and only
+      // their ids stay reserved (RANCH-120).
+      [RANCH_MCP_ID, OF_RANCH.mcpServer, CLEANSLICE_MCP_ID].sort(),
     );
     expect(flagged(await c.llms.findAll())).toEqual([OF_RANCH.llmCredential]);
     const page = (await c.knowledges.list({})) as unknown as {

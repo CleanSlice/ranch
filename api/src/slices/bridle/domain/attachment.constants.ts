@@ -195,5 +195,5 @@ export const SPREADSHEET_HINT =
   'this is a preview; call query_attachment with this id to read, filter, ' +
   'aggregate or look up the actual cells — for whatever measure the question ' +
   'needs. Your tool list may show it prefixed with its MCP server, as ' +
-  'Documents__query_attachment; call whichever name is there. Each sheet ' +
+  'Ranch__query_attachment; call whichever name is there. Each sheet ' +
   'lists its tables and the label → value lines after them.';

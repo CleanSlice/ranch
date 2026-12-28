@@ -89,13 +89,9 @@ export class ArgoWorkflowGateway extends IWorkflowGateway {
    */
   private async resolveMcpServers(
     templateId: string,
-    knowledgeIds: string[],
     ranchApiToken: string,
   ): Promise<unknown[]> {
-    const servers = await this.mcpResolver.resolveForAgent({
-      templateId,
-      knowledgeIds,
-    });
+    const servers = await this.mcpResolver.resolveForAgent({ templateId });
     return servers.map((m) => this.toRuntimeConfig(m, ranchApiToken));
   }
 
@@ -151,11 +147,7 @@ export class ArgoWorkflowGateway extends IWorkflowGateway {
       this.getIntegration('secret_provider'),
       this.getIntegration('aws_secret_prefix'),
       this.getIntegration('ranch_api_url'),
-      this.resolveMcpServers(
-        data.templateId,
-        data.knowledgeIds,
-        data.ranchApiToken,
-      ),
+      this.resolveMcpServers(data.templateId, data.ranchApiToken),
       this.channelGateway.getForAgent(data.agentId),
     ]);
     // Pods use the agent-side endpoint when set, otherwise fall back to the

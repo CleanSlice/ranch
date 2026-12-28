@@ -14,18 +14,21 @@ import { McpServerMapper } from './data/mcpServer.mapper';
 import { McpProbeConnector } from './data/mcpProbe.connector';
 import { AuthModule } from '#/user/auth/auth.module';
 import { TemplateModule } from '#/agent/template/template.module';
-import { KnowledgeModule } from '#/reins/knowledge/knowledge.module';
-import { ConfigModule as KnowledgeConfigModule } from '#/reins/config/config.module';
+import { SettingModule } from '#/setting/setting.module';
+import { HiddenToolsService } from './domain/hiddenTools';
 
 @Module({
-  // Template and knowledge come in for AgentMcpResolver, which answers which
-  // servers an agent gets. None of them imports this module back, so the
-  // extra edges add no cycle.
-  imports: [AuthModule, TemplateModule, KnowledgeModule, KnowledgeConfigModule],
+  // Templates come in for AgentMcpResolver, which answers which servers an
+  // agent gets; settings for the list of tools hidden from agents. Neither
+  // imports this module back, so the extra edges add no cycle.
+  imports: [AuthModule, TemplateModule, SettingModule],
   controllers: [McpServerController],
   providers: [
     McpServerMapper,
     McpServerSeeder,
+    // What a switched-off built-in left behind when its row was retired
+    // (RANCH-120): a policy on the tool catalogue, over one setting.
+    HiddenToolsService,
     // The write path of a registered server: the route, the tools and a
     // template install all go through it (RANCH-79).
     McpServerService,
@@ -46,6 +49,11 @@ import { ConfigModule as KnowledgeConfigModule } from '#/reins/config/config.mod
       useClass: McpServerGateway,
     },
   ],
-  exports: [IMcpServerGateway, AgentMcpResolver, McpServerService],
+  exports: [
+    IMcpServerGateway,
+    AgentMcpResolver,
+    McpServerService,
+    HiddenToolsService,
+  ],
 })
 export class McpServerModule {}

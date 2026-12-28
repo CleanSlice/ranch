@@ -64,6 +64,19 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     secret: false,
   },
   {
+    group: 'agent_defaults',
+    name: 'hidden_tools',
+    valueType: 'json',
+    description:
+      'JSON array of tool names no agent of this installation is offered, ' +
+      'the Ranch assistant included, for example ["query_attachment"]. ' +
+      'Empty or unset hides nothing. It holds what a built-in tool server ' +
+      'that had been switched off left behind when Knowledge and Documents ' +
+      'became part of the Ranch server.',
+    restartRequired: false,
+    secret: false,
+  },
+  {
     group: 'a2a',
     name: 'agentSelfService',
     valueType: 'string',

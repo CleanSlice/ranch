@@ -2,6 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OutsideAddressService } from '#/setup/outsideAddress';
 import { IMcpServerGateway } from './mcpServer.gateway';
+import { HiddenToolsService } from './hiddenTools';
 
 export const RANCH_MCP_ID = 'mcp-ranch';
 export const KNOWLEDGE_MCP_ID = 'mcp-knowledge';
@@ -10,16 +11,33 @@ export const DOCUMENTS_MCP_ID = 'mcp-documents';
 
 /**
  * The built-ins an agent is handed whatever its template attaches
- * (`AgentMcpResolver`): CleanSlice and Documents always, Knowledge once the
- * agent has a knowledge base. They are therefore part of what EVERY agent is
- * built from, the Ranch assistant included, which is why only the Owner
- * changes them (CLEAN-271, `AssistantBuildService`).
+ * (`AgentMcpResolver`): CleanSlice and Ranch, always. They are therefore
+ * part of what EVERY agent is built from, the Ranch assistant included,
+ * which is why only the Owner changes them (CLEAN-271,
+ * `AssistantBuildService`).
  */
 export const INJECTED_MCP_IDS: readonly string[] = [
   CLEANSLICE_MCP_ID,
-  DOCUMENTS_MCP_ID,
-  KNOWLEDGE_MCP_ID,
+  RANCH_MCP_ID,
 ];
+
+/**
+ * The rows that were the Ranch address under two more names (RANCH-120),
+ * and the tools each name stood for. A row is removed at the first start of
+ * this build (`retireBuiltIns`); a row an operator had switched off leaves
+ * its tools hidden from agents (`HiddenToolsService`).
+ */
+const RETIRED_BUILT_INS: ReadonlyArray<{ id: string; tools: string[] }> = [
+  { id: DOCUMENTS_MCP_ID, tools: ['query_attachment'] },
+  {
+    id: KNOWLEDGE_MCP_ID,
+    tools: ['query_knowledge', 'list_knowledge_documents'],
+  },
+];
+
+export const RETIRED_MCP_IDS: readonly string[] = RETIRED_BUILT_INS.map(
+  (r) => r.id,
+);
 
 /**
  * The address every deployment was seeded with before this fix. It names a
@@ -56,13 +74,16 @@ export const DEFAULT_RANCH_MCP_URL =
 
 export const DEFAULT_CLEANSLICE_MCP_URL = 'https://mcp.cleanslice.org/mcp';
 
+/**
+ * What the Ranch row says about itself on the MCP servers page. Rewritten
+ * on an existing row once, when the rows it absorbed are retired: until then
+ * it promised management tools only.
+ */
+export const RANCH_MCP_DESCRIPTION =
+  "Built-in MCP server hosted by this Ranch's own API, handed to every agent. Every Ranch tool comes through it: managing the Ranch, searching an agent's knowledge bases, reading a chat attachment. Who is calling decides which of them are offered. Auth uses the agent's RANCH_API_TOKEN.";
+
 /** Every row this seeder owns. */
-const BUILT_IN_MCP_IDS: readonly string[] = [
-  RANCH_MCP_ID,
-  KNOWLEDGE_MCP_ID,
-  DOCUMENTS_MCP_ID,
-  CLEANSLICE_MCP_ID,
-];
+const BUILT_IN_MCP_IDS: readonly string[] = [RANCH_MCP_ID, CLEANSLICE_MCP_ID];
 
 /** A built-in row, minus the fields every one of them shares. */
 interface IBuiltInMcpSpec {
@@ -87,6 +108,7 @@ export class McpServerSeeder implements OnApplicationBootstrap {
     private gateway: IMcpServerGateway,
     private config: ConfigService,
     private outside: OutsideAddressService,
+    private hiddenTools: HiddenToolsService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -136,17 +158,18 @@ export class McpServerSeeder implements OnApplicationBootstrap {
       this.config.get<string>('CLEANSLICE_MCP_URL') ??
       DEFAULT_CLEANSLICE_MCP_URL;
 
-    // The three api-hosted entries share one endpoint: the registry serves
-    // every @Tool the api registers. They stay separate rows so a template
-    // can attach one without the others, and so Documents can be injected
-    // for every agent by getMcps (CLEAN-67).
+    // The api-hosted entry: the registry serves every @Tool the api
+    // registers from one endpoint. It used to be three rows, Ranch,
+    // Knowledge and Documents, so that a template could attach one without
+    // the others; all three answered with the same catalogue, and an agent
+    // handed two of them was offered every tool twice (RANCH-120).
     //
     // healOnlyFrom is what keeps this fix safe to deploy. Operators have
-    // already corrected some of these rows by hand — the Ranch and Knowledge
-    // entries in production point at a working address that is NOT this
-    // default. Converging every row on one value would overwrite a working
-    // endpoint with an untested one. Only the known-dead legacy address is
-    // ever replaced; anything else an operator put there is left alone.
+    // already corrected the row by hand — the Ranch entry in production
+    // points at a working address that is NOT this default. Converging it
+    // on one value would overwrite a working endpoint with an untested one.
+    // Only the known-dead legacy address is ever replaced; anything else an
+    // operator put there is left alone.
     //
     // The in-cluster default joins that list only when RANCH_MCP_URL names
     // another address. Nobody chose the default for a row that holds it: the
@@ -167,26 +190,11 @@ export class McpServerSeeder implements OnApplicationBootstrap {
     await this.ensureBuiltIn({
       id: RANCH_MCP_ID,
       name: 'Ranch',
-      description:
-        "Built-in MCP server hosted by this Ranch's own API. Exposes ranch-management tools (list_agents, restart_agent, write_agent_file, ...). Auth uses the agent's RANCH_API_TOKEN.",
+      description: RANCH_MCP_DESCRIPTION,
       ...apiHosted,
     });
 
-    await this.ensureBuiltIn({
-      id: KNOWLEDGE_MCP_ID,
-      name: 'Knowledge',
-      description:
-        "Built-in MCP server hosted by this Ranch's own API. Exposes query_knowledge for knowledge bases bound to the calling agent. Auth uses the agent's RANCH_API_TOKEN.",
-      ...apiHosted,
-    });
-
-    await this.ensureBuiltIn({
-      id: DOCUMENTS_MCP_ID,
-      name: 'Documents',
-      description:
-        "Built-in MCP server hosted by this Ranch's own API. Exposes query_attachment for spreadsheets attached in chat, so the agent computes sums, counts and lookups from the file instead of estimating. Auth uses the agent's RANCH_API_TOKEN.",
-      ...apiHosted,
-    });
+    await this.retireBuiltIns();
 
     await this.ensureBuiltIn({
       id: CLEANSLICE_MCP_ID,
@@ -197,6 +205,57 @@ export class McpServerSeeder implements OnApplicationBootstrap {
       authType: 'none',
       authValue: null,
     });
+  }
+
+  /**
+   * Remove the Knowledge and Documents rows (RANCH-120). They were the
+   * Ranch address under two more names, and every agent now gets `Ranch`.
+   *
+   * Two choices an operator may have made are carried over, because losing
+   * either on an upgrade would be an outage or a tool coming back:
+   *
+   * - a row that was switched off leaves its tools hidden from every agent
+   *   (`agent_defaults.hidden_tools`), written before the row goes, so a
+   *   start that stops in between repeats it;
+   * - a row that was on, next to a Ranch row that was off, switches Ranch
+   *   on: those agents reached this very catalogue through the other name,
+   *   and would otherwise be handed no Ranch tool at all. This is the one
+   *   place `enabled` is written, and only at the start that retires a row.
+   *
+   * A template that attached a row loses the attachment with it. An older
+   * build seeds both rows again at start, so a rollback is whole.
+   */
+  private async retireBuiltIns(): Promise<void> {
+    let retiredAny = false;
+    for (const retired of RETIRED_BUILT_INS) {
+      const row = await this.gateway.findById(retired.id);
+      if (!row?.builtIn) continue;
+      retiredAny = true;
+
+      if (!row.enabled) {
+        await this.hiddenTools.hide(retired.tools);
+      } else {
+        const ranch = await this.gateway.findById(RANCH_MCP_ID);
+        if (ranch && !ranch.enabled) {
+          await this.gateway.update(RANCH_MCP_ID, { enabled: true });
+          this.logger.log(
+            `Switched the built-in Ranch MCP server on: ${row.name} was on, and its tools are Ranch tools now`,
+          );
+        }
+      }
+
+      await this.gateway.delete(retired.id);
+      this.logger.log(
+        `Retired the built-in ${row.name} MCP server: its tools are offered through Ranch` +
+          (row.enabled ? '' : ', and stay hidden from agents as it was off'),
+      );
+    }
+    // The Ranch row said it held the management tools only.
+    if (retiredAny && (await this.gateway.findById(RANCH_MCP_ID))) {
+      await this.gateway.update(RANCH_MCP_ID, {
+        description: RANCH_MCP_DESCRIPTION,
+      });
+    }
   }
 
   /**

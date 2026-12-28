@@ -9,7 +9,8 @@ import { IDynamicallyDescribedTool } from '#/mcp/interfaces/dynamic-description.
 import { KnowledgeService } from './domain/knowledge.service';
 import { IKnowledgeGateway } from './domain/knowledge.gateway';
 import { LightragTimeoutError } from '../lightrag/domain/lightrag.types';
-import { boundKnowledgeIds } from './domain/boundKnowledge';
+import { agentHasKnowledge, boundKnowledgeIds } from './domain/boundKnowledge';
+import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import {
   fitContextToBudget,
   IContextBlock,
@@ -51,7 +52,9 @@ type ContextBlockOrError =
 
 @ToolAudience('everyone')
 @Injectable()
-export class KnowledgeTool implements IDynamicallyDescribedTool {
+export class KnowledgeTool
+  implements IDynamicallyDescribedTool, IConditionallyListedTool
+{
   private readonly logger = new Logger(KnowledgeTool.name);
 
   constructor(
@@ -60,6 +63,27 @@ export class KnowledgeTool implements IDynamicallyDescribedTool {
     private readonly templateGateway: ITemplateGateway,
     private readonly knowledgeGateway: IKnowledgeGateway,
   ) {}
+
+  /**
+   * An agent is offered the search when it has a knowledge base (RANCH-120).
+   * The tool came with the Knowledge server, which an agent was handed only
+   * when it had one, and with the Documents server, which every agent had:
+   * so an agent with no base was offered a search over nothing. Every agent
+   * has the one Ranch server now, and the tool says it. A caller that is not
+   * an agent is listed it as before; the call itself refuses them.
+   */
+  async isListedForRequest(
+    httpRequest: Request & { user?: IAuthTokenPayload },
+  ): Promise<boolean> {
+    const agentId = this.extractAgentId(httpRequest);
+    if (!agentId) return true;
+    return agentHasKnowledge(
+      agentId,
+      this.agentGateway,
+      this.templateGateway,
+      this.knowledgeGateway,
+    );
+  }
 
   /**
    * MCP tools/list is invoked per-session at agent startup. Returning a

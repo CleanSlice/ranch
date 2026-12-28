@@ -6,13 +6,15 @@ import { detectMcpConfigDrift } from '#/agent/agent/domain/mcpConfigDrift';
 import { AgentMcpResolver } from '#/mcpServer/domain/agentMcpResolver.service';
 import {
   CLEANSLICE_MCP_ID,
-  DOCUMENTS_MCP_ID,
-  KNOWLEDGE_MCP_ID,
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { ToolCatalogService as McpToolCatalogService } from '#/mcp/services/tool-catalog.service';
 import { setCallerAgentStanding, withCallerParty } from '#/mcp/tooling';
-import { TOOL_TOPIC_INFO, isToolTopic, orderedTopics } from '#/mcp/decorators/topics';
+import {
+  TOOL_TOPIC_INFO,
+  isToolTopic,
+  orderedTopics,
+} from '#/mcp/decorators/topics';
 import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 import {
@@ -31,8 +33,6 @@ import {
  */
 export const BUILT_IN_MCP_IDS: readonly string[] = [
   RANCH_MCP_ID,
-  KNOWLEDGE_MCP_ID,
-  DOCUMENTS_MCP_ID,
   CLEANSLICE_MCP_ID,
 ];
 
@@ -100,7 +100,10 @@ export class ToolCatalogService {
     // told the person to restart the agent they had just restarted. So a
     // snapshot older than the pod counts as "not listed yet": no badge,
     // and the sheet says the agent is still loading its tools.
-    const listingState = listingStateOf(podStartedAt, snapshot?.listedAt ?? null);
+    const listingState = listingStateOf(
+      podStartedAt,
+      snapshot?.listedAt ?? null,
+    );
     const known =
       listingState === 'fresh' && snapshot ? new Set(snapshot.toolNames) : null;
 

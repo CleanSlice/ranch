@@ -6,6 +6,7 @@ import {
 import { shownHost } from '#/setup/remoteText';
 import { OutsideAddressService, internalHostOf } from '#/setup/outsideAddress';
 import { IMcpServerGateway } from './mcpServer.gateway';
+import { HIDDEN_TOOLS_KEY, HiddenToolsService } from './hiddenTools';
 
 /**
  * Says at start which registered tool servers have an address the
@@ -39,10 +40,37 @@ export class McpServerStartCheckService implements OnApplicationBootstrap {
     private readonly servers: IMcpServerGateway,
     private readonly outside: OutsideAddressService,
     private readonly report: StartReportService,
+    private readonly hiddenTools: HiddenToolsService,
   ) {}
 
   onApplicationBootstrap(): void {
-    void this.outside.whenSeeded().then(() => this.check());
+    // The seeder that retires a built-in writes the hidden list before it
+    // seeds the host list, so both are settled once the latter is.
+    void this.outside
+      .whenSeeded()
+      .then(() => Promise.all([this.check(), this.checkHiddenTools()]));
+  }
+
+  /**
+   * Says that tools are hidden from every agent (RANCH-120): the Owner did
+   * not write that setting, a start did, for a built-in server that had been
+   * switched off. Named by the key and the tools, for as long as it hides
+   * anything.
+   */
+  async checkHiddenTools(): Promise<void> {
+    try {
+      const hidden = await this.hiddenTools.names();
+      if (hidden.length === 0) return;
+      this.report.add(
+        'tools_hidden_from_agents',
+        `${HIDDEN_TOOLS_KEY}: ${hidden.join(', ')}`,
+      );
+    } catch (e) {
+      this.logger.warn(
+        'The tools hidden from agents could not be read at start: ' +
+          (e instanceof Error ? e.constructor.name : 'unknown error'),
+      );
+    }
   }
 
   async check(): Promise<void> {

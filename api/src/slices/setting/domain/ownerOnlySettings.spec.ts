@@ -250,6 +250,8 @@ describe('the settings only the Owner writes', () => {
     expect([...OWNER_ONLY_SETTING_KEYS].sort()).toEqual(
       [
         'agent_defaults.image',
+        // What a switched-off built-in tool server left behind (RANCH-120).
+        'agent_defaults.hidden_tools',
         SELF_REGISTRATION,
         SIGNUP_ACCESS,
         ...DESTINATIONS,
@@ -283,6 +285,10 @@ describe('the settings only the Owner writes', () => {
     }
     // What was the Owner's before keeps the code consoles already know.
     expect(ownerOnlySetting('agent_defaults', 'image')!.code).toBe(
+      'ASSISTANT_BUILT_FROM',
+    );
+    // Which tools the assistant is offered is part of what it is built from.
+    expect(ownerOnlySetting('agent_defaults', 'hidden_tools')!.code).toBe(
       'ASSISTANT_BUILT_FROM',
     );
     expect(ownerOnlySetting('rancher', 'seeded_hash')!.code).toBe(

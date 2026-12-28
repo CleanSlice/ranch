@@ -94,7 +94,9 @@ function build() {
     },
   } as unknown as AgentAccessService;
   const credentialsEnded: Array<(userId: string) => Promise<void>> = [];
+  const endedSessions = new Set<string>();
   const sessions = {
+    isEnded: (sessionId: string) => endedSessions.has(sessionId),
     onStandingCredentialsEnded: (
       listener: (userId: string) => Promise<void>,
     ) => {
@@ -103,7 +105,14 @@ function build() {
     },
   } as unknown as SessionService;
   const service = new McpConnectionService(gateway, access, sessions);
-  return { service, gateway, accounts, removed, credentialsEnded };
+  return {
+    service,
+    gateway,
+    accounts,
+    removed,
+    credentialsEnded,
+    endedSessions,
+  };
 }
 
 describe('McpConnectionService: creating a connection', () => {
@@ -167,6 +176,22 @@ describe('McpConnectionService: creating a connection', () => {
         service.create('user-1', { label: bad }, NOW),
       ).rejects.toBeInstanceOf(McpConnectionError);
     }
+  });
+
+  it('leaves no key behind a session that was ended while it was being made', async () => {
+    // A new password ended the session and removed the account's keys; a
+    // create request already past the guard must not put one back.
+    const { service, gateway, endedSessions } = build();
+    endedSessions.add('session-old');
+
+    await expect(
+      service.create('user-1', { label: 'Laptop' }, NOW, 'session-old'),
+    ).rejects.toMatchObject({ code: 'CONNECTION_SESSION_ENDED' });
+    expect(gateway.rows.size).toBe(0);
+
+    await expect(
+      service.create('user-1', { label: 'Laptop' }, NOW, 'session-live'),
+    ).resolves.toBeDefined();
   });
 
   it('holds an account to a number of connections', async () => {

@@ -71,6 +71,8 @@ export class McpConnectionService implements OnModuleInit {
     userId: string,
     input: { label: unknown; days?: unknown },
     now = new Date(),
+    /** The console session the person is making it in, when it is known. */
+    sessionId?: string,
   ): Promise<ICreatedMcpConnection> {
     const label = typeof input.label === 'string' ? input.label.trim() : '';
     if (!label || label.length > MCP_CONNECTION_LABEL_MAX) {
@@ -100,6 +102,18 @@ export class McpConnectionService implements OnModuleInit {
       prefix: key.slice(-4),
       expiresAt: new Date(now.getTime() + days * DAY_MS),
     });
+    // A request that was let in a moment before its session was ended (a
+    // new password, a disabled account) must not leave a key behind: the
+    // step that ended the session has already removed the account's keys,
+    // and this one came after. Asked once the row exists, so there is no
+    // gap between the question and the insert.
+    if (sessionId && this.sessions.isEnded(sessionId)) {
+      await this.gateway.delete(connection.id);
+      throw new McpConnectionError(
+        McpConnectionErrorCodes.SessionEnded,
+        'This session has ended. Sign in again, then create the connection.',
+      );
+    }
     return { connection, key };
   }
 

@@ -116,6 +116,8 @@ describe('a call that arrived with a client key', () => {
   it.each([
     ['a password', { password: 'a-new-long-password' }],
     ['an email', { email: 'new@example.com' }],
+    // Switching an account back on opens a way in, as a new password does.
+    ['a disabled account back to active', { status: 'active' as const }],
   ])('cannot change %s, its own account’s included', async (_what, change) => {
     const users = anything();
     const tool = new UserTool(
@@ -133,6 +135,25 @@ describe('a call that arrived with a client key', () => {
 
     expect(refusedForTheKey(result)).toBe(true);
     expect(users.calls).toEqual([]);
+  });
+
+  it('may still disable an account: that closes a way in', async () => {
+    const users = anything();
+    const tool = new UserTool(
+      users.fake,
+      anything().fake,
+      anything().fake,
+      anything().fake,
+    );
+
+    const result = await tool.updateUser(
+      { userId: 'user-9', status: 'disabled' },
+      null,
+      call(true),
+    );
+
+    expect(refusedForTheKey(result)).toBe(false);
+    expect(users.calls).toContain('findById');
   });
 
   it('may still change a name: that is not a way in', async () => {

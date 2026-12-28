@@ -67,6 +67,7 @@ export const McpConnectionErrorCodes = {
   Label: 'CONNECTION_LABEL_INVALID',
   Term: 'CONNECTION_TERM_INVALID',
   Limit: 'CONNECTION_LIMIT',
+  SessionEnded: 'CONNECTION_SESSION_ENDED',
 } as const;
 
 export type McpConnectionErrorCodeTypes =

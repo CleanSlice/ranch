@@ -523,6 +523,31 @@ describe('SessionService — what a change to an account ends (RANCH-79, FR-036)
     expect(ended).toEqual([]);
   });
 
+  it('ends the sessions first, so an open session cannot make a key behind the removal', async () => {
+    const { service, liveOf } = await twoSessions();
+    let liveWhenCredentialsEnded: unknown;
+    service.onStandingCredentialsEnded(() => {
+      liveWhenCredentialsEnded = liveOf('user-ada');
+      return Promise.resolve();
+    });
+
+    await service.endAfterAccountChange({ userId: 'user-ada', disabled: true });
+
+    expect(liveWhenCredentialsEnded).toEqual([]);
+  });
+
+  it('still ends the sessions when the credentials could not be ended', async () => {
+    const { service, liveOf } = await twoSessions();
+    service.onStandingCredentialsEnded(() =>
+      Promise.reject(new Error('database is away')),
+    );
+
+    await expect(
+      service.endAfterAccountChange({ userId: 'user-ada', disabled: true }),
+    ).rejects.toThrow('database is away');
+    expect(liveOf('user-ada')).toEqual([]);
+  });
+
   it('fails the call when they could not be ended', async () => {
     const { service } = await twoSessions();
     service.onStandingCredentialsEnded(() =>

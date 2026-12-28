@@ -261,9 +261,14 @@ export class UserTool implements IConditionallyListedTool {
   ): Promise<ToolResult> {
     requireOperator(httpRequest);
     // A password or an email is how an account is signed in to; a client
-    // key changes neither, its own account's included (RANCH-121). A name
-    // and a status stay open to it.
-    if (password !== undefined || email !== undefined) {
+    // key changes neither, its own account's included (RANCH-121). Nor does
+    // it switch an account back on: that opens a way in as much as a new
+    // password does. A name, and disabling an account, stay open to it.
+    if (
+      password !== undefined ||
+      email !== undefined ||
+      (status !== undefined && status !== 'disabled')
+    ) {
       const viaKey = clientKeyRefusal(httpRequest);
       if (viaKey) return ok(viaKey);
     }

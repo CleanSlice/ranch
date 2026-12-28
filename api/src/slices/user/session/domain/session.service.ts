@@ -334,13 +334,33 @@ export class SessionService implements OnApplicationBootstrap, OnModuleDestroy {
    * Answers with how many sessions ended.
    */
   async endAfterAccountChange(change: IAccountSessionChange): Promise<number> {
-    if (change.removed || change.disabled || change.password) {
-      await this.endStandingCredentials(change.userId);
+    // Sessions first, standing credentials after (RANCH-121): a session
+    // that is still open could make a new key behind a deletion that ran
+    // before it. Each half runs whatever the other did, and the first
+    // failure is thrown once both have been tried.
+    let ended = 0;
+    let failure: unknown;
+    try {
+      ended = await this.endSessionsFor(change);
+    } catch (e) {
+      failure = e;
     }
+    if (change.removed || change.disabled || change.password) {
+      try {
+        await this.endStandingCredentials(change.userId);
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+    if (failure) throw failure;
+    return ended;
+  }
+
+  private endSessionsFor(change: IAccountSessionChange): Promise<number> {
     if (change.removed || change.disabled || change.role) {
       return this.revokeAllForUser(change.userId);
     }
-    if (!change.password) return 0;
+    if (!change.password) return Promise.resolve(0);
     const own = change.by?.userId === change.userId;
     return this.revokeAllForUser(
       change.userId,

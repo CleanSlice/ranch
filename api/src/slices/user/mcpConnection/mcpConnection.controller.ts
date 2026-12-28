@@ -72,7 +72,12 @@ export class McpConnectionController {
     @Body() dto: CreateMcpConnectionDto,
   ): Promise<CreatedMcpConnectionDto> {
     try {
-      return await this.service.create(req.user.sub, dto);
+      return await this.service.create(
+        req.user.sub,
+        dto,
+        new Date(),
+        req.user.sid,
+      );
     } catch (e) {
       if (!(e instanceof McpConnectionError)) throw e;
       throw new BadRequestException({

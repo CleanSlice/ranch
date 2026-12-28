@@ -82,7 +82,7 @@ async function onRestart() {
 
 <template>
   <section
-    class="agent-first-launch overflow-y-auto bg-background"
+    class="agent-first-launch overflow-y-auto bg-[#0f0b13]"
     :data-first-launch="outcome"
     :aria-label="$t('launch.orbit_label')"
   >

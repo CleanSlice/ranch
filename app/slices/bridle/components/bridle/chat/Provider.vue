@@ -758,7 +758,7 @@ onBeforeUnmount(() => {
           @edit="inputRef?.requestEdit($event)"
         />
       </div>
-      <BridleChatDropZone v-if="isDraggingFile" />
+      <BridleChatDropZone v-if="isDraggingFile" :look="look" />
       <!-- Keyed on the conversation's epoch: after "New chat" the composer
            remounts, so text typed into the closed conversation does not
            follow the person into the new one (CLEAN-136). -->

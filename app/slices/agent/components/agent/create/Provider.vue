@@ -486,7 +486,7 @@ const submitLabelKey = computed(() => {
          preview's orbit flies into it) and the steps on the right. -->
     <div
       v-if="staged"
-      class="agent-create__stage fixed inset-x-0 bottom-0 z-40 overflow-y-auto bg-background"
+      class="agent-create__stage fixed inset-x-0 bottom-0 z-40 overflow-y-auto bg-[#0f0b13]"
       :style="{ top: stageTop }"
       data-create-stage
     >

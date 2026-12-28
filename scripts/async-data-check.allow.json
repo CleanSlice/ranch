@@ -1,10 +1,5 @@
 [
   {
-    "file": "app/slices/agent/pages/agents/index.vue",
-    "reason": "The app console still waits for the agents list before the page is shown; found while fixing the same in admin.",
-    "task": "RANCH-42"
-  },
-  {
     "file": "app/slices/agent/components/agent/Provider.vue",
     "reason": "The app console still waits for the agent before its page is shown.",
     "task": "RANCH-42"

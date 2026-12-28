@@ -5,12 +5,13 @@
     "create": "Create Agent",
     "empty_title": "No agents yet",
     "empty_hint": "Spin up your first AI worker — it'll appear here and you can chat with it in real time.",
-    "empty_cta": "Create your first agent",
-    "empty_no_permission": "Ask an Admin or Owner to deploy one."
+    "empty_cta": "Create your first agent"
   },
   "agents": {
     "no_access_title": "No agents yet",
-    "no_access_body": "An administrator decides which agents you can use. Ask them for access."
+    "no_access_body": "An administrator decides which agents you can use. Ask them for access.",
+    "load_failed": "Could not load your agents.",
+    "retry": "Try again"
   },
   "item": {
     "template": "Template",

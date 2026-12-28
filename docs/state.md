@@ -50,6 +50,13 @@ patch(id, partial): () => void            // partial change, returns a rollback
 
 - `fetchAll` replaces `agents`; `fetchById`, `fetchAdmin`, `create`, `update`,
   `restart`, `stop`, `start`, `demoteAdmin` upsert.
+- in `app`, `listed` says that `agents` is the whole list, read for this
+  account (RANCH-117). `fetchAll` sets it when the server has answered, an
+  empty list included; `resetForAccount` clears it; a refresh that fails
+  leaves it as it was. Nothing else writes it. "The store has an agent" is not
+  the same thing: a notice about an answer loads one through `fetchById` on
+  any page. Whatever chooses among all agents, or says there are none, asks
+  `listed` first.
 - `restart` / `stop` / `start` flip the status with `patch` before the request
   and roll back if it throws — callers (`useAgentLifecycle`, the app's chat
   header) do not flip anything themselves. The rollback restores a field only
@@ -150,6 +157,17 @@ components (RANCH-40). So, in `admin`:
   store. A settings form cannot be saved before the saved values are known:
   what a save sends is worked out against them.
 
+**One address of `app` waits on purpose** (RANCH-117). `/agents` leads to the
+person's agent, and which one is known only from the list. Its middleware
+(`agent/middleware/agentLanding.ts`) waits for the list and redirects before
+`/agents` is ever the current page. Nothing of it is painted: the page being
+left stays on screen, with the bar at the top moving, and the agent's page is
+the next thing the person sees. Drawing a placeholder there first showed a
+third page for a moment, in another layout. The page behind the address is
+shown only when there is nothing to open or the list could not be read. It is
+a middleware and not a component, so `async-data-check` does not see it; do
+not take it as leave to wait elsewhere.
+
 `scripts/async-data-check.ts` fails on a top-level `await` in a component of
 either console; it runs with `bun run test:scripts`. `app` still has such
 components, listed in `scripts/async-data-check.allow.json` with the task
@@ -193,7 +211,10 @@ second from being shown anything of the first (CLEAN-231).
    each console watches the signed-in id and calls them, then drops what
    `useAsyncData` kept: on sign-out, on sign-in, and when a different account
    signs in in the session-ended dialog, where it also sends the console to
-   its landing. The watcher is synchronous, so the stores are empty before
+   its landing: `admin` by a route change, `app` by loading `/agents` again in
+   the present language (RANCH-117). In `app` that address leads straight to an
+   agent's page, so a route change would keep the previous person's workspace
+   mounted, with its chat closed. The watcher is synchronous, so the stores are empty before
    `logout()` returns to its caller and before anything is drawn for a new
    account. The same account signing in again in that dialog changes no id
    and keeps its page. In `app` the plugin names the stores (`bridle`,

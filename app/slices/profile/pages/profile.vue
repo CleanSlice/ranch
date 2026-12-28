@@ -108,11 +108,11 @@ function locationOf(next: IStatsView) {
 // correct. Keep that true of both functions.
 //
 // A change of account is not a correction. Signing out sets the user to null
-// before the caller's `navigateTo('/')`, and another account signing in is
-// sent to the landing by the `accountScope` plugin: a `replace` from here
-// would be the later navigation and would win over theirs. So the run a
-// change of account causes is skipped, and the new id is the one the next
-// runs are compared with.
+// before the caller's `navigateTo('/')`: a `replace` from here would be the
+// later navigation and would win over it. Another account signing in has the
+// `accountScope` plugin load the console again, and this page must not
+// navigate before that. So the run a change of account causes is skipped, and
+// the new id is the one the next runs are compared with.
 let account = user.value?.id ?? null;
 watch(
   () => [route.query, view.value] as const,

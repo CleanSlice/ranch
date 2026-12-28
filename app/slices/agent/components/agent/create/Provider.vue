@@ -171,8 +171,9 @@ async function startHandover(): Promise<void> {
   stageTop.value = `${Math.max(0, bar)}px`;
   leaving.value = true;
   staged.value = true;
-  // The launch screen has no page scrollbar: without this one the stage is
-  // narrower by it, and everything on it sits a few pixels to the left.
+  // The form does not scroll under the stage. The scrollbar's place is kept,
+  // here and on the launch screen (the layout's `scrollbar-gutter`), so
+  // nothing on the stage moves sideways.
   document.documentElement.style.overflow = 'hidden';
   await nextTick();
   const el = stageOrbit.value;

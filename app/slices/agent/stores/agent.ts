@@ -28,6 +28,11 @@ export const useAgentStore = defineStore('agent', () => {
   // never the value a fetch handed back — so the rail row and the open chat's
   // header are the same object and cannot disagree.
   const agents = ref<IAgentData[]>([]);
+  // Whether `agents` is the whole list, read for this account (RANCH-117).
+  // A collection that is not empty does not say so: a notice about an answer
+  // loads a single agent through `fetchById` on any page. Set by `fetchAll`,
+  // cleared with the account; a refresh that fails leaves it as it was.
+  const listed = ref(false);
   // A separate projection on purpose: the landing page's public cards are a
   // different audience and a different query, not a view of `agents`.
   const publicAgents = ref<IAgentData[]>([]);
@@ -70,6 +75,7 @@ export const useAgentStore = defineStore('agent', () => {
   function resetForAccount() {
     accountGeneration += 1;
     agents.value = [];
+    listed.value = false;
     links.value = [];
     limitsEnabled.value = {};
     exampleQuestions.value = {};
@@ -224,6 +230,7 @@ export const useAgentStore = defineStore('agent', () => {
       const next = await getService().findAll();
       if (generation === accountGeneration) {
         agents.value = next;
+        listed.value = true;
         // Every record was just read again.
         refreshFailed.value = {};
       }
@@ -394,6 +401,7 @@ export const useAgentStore = defineStore('agent', () => {
 
   return {
     agents,
+    listed,
     publicAgents,
     byId,
     upsert,

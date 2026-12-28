@@ -1,3 +1,4 @@
+import { landingAgent } from '#agent/utils/agentLanding';
 import { lastAgentKey } from '#bridle/utils/storageKeys';
 
 /**
@@ -36,21 +37,11 @@ export function useLastAgent() {
     }
   }
 
-  /**
-   * Remembered agent → first running → first in the list → nothing.
-   * "First running" beats "first in the list" because an agent you can
-   * actually talk to is a better landing than one that is stopped.
-   */
+  /** The agent to open from a list that was read; the order is `landingAgent`'s. */
   function resolveLanding<T extends { id: string; status: string }>(
     agents: T[],
   ): T | null {
-    if (!agents.length) return null;
-    const remembered = read();
-    const stored = remembered
-      ? agents.find((a) => a.id === remembered)
-      : undefined;
-    if (stored) return stored;
-    return agents.find((a) => a.status === 'running') ?? agents[0] ?? null;
+    return landingAgent(agents, read());
   }
 
   return { read, remember, resolveLanding };

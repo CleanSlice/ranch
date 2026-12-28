@@ -9,6 +9,7 @@ import { generateCommand } from "./commands/generate";
 import { statusCommand } from "./commands/status";
 import { whereCommand } from "./commands/where";
 import { upgradeCommand } from "./commands/upgrade";
+import { printBanner } from "./utils/banner";
 import { ensureGlobalBinOnPath } from "./utils/pathSetup";
 import {
   currentVersion,
@@ -17,12 +18,15 @@ import {
   refreshCache,
 } from "./utils/version-check";
 
+let bannerShown = false;
+
 const main = defineCommand({
-  meta: {
+  meta: () => ({
     name: "ranch",
-    version: currentVersion(),
+    // The banner has said it already.
+    version: bannerShown ? undefined : currentVersion(),
     description: "Ranch project CLI",
-  },
+  }),
   subCommands: {
     dev: devCommand,
     up: upCommand,
@@ -90,7 +94,12 @@ export function runMain(): void {
     process.exit(0);
   }
 
-  ensureGlobalBinOnPath();
+  if (argv.every((arg) => arg === "--no-color")) bannerShown = printBanner();
+
+  // A local start prints its banner first and then does this itself.
+  const command = argv.find((arg) => !arg.startsWith("-"));
+  const help = argv.includes("--help") || argv.includes("-h");
+  if (help || (command !== "dev" && command !== "up")) ensureGlobalBinOnPath();
 
   if (!updatesDisabled()) scheduleBackgroundCheck();
 

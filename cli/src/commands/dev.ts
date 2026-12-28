@@ -1,5 +1,7 @@
 import { defineCommand } from "citty";
 import { consola } from "consola";
+import { printBanner } from "../utils/banner";
+import { ensureGlobalBinOnPath } from "../utils/pathSetup";
 import { ensureRanchRoot } from "../utils/setup";
 import { run } from "../utils/exec";
 import { freePorts } from "../utils/ports";
@@ -60,6 +62,9 @@ export const devCommand = defineCommand({
       consola.error(`Unknown target: ${target}. Use ${VALID_DEV_TARGETS.join(" | ")}.`);
       process.exit(1);
     }
+
+    printBanner({ start: true, target });
+    ensureGlobalBinOnPath();
 
     const root = await ensureRanchRoot();
 

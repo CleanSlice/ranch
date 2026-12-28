@@ -8,17 +8,22 @@ import { findRanchRoot, isRanchProject } from "./root";
 
 const REPO_URL = "https://github.com/CleanSlice/ranch.git";
 
-export async function ensureRanchRoot(): Promise<string> {
+/** The project a command works on, as far as that is known without asking. */
+export function knownRanchRoot(): string | null {
   const found = findRanchRoot();
   if (found) return found;
+  const { projectRoot } = loadConfig();
+  return projectRoot && isRanchProject(projectRoot) ? projectRoot : null;
+}
 
-  const cfg = loadConfig();
-  if (cfg.projectRoot && isRanchProject(cfg.projectRoot)) {
-    return cfg.projectRoot;
-  }
-  if (cfg.projectRoot) {
+export async function ensureRanchRoot(): Promise<string> {
+  const known = knownRanchRoot();
+  if (known) return known;
+
+  const { projectRoot } = loadConfig();
+  if (projectRoot) {
     consola.warn(
-      `Saved project root no longer valid: ${cfg.projectRoot} — running setup again.`
+      `Saved project root no longer valid: ${projectRoot} — running setup again.`
     );
   }
 

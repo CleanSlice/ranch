@@ -5,6 +5,12 @@ import { consola } from "consola";
 
 const MARKER = "# Added by ranch CLI to keep bun's global bin dir on PATH";
 const NEEDLE = ".bun/bin";
+export const PATH_BLOCK = `\n${MARKER}\nexport BUN_INSTALL="$HOME/.bun"\nexport PATH="$BUN_INSTALL/bin:$PATH"\n`;
+
+/** Bun's own line names the folder; the block above says $BUN_INSTALL/bin. */
+export function isBinPersisted(rcText: string): boolean {
+  return rcText.includes(NEEDLE) || rcText.includes(MARKER);
+}
 
 function shellRcCandidates(): string[] {
   if (platform() === "win32") return [];
@@ -56,7 +62,7 @@ export function ensureGlobalBinOnPath(): void {
     const alreadyPersisted = candidates.some((file) => {
       if (!existsSync(file)) return false;
       try {
-        return readFileSync(file, "utf8").includes(NEEDLE);
+        return isBinPersisted(readFileSync(file, "utf8"));
       } catch {
         return false;
       }
@@ -64,8 +70,7 @@ export function ensureGlobalBinOnPath(): void {
     if (alreadyPersisted) return;
 
     const target = candidates.find((file) => existsSync(file)) ?? candidates[0];
-    const block = `\n${MARKER}\nexport BUN_INSTALL="$HOME/.bun"\nexport PATH="$BUN_INSTALL/bin:$PATH"\n`;
-    appendFileSync(target, block);
+    appendFileSync(target, PATH_BLOCK);
 
     consola.box(
       `Fixed: added ${binDir} to PATH via ${target}\n\n` +

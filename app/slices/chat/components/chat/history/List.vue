@@ -180,7 +180,20 @@ onBeforeUnmount(() => {
     >
       <div class="mx-auto flex w-full flex-col" :class="column ? 'gap-0.5' : 'max-w-3xl gap-2'">
         <!-- First load -->
-        <template v-if="blank === 'loading'">
+        <!-- In the column, its own rows: two lines, no card, no icon. -->
+        <template v-if="blank === 'loading' && column">
+          <div
+            v-for="i in 4"
+            :key="i"
+            class="flex flex-col gap-2 px-2.5 py-2.5"
+            data-history-state="loading"
+            aria-hidden="true"
+          >
+            <div class="h-3.5 w-4/5 animate-pulse rounded bg-white/[0.07]" />
+            <div class="h-3 w-1/2 animate-pulse rounded bg-white/[0.04]" />
+          </div>
+        </template>
+        <template v-else-if="blank === 'loading'">
           <div
             v-for="i in 4"
             :key="i"

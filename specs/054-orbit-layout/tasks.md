@@ -132,8 +132,8 @@
 - [X] T047 Remove what the redesign left unused (the view switch keys `orbit.view_*` if no longer used, the header markup only visitors no longer need, dead props), with `bun run i18n:sync` after key removal
 - [X] T048 `cd app && npx nuxt typecheck`; `bun run test:scripts` (locale, route, twin files); `bun run locale:check`, `bun run route:check`
 - [X] T049 Full gate, once, before the PR: `cd app && bun test slices`
-- [ ] T050 "After" Playwright screenshots at 390, 1024 and 1440 px; upload Before / After to the `pr-screenshots` release
-- [ ] T051 Version bump (`bun run release minor` — a visible redesign), commit `feat(app): the Orbit layout (RANCH-137)`, PR into `main` with the plain-language description, Before | After pair, twin-check sentence and the commands run; link the PR on RANCH-137
+- [X] T050 "After" Playwright screenshots at 390, 1024 and 1440 px; upload Before / After to the `pr-screenshots` release
+- [X] T051 Version bump (`bun run release minor` — a visible redesign), commit `feat(app): the Orbit layout (RANCH-137)`, PR into `main` with the plain-language description, Before | After pair, twin-check sentence and the commands run; link the PR on RANCH-137
 - [ ] T052 Merge when CI is green, watch the release run and the tag's deploy, check production with `curl`; move RANCH-137 to Done with the release tag in a comment; log time
 
 ---

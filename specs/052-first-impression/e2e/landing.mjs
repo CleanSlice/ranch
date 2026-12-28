@@ -264,6 +264,18 @@ async function look({ lang, signedIn, width }) {
   ok(hero.above, 'the prompt stands above the buttons');
   ok(hero.looks === 'main,second' && hero.icons === '1,1', 'one filled button, then the second one, an icon in each', `${hero.looks} ${hero.icons}`);
   ok(hero.hrefs === (signedIn ? `${pre}/agents,/CleanSlice/ranch` : `/CleanSlice/ranch,${pre}/register`), 'they lead where they say', hero.hrefs);
+  const uneven = await page.evaluate(() => {
+    const line = (el, first) => {
+      const mark = document.createElement('span');
+      mark.style.cssText = 'display:inline-block;width:0;height:0';
+      el[first ? 'prepend' : 'append'](mark);
+      const y = mark.getBoundingClientRect().bottom;
+      mark.remove();
+      return y;
+    };
+    return [...document.querySelectorAll('.land-gh-count')].filter((el) => el.getClientRects().length).map((el) => Math.abs(line(el) - line(el.parentElement, true)));
+  });
+  ok(uneven.length > 0 && uneven.every((d) => d < 0.1), 'the star count stands on the line of the words beside it', uneven.join(', '));
   ok(!/245, 161, 107/.test(hero.copy), 'the copy control of the prompt bar is quiet', hero.copy);
 
   await page.screenshot({ path: path.join(OUT, `hero-${lang}-${signedIn ? 'in' : 'out'}-${width}.png`) });

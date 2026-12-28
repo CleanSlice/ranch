@@ -14,6 +14,7 @@ const label = computed(() => format.compact(stars.value));
 
 <style scoped>
 .land-gh-count {
+  margin-left: 0.6rem;
   font-family: var(--land-mono);
   font-size: 0.85em;
   font-weight: 500;

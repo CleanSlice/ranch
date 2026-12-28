@@ -48,7 +48,7 @@ const statusMeta = computed(() => {
       return {
         labelKey: 'status.running',
         label: props.agent.status,
-        dot: 'bg-emerald-500',
+        dot: 'bg-[#4cc38a]',
         // A running agent with nothing to report does not pulse (CLEAN-285):
         // the dot used to ping for ever, so "is working on an answer" could
         // not be told from "is deployed". Motion is kept for a change of
@@ -63,35 +63,35 @@ const statusMeta = computed(() => {
             ? 'status.pending'
             : 'status.deploying',
         label: props.agent.status,
-        dot: 'bg-amber-500',
+        dot: 'bg-[#f2a36e]',
         pulse: true,
       };
     case 'failed':
       return {
         labelKey: 'status.failed',
         label: props.agent.status,
-        dot: 'bg-rose-500',
+        dot: 'bg-[#e8685c]',
         pulse: false,
       };
     case 'unreachable':
       return {
         labelKey: 'status.unreachable',
         label: props.agent.status,
-        dot: 'bg-orange-500',
+        dot: 'bg-[#f2a36e]',
         pulse: false,
       };
     case 'stopped':
       return {
         labelKey: 'status.stopped',
         label: props.agent.status,
-        dot: 'bg-muted-foreground',
+        dot: 'bg-[#8d8194]',
         pulse: false,
       };
     default:
       return {
         labelKey: null,
         label: props.agent.status,
-        dot: 'bg-muted-foreground',
+        dot: 'bg-[#8d8194]',
         pulse: false,
       };
   }
@@ -133,6 +133,15 @@ const updatedRelative = computed(() => {
   return when && { ...when, key: when.key.replace('relative_time.', 'relative_time_short.') };
 });
 
+// The folded row's tooltip: the name, and whose agent it is where that is said.
+const { t } = useI18n();
+const foldedTitle = computed(() => {
+  const owner = mark.value;
+  if (!owner) return props.agent.name;
+  const words = owner.kind === 'mine' ? t('ownership.name_mine') : t('ownership.name_by', { name: owner.name });
+  return `${props.agent.name}, ${words}`;
+});
+
 // What the agent is doing in the viewer's conversation with it (CLEAN-285):
 // the same indicator the agent's header reads, so the row and the header
 // name the same thing. While there is one, its word stands where the
@@ -156,12 +165,13 @@ const TONE_TEXT: Record<string, string> = {
 <template>
   <button
     type="button"
-    class="relative flex min-h-12 w-full items-center gap-2.5 rounded-xl px-[9px] py-[7px] text-left transition"
+    class="relative flex min-h-12 items-center gap-2.5 rounded-xl py-[7px] text-left transition"
     :class="[
       active ? 'bg-[#251c2c] [--owner-mark-ring:#251c2c]' : 'hover:bg-white/[0.07]',
-      collapsed && 'justify-center px-0',
+      // Folded, the row is a square around the avatar (the prototype).
+      collapsed ? 'mx-auto w-12 justify-center' : 'w-full px-[9px]',
     ]"
-    :title="collapsed ? agent.name : undefined"
+    :title="collapsed ? foldedTitle : undefined"
     :aria-current="active ? 'true' : undefined"
     :data-activity-kind="indicator?.kind"
   >
@@ -182,7 +192,9 @@ const TONE_TEXT: Record<string, string> = {
       :class="active ? 'border-primary' : 'border-white/12'"
     >
       {{ initials }}
-      <AgentOwnerMark :mark="mark" />
+      <!-- Folded, the avatars stay bare: whose agent it is goes to the
+           tooltip and the row's name. -->
+      <AgentOwnerMark v-if="!collapsed" :mark="mark" />
       <!-- The status, on the avatar; its words are beside it, or in the
            button's name when the column is folded. -->
       <span
@@ -194,7 +206,7 @@ const TONE_TEXT: Record<string, string> = {
     </span>
 
     <span v-if="collapsed" class="sr-only">
-      {{ agent.name }},
+      {{ foldedTitle }},
       {{ indicator ? $t(indicator.labelKey, indicator.labelParams) : statusMeta.labelKey ? $t(statusMeta.labelKey) : statusMeta.label }}
     </span>
     <span v-else class="flex min-w-0 flex-1 flex-col leading-[1.3]">

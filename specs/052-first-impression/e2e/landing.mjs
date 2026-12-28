@@ -5,8 +5,8 @@
 //   node specs/052-first-impression/e2e/landing.mjs --only closing
 //
 // Parts: look (both languages, signed out and in, four widths, `/` and
-// `/install`), bar (the header at 1280 px), scheme, closing, stack, still
-// (less motion), contrast, counted.
+// `/install`), bar (the header at 1280 px), scheme, lights, closing, stack,
+// still (less motion), contrast, counted.
 //
 // Needs a production build of the app and nothing else: every answer of the
 // API and of GitHub is given here, in the browser. Start it with
@@ -481,6 +481,162 @@ async function drawing({ lang, width, scale }) {
   await context.close();
 }
 
+/** Where the light stands on every line, frame by frame. On a phone the lines
+ *  of a group lie on one another, so there one is watched at a time. */
+async function lights({ lang, width }) {
+  const name = `[lights ${lang} ${width}]`;
+  const ok = (value, what, detail) => check(value, `${name} ${what}`, detail);
+  const wide = width >= 1024;
+  const { context, page, goto } = await visitor({ width, lang, height: wide ? 1000 : 1900 });
+  await goto('/');
+  await hydrated(page);
+  await page.addStyleTag({
+    content: `html { scrollbar-width: none; }
+      .land-header, .analytics-consent { visibility: hidden !important; }
+      .e2e-loud { --conn-line: #0f0 !important; }
+      .e2e-dark .land-conn__trace i, .land-conn__trace.e2e-out i { visibility: hidden !important; }`,
+  });
+  await arrives(page);
+  await page.evaluate(() => {
+    document.querySelector('.land-conn__scheme').scrollIntoView({ block: 'center', behavior: 'instant' });
+    window.__lights = () => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.land-conn__trace'));
+  });
+  await page.waitForFunction(() => !document.querySelector('.land-conn').hasAttribute('data-fx-paused') && window.__lights().length > 0);
+  const box = await page.locator('.land-conn__scheme').boundingBox();
+  const clip = { x: 0, y: Math.floor(box.y), width, height: Math.ceil(box.height) + 1 };
+  const shot = async () => (await page.screenshot({ clip })).toString('base64');
+  const dress = (names) => page.locator('.land-conn').evaluate((el, names) => (el.className = `land-conn ${names}`), names);
+
+  await page.evaluate(() => window.__lights().forEach((a) => a.pause()));
+  await dress('e2e-dark e2e-loud');
+  const loud = await shot();
+  await dress('e2e-dark');
+  const dark = await shot();
+  await dress('');
+  // The points of every line that are to be seen, a pixel apart, in the order
+  // the light is to pass them, and which of them are too near to a corner.
+  const lines = await page.evaluate(
+    async ({ loud, dark, top, wide }) => {
+      window.__pixels = async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(image, 0, 0);
+        const { data: d } = g.getImageData(0, 0, c.width, c.height);
+        return (x, y, of) => d[(Math.floor(y) * c.width + Math.floor(x)) * 4 + of] ?? 0;
+      };
+      const at = await window.__pixels(loud);
+      window.__dark = await window.__pixels(dark);
+      const square = (list) => list.flatMap((a) => list.map((b) => [a, b]));
+      const near = square([-1, 0, 1]);
+      const about = square([-2, -1, 0, 1, 2]);
+      window.__lines = [...document.querySelectorAll('.land-conn__trace')].map((el) => {
+        const r = el.getBoundingClientRect();
+        const css = getComputedStyle(el);
+        const x = parseFloat(getComputedStyle(el, '::after').insetInlineStart) || 0;
+        const X = (v) => (css.direction === 'rtl' ? r.right - v : r.left + v);
+        const Y = (v) => (css.getPropertyValue('--up').trim() === '1' ? r.bottom - v : r.top + v) - top;
+        // Along the middle of a line one pixel wide.
+        const low = Math.max(r.height - 0.5, 0.5);
+        const stops = [[0, 0.5], [x + 0.5, 0.5], [x + 0.5, low], [r.width, low]];
+        const points = [];
+        stops.slice(1).forEach(([toX, toY], i) => {
+          const [fromX, fromY] = stops[i];
+          const long = Math.round(Math.abs(toX - fromX) + Math.abs(toY - fromY));
+          for (let s = 0; s < long; s++) points.push([X(fromX + ((toX - fromX) * s) / long), Y(fromY + ((toY - fromY) * s) / long)]);
+        });
+        const bends = r.width > 2 && r.height > 2 ? [x, x + r.height].filter((s) => s > 0) : [];
+        const line = points.map(([px, py], s) => ({ px, py, bend: bends.some((b) => Math.abs(b - s) < 16) }));
+        // Written from the card on a wide screen and from the hub on a phone.
+        const ways = Boolean(el.closest('.land-conn__group--ways'));
+        if (ways !== wide) line.reverse();
+        const seen = line.map(({ px, py, bend }) => bend || near.some(([a, b]) => at(px + a, py + b, 1) - Math.max(at(px + a, py + b, 0), at(px + a, py + b, 2)) > 90));
+        return line.slice(seen.indexOf(true), seen.lastIndexOf(true) + 1);
+      });
+      window.__lit = async (data) => {
+        const now = await window.__pixels(data);
+        return window.__lines.map((line) => {
+          const on = [];
+          let glow = 0;
+          line.forEach(({ px, py, bend }, s) => {
+            if (bend) return;
+            // A browser smooths a line's own corner a little differently each time: up to 27.
+            const more = ([a, b]) => now(px + a, py + b, 0) - window.__dark(px + a, py + b, 0);
+            if (!near.some((by) => more(by) > 40)) return;
+            on.push(s);
+            glow = Math.max(glow, about.reduce((sum, by) => sum + more(by), 0));
+          });
+          if (!on.length) return null;
+          const whole = line.slice(on[0], on.at(-1) + 1).filter((p) => !p.bend).length === on.length;
+          return { from: on[0], to: on.at(-1), whole, glow };
+        });
+      };
+      return [...document.querySelectorAll('.land-conn__trace')].map((el, i) => ({ name: el.parentElement.textContent.trim().split(/\s{2,}/)[0], bends: window.__lines[i].map((p) => p.bend) }));
+    },
+    { loud, dark, top: clip.y, wide },
+  );
+
+  await page.evaluate(() => window.__lights().forEach((a) => (a.currentTime = 0)));
+  const first = await page.evaluate((data) => window.__lit(data), await shot());
+  ok(first.every((l) => l === null), 'no light stands on a line at the moment they are switched on', JSON.stringify(first));
+
+  // A light is on its line at one end of its cycle: at the start, or at the end when it runs backwards.
+  const STEP = wide ? 50 : 100;
+  const SPAN = 2900;
+  const wrong = [];
+  const speeds = [];
+  const glows = [];
+  for (const only of wide ? [null] : [0, 4, 8, 9, 10]) {
+    await page.evaluate((only) => document.querySelectorAll('.land-conn__trace').forEach((el, i) => el.classList.toggle('e2e-out', only !== null && i !== only)), only);
+    const frames = [];
+    for (let t = 0; t <= SPAN; t += STEP) {
+      await page.evaluate(({ t, SPAN }) => window.__lights().forEach((a) => {
+        const { delay, direction, duration } = a.effect.getTiming();
+        a.currentTime = delay + (direction === 'reverse' ? duration - SPAN - 1 : 0) + t;
+      }), { t, SPAN });
+      frames.push(await page.evaluate((data) => window.__lit(data), await shot()));
+    }
+    for (const [i, line] of lines.entries()) {
+      if (only !== null && i !== only) continue;
+      const run = frames.map((frame, n) => ({ ...frame[i], n, on: frame[i] !== null })).filter((f) => f.on);
+      const [start, end] = [line.bends.indexOf(false), line.bends.lastIndexOf(false)];
+      const say = (what) => wrong.push(`${line.name} (${start} to ${end} px): ${what}; ${run.map((f) => `${f.n * STEP}:${f.from}-${f.to}`).join(' ')}`);
+      if (!run.length) {
+        say('no light at all');
+        continue;
+      }
+      const slack = (STEP / 1000) * 260 + 16;
+      if (run.at(-1).n - run[0].n + 1 !== run.length) say('goes out on the way');
+      if (run.some((f) => !f.whole)) say('is in two places at once');
+      if (run.some((f, k) => k > 0 && (f.from < run[k - 1].from - 1 || f.to < run[k - 1].to - 1))) say('goes back');
+      if (run[0].from > start + 1 || run[0].to > start + slack) say('does not come from behind its start');
+      if (run.at(-1).to < end - 1 || run.at(-1).from < end - slack) say('does not leave behind its end');
+      // Pixels a second, by its two edges while they are on a straight part.
+      const steps = run.slice(1).flatMap((f, k) =>
+        ['from', 'to'].map((e) => [run[k][e], f[e]]).filter(([a, b]) => Math.min(a, b) > start + 1 && Math.max(a, b) < end - 1 && !line.bends.slice(Math.min(a, b) - 2, Math.max(a, b) + 3).includes(true)),
+      );
+      glows.push(...run.filter((f) => f.from > start + 1 && f.to < end - 1).map((f) => f.glow));
+      // A line of 30 px gives too few of them to judge by.
+      if (steps.length > 7) speeds.push(Math.round((steps.reduce((sum, [a, b]) => sum + b - a, 0) / steps.length) * (1000 / STEP)));
+    }
+  }
+  // And through the rest of the cycle, where no light may come back.
+  await page.evaluate(() => document.querySelectorAll('.land-conn__trace').forEach((el) => el.classList.remove('e2e-out')));
+  for (let t = SPAN; t < 7000; t += 200) {
+    await page.evaluate((t) => window.__lights().forEach((a) => {
+      const { delay, direction, duration } = a.effect.getTiming();
+      a.currentTime = delay + (direction === 'reverse' ? duration - 1 - t : t);
+    }), t);
+    (await page.evaluate((data) => window.__lit(data), await shot())).forEach((l, i) => l && wrong.push(`${lines[i].name}: is lit again at ${t}`));
+  }
+  ok(wrong.length === 0, 'every light comes from behind one end of its line, goes one way and leaves behind the other', wrong.join('\n    '));
+  ok(speeds.length >= (wide ? 9 : 3) && Math.max(...speeds) <= Math.min(...speeds) * 1.1, 'all lights go at one speed', speeds.join(', '));
+  ok(Math.min(...glows) > Math.max(...glows) * 0.75, 'no light gets paler on its way: no other line lies over it', `${Math.min(...glows)} to ${Math.max(...glows)}`);
+  await context.close();
+}
+
 /** Which lights move: where each of them stands now, and again a little later.
  *  A pause takes hold with the next frame. */
 const moved = async (page) => {
@@ -866,7 +1022,7 @@ async function still({ width, lang }) {
   const lights = await page.evaluate(() => ({
     running: document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.land-conn')).length,
     lines: [...document.querySelectorAll('.land-conn__trace')].filter((el) => el.getClientRects().length && ['borderTopWidth', 'borderBottomWidth'].some((side) => getComputedStyle(el, '::after')[side] === '1px')).length,
-    lit: [...document.querySelectorAll('.land-conn__trace i')].filter((el) => getComputedStyle(el, '::after').opacity !== '0').length,
+    lit: [...document.querySelectorAll('.land-conn__trace i')].filter((el) => el.getClientRects().length).length,
     button: document.querySelector('[data-conn-pause]').getClientRects().length,
   }));
   ok(lights.running === 0 && lights.lines === 12 && lights.lit === 0 && lights.button === 0, 'the scheme shows its lines, no lights and nothing to pause', JSON.stringify(lights));
@@ -1010,6 +1166,7 @@ jobs.push(['still', 'still en 1440', () => still({ lang: 'en', width: 1440 })]);
 for (const [lang, width, scale] of [['en', 1440, 1], ['ru', 1024, 1], ['ru', 1280, 1.5], ['en', 1536, 1.25], ['en', 1745, 1.1], ['ru', 390, 2], ['en', 768, 1]]) {
   jobs.push(['scheme', `drawing ${lang} ${width}`, () => drawing({ lang, width, scale })]);
 }
+for (const [lang, width] of [['en', 1440], ['ru', 1024], ['en', 390]]) jobs.push(['lights', `lights ${lang} ${width}`, () => lights({ lang, width })]);
 for (const width of [1440, 390]) jobs.push(['stack', `stack ${width}`, () => stack({ width })]);
 
 const queue = jobs.filter(([part]) => !only || part === only);

@@ -73,7 +73,7 @@ const paused = ref(false);
           <h3 class="land-conn__title" data-reveal>{{ $t('connections.ways') }}</h3>
           <ul class="land-conn__cards" data-reveal>
             <li v-for="(part, i) in ways" :key="part.key" class="land-conn__card">
-              <span class="land-conn__trace land-fx" v-bind="line(i, ways.length, i * 1.4, ways.length - 1 - i)" aria-hidden="true"><i /><i /></span>
+              <span class="land-conn__trace land-fx" v-bind="line(i, ways.length, i * 1.4, ways.length - 1 - i)" aria-hidden="true"><i /></span>
               <span class="land-conn__icon"><Icon :name="part.icon" :size="18" aria-hidden="true" /></span>
               <span class="land-conn__name">
                 {{ $t(`connections.${part.key}`) }}
@@ -95,7 +95,7 @@ const paused = ref(false);
           <h3 class="land-conn__title" data-reveal style="--reveal-delay: 200ms">{{ $t('connections.works') }}</h3>
           <ul class="land-conn__cards" data-reveal style="--reveal-delay: 200ms">
             <li v-for="(part, i) in works" :key="part.key" class="land-conn__card">
-              <span class="land-conn__trace land-fx" v-bind="line(i, works.length, i * 1.7 + 0.9, i)" aria-hidden="true"><i /><i /></span>
+              <span class="land-conn__trace land-fx" v-bind="line(i, works.length, i * 1.7 + 0.9, i)" aria-hidden="true"><i /></span>
               <span class="land-conn__icon"><Icon :name="part.icon" :size="18" aria-hidden="true" /></span>
               <span class="land-conn__name">
                 {{ $t(`connections.${part.key}`) }}
@@ -109,7 +109,7 @@ const paused = ref(false);
           <h3 class="land-conn__title">{{ $t('connections.gains') }}</h3>
           <ul class="land-conn__gains">
             <li v-for="(part, i) in gains" :key="part.key" class="land-conn__gain">
-              <span class="land-conn__trace land-fx" v-bind="line(i, gains.length, i * 2.1 + 1.6)" aria-hidden="true"><i /><i /></span>
+              <span class="land-conn__trace land-fx" v-bind="line(i, gains.length, i * 2.1 + 1.6)" aria-hidden="true"><i /></span>
               <span class="land-conn__round"><Icon :name="part.icon" :size="20" aria-hidden="true" /></span>
               {{ $t(`connections.${part.key}`) }}
             </li>
@@ -182,7 +182,8 @@ const paused = ref(false);
   grid-auto-rows: 1fr;
   gap: var(--gap);
 }
-/* No stacking context here: the line at z-index -1 goes behind the card. */
+/* No stacking context here, nor in a trace: every line, at z-index -2, goes
+   behind every light, at -1, and both go behind the cards. */
 .land-conn__card {
   position: relative;
   display: flex;
@@ -316,8 +317,9 @@ const paused = ref(false);
   --down: calc(1 - var(--up));
   --r: 0.9rem;
   position: absolute;
-  z-index: -1;
   pointer-events: none;
+  /* Safari 27 would take a light for its scroll anchor and scroll after it. */
+  overflow-anchor: none;
 }
 .land-conn__trace::before,
 .land-conn__trace::after {
@@ -327,16 +329,15 @@ const paused = ref(false);
 .land-conn__trace::after,
 .land-conn__trace i {
   position: absolute;
+  z-index: -2;
   min-height: 1px;
   border: 0 solid var(--conn-line);
 }
-.land-conn__trace::before,
-.land-conn__trace i:first-child {
+.land-conn__trace::before {
   inset-block: calc(var(--up) * (100% - var(--y))) calc(var(--down) * (100% - var(--y)));
   inset-inline: 0 calc(100% - var(--x) - 1px);
 }
-.land-conn__trace::after,
-.land-conn__trace i:last-child {
+.land-conn__trace::after {
   inset-block: calc(var(--down) * var(--y)) calc(var(--up) * var(--y));
   inset-inline: var(--x) 0;
 }
@@ -495,36 +496,26 @@ const paused = ref(false);
 
 /* ── Lights ──────────────────────────────────────────────────────────
    One per line, going from who asks to what answers: a round glow follows the
-   outline of the line's box, and the box is cut to a band along the line, so
-   the light bends with it. It comes from behind one end and leaves behind the
-   other. The band is half a pixel wider than the line on each side: a browser
-   may put the line itself that far away. One that lacks any part of this shows
-   the lines and no lights. */
+   line, and its box is cut to a band along it, so the light bends with it. It
+   comes from behind one end and leaves behind the other. Behind the far end the
+   way goes on unseen until it is about 87.5rem long, whatever the line: so all
+   lights go at one speed, about 12.5rem a second. The way is open and nothing ever stands
+   past its end, where some browsers start again from its beginning.
+   The band is half a pixel wider than the line on each side: a browser may put
+   the line itself that far away. One that lacks any part of this shows the
+   lines and no lights. */
 .land-conn__trace i,
 .land-conn__pause {
   display: none;
 }
-@supports (offset-path: rect(0 100% 100% 0 round 1px)) and (clip-path: shape(from 0 0, hline to 1px)) {
-  /* Over ::after, the line it runs on. */
+@supports (offset-path: shape(from 0 0, hline to 1px)) and (clip-path: shape(from 0 0, hline to 1px)) {
+  /* Firefox paints nothing in a box without a width, and the owner's middle
+     line has none. */
   .land-conn__trace i {
-    z-index: 1;
+    inset: 0;
+    min-width: 1px;
+    z-index: -1;
     transform: scale(var(--side, 1), calc(1 - 2 * var(--up)));
-  }
-  .land-conn__trace i:first-child {
-    clip-path: shape(
-      from 0 -0.5px,
-      hline to calc(100% - var(--r)),
-      arc to calc(100% + 0.5px) var(--r) of calc(var(--r) + 0.5px) cw,
-      vline to 100%,
-      hline to calc(100% - 1.5px),
-      vline to var(--r),
-      arc to calc(100% - var(--r)) 1.5px of max(0px, var(--r) - 1.5px) ccw,
-      hline to 0,
-      close
-    );
-  }
-  .land-conn__trace i:last-child {
-    display: block;
     clip-path: shape(
       from -0.5px 0,
       vline to calc(100% - var(--r)),
@@ -544,96 +535,80 @@ const paused = ref(false);
     width: calc(var(--glow) * 2);
     height: calc(var(--glow) * 2);
     background: radial-gradient(closest-side, #fff3ea 25%, var(--land-orange) 60%, rgba(245, 161, 107, 0));
-    opacity: 0;
-    animation: 7s linear var(--start) infinite;
+    offset-path: shape(
+      from 0 calc(-1 * var(--glow)),
+      vline to calc(100% - var(--r)),
+      arc to var(--r) 100% of var(--r) ccw,
+      hline to 40rem,
+      vline by calc(46rem - 100%)
+    );
+    animation: land-conn-run 7s linear var(--start) infinite;
   }
-  .land-conn__trace i:first-child::after {
-    offset-path: rect(0 100% 100% 0 round 0 var(--r) 0 0);
-    animation-name: land-conn-first;
-  }
-  .land-conn__trace i:last-child::after {
-    offset-path: rect(0 100% 100% 0 round 0 0 0 var(--r));
-    animation-name: land-conn-run;
-  }
+  /* The line is written from its other end, so its light is on it at the end of
+     its cycle. Four seconds earlier, it sets out within three seconds of its
+     --start. */
   .land-conn__group--ways .land-conn__trace i::after {
     animation-direction: reverse;
+    animation-delay: calc(var(--start) - 4s);
   }
   @media (min-width: 64em) {
     .land-conn__cards .land-conn__trace i {
-      display: block;
+      clip-path: shape(
+        from 0 -0.5px,
+        hline to calc(var(--x) + 1px - var(--r)),
+        arc to calc(var(--x) + 1.5px) var(--r) of calc(var(--r) + 0.5px) cw,
+        vline to calc(100% - var(--r)),
+        arc to calc(var(--x) + var(--r)) calc(100% - 1.5px) of max(0px, var(--r) - 1.5px) ccw,
+        hline to 100%,
+        vline to calc(100% + 0.5px),
+        hline to calc(var(--x) + var(--r)),
+        arc to calc(var(--x) - 0.5px) calc(100% - var(--r)) of calc(var(--r) + 0.5px) cw,
+        vline to var(--r),
+        arc to calc(var(--x) + 1px - var(--r)) 1.5px of max(0px, var(--r) - 1.5px) ccw,
+        hline to 0,
+        close
+      );
     }
-    .land-conn__cards .land-conn__trace i:last-child::after {
-      animation-name: land-conn-second;
+    .land-conn__cards .land-conn__trace i::after {
+      offset-path: shape(
+        from calc(-1 * var(--glow)) 0,
+        hline to calc(var(--x) - var(--r)),
+        arc to var(--x) var(--r) of var(--r) cw,
+        vline to calc(100% - var(--r)),
+        arc to calc(var(--x) + var(--r)) 100% of var(--r) ccw,
+        hline to 40rem,
+        vline by calc(46rem - 100%)
+      );
     }
     .land-conn__group--ways .land-conn__trace i::after {
       animation-direction: normal;
+      animation-delay: var(--start);
     }
     .land-conn__group--works .land-conn__trace i::after,
     .land-conn__gain .land-conn__trace i::after {
       animation-direction: reverse;
+      animation-delay: calc(var(--start) - 4s);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .land-conn__trace i {
+      display: block;
+    }
+    .land-conn__pause {
+      display: grid;
     }
   }
   /* None while the section is off screen: a light at rest still costs a layer. */
   .land-conn[data-fx-paused] .land-conn__trace i {
     display: none;
   }
-  @media (prefers-reduced-motion: no-preference) {
-    .land-conn__pause {
-      display: grid;
-    }
-  }
 }
-/* On a closed outline 0 % is the top left corner, clockwise: 0 % to 50 % is
-   along the top and down the right side, 100 % to 50 % down the left side and
-   along the bottom. The glow's radius is added at both ends. */
 @keyframes land-conn-run {
-  0% {
-    offset-distance: calc(100% + var(--glow));
-    opacity: 1;
+  from {
+    offset-distance: 0%;
   }
-  25% {
-    offset-distance: calc(50% - var(--glow));
-    opacity: 1;
-  }
-  25.01%,
-  100% {
-    offset-distance: calc(50% - var(--glow));
-    opacity: 0;
-  }
-}
-@keyframes land-conn-first {
-  0% {
-    offset-distance: calc(0% - var(--glow));
-    opacity: 1;
-  }
-  13% {
-    offset-distance: calc(50% + var(--glow));
-    opacity: 1;
-  }
-  13.01%,
-  100% {
-    offset-distance: calc(50% + var(--glow));
-    opacity: 0;
-  }
-}
-@keyframes land-conn-second {
-  0%,
-  8.99% {
-    offset-distance: calc(100% + var(--glow));
-    opacity: 0;
-  }
-  9% {
-    offset-distance: calc(100% + var(--glow));
-    opacity: 1;
-  }
-  22% {
-    offset-distance: calc(50% - var(--glow));
-    opacity: 1;
-  }
-  22.01%,
-  100% {
-    offset-distance: calc(50% - var(--glow));
-    opacity: 0;
+  to {
+    offset-distance: 100%;
   }
 }
 

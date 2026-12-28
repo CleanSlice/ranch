@@ -339,17 +339,21 @@ export class SessionService implements OnApplicationBootstrap, OnModuleDestroy {
     // before it. Each half runs whatever the other did, and the first
     // failure is thrown once both have been tried.
     let ended = 0;
-    let failure: unknown;
+    const asError = (e: unknown): Error =>
+      e instanceof Error
+        ? e
+        : new Error('What the account held open could not be ended.');
+    let failure: Error | undefined;
     try {
       ended = await this.endSessionsFor(change);
     } catch (e) {
-      failure = e;
+      failure = asError(e);
     }
     if (change.removed || change.disabled || change.password) {
       try {
         await this.endStandingCredentials(change.userId);
       } catch (e) {
-        failure ??= e;
+        failure ??= asError(e);
       }
     }
     if (failure) throw failure;

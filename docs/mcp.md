@@ -100,6 +100,18 @@ A client that connects with no key is answered `401` and nothing more: there
 is no sign-in in the browser yet. Creating a connection has no tool on
 purpose: a key said in a chat would stay in the conversation.
 
+## What is covered, and what is not
+
+"Everything the console can do has a tool" is held by a file
+(RANCH-122): `api/src/slices/mcp/toolCoverage.table.ts` has a row for every
+route a signed-in person may call, with the tools that do the same, the
+reason the route stays in the console, or a gap with the task that will
+close it. `toolCoverage.spec.ts` fails on a route that has no row. When the
+table was first filled, of 259 routes 206 had a tool, 31 stay in the console
+for a stated reason (a file picked from the person's machine, a key shown
+once, bytes for a browser), and 22 were gaps, each with its task. Read the
+table for the present state, not this paragraph.
+
 ## The assistant has no other way in
 
 An agent's token opens the tool server and the agent's own list of servers,

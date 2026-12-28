@@ -110,7 +110,7 @@ No task blocks all three deliveries: each story changes its own files and ships 
 - [x] T044 [P] [US1] Add to `docs/mcp.md` the section on connecting a client (the key, its term, what it opens, that the client is held to the role), and to `docs/agent-tools.md` the new tool file's row in *The audience of every tool class*
 - [x] T045 [US1] On the local stack walk *Story 1* of `specs/053-mcp-first/quickstart.md` with a real MCP client, as an Admin limited to two agents and as a User
 - [x] T046 [US1] Playwright, both consoles at 390 px and 1440 px: the connect page empty, with a list, with the create dialog and the shown key (a throwaway local key), with an expired row; no console error, no failed request; Before is the page that links to it on `main`
-- [ ] T047 [US1] Correct the task's title and labels to `[ADMIN][APP]`, bump the version (`bun run release patch`), run the whole suite of `api`, `admin` and `app` once, and open the pull request with the Before and After pair and the *Twin consoles* line
+- [x] T047 [US1] Correct the task's title and labels to `[ADMIN][APP]`, bump the version (`bun run release patch`), run the whole suite of `api`, `admin` and `app` once, and open the pull request with the Before and After pair and the *Twin consoles* line
 
 **Checkpoint**: a person's own client works; releasable alone.
 
@@ -122,16 +122,16 @@ No task blocks all three deliveries: each story changes its own files and ships 
 
 **Independent Test**: `specs/053-mcp-first/quickstart.md`, *Story 2*.
 
-- [ ] T048 [US2] Create `api/src/slices/mcp/toolCoverage.table.ts` (the row type of `data-model.md`, an empty table) and `api/src/slices/mcp/toolCoverage.spec.ts`: routes from `appRoutes()` of `api/src/slices/user/auth/guards/__fixtures__/routeTable.ts`, leaving out by rule `@Public()` routes, routes only an agent's token or an API key may call and the tool server's own endpoints; tool names as `tool-metadata.spec.ts` discovers them. It fails on a route with no row, a row whose route is gone, a row with none or more than one of `tools` / `consoleOnly` / `gap`, and a named tool that is not registered. Its first run prints the unfiled routes: that print is the work list of T049 to T054
-- [ ] T049 [US2] File in `api/src/slices/mcp/toolCoverage.table.ts` the routes of the agent slices (`api/src/slices/agent/**`, `rancher`, `log`, `workflow`)
-- [ ] T050 [US2] File the routes of templates, skills, MCP servers, models and settings (`agent/template*`, `skill`, `mcpServer`, `llm`, `setting`, `upgrade`, `setup`)
-- [ ] T051 [US2] File the routes of knowledge and documents (`reins/**`, `bridle`)
-- [ ] T052 [US2] File the routes of conversations and figures (`chat`, `stats`, `usage`, `growth`, `paddock/**`)
-- [ ] T053 [US2] File the routes of people and access (`user/**`, including the `me/` routes and `user/mcpConnection` if Phase 4 is merged)
-- [ ] T054 [US2] File what is left (`browser`, `integration`, `share`, every remaining controller) until the spec passes with no unfiled route
-- [ ] T055 [US2] For every row filed as `gap`: add the tool in its slice when the route's service is all it needs (with its spec, `docs/agent-tools.md`), otherwise file a tracker task and put its id into the row; no `gap` is left without an id
-- [ ] T056 [P] [US2] Make the table the first question of the review checklist in `docs/agent-tools.md`, name it in the *Agent tools* rule of `CLAUDE.md`, and add a line on it to `docs/mcp.md`
-- [ ] T057 [US2] Run `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/mcp/toolCoverage.spec.ts src/slices/mcp/toolList.spec.ts src/slices/mcp/toolAudience.spec.ts`, plus the specs of every slice that got a tool in T055; then prove the check: add a route with no row on a scratch branch and see the spec name it
+- [x] T048 [US2] Create `api/src/slices/mcp/toolCoverage.table.ts` (the row type of `data-model.md`, an empty table) and `api/src/slices/mcp/toolCoverage.spec.ts`: routes from `appRoutes()` of `api/src/slices/user/auth/guards/__fixtures__/routeTable.ts`, leaving out by rule `@Public()` routes, routes only an agent's token or an API key may call and the tool server's own endpoints; tool names as `tool-metadata.spec.ts` discovers them. It fails on a route with no row, a row whose route is gone, a row with none or more than one of `tools` / `consoleOnly` / `gap`, and a named tool that is not registered. Its first run prints the unfiled routes: that print is the work list of T049 to T054
+- [x] T049 [US2] File in `api/src/slices/mcp/toolCoverage.table.ts` the routes of the agent slices (`api/src/slices/agent/**`, `rancher`, `log`, `workflow`)
+- [x] T050 [US2] File the routes of templates, skills, MCP servers, models and settings (`agent/template*`, `skill`, `mcpServer`, `llm`, `setting`, `upgrade`, `setup`)
+- [x] T051 [US2] File the routes of knowledge and documents (`reins/**`, `bridle`)
+- [x] T052 [US2] File the routes of conversations and figures (`chat`, `stats`, `usage`, `growth`, `paddock/**`)
+- [x] T053 [US2] File the routes of people and access (`user/**`, including the `me/` routes and `user/mcpConnection` if Phase 4 is merged)
+- [x] T054 [US2] File what is left (`browser`, `integration`, `share`, every remaining controller) until the spec passes with no unfiled route
+- [x] T055 [US2] For every row filed as `gap`: add the tool in its slice when the route's service is all it needs (with its spec, `docs/agent-tools.md`), otherwise file a tracker task and put its id into the row; no `gap` is left without an id
+- [x] T056 [P] [US2] Make the table the first question of the review checklist in `docs/agent-tools.md`, name it in the *Agent tools* rule of `CLAUDE.md`, and add a line on it to `docs/mcp.md`
+- [x] T057 [US2] Run `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/mcp/toolCoverage.spec.ts src/slices/mcp/toolList.spec.ts src/slices/mcp/toolAudience.spec.ts`, plus the specs of every slice that got a tool in T055; then prove the check: add a route with no row on a scratch branch and see the spec name it
 - [ ] T058 [US2] Bump the version, run the whole suite of `api` once, and open the pull request; it says how many routes are filed, how many stay in the console and how many are gaps, with their tasks. No UI change
 
 **Checkpoint**: the claim "everything through MCP" is a file a spec holds.

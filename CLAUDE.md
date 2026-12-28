@@ -113,7 +113,10 @@ can do — in the slice, with `topic`/`title`/`template`/`effect`, gated to the 
 audience (the party the call is made for, never the agent's own token; a tool
 that names an agent also checks that party reaches it), `confirm` on anything destructive, no secrets in results, and a spec.
 The API refuses to boot a tool without that metadata; the reviewer checks the
-rest against the checklist at the end of that doc.
+rest against the checklist at the end of that doc. Every route a person may
+call is filed in `api/src/slices/mcp/toolCoverage.table.ts` with its tool, the
+reason it has none, or a gap with its task: a new route gets its row in the
+same pull request, and `toolCoverage.spec.ts` fails until it does.
 
 **Tool server (`api`):** Ranch has one tool server of its own, the built-in
 row `mcp-ranch`, handed to every agent once (`docs/mcp.md`). A tool is

@@ -4,7 +4,7 @@
 **Ticket:** RANCH-119 (spec `specs/053-mcp-first`)
 **Status:** accepted. The one server is on `main` since v0.3.210 (RANCH-120)
 and the personal key since v0.3.212 (RANCH-121); the coverage table
-(RANCH-122) is not built yet
+(RANCH-122) since v0.3.213
 
 ## Problem
 

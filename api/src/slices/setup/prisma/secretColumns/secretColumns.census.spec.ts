@@ -98,6 +98,9 @@ const A_NAME = 'a name the installation gave a thing, shown in the consoles';
  */
 const NOT_A_SECRET: Record<string, string> = {
   'ApiKey.keyHash': ONE_WAY,
+  // A person's client key (RANCH-121): SHA-256 of 32 random bytes, looked
+  // up by, never read back.
+  'McpConnection.keyHash': ONE_WAY,
   'Session.secretHash': ONE_WAY,
   'ShareVisitor.proofHash': ONE_WAY,
   'User.password':

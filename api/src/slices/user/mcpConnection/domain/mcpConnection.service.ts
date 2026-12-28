@@ -1,6 +1,7 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { createHash, randomBytes } from 'crypto';
 import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import { SessionService } from '#/user/session/domain/session.service';
 import { IMcpConnectionGateway } from './mcpConnection.gateway';
 import {
   CLIENT_KEY_PREFIX,
@@ -39,10 +40,24 @@ export class McpConnectionService implements OnModuleInit {
   constructor(
     private readonly gateway: IMcpConnectionGateway,
     private readonly access: AgentAccessService,
+    private readonly sessions: SessionService,
   ) {}
 
-  /** An account that is deleted takes its connections with it. */
+  /**
+   * An account's connections end with its sessions: when it is deleted or
+   * disabled, and when it is given a new password. Whoever knew the old
+   * password may have made a key, and an account switched back on must not
+   * find its old keys working. `SessionService` waits for this and fails
+   * the call when the rows could not be removed.
+   *
+   * The second listener is for a deletion that reaches the access lists by
+   * another road; by then the account is gone and its keys already speak
+   * for nobody.
+   */
   onModuleInit(): void {
+    this.sessions.onStandingCredentialsEnded((userId) =>
+      this.gateway.deleteByUser(userId),
+    );
     this.access.onRemoved((userId) => {
       void this.gateway.deleteByUser(userId).catch(() => undefined);
     });

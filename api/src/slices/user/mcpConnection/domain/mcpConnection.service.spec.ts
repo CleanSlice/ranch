@@ -1,4 +1,5 @@
 import type { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
+import type { SessionService } from '#/user/session/domain/session.service';
 import { UserRoleTypes } from '#/user/user/domain';
 import { IMcpConnectionGateway } from './mcpConnection.gateway';
 import { McpConnectionService } from './mcpConnection.service';
@@ -92,8 +93,17 @@ function build() {
       return () => undefined;
     },
   } as unknown as AgentAccessService;
-  const service = new McpConnectionService(gateway, access);
-  return { service, gateway, accounts, removed };
+  const credentialsEnded: Array<(userId: string) => Promise<void>> = [];
+  const sessions = {
+    onStandingCredentialsEnded: (
+      listener: (userId: string) => Promise<void>,
+    ) => {
+      credentialsEnded.push(listener);
+      return () => undefined;
+    },
+  } as unknown as SessionService;
+  const service = new McpConnectionService(gateway, access, sessions);
+  return { service, gateway, accounts, removed, credentialsEnded };
 }
 
 describe('McpConnectionService: creating a connection', () => {
@@ -265,6 +275,20 @@ describe('McpConnectionService: whose a connection is', () => {
     expect(await service.findOwn('user-1', theirs.connection.id)).toBeNull();
     expect(await service.listOwn('user-1')).toHaveLength(1);
     expect(await service.listAll()).toHaveLength(2);
+  });
+
+  it('removes an account’s connections when its sessions end for good', async () => {
+    // A new password, a disabled account, a deletion: `SessionService` says
+    // which, and waits for the rows to be gone.
+    const { service, gateway, credentialsEnded } = build();
+    const mine = await service.create('user-1', { label: 'Mine' }, NOW);
+    await service.create('user-2', { label: 'Theirs' }, NOW);
+    service.onModuleInit();
+
+    await Promise.all(credentialsEnded.map((listener) => listener('user-1')));
+
+    expect([...gateway.rows.values()].map((r) => r.userId)).toEqual(['user-2']);
+    expect(await service.personOf(mine.key, NOW)).toBeNull();
   });
 
   it('removes an account’s connections when the account is deleted', async () => {

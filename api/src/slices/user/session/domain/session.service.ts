@@ -285,6 +285,37 @@ export class SessionService implements OnApplicationBootstrap, OnModuleDestroy {
     return ended.length;
   }
 
+  private readonly standingCredentialListeners = new Set<
+    (userId: string) => Promise<void>
+  >();
+
+  /**
+   * Told, and waited for, when an account's standing credentials have to
+   * end with its sessions (RANCH-121): the account was deleted or disabled,
+   * or was given a new password. A person's client keys are such a
+   * credential (`user/mcpConnection`): whoever held the old password may
+   * have made one, and a key that outlived the password change would leave
+   * them in. The current session is not kept an exception here: a key is
+   * never the page the new password was typed on.
+   *
+   * A role change is not on the list: a credential that reads the role at
+   * each use follows it. A listener that fails fails the call, after the
+   * change itself is saved, so the operator is told rather than left with a
+   * key that still works.
+   */
+  onStandingCredentialsEnded(
+    listener: (userId: string) => Promise<void>,
+  ): () => void {
+    this.standingCredentialListeners.add(listener);
+    return () => this.standingCredentialListeners.delete(listener);
+  }
+
+  private async endStandingCredentials(userId: string): Promise<void> {
+    for (const listener of this.standingCredentialListeners) {
+      await listener(userId);
+    }
+  }
+
   /**
    * What a change to an account does to its sessions (RANCH-79, FR-036).
    * The rule is here, once, and both doors call it after the change is
@@ -303,6 +334,9 @@ export class SessionService implements OnApplicationBootstrap, OnModuleDestroy {
    * Answers with how many sessions ended.
    */
   async endAfterAccountChange(change: IAccountSessionChange): Promise<number> {
+    if (change.removed || change.disabled || change.password) {
+      await this.endStandingCredentials(change.userId);
+    }
     if (change.removed || change.disabled || change.role) {
       return this.revokeAllForUser(change.userId);
     }

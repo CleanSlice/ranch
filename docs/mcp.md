@@ -64,6 +64,42 @@ so they keep working. Instructions that spell a tool with an old prefix do
 not follow by themselves: before upgrading, search the installation's
 template files and skills for `Knowledge__` and `Documents__`.
 
+## Connecting your own client
+
+Any signed-in person can connect an MCP client of their own, a coding agent
+or a desktop assistant, and use Ranch from it (RANCH-121). On the "Connect a
+client" page (admin console: next to API Keys; app console: from the
+profile's Account tab) they create a connection, get a key, and paste it into
+the client with the server's address. The page gives the ready command.
+
+- **The key is shown once.** Only its SHA-256 is stored; nobody can read it
+  again, the Owner included.
+- **It opens the tool server and nothing else.** On every other route it is
+  answered `401`, so it cannot make another key or act as a console session.
+- **It acts as its account as the account is at each request.** A lowered
+  role, a narrowed access list or a disabled account takes effect on the
+  client's next call. The client is the console's equal: it is held to the
+  person's role, not to what the assistant offers that person.
+- **It ends by itself**, after 30, 90 or 365 days, chosen when it is created
+  (90 unless chosen otherwise). There is no key without an end, and none is
+  extended: a new connection is a new key.
+- **It ends with the account's sessions.** A new password, a disabled
+  account or a deleted one removes every connection of that account, in the
+  same step that ends its sessions: whoever knew the old password may have
+  made a key, and an account switched back on does not find its old keys
+  working.
+- **It issues no other way in.** A call that arrived with a key cannot mint
+  an API key, create an account, or change a password or an email, whatever
+  the role: a key that could would outlive its own end. Those are done in
+  the console, signed in. Everything else the role allows is open to it.
+- **Revoking is removing it.** The person removes their own on the page or
+  with `revoke_my_mcp_connection`; the Owner sees and removes anybody's. The
+  client is refused at its next request.
+
+A client that connects with no key is answered `401` and nothing more: there
+is no sign-in in the browser yet. Creating a connection has no tool on
+purpose: a key said in a chat would stay in the conversation.
+
 ## The assistant has no other way in
 
 An agent's token opens the tool server and the agent's own list of servers,

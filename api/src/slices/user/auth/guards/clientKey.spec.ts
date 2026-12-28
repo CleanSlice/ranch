@@ -8,6 +8,7 @@ import {
   CLIENT_KEY_METADATA_KEY,
 } from './acceptsClientKey.decorator';
 import { JwtAuthGuard } from './jwtAuth.guard';
+import { viaClientKey } from '#/user/mcpConnection/domain/clientKeyLimits';
 import { appRoutes } from './__fixtures__/routeTable';
 
 jest.mock('@kubernetes/client-node', () => ({
@@ -110,6 +111,11 @@ describe('a client key at the guard', () => {
       email: '',
       roles: [UserRoleTypes.Admin],
     });
+    // And it is said to have come with a key, also to the per-call view the
+    // MCP handler makes of the request: credential tools refuse such a call.
+    expect(viaClientKey(request)).toBe(true);
+    expect(viaClientKey(Object.create(request))).toBe(true);
+    expect(JSON.stringify(request)).not.toContain('ranchClientKey');
   });
 
   it('opens no other route, and is not even looked up there', async () => {

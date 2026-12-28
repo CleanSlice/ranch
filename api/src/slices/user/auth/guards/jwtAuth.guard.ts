@@ -22,6 +22,7 @@ import { PUBLIC_METADATA_KEY } from './public.decorator';
 import { CLIENT_KEY_METADATA_KEY } from './acceptsClientKey.decorator';
 import { McpConnectionService } from '#/user/mcpConnection/domain/mcpConnection.service';
 import { CLIENT_KEY_PREFIX } from '#/user/mcpConnection/domain/mcpConnection.types';
+import { markClientKeyRequest } from '#/user/mcpConnection/domain/clientKeyLimits';
 
 /**
  * Verifies the `Authorization: Bearer <token>` header, decodes the JWT and
@@ -201,6 +202,9 @@ export class JwtAuthGuard implements CanActivate {
     // The shape of a console token, without a session: the role is the
     // account's now, read by `personOf`.
     req.user = { sub: person.userId, email: '', roles: [person.role] };
+    // And said to be so: a tool that issues a credential refuses a call
+    // that arrived with a key (`clientKeyLimits.ts`).
+    markClientKeyRequest(req);
     return true;
   }
 

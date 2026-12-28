@@ -42,7 +42,32 @@ code=$?
 echo "$output" >&2
 
 if [ "$code" -ne 0 ]; then
+  # Compose does not always name the image a registry refused, and only
+  # browser-pool is ours to build or to log in for. So ask for each one.
+  refused=""
+  foreign=""
   if echo "$output" | grep -qiE "unauthorized|denied|403 Forbidden"; then
+    for image in $(docker compose config --images | tr -d '\r'); do
+      docker image inspect "$image" >/dev/null 2>&1 && continue
+      docker pull -q "$image" >/dev/null 2>&1 && continue
+      refused="$image"
+      case "$image" in ghcr.io/cleanslice/browser-pool*) ;; *) foreign="$foreign    docker pull $image
+" ;; esac
+    done
+  fi
+
+  if [ -n "$foreign" ]; then
+    cat >&2 <<EOF
+
+✖ A public registry refused an image the local stack needs. A GitHub token
+  does not help here. See what the registry answers:
+
+$foreign
+  If it says the image does not exist, it was removed there. Update Ranch
+  (\`git pull\`), and if the newest version still names it, report it:
+  https://github.com/CleanSlice/ranch/issues
+EOF
+  elif [ -n "$refused" ]; then
     echo >&2 ""
     echo >&2 "✖ GHCR refused ghcr.io/cleanslice/browser-pool — building it locally."
     echo >&2 "  (private package, or Docker isn't logged into ghcr.io)"

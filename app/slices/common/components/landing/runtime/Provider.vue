@@ -143,7 +143,7 @@ onBeforeUnmount(() => {
     <div class="land-wrap">
       <header class="land-rt__head">
         <p class="land-eyebrow" data-reveal>
-          <span class="land-num">04</span>{{ $t('runtime.eyebrow') }}
+          <span class="land-num">05</span>{{ $t('runtime.eyebrow') }}
         </p>
         <h2 class="land-h2 land-reveal--blur" data-reveal style="--reveal-delay: 80ms">{{ $t('runtime.title') }}</h2>
         <p class="land-lede" data-reveal style="--reveal-delay: 160ms">{{ $t('runtime.lede') }}</p>

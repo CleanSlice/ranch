@@ -34,9 +34,11 @@ Templates and deploying an agent, skills and tools, the admin panel, who may do 
 
 - **Agents as pods.** Start, stop and restart them, set CPU and memory per agent, watch their status live.
 - **A console for people.** Chat with any agent, follow its steps and sources, share a chat by link.
-- **An admin panel for operators.** LLM keys, skills, MCP servers, knowledge bases, evaluations, usage and cost per agent.
+- **An admin panel for operators.** Model keys, templates, evaluations, users, and everything an agent is connected to.
+- **What an agent works with.** A language model from Anthropic or OpenAI, with your own key; knowledge bases; skills; tool servers over MCP.
+- **What the owner gets.** Each agent's logs, its usage and cost, and request limits per minute, hour and day ([what they cover](docs/operations/agent-limits.md)).
 - **Agents that ask each other.** Connect a peer over A2A and an agent can hand it a question it cannot answer itself.
-- **Ways in from outside.** A script tag for your site, a Telegram bot, an HTTP endpoint.
+- **Ways to reach an agent.** The console chat, a website widget, a share link, a Telegram bot, other agents over A2A, and other systems over the HTTP API.
 
 ## Quick start
 
@@ -131,6 +133,15 @@ This adds a chat bubble to the page. For a public agent, list your site under **
 
 Press **Share** on an agent in the console. You get one public link that opens a chat with that agent and nothing else: no login, no other pages. Regenerate the link to cut off the old one, or revoke it.
 
+### Talk to an agent in Telegram
+
+1. Make a bot with [@BotFather](https://t.me/BotFather) and copy its token.
+2. In the admin panel open the agent, go to **Settings → Channels**, press **Add channel** and paste the token.
+3. Restart the agent. The badge beside the channel says when the bot is connected.
+4. Write to the bot. It answers a new person, you included, with a code. Send that code to the agent in its chat in the admin panel, and the person is let in.
+
+The agent talks to Telegram directly, not through the API, so request limits do not cover these messages.
+
 ### Let one agent ask another
 
 Open an agent in the admin panel, go to **A2A** and connect a peer: another agent of this ranch, or an external A2A agent by its address. After a restart the agent has a delegation tool, and it tries a suitable peer before answering "I don't know". The chat shows which peer was asked and why.
@@ -153,16 +164,17 @@ Choose where the team is told under **Settings → Notifications**. Details: [`d
 ```mermaid
 flowchart LR
   people([You and your team]) --> web[Console and admin panel]
-  outside([Your site, Telegram, HTTP]) --> api
+  outside([Your site, HTTP]) --> api
   web --> api[Ranch API]
   api -->|submits a workflow| argo[Argo Workflows]
   argo -->|starts| pods[Agent pods]
   api <-->|chat, tools, files| pods
   pods <-->|A2A| peers[Other agents]
+  pods <--> telegram([Telegram])
   api --- db[(PostgreSQL)]
 ```
 
-The API is the only thing people and other systems talk to. It keeps agents, templates and chats in PostgreSQL, asks Argo Workflows to start a pod for each agent, and relays chat between the pod and whoever is asking. Agent files, skills and secrets live in S3-compatible storage.
+People and other systems talk only to the API; a Telegram bot is the exception, its agent answers it directly. The API keeps agents, templates and chats in PostgreSQL, asks Argo Workflows to start a pod for each agent, and relays chat between the pod and whoever is asking. Agent files, skills and secrets live in S3-compatible storage.
 
 ## Repository
 

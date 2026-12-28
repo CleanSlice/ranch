@@ -19,7 +19,7 @@ Widths to check everywhere: 1440, 1024, 768 and 390 px, English and Russian. Eng
 | Pressed | sinks by 2 px | the same |
 | Keyboard focus | light 2 px outline with a gap | the same |
 
-Icons: the GitHub mark on every repository button, one thin arrow on Open console and on the account button, the three coding tool marks on the closing button, nothing else. The star count is plain text.
+Icons: the GitHub mark on every repository button, one thin arrow on Open console and on the account button, the three coding tool marks on the closing button, nothing else. The star count is plain text; its place, three characters wide, is there before the number, so nothing moves when it arrives.
 
 **Account button**: "Sign in" until the answer about registration arrives, then "Sign up free" where it is open. Nothing around it moves.
 
@@ -36,7 +36,7 @@ Icons: the GitHub mark on every repository button, one thin arrow on Open consol
 
 ## Landing: connection scheme (Story 5)
 
-Section 03 "Connections", after "How it works". From 1024 px: ways to reach an agent on the left, the hub in the middle, what an agent works with on the right, the owner's three icons below. Below 1024 px the same groups in the same order, one under another.
+Section 03 "Connections", after "How it works". From 1024 px (64em, so later when the reader's text is larger): ways to reach an agent on the left, the hub in the middle, what an agent works with on the right, the owner's three icons below. Below that the same groups in the same order, one under another.
 
 | Group | Names |
 |---|---|
@@ -45,7 +45,7 @@ Section 03 "Connections", after "How it works". From 1024 px: ways to reach an a
 | What an agent works with | Language model (`Anthropic, OpenAI`) · Knowledge bases · Skills · Tool servers (`MCP`) |
 | What the owner gets | Logs · Usage and cost · Request limits |
 
-Title: "Where people reach an agent, and what it works with." The pause button ("Pause the animation", "Resume the animation") is the section's only tab stop. Every name is text and is read once. Pulses stop off screen, in a hidden tab, by the button and with less motion; the lines stay.
+Title: "Where people reach an agent, and what it works with." The pause button ("Pause the animation", "Resume the animation"), at the end of the small heading's row, above the title, is the section's only tab stop; it is not shown where there is nothing to pause. Every name is text and is read once. Lights run along the lines from who asks to what answers. They stop off screen, in a hidden tab, by the button and with less motion; the lines stay.
 
 ## Landing: "Built on" (Story 7)
 

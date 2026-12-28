@@ -4,7 +4,7 @@
 const signedIn = useSignedInView();
 const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
 
-// The beam's loops hold while the stage is off screen or the tab is hidden.
+// The beam's loop holds while the stage is off screen or the tab is hidden.
 // Registered before the first await: lifecycle hooks need the instance.
 const stageWrapEl = ref<HTMLElement | null>(null);
 useFxPause(stageWrapEl);
@@ -89,15 +89,12 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
       </div>
 
       <div id="demo" ref="stageWrapEl" class="land-hero__stage land-enter land-enter--stage" style="--enter-delay: 620ms; --enter-dur: 1000ms">
-        <!-- A beam of light falls from above the headline into the demo panel
-             and pools along its top edge; short sparks run down its last
-             stretch, one landing every 1.2 s. It sits behind the copy and the panel, holds
+        <!-- A soft beam of light falls from above the headline and pools along
+             the demo panel's top edge. It sits behind the copy and the panel, holds
              while the hero is off screen and is still under reduced motion. -->
         <span class="land-hero__beam land-fx" aria-hidden="true">
           <span class="land-hero__beam-haze" />
           <span class="land-hero__beam-glow" />
-          <span class="land-hero__beam-core" />
-          <span v-for="i in 2" :key="i" class="land-hero__beam-spark" :style="{ '--i': i - 1 }" />
           <span class="land-hero__beam-pool" />
         </span>
         <LandingHeroStage :agent="featured" :origin="origin" :settled="settled" />
@@ -219,13 +216,12 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
    under the panel; the copy above it is lifted one level so the letters
    cover the light instead of being washed by it. */
 .land-hero__beam {
-  --beam-h: 46rem;
   position: absolute;
   left: 50%;
   bottom: calc(100% - 1px);
   z-index: -1;
   width: min(46rem, 92%);
-  height: var(--beam-h);
+  height: 46rem;
   transform: translateX(-50%);
   pointer-events: none;
   animation: land-beam-breathe 4s ease-in-out infinite;
@@ -242,8 +238,6 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
     rgba(245, 161, 107, 0) 74%
   );
 }
-/* Behind the headline the beam is a wide soft shaft; it sharpens into a
-   hard line only in the last stretch above the panel, below the copy. */
 .land-hero__beam-glow {
   left: 50%;
   top: 0;
@@ -259,41 +253,10 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
   );
   filter: blur(26px);
 }
-.land-hero__beam-core {
-  left: 50%;
-  bottom: 0;
-  width: 2px;
-  height: 8.5rem;
-  margin-left: -1px;
-  border-radius: 2px;
-  background: linear-gradient(
-    to top,
-    #ffffff 0%,
-    #ffe0c8 22%,
-    rgba(245, 161, 107, 0.8) 55%,
-    rgba(245, 161, 107, 0) 100%
-  );
-  box-shadow: 0 0 14px 1px rgba(245, 161, 107, 0.35);
-  -webkit-mask-image: linear-gradient(to top, #000 0%, #000 40%, rgba(0, 0, 0, 0) 100%);
-  mask-image: linear-gradient(to top, #000 0%, #000 40%, rgba(0, 0, 0, 0) 100%);
-}
-.land-hero__beam-spark {
-  left: 50%;
-  top: 0;
-  width: 2px;
-  height: 2rem;
-  margin-left: -1px;
-  border-radius: 2px;
-  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), #ffffff);
-  box-shadow: 0 0 10px 1px rgba(255, 226, 204, 0.8);
-  opacity: 0;
-  animation: land-beam-spark 2.4s cubic-bezier(0.55, 0, 0.9, 0.55) infinite;
-  animation-delay: calc(var(--i) * 1.2s);
-}
-/* Where the beam lands, the light spreads along the panel's top edge. */
-/* A soft glow and nothing sharper: the bright line that used to mark the
-   panel's top edge was as wide as the old panel and stuck out past the
-   chat's sides (RANCH-38). */
+/* Where the beam lands, the light spreads along the panel's top edge: a soft
+   glow and nothing sharper. A bright edge stuck out past the chat's sides
+   (RANCH-38), and a thin line with sparks looked like drops falling on the
+   panel (RANCH-117). */
 .land-hero__beam-pool {
   left: 50%;
   bottom: -0.75rem;
@@ -307,7 +270,6 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
     rgba(201, 161, 228, 0.2) 46%,
     rgba(201, 161, 228, 0) 72%
   );
-  animation: land-beam-pool 1.2s ease-out infinite;
 }
 @keyframes land-beam-breathe {
   0%,
@@ -318,36 +280,9 @@ const strip = ['hero.strip_configure', 'hero.strip_deploy', 'hero.strip_control'
     opacity: 1;
   }
 }
-@keyframes land-beam-spark {
-  0% {
-    opacity: 0;
-    transform: translateY(calc(var(--beam-h) - 9rem));
-  }
-  25% {
-    opacity: 0.9;
-  }
-  88% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(calc(var(--beam-h) - 2rem));
-  }
-}
-@keyframes land-beam-pool {
-  0% {
-    opacity: 1;
-  }
-  35% {
-    opacity: 0.8;
-  }
-  100% {
-    opacity: 0.72;
-  }
-}
 @media (max-width: 640px) {
   .land-hero__beam {
-    --beam-h: 38rem;
+    height: 38rem;
   }
   .land-hero__beam-pool {
     width: 110%;

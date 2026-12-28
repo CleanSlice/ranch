@@ -61,16 +61,16 @@ On the baseline the first three must **fail**, with the logo at 16, 96 and 16 px
 
 Contrast is measured on screenshots, not judged: the text of both looks against the lightest and the darkest pixel behind it, at rest, under the pointer and over the hero's beam, is at least 4.5:1 (FR-042). By eye: the grain at 100 % and 150 % zoom.
 
-`node specs/052-first-impression/e2e/load.mjs` (SC-010): baseline and branch side by side, on a machine that does nothing else, five loads each at 1440 px and thirteen at 390 px (there the element appears within a second and single loads of one build differ by a third), new profile per load, fixed network and processor limits. Passes when the median of the largest element is at most 1.05 of the baseline and unplanned movement is not higher. Repeated after part 3, which also extends `landing.mjs` with the scheme.
+`node specs/052-first-impression/e2e/load.mjs` (SC-010): baseline and branch side by side, on a machine that does nothing else, thirteen loads each at 1440 and at 390 px (single loads of one build differ by a tenth and by a third, so fewer decide nothing), new profile per load, fixed network and processor limits. Passes when the median of the largest element is at most 1.05 of the baseline and unplanned movement is not higher. Repeated after part 3, which also extends `landing.mjs` with the scheme.
 
 ## 3. Connection scheme (Story 5)
 
-- Lines join the cards at four widths, two languages and 150 % zoom, in Chrome, Firefox and Safari. A browser without `offset-path: rect()` shows lines and no lights.
-- The lights stop off screen, in a hidden tab, by the button and with less motion, and go on after the first three.
+- Lines join the cards at four widths and two languages, at a screen scale of 110, 125 and 150 %, and in Chrome, Firefox and Safari; `landing.mjs` compares painted pixels in Chrome. With the browser's text size at "Very large" nothing is cut off. A browser without `offset-path: rect()` or `clip-path: shape()` shows lines and no lights.
+- The lights stop off screen, in a hidden tab, by the button and with less motion, and go on after the first three. A contrast theme (Windows) has edges on every card, no lights and no button.
 - A screen reader's text of the section has every name once; the section has one keyboard stop.
 - `bun test scripts/model-providers-twin.test.ts` fails when a provider is added on one side only.
 - Every name is found in the README, and the owner confirms on screenshots at 1440 and 390 px that the scheme shows where to talk to an agent and what it can use (SC-004).
-- The text of every card, over its background and a passing light, has a contrast of at least 4.5:1.
+- The text of every card has a contrast of at least 4.5:1. No line, and so no light, runs behind words.
 
 ## 4. Banner (Story 6)
 

@@ -20,4 +20,8 @@
 
 <script setup lang="ts">
 useLandingChrome();
+
+// The scheme's script comes late on the landing itself. From the install guide
+// the landing would wait for it, so it is fetched once this page is idle.
+onNuxtReady(() => import('#common/components/landing/connections/Provider.vue'));
 </script>

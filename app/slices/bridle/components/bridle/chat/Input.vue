@@ -19,6 +19,9 @@ import {
 import { useFormat } from '#common/composables/useFormat';
 
 const props = defineProps<{
+  /** The console's look (RANCH-137): the composer floats on the chat, no
+   *  rule above it; `classic` keeps the strip the landing's demo agent has. */
+  look?: 'console' | 'classic';
   disabled?: boolean;
   conversation: IBridleConversation;
   /**
@@ -291,10 +294,11 @@ onMounted(() => {
 
 <template>
   <form
-    class="shrink-0 border-t bg-background"
+    class="shrink-0"
+    :class="look === 'classic' ? 'border-t bg-background' : 'bg-transparent'"
     @submit.prevent="onSubmit"
   >
-    <div class="mx-auto w-full max-w-3xl px-4 py-3">
+    <div class="mx-auto w-full px-4" :class="look === 'classic' ? 'max-w-3xl py-3' : 'max-w-[784px] pb-4 pt-1.5'">
       <!-- On the top edge of the field, the same width: where the hand
            already is. It cannot be dismissed — it leaves when the limit does. -->
       <BridleChatLimitNotice
@@ -336,8 +340,11 @@ onMounted(() => {
         {{ $t('chat.your_move') }}
       </p>
       <div
-        class="group flex flex-col gap-2 rounded-2xl border bg-card px-2 py-1.5 shadow-sm transition focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/20"
+        class="group flex flex-col gap-2 border transition focus-within:border-primary/50"
         :class="[
+          look === 'classic'
+            ? 'rounded-2xl bg-card px-2 py-1.5 shadow-sm focus-within:ring-2 focus-within:ring-primary/20'
+            : 'rounded-[20px] border-white/[0.13] bg-[#221929] p-2',
           disabled && 'opacity-60',
           limit && limitNoticeId && 'rounded-t-none',
           yourMove && 'border-primary',
@@ -361,7 +368,8 @@ onMounted(() => {
           <button
             type="button"
             :disabled="!canAttach"
-            class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            class="inline-flex shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:cursor-not-allowed disabled:opacity-40"
+            :class="look === 'classic' ? 'h-9 w-9' : 'h-10 w-10'"
             :aria-label="$t('chat.attach')"
             :title="$t(attachTitle.key, { count: attachTitle.count })"
             @click="openPicker"
@@ -386,7 +394,8 @@ onMounted(() => {
             v-model="draft"
             :placeholder="$t('chat.placeholder')"
             rows="1"
-            class="flex-1 resize-none bg-transparent py-2 text-sm leading-relaxed placeholder:text-muted-foreground/60 focus:outline-none disabled:cursor-not-allowed"
+            :class="look === 'classic' ? 'text-sm leading-relaxed placeholder:text-muted-foreground/60' : 'px-1 text-[15px] leading-6 placeholder:text-muted-foreground'"
+            class="flex-1 resize-none bg-transparent py-2 focus:outline-none disabled:cursor-not-allowed"
             :disabled="disabled"
             @keydown.enter.exact.prevent="onSubmit"
             @paste="onPaste"
@@ -399,10 +408,15 @@ onMounted(() => {
           <button
             type="submit"
             :disabled="!limitWaiting && !canSend"
-            class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full transition disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed"
-            :class="limitWaiting
-              ? 'cursor-not-allowed bg-muted text-muted-foreground'
-              : 'bg-primary text-primary-foreground hover:opacity-90'"
+            class="inline-flex shrink-0 items-center justify-center transition disabled:cursor-not-allowed"
+            :class="[
+              look === 'classic'
+                ? 'h-9 w-9 rounded-full disabled:bg-muted disabled:text-muted-foreground'
+                : 'h-10 w-10 rounded-xl disabled:opacity-50',
+              limitWaiting
+                ? 'cursor-not-allowed bg-muted text-muted-foreground'
+                : 'bg-primary text-primary-foreground hover:opacity-90',
+            ]"
             :aria-label="$t('chat.send')"
             :aria-disabled="limitWaiting ? 'true' : undefined"
             :aria-describedby="limitDescribedBy"
@@ -416,8 +430,8 @@ onMounted(() => {
             />
             <Icon
               v-else
-              name="send"
-              :size="16"
+              :name="look === 'classic' ? 'send' : 'arrow-up'"
+              :size="look === 'classic' ? 16 : 18"
             />
           </button>
         </div>
@@ -464,13 +478,13 @@ onMounted(() => {
         v-else
         keypath="chat.input_hint"
         tag="p"
-        class="mt-1.5 px-1 text-[11px] text-muted-foreground/60"
+        :class="look === 'classic' ? 'mt-1.5 px-1 text-[11px] text-muted-foreground/60' : 'm-0 pt-[7px] text-center text-xs text-muted-foreground max-lg:hidden'"
       >
         <template #enter>
-          <kbd class="rounded border bg-muted px-1 font-mono text-[10px]">Enter</kbd>
+          <kbd :class="look === 'classic' ? 'rounded border bg-muted px-1 font-mono text-[10px]' : 'font-sans'">Enter</kbd>
         </template>
         <template #shiftEnter>
-          <kbd class="rounded border bg-muted px-1 font-mono text-[10px]">Shift+Enter</kbd>
+          <kbd :class="look === 'classic' ? 'rounded border bg-muted px-1 font-mono text-[10px]' : 'font-sans'">Shift+Enter</kbd>
         </template>
       </i18n-t>
     </div>

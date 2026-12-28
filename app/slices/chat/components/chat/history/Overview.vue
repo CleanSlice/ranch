@@ -52,91 +52,86 @@ const SENTIMENT_KEYS: Record<string, string> = {
 };
 const sentimentKey = (sentiment: string): string | null => SENTIMENT_KEYS[sentiment] ?? null;
 
-const sentimentVariant: Record<string, 'default' | 'secondary' | 'outline' | 'destructive'> = {
-  positive: 'secondary',
-  neutral: 'default',
-  negative: 'destructive',
-  mixed: 'secondary',
-};
 </script>
 
 <template>
-  <div class="flex flex-col gap-3.5" data-overview>
-    <!-- Counts -->
-    <div class="flex flex-col gap-2.5 rounded-xl border border-border/70 bg-card px-4 py-3.5">
-      <div class="flex items-center justify-between gap-3 text-[12.5px]">
-        <span class="text-muted-foreground/70">{{ $t('session.meta_messages') }}</span>
-        <span class="font-medium">{{ format.number(session.messageCount) }}</span>
-      </div>
-      <div class="flex items-center justify-between gap-3 text-[12.5px]">
-        <span class="text-muted-foreground/70">{{ $t('session.meta_activity') }}</span>
-        <span class="text-right font-medium">
-          {{ format.dateTime(session.lastMessageAt) || '—' }}
-        </span>
-      </div>
+  <div class="flex flex-col gap-[18px] p-4" data-overview>
+    <div class="flex items-center gap-1">
+      <h2 class="m-0 flex-1 text-[15px] font-semibold">{{ $t('session.overview') }}</h2>
+      <Icon name="download" :size="15" class="mr-1 text-muted-foreground" aria-hidden="true" />
+      <button
+        v-for="f in EXPORT_FORMATS"
+        :key="f"
+        type="button"
+        class="h-[34px] rounded-[9px] px-2 text-[13px] text-[#cfc5d3] transition hover:bg-white/[0.07]"
+        :aria-label="`${$t('session.export')}: ${f}`"
+        :title="$t('session.export')"
+        @click="$emit('export', f)"
+      >
+        {{ f === 'markdown' ? 'MD' : f.toUpperCase() }}
+      </button>
     </div>
 
-    <!-- Summary & insights (read-only) -->
-    <div class="flex flex-col gap-2 rounded-xl border border-border/70 bg-card px-4 py-3.5">
-      <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground/70">
-        {{ $t('session.insights_title') }}
-      </span>
-      <div v-if="session.insights" class="flex flex-wrap items-center gap-1.5">
-        <Badge
-          :variant="sentimentVariant[session.insights.sentiment] ?? 'secondary'"
-          class="capitalize"
-        >
+    <dl class="overview__facts m-0 text-[13.5px]">
+      <dt>{{ $t('session.meta_messages') }}</dt>
+      <dd>{{ format.number(session.messageCount) }}</dd>
+      <dt>{{ $t('session.meta_activity') }}</dt>
+      <dd :title="format.stampTitle(session.lastMessageAt)">{{ format.stamp(session.lastMessageAt) || '—' }}</dd>
+      <template v-if="session.insights">
+        <dt>{{ $t('session.outcome') }}</dt>
+        <dd class="first-letter:uppercase">
+          {{ $t(session.insights.resolved ? 'session.resolved' : 'session.unresolved') }}
+        </dd>
+        <dt>{{ $t('session.mood') }}</dt>
+        <dd class="first-letter:uppercase">
           {{
             sentimentKey(session.insights.sentiment)
               ? $t(sentimentKey(session.insights.sentiment)!)
               : session.insights.sentiment
           }}
-        </Badge>
-        <Badge variant="outline" class="capitalize">
-          {{ $t(session.insights.resolved ? 'session.resolved' : 'session.unresolved') }}
-        </Badge>
-        <Badge variant="outline" class="capitalize">
-          <!-- An ISO 639-1 code, or 'unknown' when none was detected. -->
+        </dd>
+        <dt>{{ $t('session.language') }}</dt>
+        <!-- An ISO 639-1 code, or 'unknown' when none was detected. -->
+        <dd class="first-letter:uppercase">
           {{
             session.insights.language === 'unknown'
               ? $t('value.unknown')
               : format.languageName(session.insights.language)
           }}
-        </Badge>
-      </div>
-      <p v-if="session.summary" class="text-[12.5px] leading-relaxed text-muted-foreground">
-        {{ session.summary }}
+        </dd>
+      </template>
+    </dl>
+
+    <section>
+      <h3 class="m-0 mb-1.5 text-[13px] font-semibold">{{ $t('session.insights_title') }}</h3>
+      <p class="m-0 text-sm leading-[1.55]" :class="session.summary ? 'text-[#cfc5d3]' : 'text-muted-foreground'">
+        {{ session.summary || $t('session.no_summary') }}
       </p>
-      <p v-else class="text-[12.5px] leading-relaxed text-muted-foreground/70">
-        {{ $t('session.no_summary') }}
-      </p>
-      <div v-if="session.insights?.topics?.length" class="flex flex-wrap items-center gap-1.5">
-        <Badge
+    </section>
+
+    <section v-if="session.insights?.topics?.length">
+      <h3 class="m-0 mb-2 text-[13px] font-semibold">{{ $t('session.topics') }}</h3>
+      <div class="flex flex-wrap gap-1.5">
+        <span
           v-for="topic in session.insights.topics"
           :key="topic"
-          variant="outline"
-          class="capitalize"
+          class="rounded-lg bg-[#2a2131] px-2.5 py-1 text-[13px]"
         >
           {{ topic }}
-        </Badge>
+        </span>
       </div>
-    </div>
+    </section>
 
-    <!-- Navigation, or its outline while the messages load: the same frame
-         and heading as the real block. -->
-    <div
+    <!-- Navigation, or its outline while the messages load: rows of the real
+         list's height, so nothing moves when they land. -->
+    <section
       v-if="navPending && !navItems.length"
-      class="flex flex-col gap-2 rounded-xl border border-border/70 bg-card px-4 pb-2 pt-3.5"
       role="status"
       aria-busy="true"
       data-overview-nav="loading"
     >
-      <span class="text-xs font-semibold uppercase tracking-wider text-muted-foreground/70">
-        {{ $t('session.navigation') }}
-      </span>
+      <h3 class="m-0 mb-2 text-[13px] font-semibold">{{ $t('session.navigation') }}</h3>
       <span class="sr-only">{{ $t('session.loading') }}</span>
-      <!-- Rows of the real list's height (padding and one line of text),
-           with no gap between them, as there. -->
       <div class="flex max-h-64 flex-col overflow-hidden" aria-hidden="true">
         <div
           v-for="(width, i) in navPlaceholder"
@@ -147,21 +142,22 @@ const sentimentVariant: Record<string, 'default' | 'secondary' | 'outline' | 'de
           <span class="h-3 animate-pulse rounded bg-muted" :class="width" />
         </div>
       </div>
-    </div>
+    </section>
     <ChatHistoryNavMap v-else :items="navItems" @jump="(id: string) => $emit('jump', id)" />
-
-    <!-- Export -->
-    <div class="flex items-center gap-1.5 px-1">
-      <span class="mr-1 text-xs text-muted-foreground">{{ $t('session.export') }}</span>
-      <button
-        v-for="f in EXPORT_FORMATS"
-        :key="f"
-        type="button"
-        class="rounded-md border px-2.5 py-1 text-xs font-medium text-muted-foreground transition hover:text-foreground"
-        @click="$emit('export', f)"
-      >
-        {{ f === 'markdown' ? 'MD' : f.toUpperCase() }}
-      </button>
-    </div>
   </div>
 </template>
+
+<style scoped>
+.overview__facts {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 9px 16px;
+}
+.overview__facts dt {
+  color: var(--muted-foreground);
+}
+.overview__facts dd {
+  margin: 0;
+  text-align: right;
+}
+</style>

@@ -7,7 +7,16 @@ import { groupClosed, type HistoryGroupKey } from '#chat/utils/historyGroups';
  * them. It renders the chat store's records by id and holds nothing of its
  * own but the text being typed.
  */
-const props = defineProps<{ agentId: string }>();
+const props = defineProps<{
+  agentId: string;
+  /** The conversations column beside the chat (RANCH-137): compact rows, no
+   *  focus taken on opening, Sync in the column's own header. */
+  column?: boolean;
+  /** The closed conversation open in the middle, marked in the column. */
+  openId?: string | null;
+  /** The running conversation is the one in the middle. */
+  liveShown?: boolean;
+}>();
 const emit = defineEmits<{ open: [chatId: string]; 'to-chat': [] }>();
 
 const chatStore = useChatStore();
@@ -114,8 +123,11 @@ function onMoreRetry() {
   void chatStore.loadMoreHistory(props.agentId);
 }
 
+defineExpose({ sync: onSync, syncing });
+
 onMounted(() => {
-  searchEl.value?.focus();
+  // The column stands beside the chat: the message box keeps the focus.
+  if (!props.column) searchEl.value?.focus();
   // Opening History is a fresh look: the running conversation's row and the
   // counter are as old as the last load otherwise.
   void chatStore.refreshHistory(props.agentId);
@@ -127,10 +139,11 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex h-full min-h-0 flex-col" data-history-list>
-    <div class="shrink-0 px-4 pt-4">
-      <div class="mx-auto flex w-full max-w-3xl items-center gap-2">
+    <div class="shrink-0" :class="column ? 'px-2.5' : 'px-4 pt-4'">
+      <div class="mx-auto flex w-full items-center gap-2" :class="!column && 'max-w-3xl'">
         <label
-          class="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border bg-card px-3 text-[13px] text-muted-foreground transition-colors focus-within:border-primary/60 focus-within:text-foreground"
+          class="flex h-9 min-w-0 flex-1 items-center gap-2 border px-3 text-[13px] text-muted-foreground transition-colors focus-within:border-primary/60 focus-within:text-foreground"
+          :class="column ? 'rounded-[10px] border-white/[0.09]' : 'rounded-full bg-card'"
         >
           <Icon name="search" :size="14" class="shrink-0" />
           <input
@@ -138,13 +151,14 @@ onBeforeUnmount(() => {
             v-model="text"
             type="search"
             class="history-search min-w-0 flex-1 bg-transparent text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
-            :placeholder="$t('history.search')"
+            :placeholder="$t(column ? 'history.search_short' : 'history.search')"
             :aria-label="$t('history.search')"
             data-history-search
             @keydown="onSearchKeydown"
           />
         </label>
         <button
+          v-if="!column"
           type="button"
           class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-background text-foreground transition hover:bg-muted disabled:opacity-60"
           :title="$t(syncing ? 'history.syncing' : 'history.sync')"
@@ -160,10 +174,11 @@ onBeforeUnmount(() => {
 
     <div
       ref="scroller"
-      class="min-h-0 flex-1 overflow-y-auto px-4 pb-5 pt-3"
+      class="min-h-0 flex-1 overflow-y-auto"
+      :class="column ? 'px-1.5 pb-3 pt-1' : 'px-4 pb-5 pt-3'"
       @scroll.passive="loadMoreIfNear"
     >
-      <div class="mx-auto flex w-full max-w-3xl flex-col gap-2">
+      <div class="mx-auto flex w-full flex-col" :class="column ? 'gap-0.5' : 'max-w-3xl gap-2'">
         <!-- First load -->
         <template v-if="blank === 'loading'">
           <div
@@ -228,16 +243,29 @@ onBeforeUnmount(() => {
             </button>
           </p>
 
+          <h3
+            v-if="column && current.length"
+            class="px-2.5 pb-1 pt-2.5 text-xs text-muted-foreground"
+            data-history-group="now"
+          >
+            {{ $t('history.group_now') }}
+          </h3>
           <ChatHistoryRow
             v-for="session in current"
             :key="session.id"
             :session="session"
+            :compact="column"
+            :current="column && liveShown"
             @pick="emit('to-chat')"
           />
 
           <template v-for="group in groups" :key="group.key">
             <h3
-              class="mt-2 px-0.5 text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground/80"
+              :class="
+                column
+                  ? 'px-2.5 pb-1 pt-2.5 text-xs text-muted-foreground'
+                  : 'mt-2 px-0.5 text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground/80'
+              "
               data-history-group
             >
               {{ $t(GROUP_KEYS[group.key]) }}
@@ -246,6 +274,8 @@ onBeforeUnmount(() => {
               v-for="session in group.items"
               :key="session.id"
               :session="session"
+              :compact="column"
+              :current="column && session.id === openId"
               @pick="emit('open', session.id)"
             />
           </template>

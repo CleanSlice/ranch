@@ -23,7 +23,9 @@ const connected = computed(
 </script>
 
 <template>
+  <!-- The anchor the agents column's Connect a client leads to (RANCH-137). -->
   <section
+    id="profile-clients"
     class="profile-clients flex flex-wrap items-center gap-x-4 gap-y-3"
     aria-labelledby="profile-clients-title"
     data-profile-clients

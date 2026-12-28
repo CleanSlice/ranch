@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
-import type { IBridleConversation } from '#bridle/domain';
+import type { IdentityFileName } from '#agent/domain';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
 import { relativeTime } from '#agent/utils/relativeTime';
-import { counterLabel, type PanelView } from '#agent/utils/panelView';
 import { canPinAgent } from '#agent/utils/agentAccess';
 import {
   agentCreator,
@@ -15,9 +14,11 @@ import { agentAbilitiesThroughAssistant } from '#assistantAccess/utils/assistant
 import { turnClock } from '#bridle/utils/turnPhase';
 
 /**
- * The character sheet: who the open agent is and what can be done to it,
- * above its chat. Folds to one line so the chat gets the height back; the
- * fold is remembered per browser.
+ * The agent's configuration (RANCH-137): who the open agent is and what can
+ * be done to it, in the column beside its chat — the header with its
+ * actions, its personality, its tool servers and the facts about it. It was
+ * the sheet above the chat before; what it says and who may do what is
+ * unchanged.
  */
 const props = defineProps<{
   agent: IAgentData | null | undefined;
@@ -25,10 +26,10 @@ const props = defineProps<{
   canManage: boolean;
   /** Whether Share is offered: not on the Ranch assistant, unless to the Owner (CLEAN-269). */
   canShare: boolean;
-  /** What stands under the sheet (CLEAN-248); the switch shows and sets it. */
-  view: PanelView['kind'];
+  /** On a phone the chat's bar has no Share: the configuration panel offers it. */
+  shareHere?: boolean;
 }>();
-defineEmits<{ 'to-chat': []; 'to-list': []; delete: []; identity: [] }>();
+defineEmits<{ delete: []; identity: [file: IdentityFileName] }>();
 
 // The template's name, from the templates the person is offered (RANCH-64);
 // null when the offer does not hold it, and the id is shown as before.
@@ -37,30 +38,6 @@ const templateName = computed(() => {
   const id = props.agent?.templateId;
   return id ? (offerStore.offer?.templates.find((t) => t.id === id)?.name ?? null) : null;
 });
-
-const SHEET_KEY = 'agent:sheetOpen';
-
-// Folded by default: the chat is what the page is for, and the actions are in
-// the fold line anyway. Opening it is remembered per browser.
-const open = ref(false);
-onMounted(() => {
-  let saved: string | null = null;
-  try {
-    saved = window.localStorage.getItem(SHEET_KEY);
-  } catch {
-    // Private mode — the default stands.
-  }
-  if (saved === '1') open.value = true;
-  else open.value = false;
-});
-function toggle() {
-  open.value = !open.value;
-  try {
-    window.localStorage.setItem(SHEET_KEY, open.value ? '1' : '0');
-  } catch {
-    // Losing the memory costs one click next time.
-  }
-}
 
 const agentRef = computed(() => props.agent);
 const controls = useAgentControls(agentRef);
@@ -74,10 +51,6 @@ const toolMark = computed(() =>
     : null,
 );
 const initials = computed(() => agentInitials(props.agent?.name, props.agent?.id ?? '?'));
-
-const conversation = computed<IBridleConversation | null>(() =>
-  props.agent ? { key: props.agent.id, agentId: props.agent.id } : null,
-);
 
 // Dates go through the console's format module so they follow the active
 // language the same way every other date in the app does (docs/i18n.md).
@@ -98,21 +71,12 @@ const limitsEnabled = computed(() =>
   props.agent ? agentStore.limitsEnabledFor(props.agent.id) : undefined,
 );
 watch(
-  () => (open.value && props.agent ? `${props.agent.id}:${props.agent.isPublic}` : null),
+  () => (props.agent ? `${props.agent.id}:${props.agent.isPublic}` : null),
   (shown) => {
     if (shown && props.agent) void agentStore.fetchLimitsEnabled(props.agent.id);
   },
   { immediate: true },
 );
-
-// The History counter (CLEAN-248): this person's closed conversations with
-// the open agent, from the chat store's index. Capped for the eye; the exact
-// number is in the button's name.
-const chatStore = useChatStore();
-const closedCount = computed(() =>
-  props.agent ? chatStore.closedCountFor(props.agent.id) : null,
-);
-const historyCounter = computed(() => counterLabel(closedCount.value));
 
 // Whose agent this is (CLEAN-259): the badge on the avatar, the class line,
 // the words beside "Created" and the one note under the rows all come from
@@ -228,6 +192,38 @@ async function retryRefresh() {
   }
 }
 
+// The personality (RANCH-71), read here for whoever may change it: the same
+// three files the editor opens, as text, one at a time. Never the Ranch
+// assistant's. Read once per agent; the editor's save writes the store, so
+// the tabs follow it.
+const IDENTITY_TABS: { name: IdentityFileName; key: string }[] = [
+  { name: 'SOUL.md', key: 'identity.soul' },
+  { name: 'USER.md', key: 'identity.user' },
+  { name: 'HEARTBEAT.md', key: 'identity.heartbeat' },
+];
+const showsIdentity = computed(() => props.canManage && !!props.agent && !props.agent.isAdmin);
+const identityTab = ref<IdentityFileName>('SOUL.md');
+const identityFiles = computed(() =>
+  props.agent ? agentStore.identityFor(props.agent.id) : undefined,
+);
+const identityText = computed(
+  () => identityFiles.value?.find((f) => f.name === identityTab.value)?.content ?? '',
+);
+const identityFailed = ref(false);
+watch(
+  () => (showsIdentity.value && props.agent ? props.agent.id : null),
+  async (id) => {
+    identityFailed.value = false;
+    if (!id || agentStore.identityFor(id)) return;
+    try {
+      await agentStore.loadIdentity(id);
+    } catch {
+      identityFailed.value = true;
+    }
+  },
+  { immediate: true },
+);
+
 const failedKey = computed(() => {
   switch (controls.failed.value?.action) {
     case 'restart':
@@ -243,243 +239,148 @@ const failedKey = computed(() => {
   }
 });
 </script>
-
 <template>
-  <section
-    class="agent-sheet @container shrink-0 border-b bg-card/60"
-    :aria-label="$t('sheet.label')"
-  >
-    <!-- The fold line: identity, the conversation group, the actions and the
-         toggle. Always visible. Identity and actions grow alike, which is
-         what keeps the conversation group on the axis of the feed below
-         (CLEAN-248). `relative` anchors the New chat confirmation when the
-         sheet is narrow. -->
-    <div class="relative flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5">
-      <div class="agent-sheet__identity flex min-w-0 flex-[1_1_0%] items-center gap-3">
-      <AgentWorkspaceTurnRing
-        class="shrink-0"
-        :form="indicator?.form ?? null"
-        :tone="indicator?.tone"
-        :moves="indicator?.moves"
-        :steps-done="indicator?.source === 'local' ? turn.stepsDone : 0"
-        :step-active="indicator?.source === 'local' && turn.stepActive"
-      >
-      <div
-        class="relative flex shrink-0 items-center justify-center rounded-[14px] border bg-linear-to-br from-[#4a3356] to-[#251b2b] font-semibold text-foreground transition-[width,height] duration-300"
-        :class="open ? 'h-12 w-12 text-base' : 'h-9 w-9 text-xs'"
-        :style="{ borderColor: agent ? meta.color : undefined }"
-      >
-        {{ agent ? initials : '·' }}
-        <AgentOwnerMark :mark="mark" :large="open" />
-      </div>
-      </AgentWorkspaceTurnRing>
-
-      <div class="min-w-0 flex-1">
-        <!-- The name gets the room first (CLEAN-259): when it and the marks
-             beside it do not fit one line, the marks go to a line of their
-             own, and only a name longer than the whole line is cut. -->
-        <div class="agent-sheet__name flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <h1 class="min-w-0 max-w-full truncate text-sm font-semibold" :title="agent?.name">
-            <template v-if="agent">{{ agent.name }}</template>
-            <template v-else-if="pending">{{ $t('chat.loading') }}</template>
-            <template v-else>{{ $t('chat.not_found') }}</template>
-            <!-- An operator's badge names somebody else; the words for it.
-                 One's own agent is said by the class line below. -->
-            <span v-if="mark?.kind === 'other'" class="sr-only">
-              , {{ $t('ownership.name_by', { name: mark.name }) }}
-            </span>
-          </h1>
-          <!-- On the assistant: the level this person uses it at (CLEAN-240). -->
-          <AssistantAccessBadge v-if="agent?.isAdmin" />
-          <!-- The pin state, announced as one image with a name (CLEAN-216). -->
-          <span
-            v-if="agent?.pinned"
-            class="shrink-0 text-primary"
-            role="img"
-            :title="$t('sheet.pinned')"
-            :aria-label="$t('sheet.pinned')"
-            data-pinned
-          >
-            <Icon name="pin" :size="13" />
-          </span>
-          <span
-            v-if="agent"
-            class="agent-sheet__status inline-flex shrink-0 items-center gap-1.5 rounded-full border bg-card px-2 py-0.5 font-mono text-[10px] font-medium uppercase tracking-wide text-muted-foreground"
-          >
-            <span class="relative flex h-1.5 w-1.5">
-              <span
-                v-if="meta.pulse"
-                class="absolute inline-flex h-full w-full animate-ping rounded-full opacity-60"
-                :style="{ background: meta.color }"
-              />
-              <span
-                class="relative inline-flex h-1.5 w-1.5 rounded-full"
-                :style="{ background: meta.color }"
-              />
-            </span>
-            {{ meta.labelKey ? $t(meta.labelKey) : agent.status }}
-          </span>
-          <span
-            v-if="toolMark"
-            class="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-            :data-tool-state="toolMark"
-          >
-            {{ $t(toolMark === 'limited' ? 'tool_state.label_limited' : 'tool_state.label_connecting') }}
-          </span>
-        </div>
-        <!-- A turn to speak of: the class line gives its place to the status
-             line (CLEAN-285). One line, the step's text cut with an ellipsis,
-             the digits of the clock all one width so the line does not
-             shiver each second. Keyed by the phase, so a change of phase
-             plays one short flip and then stands still. -->
-        <p
-          v-if="agent && indicator"
-          class="agent-sheet__class agent-sheet__turn mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[12px] tracking-[0.08em]"
-          :data-turn-phase="turn.phase"
-          :data-turn-kind="indicator.kind"
-          :data-tone="indicator.tone"
-          :aria-label="$t('sheet.turn_line')"
+  <section class="agent-sheet flex flex-col" :aria-label="$t('sheet.label')">
+    <!-- Who the agent is and what can be done to it. -->
+    <div class="border-b border-white/[0.06] p-4">
+      <div class="flex items-center gap-3">
+        <AgentWorkspaceTurnRing
+          class="shrink-0"
+          :form="indicator?.form ?? null"
+          :tone="indicator?.tone"
+          :moves="indicator?.moves"
+          :steps-done="indicator?.source === 'local' ? turn.stepsDone : 0"
+          :step-active="indicator?.source === 'local' && turn.stepActive"
         >
-          <!-- Clipped to its own room: what does not fit is cut, never drawn
-               over the clock beside it (RANCH-5). -->
-          <span :key="turn.phase" class="agent-sheet__turn-flip flex max-h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
-            <!-- May shorten with an ellipsis: with another agent's name in
-                 it the line can be longer than the room beside the toolbar. -->
+          <div
+            class="relative flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border-2 bg-linear-to-br from-[#4a3356] to-[#251b2b] text-base font-semibold text-foreground"
+            :style="{ borderColor: agent ? meta.color : undefined }"
+          >
+            {{ agent ? initials : '·' }}
+            <AgentOwnerMark :mark="mark" large />
+          </div>
+        </AgentWorkspaceTurnRing>
+
+        <div class="min-w-0 flex-1">
+          <!-- The name gets the room first (CLEAN-259): when it and the marks
+               beside it do not fit one line, the marks go to a line of their
+               own, and only a name longer than the whole line is cut. -->
+          <div class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h1 class="min-w-0 max-w-full truncate text-base font-semibold" :title="agent?.name">
+              <template v-if="agent">{{ agent.name }}</template>
+              <template v-else-if="pending">{{ $t('chat.loading') }}</template>
+              <template v-else>{{ $t('chat.not_found') }}</template>
+              <!-- An operator's badge names somebody else; the words for it.
+                   One's own agent is said by the class line below. -->
+              <span v-if="mark?.kind === 'other'" class="sr-only">
+                , {{ $t('ownership.name_by', { name: mark.name }) }}
+              </span>
+            </h1>
+            <!-- On the assistant: the level this person uses it at (CLEAN-240). -->
+            <AssistantAccessBadge v-if="agent?.isAdmin" />
+            <!-- The pin state, announced as one image with a name (CLEAN-216). -->
             <span
-              v-if="turnWord"
-              class="min-w-0 truncate uppercase"
-              :title="$t(turnWord.key, turnWord.params)"
-              data-turn-word
+              v-if="agent?.pinned"
+              class="shrink-0 text-primary"
+              role="img"
+              :title="$t('sheet.pinned')"
+              :aria-label="$t('sheet.pinned')"
+              data-pinned
             >
-              {{ $t(turnWord.key, turnWord.params) }}
+              <Icon name="pin" :size="13" />
             </span>
-            <!-- The agent's own words: shown as received, never translated,
-                 never re-cased. -->
-            <span v-else class="min-w-0 truncate" :title="turn.stepLabel ?? undefined" data-turn-step>
-              {{ turn.stepLabel }}
+            <span
+              v-if="toolMark"
+              class="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-400"
+              :data-tool-state="toolMark"
+            >
+              {{ $t(toolMark === 'limited' ? 'tool_state.label_limited' : 'tool_state.label_connecting') }}
             </span>
-            <!-- The count of steps gives way first (RANCH-5): where it does
-                 not fit whole beside the word it wraps to a second line,
-                 which is clipped, so it is left out and never cut in half.
-                 The marks on the ring say the same. -->
-            <template v-if="turn.phase === 'done' && turn.stepsDone > 0">
-              <span class="agent-sheet__turn-extra inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
-                <span aria-hidden="true">·</span>
-                <span class="uppercase" data-turn-steps>
-                  {{ $t('sheet.phase_steps', turn.stepsDone) }}
+          </div>
+          <!-- A turn to speak of: the status line (CLEAN-285). One line, the
+               step's text cut with an ellipsis, the digits of the clock all
+               one width. Keyed by the phase, so a change of phase plays one
+               short flip and then stands still. -->
+          <p
+            v-if="agent && indicator"
+            class="agent-sheet__turn mt-0.5 flex min-w-0 items-baseline gap-1.5 text-[13px]"
+            :data-turn-phase="turn.phase"
+            :data-turn-kind="indicator.kind"
+            :data-tone="indicator.tone"
+            :aria-label="$t('sheet.turn_line')"
+          >
+            <span :key="turn.phase" class="agent-sheet__turn-flip flex max-h-[1lh] min-w-0 flex-wrap items-baseline gap-x-1.5 overflow-hidden">
+              <span
+                v-if="turnWord"
+                class="min-w-0 truncate"
+                :title="$t(turnWord.key, turnWord.params)"
+                data-turn-word
+              >
+                {{ $t(turnWord.key, turnWord.params) }}
+              </span>
+              <!-- The agent's own words: shown as received, never translated,
+                   never re-cased. -->
+              <span v-else class="min-w-0 truncate" :title="turn.stepLabel ?? undefined" data-turn-step>
+                {{ turn.stepLabel }}
+              </span>
+              <template v-if="turn.phase === 'done' && turn.stepsDone > 0">
+                <span class="inline-flex shrink-0 items-baseline gap-1.5 whitespace-nowrap">
+                  <span aria-hidden="true">·</span>
+                  <span data-turn-steps>{{ $t('sheet.phase_steps', turn.stepsDone) }}</span>
                 </span>
+              </template>
+            </span>
+            <template v-if="turnTime">
+              <span aria-hidden="true">·</span>
+              <span class="shrink-0 tabular-nums" data-turn-clock>{{ turnTime }}</span>
+            </template>
+            <template v-else-if="turnSince">
+              <span aria-hidden="true">·</span>
+              <span class="shrink-0 tabular-nums" data-turn-since>
+                {{ $t('sheet.turn_since', { time: turnSince }) }}
               </span>
             </template>
-          </span>
-          <template v-if="turnTime">
-            <span class="agent-sheet__turn-sep" aria-hidden="true">·</span>
-            <span class="shrink-0 tabular-nums" data-turn-clock>{{ turnTime }}</span>
-          </template>
-          <template v-else-if="turnSince">
-            <span aria-hidden="true">·</span>
-            <span class="shrink-0 tabular-nums" data-turn-since>
-              {{ $t('sheet.turn_since', { time: turnSince }) }}
-            </span>
-          </template>
-        </p>
-        <p
-          v-else-if="agent"
-          class="agent-sheet__class mt-0.5 truncate text-[12px] uppercase tracking-[0.08em] text-primary"
-          :class="classKey === 'sheet.class_mine' && 'agent-sheet__class--mine'"
-          :data-agent-class="agent.isAdmin ? 'admin' : mine ? 'mine' : 'agent'"
-        >
-          {{ $t(classKey) }}
-        </p>
-      </div>
-      </div>
-
-      <!-- The conversation group: what the panel shows, and New chat. All
-           that is about the conversation stands together here; what is done
-           to the agent stays on the right. No role gate on New chat: whoever
-           can open the agent may start their conversation over (spec
-           clarification, 2026-09-07). -->
-      <div v-if="agent" class="agent-sheet__talk relative flex shrink-0 items-center gap-2">
-        <div
-          class="inline-flex rounded-full border bg-card p-[3px]"
-          role="group"
-          :aria-label="$t('sheet.view_label')"
-          data-panel-switch
-        >
-          <button
-            type="button"
-            class="agent-sheet__seg"
-            :aria-pressed="view === 'chat'"
-            :title="$t('sheet.view_chat')"
-            data-panel-view="chat"
-            @click="$emit('to-chat')"
+          </p>
+          <p
+            v-else-if="agent"
+            class="mt-0.5 flex min-w-0 items-center gap-1.5 text-[13px]"
+            :data-agent-class="agent.isAdmin ? 'admin' : mine ? 'mine' : 'agent'"
           >
-            <Icon name="message-square" :size="13" />
-            <span class="agent-sheet__seg-label">{{ $t('sheet.view_chat') }}</span>
-          </button>
-          <!-- Pressed for the list and for a conversation opened from it:
-               both are History. The name carries the exact count; the capped
-               number beside the label is for the eye. -->
-          <button
-            type="button"
-            class="agent-sheet__seg"
-            :aria-pressed="view !== 'chat'"
-            :aria-label="
-              closedCount
-                ? $t('sheet.view_history_count', { count: format.number(closedCount) }, closedCount)
-                : $t('sheet.view_history')
-            "
-            :title="$t('sheet.view_history')"
-            data-panel-view="history"
-            @click="$emit('to-list')"
-          >
-            <Icon name="history" :size="13" />
-            <span class="agent-sheet__seg-label">{{ $t('sheet.view_history') }}</span>
-            <span
-              v-if="historyCounter"
-              class="agent-sheet__seg-count font-mono text-[10.5px]"
-              aria-hidden="true"
-              data-history-count
-            >
-              {{ historyCounter }}
+            <span class="truncate" :style="{ color: meta.color }" data-agent-status>
+              {{ meta.labelKey ? $t(meta.labelKey) : agent.status }}
             </span>
-          </button>
+            <span class="text-muted-foreground/60" aria-hidden="true">·</span>
+            <span class="truncate text-muted-foreground">{{ $t(classKey) }}</span>
+          </p>
         </div>
-        <span v-if="conversation" class="agent-sheet__tool agent-sheet__newchat inline-flex">
-          <BridleChatNewChat :conversation="conversation" @confirmed="$emit('to-chat')" />
-        </span>
       </div>
 
-      <!-- Actions sit in the fold line, by the toggle, so they are one click away
-           whether the sheet is open or not (owner review). `relative` anchors the
-           share popover. In a narrow column the row drops under the name. -->
-      <div class="agent-sheet__actions flex flex-[1_1_0%] items-center justify-end gap-1.5 @max-[520px]:contents">
-      <div v-if="agent" class="agent-sheet__tools relative flex shrink-0 flex-wrap items-center justify-end gap-1.5 @max-[520px]:order-last @max-[520px]:basis-full @max-[520px]:justify-start">
+      <div v-if="agent" class="agent-sheet__tools relative mt-3 flex items-center gap-2">
         <template v-if="canManage">
           <button
             type="button"
-            class="agent-sheet__btn"
-            :title="$t('chat.restart')"
+            class="agent-sheet__btn flex-1"
             :disabled="controls.transitioning.value"
             @click="controls.restart()"
           >
             <Icon
-              :name="controls.transitioning.value ? 'loader-2' : 'refresh-cw'"
-              :size="13"
+              :name="controls.transitioning.value ? 'loader-2' : 'rotate-ccw'"
+              :size="15"
               :class="controls.transitioning.value ? 'animate-spin' : undefined"
             />
-            <span class="sr-only">{{ $t(controls.transitioning.value ? 'chat.restarting' : 'chat.restart') }}</span>
+            {{ $t(controls.transitioning.value ? 'chat.restarting' : 'chat.restart') }}
           </button>
           <button
             v-if="controls.canStart.value"
             type="button"
-            class="agent-sheet__btn"
+            class="agent-sheet__icon"
             :title="$t('sheet.start')"
             :disabled="controls.busy.value !== null"
             @click="controls.start()"
           >
             <Icon
               :name="controls.busy.value === 'start' ? 'loader-2' : 'play'"
-              :size="13"
+              :size="15"
               :class="controls.busy.value === 'start' ? 'animate-spin' : undefined"
             />
             <span class="sr-only">{{ $t(controls.busy.value === 'start' ? 'sheet.starting' : 'sheet.start') }}</span>
@@ -487,29 +388,25 @@ const failedKey = computed(() => {
           <button
             v-else
             type="button"
-            class="agent-sheet__btn"
+            class="agent-sheet__icon"
             :title="$t('sheet.stop')"
             :disabled="controls.busy.value !== null"
             @click="controls.stop()"
           >
             <Icon
               :name="controls.busy.value === 'stop' ? 'loader-2' : 'square'"
-              :size="13"
+              :size="15"
               :class="controls.busy.value === 'stop' ? 'animate-spin' : undefined"
             />
             <span class="sr-only">{{ $t(controls.busy.value === 'stop' ? 'sheet.stopping' : 'sheet.stop') }}</span>
           </button>
         </template>
-        <!-- Pin / unpin (CLEAN-216): optimistic, the lists reorder on the
-             click; a failure rolls back and lands in the line below. Outside
-             the `canManage` block: the pin is the viewer's own, so whoever
-             can open the agent may set it, a User included (CLEAN-231). Not
-             on the Ranch assistant, for anybody: it is first in every list
-             as it is (`canPinAgent`, CLEAN-269). -->
+        <!-- Pin / unpin (CLEAN-216): the viewer's own, so whoever can open the
+             agent may set it; never on the Ranch assistant (CLEAN-269). -->
         <button
           v-if="canPinAgent(agent)"
           type="button"
-          class="agent-sheet__btn"
+          class="agent-sheet__icon"
           :title="$t(agent.pinned ? 'sheet.unpin' : 'sheet.pin')"
           :aria-pressed="agent.pinned"
           :disabled="controls.busy.value !== null"
@@ -518,108 +415,128 @@ const failedKey = computed(() => {
         >
           <Icon
             :name="controls.busy.value === 'pin' ? 'loader-2' : agent.pinned ? 'pin-off' : 'pin'"
-            :size="13"
+            :size="15"
             :class="controls.busy.value === 'pin' ? 'animate-spin' : undefined"
           />
           <span class="sr-only">{{ $t(agent.pinned ? 'sheet.unpin' : 'sheet.pin') }}</span>
         </button>
-
-        <!-- No role gate: whoever can open the agent may share it (spec
-             clarification, 2026-09-07). The Ranch assistant apart: its link
-             is the Owner's, and for anybody else the button would only ask
-             the API for a "not found" (`canShareAgent`, CLEAN-269). -->
-        <!-- The popover is `absolute right-4 top-full` and anchors to the nearest
-             positioned ancestor; without this wrapper that was the whole sheet,
-             so the panel opened at the sheet's far right instead of under its button.
-             In a narrow column the tools row is a line of its own, starting at
-             the left: under its button the panel ran off the left edge of a
-             phone, so there it anchors to the row, which is as wide as the
-             sheet (CLEAN-269). -->
+        <!-- Share, where the chat's bar has none (a phone). Anchored to this
+             row, so the panel never runs off the screen's edge. -->
         <span
-          v-if="canShare"
-          class="agent-sheet__tool relative inline-flex @max-[520px]:static"
+          v-if="canShare && shareHere"
+          class="agent-sheet__share inline-flex"
           :title="$t('share.panel.share')"
           data-sheet-share
         >
           <SharePanelProvider :agent-id="agent.id" />
         </span>
-        <!-- Personality (RANCH-71): SOUL.md, USER.md and HEARTBEAT.md, for
-             whoever may manage it; never the Ranch assistant. -->
+        <!-- Delete (RANCH-69): for whoever may manage it; never the Ranch
+             assistant. The workspace asks first. -->
         <button
           v-if="canManage && !agent.isAdmin"
           type="button"
-          class="agent-sheet__btn"
-          :title="$t('sheet.identity')"
-          data-sheet-identity
-          @click="$emit('identity')"
-        >
-          <Icon name="sparkles" :size="13" />
-          <span class="sr-only">{{ $t('sheet.identity') }}</span>
-        </button>
-        <!-- Delete (RANCH-69): for whoever may manage it, a User on an agent
-             they created included; never the Ranch assistant. The workspace
-             asks first. -->
-        <button
-          v-if="canManage && !agent.isAdmin"
-          type="button"
-          class="agent-sheet__btn"
+          class="agent-sheet__icon agent-sheet__icon--danger"
           :title="$t('sheet.delete')"
           data-sheet-delete
           @click="$emit('delete')"
         >
-          <Icon name="trash-2" :size="13" />
+          <Icon name="trash-2" :size="15" />
           <span class="sr-only">{{ $t('sheet.delete') }}</span>
         </button>
       </div>
 
-      <button
-        type="button"
-        class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border bg-background text-muted-foreground transition hover:bg-muted hover:text-foreground"
-        :aria-expanded="open"
-        :aria-label="$t(open ? 'sheet.fold' : 'sheet.unfold')"
-        data-sheet-toggle
-        @click="toggle"
+      <p v-if="failedKey" class="mt-2 text-xs text-rose-400" role="alert">
+        {{ $t(failedKey) }}<template v-if="controls.failed.value?.message">: {{ controls.failed.value.message }}</template>
+      </p>
+
+      <!-- The agent's record could not be read again (CLEAN-260). The chat
+           goes on from what the console holds; this says that it may be
+           behind. -->
+      <p
+        v-if="refreshFailed"
+        class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-rose-400"
+        role="status"
+        data-agent-refresh-failed
       >
-        <Icon
-          name="chevron-down"
-          :size="14"
-          class="transition-transform duration-300"
-          :class="open ? 'rotate-180' : ''"
-        />
-      </button>
-      </div>
+        <span>{{ $t('sheet.refresh_failed') }}</span>
+        <button
+          type="button"
+          class="rounded-full border border-current/30 px-2 py-0.5 font-medium transition hover:bg-rose-500/10 disabled:opacity-60"
+          :disabled="refreshing"
+          @click="retryRefresh"
+        >
+          {{ $t('sheet.refresh_retry') }}
+        </button>
+      </p>
     </div>
 
-    <p
-      v-if="failedKey"
-      class="px-4 pb-2 text-xs text-rose-700 dark:text-rose-400"
-      role="alert"
+    <!-- The personality (RANCH-71): read here, changed in the editor. -->
+    <section
+      v-if="showsIdentity && agent"
+      class="border-b border-white/[0.06] p-4"
+      aria-labelledby="agent-sheet-identity"
+      data-sheet-personality
     >
-      {{ $t(failedKey) }}<template v-if="controls.failed.value?.message">: {{ controls.failed.value.message }}</template>
-    </p>
-
-    <!-- The agent's record could not be read again (CLEAN-260). The chat
-         below goes on from what the console holds; this says that it may be
-         behind, in the place this sheet says what failed. -->
-    <p
-      v-if="refreshFailed"
-      class="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pb-2 text-xs text-rose-700 dark:text-rose-400"
-      role="status"
-      data-agent-refresh-failed
-    >
-      <span>{{ $t('sheet.refresh_failed') }}</span>
-      <button
-        type="button"
-        class="rounded-full border border-current/30 px-2 py-0.5 font-medium transition hover:bg-rose-500/10 disabled:opacity-60"
-        :disabled="refreshing"
-        @click="retryRefresh"
+      <div class="mb-3 flex items-center gap-2">
+        <Icon name="shield" :size="16" class="text-muted-foreground" aria-hidden="true" />
+        <h3 id="agent-sheet-identity" class="m-0 flex-1 text-sm font-semibold">
+          {{ $t('workspace.personality') }}
+        </h3>
+        <button
+          type="button"
+          class="agent-sheet__btn"
+          data-sheet-identity
+          @click="$emit('identity', identityTab)"
+        >
+          <Icon name="pencil" :size="14" />
+          {{ $t('workspace.edit') }}
+        </button>
+      </div>
+      <div
+        class="grid grid-cols-3 gap-0.5 rounded-[10px] bg-[#0f0b13] p-[3px]"
+        role="group"
+        :aria-label="$t('identity.files_label')"
       >
-        {{ $t('sheet.refresh_retry') }}
-      </button>
-    </p>
+        <button
+          v-for="tab in IDENTITY_TABS"
+          :key="tab.name"
+          type="button"
+          class="h-8 rounded-[8px] text-[13px] transition"
+          :class="identityTab === tab.name ? 'bg-[#2a2131] text-foreground' : 'text-muted-foreground hover:text-foreground'"
+          :aria-pressed="identityTab === tab.name"
+          :data-identity-tab="tab.name"
+          @click="identityTab = tab.name"
+        >
+          {{ $t(tab.key) }}
+        </button>
+      </div>
+      <p v-if="identityFailed" class="mt-3 text-xs text-rose-400" role="status">
+        {{ $t('identity.load_failed') }}
+      </p>
+      <p v-else-if="!identityFiles" class="mt-3 text-xs text-muted-foreground" aria-busy="true">
+        {{ $t('identity.loading') }}
+      </p>
+      <pre
+        v-else-if="identityText"
+        class="agent-sheet__file mt-3"
+        data-identity-text
+      >{{ identityText }}</pre>
+      <p v-else class="mt-3 text-xs text-muted-foreground">{{ $t('workspace.file_empty') }}</p>
+    </section>
 
-    <div v-if="open && agent" class="px-4 pb-3">
-      <dl class="agent-sheet__rows text-[12.5px]">
+    <AgentWorkspaceToolServers
+      v-if="agent"
+      :agent-id="agent.id"
+      class="border-b border-white/[0.06] p-4"
+    />
+
+    <!-- The facts about it. -->
+    <section v-if="agent" class="p-4" aria-labelledby="agent-sheet-about">
+      <div class="mb-2 flex items-center gap-2">
+        <Icon name="info" :size="16" class="text-muted-foreground" aria-hidden="true" />
+        <h3 id="agent-sheet-about" class="m-0 text-sm font-semibold">{{ $t('workspace.about') }}</h3>
+      </div>
+      <dl class="agent-sheet__rows text-[13.5px]">
         <div>
           <dt>{{ $t('sheet.template') }}</dt>
           <!-- The template's name when the offer knows it (RANCH-72): a
@@ -627,62 +544,48 @@ const failedKey = computed(() => {
           <dd v-if="templateName" :title="agent.templateId" data-sheet-template-name>
             {{ templateName }}
           </dd>
-          <dd v-else class="font-mono text-[11.5px]" :title="agent.templateId">
+          <dd v-else class="font-mono text-[12px]" :title="agent.templateId">
             {{ agent.templateId }}
           </dd>
         </div>
         <div>
           <dt>{{ $t('sheet.resources') }}</dt>
-          <dd class="font-mono text-[11.5px]">
-            {{ agent.resources.cpu }} CPU · {{ agent.resources.memory }}
-          </dd>
+          <dd>{{ agent.resources.cpu }} CPU · {{ agent.resources.memory }}</dd>
         </div>
         <div>
           <dt>{{ $t('sheet.access') }}</dt>
           <!-- `data-limits-enabled` is a hook for browser checks; absent until
                the API has answered. -->
-          <dd
-            class="font-mono text-[11.5px]"
-            :data-limits-enabled="limitsEnabled === undefined ? undefined : String(limitsEnabled)"
-          >
-            {{ $t(agent.isPublic ? 'sheet.access_public' : 'sheet.access_private') }}
-            <template v-if="agent.allowedOrigins.length">
-              · {{ $t('sheet.origins', { count: agent.allowedOrigins.length }, agent.allowedOrigins.length) }}
-            </template>
-            <template v-if="limitsEnabled !== undefined">
-              · {{ $t(limitsEnabled ? 'sheet.limits_on' : 'sheet.limits_off') }}
-            </template>
+          <dd :data-limits-enabled="limitsEnabled === undefined ? undefined : String(limitsEnabled)">
+            {{ $t(agent.isPublic ? 'sheet.access_public' : 'sheet.access_private') }}<template v-if="agent.allowedOrigins.length">, {{ $t('sheet.origins', { count: agent.allowedOrigins.length }, agent.allowedOrigins.length) }}</template><template v-if="limitsEnabled !== undefined">, {{ $t(limitsEnabled ? 'sheet.limits_on' : 'sheet.limits_off') }}</template>
           </dd>
         </div>
         <div v-if="created || updated || creator">
           <dt>{{ $t('sheet.age') }}</dt>
-          <!-- Three facts on one row: it may take a second line on a phone
-               rather than lose the last of them to an ellipsis. -->
-          <dd class="agent-sheet__wrap font-mono text-[11.5px]" :data-creator="creator?.kind">
+          <dd :data-creator="creator?.kind">
             <template v-if="created">{{ created }}</template>
             <!-- Who created it (CLEAN-259): "by you" for one's own; a name,
                  or that none is recorded, for an Owner or Admin; nothing for
                  a User on somebody else's agent. -->
             <template v-if="creator">
-              <template v-if="created"> · </template>
+              <template v-if="created">, </template>
               <span v-if="creator.kind === 'mine'" class="text-primary">{{ $t('sheet.created_by_you') }}</span>
               <template v-else-if="creator.kind === 'other'">{{ creator.name }}</template>
               <span v-else class="text-muted-foreground">
                 {{ $t(creator.kind === 'removed' ? 'sheet.creator_removed' : 'sheet.creator_unknown') }}
               </span>
             </template>
-            <template v-if="(created || creator) && updated"> · </template>
             <template v-if="updated">
-              {{ $t('sheet.updated', { when: $t(updated.key, { count: updated.count }) }) }}
+              <span class="block text-[12.5px] text-muted-foreground">
+                {{ $t('sheet.updated', { when: $t(updated.key, { count: updated.count }) }) }}
+              </span>
             </template>
           </dd>
         </div>
       </dl>
 
       <!-- Why this person may, or may not, restart this agent (CLEAN-259).
-           One note or none: theirs, theirs to act on through the assistant,
-           or run by an administrator. The ability titles are the server's,
-           shown as received. -->
+           The ability titles are the server's, shown as received. -->
       <p
         v-if="note"
         class="agent-sheet__note"
@@ -707,16 +610,12 @@ const failedKey = computed(() => {
           {{ $t('ownership.note_available') }}
         </span>
       </p>
-    </div>
+    </section>
   </section>
 </template>
 
 <style scoped>
-.agent-sheet__class {
-  font-family: DotGothic16, 'Geist Mono', monospace;
-}
-/* The status line of a turn (CLEAN-285): the same face as the class line it
-   stands in for, coloured by what the turn needs. */
+/* The status line of a turn (CLEAN-285), coloured by what the turn needs. */
 .agent-sheet__turn {
   color: #c9a1e4;
 }
@@ -729,8 +628,7 @@ const failedKey = computed(() => {
 .agent-sheet__turn[data-tone='muted'] {
   color: var(--muted-foreground);
 }
-/* One flip when the phase changes, then the text is still: motion is spent
-   on the change, not on the waiting. */
+/* One flip when the phase changes, then the text is still. */
 .agent-sheet__turn-flip {
   transform-origin: 50% 50%;
   animation: agent-sheet-flip 0.32s steps(4) 1;
@@ -753,27 +651,83 @@ html[data-motion='off'] .agent-sheet__turn-flip {
     animation: none;
   }
 }
+.agent-sheet__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #221929;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--foreground);
+  transition: background-color 150ms;
+}
+.agent-sheet__btn:hover,
+.agent-sheet__icon:hover {
+  background: #2a2131;
+}
+.agent-sheet__icon[aria-pressed='true'] {
+  color: var(--primary);
+}
+.agent-sheet__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: #221929;
+  color: var(--foreground);
+  transition: background-color 150ms;
+}
+.agent-sheet__icon--danger {
+  color: #e8685c;
+}
+.agent-sheet__icon--danger:hover {
+  background: rgba(232, 104, 92, 0.14);
+}
+.agent-sheet__btn:disabled,
+.agent-sheet__icon:disabled {
+  opacity: 0.6;
+}
+/* Share keeps its own trigger (it owns the popover); here it is drawn as an
+   icon like the rest, its label kept for screen readers. */
+.agent-sheet__share :deep(button[aria-haspopup='dialog']) {
+  width: 38px;
+  height: 36px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  border-radius: 10px;
+  font-size: 0;
+}
+.agent-sheet__file {
+  max-height: 168px;
+  overflow: auto;
+  margin: 12px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 12.5px/1.6 'Geist Mono', ui-monospace, monospace;
+  color: #cfc5d3;
+}
 .agent-sheet__rows > div {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 7px 0;
-  border-bottom: 1px solid color-mix(in oklab, var(--foreground) 7%, transparent);
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  padding: 5px 0;
 }
 .agent-sheet__rows dt {
   color: var(--muted-foreground);
-  flex: none;
 }
 .agent-sheet__rows dd {
+  margin: 0;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  text-align: right;
-}
-.agent-sheet__rows dd.agent-sheet__wrap {
-  white-space: normal;
-  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 
 /* ── The ownership note (CLEAN-259) ─────────────────────────────────── */
@@ -804,190 +758,5 @@ html[data-motion='off'] .agent-sheet__turn-flip {
 }
 .agent-sheet__note--mine svg {
   color: var(--primary);
-}
-.agent-sheet__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--background);
-  padding: 6px 12px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--foreground);
-  transition: background-color 150ms;
-}
-.agent-sheet__btn:hover {
-  background: var(--muted);
-}
-.agent-sheet__btn:disabled {
-  opacity: 0.6;
-}
-/* The actions never get less room than their buttons (RANCH-72): with all
-   of them (restart, stop, pin, Personality, share, delete) they ran over
-   New chat on a 700 to 860 px sheet. Half and half while there is room, so
-   the conversation group stays on the feed's axis (CLEAN-248); the name
-   gives way first, and keeps a minimum before the line wraps instead. */
-.agent-sheet__actions {
-  min-width: max-content;
-}
-.agent-sheet__identity {
-  min-width: 9rem;
-}
-.agent-sheet__tools .agent-sheet__btn {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  justify-content: center;
-}
-/* Share and New chat keep their own trigger buttons (they own the popovers).
-   In the fold line they are drawn as icons like the rest: the label stays in
-   the DOM for screen readers and only its glyphs are hidden. Scoped to the
-   trigger (aria-haspopup), so the buttons inside the popovers keep their
-   text. */
-.agent-sheet__tool :deep(button[aria-haspopup='dialog']) {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  gap: 0;
-  justify-content: center;
-  font-size: 0;
-}
-
-/* ── The conversation group (CLEAN-248) ─────────────────────────────── */
-.agent-sheet__seg {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 12px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  color: var(--muted-foreground);
-  transition:
-    background-color 150ms,
-    color 150ms;
-}
-.agent-sheet__seg:hover {
-  color: var(--foreground);
-}
-.agent-sheet__seg[aria-pressed='true'] {
-  background: var(--muted);
-  color: var(--foreground);
-}
-.agent-sheet__seg:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 1px;
-}
-.agent-sheet__seg-count {
-  color: var(--muted-foreground);
-}
-.agent-sheet__seg[aria-pressed='true'] .agent-sheet__seg-count {
-  color: var(--primary);
-}
-/* With room, New chat reads as a word beside the switch, not as one more
-   icon among the agent's actions. */
-.agent-sheet__newchat :deep(button[aria-haspopup='dialog']) {
-  width: auto;
-  padding: 0 12px;
-  gap: 6px;
-  font-size: 12.5px;
-}
-
-/* 700 px: the prototype's value, checked against the column beside the orbit
-   map (500 to 720 px). Below it the words go and the icons stay, each with
-   its name and tooltip; the counter stays too. */
-@container (max-width: 700px) {
-  .agent-sheet__seg {
-    padding: 0 10px;
-  }
-  .agent-sheet__seg-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .agent-sheet__newchat :deep(button[aria-haspopup='dialog']) {
-    width: 32px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-  }
-  .agent-sheet__class {
-    display: none;
-  }
-  /* "Your agent" stays: it is the words for the badge on the avatar, and
-     it says why the controls are here (CLEAN-259). */
-  .agent-sheet__class.agent-sheet__class--mine {
-    display: block;
-  }
-  /* The status line of a turn stays too: in a narrow column it is the one
-     place that says what the agent is doing (CLEAN-285). */
-  .agent-sheet__class.agent-sheet__turn {
-    display: flex;
-  }
-  /* In a narrow column the name is what has to be read (CLEAN-259): the
-     actions take what their buttons need and the identity all the rest,
-     instead of half each. Half was less than the buttons need once an agent
-     has all four, and they ran over the conversation group. With room to
-     spare both sides grow alike, which keeps that group on the axis of the
-     feed (CLEAN-248). Below 520 px the actions are not a box at all. */
-  .agent-sheet__actions {
-    flex: 0 0 auto;
-  }
-  /* The confirmation is anchored to the whole line here: under a button in
-     the middle of a narrow sheet it would run off the left edge. */
-  .agent-sheet__talk {
-    position: static;
-  }
-}
-
-/* The whole set of an agent's controls (its creator's, or an operator's)
-   needs about 160 px more than the four the 700 px line was set for
-   (RANCH-72): below 860 px the conversation group gives up its words, as
-   it does below 700 px for everybody. */
-@container (max-width: 860px) {
-  .agent-sheet:has([data-sheet-delete]) .agent-sheet__seg {
-    padding: 0 10px;
-  }
-  .agent-sheet:has([data-sheet-delete]) .agent-sheet__seg-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .agent-sheet:has([data-sheet-delete]) .agent-sheet__newchat :deep(button[aria-haspopup='dialog']) {
-    width: 32px;
-    padding: 0;
-    gap: 0;
-    font-size: 0;
-  }
-}
-
-/* A phone: the conversation group takes its share of the first line, and
-   what is left has to go to the agent's name. The status keeps its dot (the
-   colour says it) and gives up its word, which stays in the page for a
-   screen reader. */
-@container (max-width: 520px) {
-  /* Beside the toolbar there is room for the word and the clock and little
-     else (RANCH-5): the dot between them goes, the gap alone parts them, so
-     a six-letter word is not cut for the sake of a separator. */
-  .agent-sheet__turn-sep {
-    display: none;
-  }
-  .agent-sheet__status {
-    gap: 0;
-    padding: 0;
-    border: 0;
-    background: none;
-    font-size: 0;
-  }
 }
 </style>

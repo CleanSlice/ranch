@@ -431,5 +431,22 @@
     "admin": "Администратор",
     "user": "Пользователь",
     "agent": "Агент"
+  },
+  "console": {
+    "nav_label": "Навигация",
+    "account": "Аккаунт и настройки",
+    "profile": "Профиль",
+    "language": "Язык",
+    "connect_client": "Подключить клиент",
+    "collapse_nav": "Свернуть список агентов",
+    "expand_nav": "Развернуть список агентов",
+    "open_nav": "Открыть список агентов",
+    "close_panel": "Закрыть"
+  },
+  "relative_time_short": {
+    "just_now": "сейчас",
+    "minutes": "{count} мин",
+    "hours": "{count} ч",
+    "days": "{count} д"
   }
 }

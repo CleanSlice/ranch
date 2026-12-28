@@ -431,5 +431,22 @@
     "admin": "Admin",
     "user": "User",
     "agent": "Agent"
+  },
+  "console": {
+    "nav_label": "Navigation",
+    "account": "Account and settings",
+    "profile": "Profile",
+    "language": "Language",
+    "connect_client": "Connect a client",
+    "collapse_nav": "Collapse the agent list",
+    "expand_nav": "Expand the agent list",
+    "open_nav": "Open the agent list",
+    "close_panel": "Close"
+  },
+  "relative_time_short": {
+    "just_now": "now",
+    "minutes": "{count} min",
+    "hours": "{count} h",
+    "days": "{count} d"
   }
 }

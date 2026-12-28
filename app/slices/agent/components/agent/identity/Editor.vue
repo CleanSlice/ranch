@@ -26,10 +26,15 @@ import {
  * overwritten: the person is told and may reload. The agent reads the files
  * when it starts, so a save offers the restart too.
  */
-const props = defineProps<{ agent: IAgentData | null }>();
+const props = defineProps<{
+  agent: IAgentData | null;
+  /** The file to open on: the one that was being read (RANCH-137). */
+  file?: IdentityFileName;
+}>();
 const emit = defineEmits<{ close: [] }>();
 
 const agentStore = useAgentStore();
+const format = useFormat();
 
 // Copy decided in script travels as a key (docs/i18n.md).
 const TAB_KEYS: Record<IdentityFileName, { title: string; hint: string }> = {
@@ -79,7 +84,7 @@ async function load() {
 watch(
   () => props.agent?.id,
   (id) => {
-    active.value = 'SOUL.md';
+    active.value = props.file ?? 'SOUL.md';
     drafts.value = {};
     failed.value = null;
     savedKey.value = null;
@@ -139,105 +144,107 @@ function onOpenChange(open: boolean) {
 <template>
   <DialogRoot :open="!!agent" @update:open="onOpenChange">
     <DialogPortal>
-      <DialogOverlay class="fixed inset-0 z-50 bg-black/60" />
+      <DialogOverlay class="fixed inset-0 z-50 bg-[rgba(9,6,12,0.6)]" />
+      <!-- A panel on the right, the whole height of the window (RANCH-137):
+           these are files, and the room goes to the text. -->
       <DialogContent
-        class="fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100dvh-32px)] w-[calc(100%-32px)] max-w-2xl -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-hidden rounded-2xl border bg-card p-5 text-card-foreground shadow-xl"
+        class="identity-panel fixed inset-y-2 right-2 z-50 flex w-[min(760px,calc(100vw-16px))] flex-col overflow-hidden rounded-[18px] border border-white/12 bg-[#1b1421] text-foreground shadow-[-24px_0_70px_rgba(0,0,0,0.45)] outline-none"
         data-identity-editor
       >
-        <div class="flex items-start justify-between gap-3">
-          <div class="min-w-0">
-            <DialogTitle class="text-base font-semibold">
+        <div class="flex shrink-0 items-start gap-3 pl-[22px] pr-3.5 pt-4">
+          <div class="min-w-0 flex-1">
+            <DialogTitle class="truncate text-[19px] font-semibold leading-snug">
               {{ $t('identity.title', { name: agent?.name ?? '' }) }}
             </DialogTitle>
-            <DialogDescription class="mt-1 text-sm text-muted-foreground">
-              {{ $t('identity.description') }}
+            <DialogDescription class="mt-0.5 text-[13.5px] text-muted-foreground">
+              {{ $t('identity.applies_on_start') }}
             </DialogDescription>
           </div>
           <DialogClose
-            class="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-muted hover:text-foreground"
+            class="grid h-10 w-10 shrink-0 place-items-center rounded-[11px] text-[#cfc5d3] transition hover:bg-white/[0.07]"
             :aria-label="$t('identity.close')"
           >
-            <Icon name="x" :size="16" />
+            <Icon name="x" :size="18" />
           </DialogClose>
         </div>
 
-        <div role="tablist" class="flex flex-wrap gap-1.5" :aria-label="$t('identity.files_label')">
+        <div role="tablist" class="flex shrink-0 flex-wrap gap-1.5 px-[22px] pt-4" :aria-label="$t('identity.files_label')">
           <button
             v-for="name in IDENTITY_FILE_NAMES"
             :key="name"
             type="button"
             role="tab"
-            class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm transition"
-            :class="active === name ? 'border-primary bg-primary/10 text-foreground' : 'text-muted-foreground hover:text-foreground'"
+            class="flex flex-col gap-px rounded-xl border px-3.5 py-[9px] text-left text-sm transition"
+            :class="active === name ? 'border-[rgba(242,163,110,0.55)] bg-[#2f2438]' : 'border-white/10 hover:bg-[#2a2131]'"
             :aria-selected="active === name"
             :data-identity-tab="name"
             @click="active = name"
           >
-            {{ $t(TAB_KEYS[name].title) }}
-            <span class="font-mono text-[10.5px] text-muted-foreground">{{ name }}</span>
-            <span v-if="changed(name)" class="h-1.5 w-1.5 rounded-full bg-primary" :title="$t('identity.unsaved')" />
+            <span class="flex items-center gap-[7px] font-semibold">
+              {{ $t(TAB_KEYS[name].title) }}
+              <span v-if="changed(name)" class="h-[7px] w-[7px] rounded-full bg-primary" role="img" :aria-label="$t('identity.unsaved')" :title="$t('identity.unsaved')" />
+            </span>
+            <span class="font-mono text-xs text-muted-foreground">{{ name }}</span>
           </button>
         </div>
 
-        <p class="text-xs text-muted-foreground">{{ $t(TAB_KEYS[active].hint) }}</p>
+        <p class="mx-[22px] mb-2 mt-3.5 shrink-0 text-[13.5px] text-[#cfc5d3]">{{ $t(TAB_KEYS[active].hint) }}</p>
 
         <textarea
           :value="textOf(active)"
           :disabled="loading || busy !== null || (failed?.key === 'identity.load_failed')"
           :aria-label="$t(TAB_KEYS[active].title)"
-          class="min-h-[240px] w-full flex-1 resize-y rounded-xl border bg-background p-3 font-mono text-[13px] leading-relaxed outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+          class="mx-[22px] min-h-0 flex-1 resize-none rounded-[14px] border border-white/12 bg-[#120d17] px-[18px] py-4 font-mono text-sm leading-[1.7] outline-none focus-visible:border-primary/60 disabled:opacity-60"
           data-identity-text
           @input="onInput"
         />
 
-        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span v-if="loading" class="text-muted-foreground">{{ $t('identity.loading') }}</span>
+        <div class="flex shrink-0 flex-wrap items-center gap-2 px-[22px] pb-[18px] pt-3.5">
+          <!-- One line says where things stand: what failed, what was saved,
+               or how much room is left. -->
+          <p v-if="failed" class="m-0 min-w-[200px] flex-1 text-[13px] text-rose-400" role="alert" data-identity-error>
+            <!-- Joined here: a leading space inside a template is condensed away. -->
+            {{ [$t(failed.key), failed.message].filter(Boolean).join(' ') }}
+            <button
+              v-if="failed.key === 'identity.changed_elsewhere' || failed.key === 'identity.load_failed'"
+              type="button"
+              class="ml-1 underline underline-offset-2"
+              @click="load"
+            >
+              {{ $t('identity.reload') }}
+            </button>
+          </p>
+          <p v-else-if="savedKey" class="m-0 min-w-[200px] flex-1 text-[13px] text-emerald-400" role="status" data-identity-saved>
+            {{ $t(savedKey) }}
+          </p>
+          <span v-else-if="loading" class="min-w-[200px] flex-1 text-[13px] text-muted-foreground">{{ $t('identity.loading') }}</span>
           <span
             v-else-if="room !== null"
-            :class="room < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-muted-foreground'"
+            class="min-w-[200px] flex-1 text-[13px]"
+            :class="room < 0 ? 'text-rose-400' : 'text-muted-foreground'"
             data-identity-room
           >
-            {{ room < 0 ? $t('identity.over', { count: -room }) : $t('identity.room', { count: room }) }}
+            {{ room < 0 ? $t('identity.over', { count: format.number(-room) }) : $t('identity.room', { count: format.number(room) }) }}
           </span>
-          <span v-else />
-          <span class="text-muted-foreground">{{ $t('identity.applies_on_start') }}</span>
-        </div>
-
-        <p v-if="failed" class="text-sm text-rose-600 dark:text-rose-400" role="alert" data-identity-error>
-          <!-- Joined here: a leading space inside a template is condensed away. -->
-          {{ [$t(failed.key), failed.message].filter(Boolean).join(' ') }}
-          <button
-            v-if="failed.key === 'identity.changed_elsewhere' || failed.key === 'identity.load_failed'"
-            type="button"
-            class="ml-1 underline underline-offset-2"
-            @click="load"
-          >
-            {{ $t('identity.reload') }}
-          </button>
-        </p>
-        <p v-else-if="savedKey" class="text-sm text-emerald-600 dark:text-emerald-400" role="status" data-identity-saved>
-          {{ $t(savedKey) }}
-        </p>
-
-        <div class="flex flex-wrap justify-end gap-2">
+          <span v-else class="flex-1" />
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-full border bg-background px-4 py-2 text-sm font-medium transition hover:bg-muted disabled:opacity-50"
+            class="inline-flex h-[42px] items-center gap-2 rounded-xl bg-[#2a2131] px-4 text-sm font-medium transition hover:bg-[#352a3e] disabled:opacity-50"
             :disabled="busy !== null || dirty.length === 0"
             data-identity-save
             @click="save(false)"
           >
-            <Icon :name="busy === 'save' ? 'loader-2' : 'check'" :size="14" :class="busy === 'save' ? 'animate-spin' : undefined" />
+            <Icon v-if="busy === 'save'" name="loader-2" :size="14" class="animate-spin" />
             {{ $t('identity.save') }}
           </button>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition hover:opacity-95 disabled:opacity-50"
+            class="inline-flex h-[42px] items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition hover:bg-[#ffb887] disabled:opacity-50"
             :disabled="busy !== null || dirty.length === 0"
             data-identity-save-restart
             @click="save(true)"
           >
-            <Icon :name="busy === 'restart' ? 'loader-2' : 'rotate-cw'" :size="14" :class="busy === 'restart' ? 'animate-spin' : undefined" />
+            <Icon v-if="busy === 'restart'" name="loader-2" :size="14" class="animate-spin" />
             {{ $t('identity.save_restart') }}
           </button>
         </div>
@@ -245,3 +252,19 @@ function onOpenChange(open: boolean) {
     </DialogPortal>
   </DialogRoot>
 </template>
+
+<!-- Not scoped: the panel is drawn at the end of <body>. -->
+<style>
+.identity-panel {
+  animation: identity-panel-in 0.32s cubic-bezier(0.22, 0.8, 0.24, 1);
+}
+@keyframes identity-panel-in {
+  from {
+    transform: translateX(40px);
+    opacity: 0;
+  }
+}
+html[data-motion='off'] .identity-panel {
+  animation: none;
+}
+</style>

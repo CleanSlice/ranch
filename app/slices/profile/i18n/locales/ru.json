@@ -1,6 +1,5 @@
 {
   "profile": {
-    "title": "Профиль",
     "pass": "Пропуск",
     "pass_label": "Пропуск {name}",
     "sign_label": "Личный знак {name}",

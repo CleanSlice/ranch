@@ -27,12 +27,6 @@
     "reason": "A key cap: the label printed on the keys, the same in every language."
   },
   {
-    "file": "app/slices/agent/components/agent/workspace/Provider.vue",
-    "rule": "L5",
-    "match": "⌘K",
-    "reason": "A key cap: the label printed on the key, the same in every language."
-  },
-  {
     "file": "app/slices/agent/components/agent/workspace/Sheet.vue",
     "rule": "L5",
     "match": "CPU ·",
@@ -211,5 +205,11 @@
     "rule": "L5",
     "match": "~ / ranch",
     "reason": "The working directory in the title bar of a mock terminal (aria-hidden); a path, not interface text."
+  },
+  {
+    "file": "app/slices/agent/components/agent/workspace/Rail.vue",
+    "rule": "L5",
+    "match": "⌘K",
+    "reason": "A key cap: the label printed on the key, the same in every language."
   }
 ]

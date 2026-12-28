@@ -213,20 +213,20 @@ onBeforeUnmount(() => {
       :aria-expanded="open"
       @click="toggle"
     >
-      <Icon name="share-2" :size="13" />
+      <Icon name="share" :size="15" />
       {{ $t('share.panel.share') }}
     </button>
 
     <div
       v-if="open"
-      class="absolute right-4 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] rounded-xl border bg-popover p-3 shadow-lg z-30"
+      class="absolute right-3.5 top-full z-30 mt-1.5 w-[352px] max-w-[calc(100vw-2rem)] rounded-2xl border border-white/12 bg-[#251c2c] p-4 shadow-[0_18px_50px_rgba(0,0,0,0.5)]"
       role="dialog"
       :aria-label="$t('share.panel.title')"
     >
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <p class="text-xs font-semibold">{{ $t('share.panel.title') }}</p>
-          <p class="mt-0.5 text-[11px] leading-snug text-muted-foreground">
+          <p class="m-0 text-sm font-semibold">{{ $t('share.panel.title') }}</p>
+          <p class="m-0 mt-1 text-[13px] leading-snug text-[#cfc5d3]">
             {{ $t('share.panel.hint') }}
           </p>
         </div>
@@ -276,65 +276,55 @@ onBeforeUnmount(() => {
 
       <!-- Shared: the link, when it started, and what can be done to it. -->
       <template v-else-if="isShared">
-        <div
-          class="mt-3 flex items-center gap-1.5 rounded-md border bg-muted/40 px-2 py-1.5"
-        >
-          <Icon name="link-2" :size="13" class="text-muted-foreground" />
+        <div class="mt-3 flex items-center gap-1.5 rounded-[11px] border border-white/10 bg-[#17111c] py-1 pl-3 pr-1">
           <input
             :value="shareUrl"
             readonly
             dir="ltr"
             :aria-label="$t('share.panel.title')"
-            class="min-w-0 flex-1 bg-transparent text-[11px] text-foreground outline-none"
+            class="min-w-0 flex-1 text-ellipsis bg-transparent font-mono text-[12.5px] text-[#cfc5d3] outline-none"
             @focus="selectAll"
           >
-        </div>
-
-        <p v-if="sharedSince" class="mt-1.5 text-[11px] text-muted-foreground">
-          {{ $t('share.panel.shared_since', { date: sharedSince }) }}
-        </p>
-
-        <div v-if="!confirming" class="mt-3 flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground px-2.5 py-1 text-[11px] font-medium transition hover:opacity-90 disabled:opacity-60"
+            class="h-[34px] shrink-0 rounded-lg bg-primary px-3 text-[13px] font-semibold text-primary-foreground transition hover:bg-[#ffb887] disabled:opacity-60"
             :disabled="shareStore.pending"
             @click="onCopy"
           >
-            <Icon :name="copied ? 'check' : 'copy'" :size="12" />
-            <template v-if="copied">{{ $t('share.panel.copied') }}</template>
-            <template v-else>{{ $t('share.panel.copy') }}</template>
+            {{ $t(copied ? 'share.panel.copied' : 'share.panel.copy') }}
           </button>
+        </div>
 
+        <div v-if="!confirming" class="mt-2.5 flex items-center gap-0.5 text-[13px]">
+          <span class="min-w-0 flex-1 text-muted-foreground">
+            <template v-if="sharedSince">{{ $t('share.panel.shared_since', { date: sharedSince }) }}</template>
+          </span>
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-md border bg-background px-2.5 py-1 text-[11px] font-medium transition hover:bg-muted disabled:opacity-60"
+            class="h-8 shrink-0 rounded-lg px-[9px] text-[#cfc5d3] transition hover:bg-white/[0.07] disabled:opacity-60"
             :disabled="shareStore.pending"
             @click="ask('regenerate')"
           >
-            <Icon name="refresh-cw" :size="12" />
             {{ $t('share.panel.regenerate') }}
           </button>
-
           <button
             type="button"
-            class="inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-medium text-rose-600 transition hover:bg-rose-500/10 disabled:opacity-60 dark:text-rose-400"
+            class="h-8 shrink-0 rounded-lg px-[9px] text-[#f58f85] transition hover:bg-[rgba(232,104,92,0.14)] disabled:opacity-60"
             :disabled="shareStore.pending"
             @click="ask('revoke')"
           >
-            <Icon name="ban" :size="12" />
             {{ $t('share.panel.revoke') }}
           </button>
         </div>
 
         <!-- Two-step confirm, inline: a native confirm() dialog would drop the
              popover's focus and read as a browser error. -->
-        <div v-else class="mt-3 rounded-md border bg-muted/40 p-2">
-          <p class="text-[11px] leading-snug">{{ $t(confirmTextKey) }}</p>
+        <div v-else class="mt-2.5 rounded-xl border border-white/10 bg-[#17111c] p-3">
+          <p class="text-[13px] leading-snug">{{ $t(confirmTextKey) }}</p>
           <div class="mt-2 flex flex-wrap items-center gap-1.5">
             <button
               type="button"
-              class="inline-flex items-center gap-1.5 rounded-md bg-rose-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:opacity-90 disabled:opacity-60"
+              class="inline-flex items-center gap-1.5 h-[34px] rounded-[9px] bg-[#e8685c] px-3 text-[13px] font-semibold text-[#1b0b0a] transition hover:opacity-90 disabled:opacity-60"
               :disabled="shareStore.pending"
               @click="onConfirm"
             >
@@ -348,7 +338,7 @@ onBeforeUnmount(() => {
             </button>
             <button
               type="button"
-              class="inline-flex items-center rounded-md border bg-background px-2.5 py-1 text-[11px] font-medium transition hover:bg-muted disabled:opacity-60"
+              class="inline-flex items-center h-[34px] rounded-[9px] px-3 text-[13px] font-medium transition hover:bg-muted disabled:opacity-60"
               :disabled="shareStore.pending"
               @click="confirming = null"
             >
@@ -361,12 +351,12 @@ onBeforeUnmount(() => {
       <!-- Not shared: one action, and one line saying why there is nothing to
            copy. After a revoke that line reports the revoke instead. -->
       <template v-else>
-        <p class="mt-3 text-[11px] text-muted-foreground">
+        <p class="mt-3 text-[13px] text-muted-foreground">
           {{ $t(emptyStateKey) }}
         </p>
         <button
           type="button"
-          class="mt-2 inline-flex items-center gap-1.5 rounded-md bg-primary text-primary-foreground px-2.5 py-1 text-[11px] font-medium transition hover:opacity-90 disabled:opacity-60"
+          class="mt-2 inline-flex items-center gap-1.5 h-[34px] rounded-[9px] bg-primary px-3 text-primary-foreground text-[13px] font-medium transition hover:opacity-90 disabled:opacity-60"
           :disabled="shareStore.pending"
           @click="onShare"
         >
@@ -382,7 +372,7 @@ onBeforeUnmount(() => {
       <!-- `linkUnknown` renders its own copy of this line above, with a retry. -->
       <p
         v-if="shareStore.error && !linkUnknown && !linkRefused"
-        class="mt-3 rounded-md bg-rose-500/10 px-2 py-1.5 text-[11px] leading-snug text-rose-700 dark:text-rose-400"
+        class="mt-3 rounded-md bg-rose-500/10 px-2 py-1.5 text-[13px] leading-snug text-rose-700 dark:text-rose-400"
       >
         {{ $t('share.panel.error') }}
       </p>

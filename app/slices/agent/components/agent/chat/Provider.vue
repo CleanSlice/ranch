@@ -370,7 +370,7 @@ const initials = computed(() => {
         <div
           v-if="launch && launchVisible"
           :data-chat-overlay="launch.view.outcome === 'failed' ? 'failed' : 'starting'"
-          class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-background/85 backdrop-blur-sm"
+          class="absolute inset-0 z-10 flex flex-col items-center justify-center bg-[#17111c]/85 backdrop-blur-md"
         >
           <AgentLaunchSteps
             :launch="launch"

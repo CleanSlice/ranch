@@ -6,12 +6,16 @@
  * If this component listened for them itself, moving the pointer between it
  * and a sibling would read as leaving.
  */
-defineProps<{ disabled?: boolean }>();
+defineProps<{
+  /** The composer's look (RANCH-137): see `Input.vue`. */
+  look?: 'console' | 'classic';
+  disabled?: boolean;
+}>();
 </script>
 
 <template>
-  <div class="shrink-0 border-t bg-background">
-    <div class="mx-auto w-full max-w-3xl px-4 py-3">
+  <div class="shrink-0" :class="look === 'classic' && 'border-t bg-background'">
+    <div class="mx-auto w-full px-4" :class="look === 'classic' ? 'max-w-3xl py-3' : 'max-w-[784px] pb-4 pt-1.5'">
       <!-- One row, sized to the compose box it replaces: a taller block would
            make the message list jump every time a file crosses the window. -->
       <div

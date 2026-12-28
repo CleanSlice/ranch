@@ -17,12 +17,6 @@ export interface IPanelLocation {
 
 const HISTORY = 'history';
 
-/**
- * Two digits fit the switch when it is drawn as icons; beyond that the exact
- * number is in the button's accessible name.
- */
-const COUNTER_CAP = 99;
-
 /** A query value as one string: the first of a repeated parameter, or none. */
 function single(value: unknown): string | null {
   const first: unknown = Array.isArray(value) ? value[0] : value;
@@ -45,15 +39,10 @@ export function panelLocation(agentId: string, view: PanelView): IPanelLocation 
   return { path, query: {} };
 }
 
-/** One step back: conversation, list, chat. Nothing is behind the chat. */
+/**
+ * One step back is the chat: the list of conversations stands beside it
+ * (RANCH-137) and is not a step of its own. Nothing is behind the chat.
+ */
 export function stepBack(view: PanelView): PanelView | null {
-  if (view.kind === 'conversation') return { kind: 'list' };
-  if (view.kind === 'list') return { kind: 'chat' };
-  return null;
-}
-
-/** The History counter: absent at zero or while unknown, capped at 99+. */
-export function counterLabel(total: number | null | undefined): string | null {
-  if (!total || total < 1) return null;
-  return total > COUNTER_CAP ? `${COUNTER_CAP}+` : String(total);
+  return view.kind === 'chat' ? null : { kind: 'chat' };
 }

@@ -1,15 +1,9 @@
 <script setup lang="ts">
 import { canManageAgent, canShareAgent } from '#agent/utils/agentAccess';
-import { agentStatusMeta, LEGEND_STATUSES } from '#agent/utils/agentStatus';
+import { orbitSummary } from '#agent/utils/orbitSummary';
 import { inFirstLaunch } from '#agent/utils/firstLaunch';
 import type { AgentMenuAction } from '#agent/utils/agentMenu';
-import type { IAgentData } from '#agent/domain';
-import {
-  effectiveOwnerFilter,
-  filterByOwner,
-  ownAgents,
-  type OwnerFilterTypes,
-} from '#agent/utils/agentOwnership';
+import type { IAgentData, IdentityFileName } from '#agent/domain';
 const localePath = useLocalePath();
 
 const props = defineProps<{ id: string }>();
@@ -160,92 +154,71 @@ watch(
   { immediate: true },
 );
 
-/* ── Map or list ───────────────────────────────────────────────────────── */
 
-// Two views: the orbit map and the plain list. A third, the drum, was
-// removed after review; a browser that still remembers it gets the map.
-type View = 'orbit' | 'list';
-const VIEWS: View[] = ['orbit', 'list'];
-const VIEW_KEY = 'agent:view';
-const view = ref<View>('orbit');
-onMounted(() => {
-  try {
-    const saved = window.localStorage.getItem(VIEW_KEY) as View | null;
-    if (saved && VIEWS.includes(saved)) view.value = saved;
-  } catch {
-    // Private mode — the map it is.
-  }
-});
-function setView(next: View) {
-  view.value = next;
-  try {
-    window.localStorage.setItem(VIEW_KEY, next);
-  } catch {
-    // Losing the memory costs one click next time.
-  }
+/* ── Columns, panels and the orbit (RANCH-137) ────────────────────────── */
+
+const { layout, toggle, wide, desktop, panel } = useConsoleLayout();
+// The conversations column from 1280 px, the configuration from 1024 px,
+// each unless the person folded it; otherwise they are panels.
+const threadsShown = computed(() => wide.value && !layout.value.threads);
+const configShown = computed(() => desktop.value && !layout.value.config);
+
+function onThreadsButton() {
+  if (wide.value) toggle('threads');
+  else panel.value = 'threads';
 }
+function onConfigButton() {
+  if (desktop.value) toggle('config');
+  else panel.value = panel.value === 'config' ? null : 'config';
+}
+function onPanelKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || orbitOpen.value) return;
+  if (panel.value === 'threads' || panel.value === 'config') panel.value = null;
+}
+onMounted(() => document.addEventListener('keydown', onPanelKeydown));
+onBeforeUnmount(() => document.removeEventListener('keydown', onPanelKeydown));
 
-// Transient by design: a filter that survived a reload would leave someone
-// staring at a map with every node dimmed and no memory of why.
-const search = ref('');
-const searchEl = ref<HTMLInputElement | null>(null);
-
-// "All" or "Mine" (CLEAN-259). View state, transient like the search and
-// for the same reason; which agents are "mine" is read off the store's
-// records. One value for the map and for both lists, so switching between
-// them does not change what is shown.
-const ownerFilter = ref<OwnerFilterTypes>('all');
-// None for the Owner, whose every agent is theirs (RANCH-54).
-const ownCount = computed(() => ownAgents(agents.value ?? [], authStore.role).length);
-const shownOwnerFilter = computed(() =>
-  effectiveOwnerFilter(ownerFilter.value, ownCount.value),
-);
-
-const matches = computed(() => {
-  const term = search.value.trim().toLowerCase();
-  const list = filterByOwner(agents.value ?? [], shownOwnerFilter.value, authStore.role);
-  return term ? list.filter((a) => a.name.toLowerCase().includes(term)) : list;
+// The open conversation's title for the chat's header: the closed one being
+// read, or the one going on now (none yet: the header says "New chat").
+const chatTitle = computed(() => {
+  const shown = panelView.value;
+  if (shown.kind === 'conversation') return chatStore.byId[shown.chatId]?.title?.trim() || null;
+  return chatStore.currentFor(props.id)[0]?.title?.trim() || null;
 });
 
-// Enter in the map's search opens the first match; Escape clears it.
-function onSearchKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter') {
-    const first = matches.value[0];
-    if (first) onSelect(first.id);
-  } else if (event.key === 'Escape') {
-    search.value = '';
-    searchEl.value?.blur();
-  }
+// While a closed conversation is read, the right column is about it and not
+// about the agent (the prototype): the reading view draws its overview here.
+const overviewSlot = shallowRef<HTMLElement | null>(null);
+const readingClosed = computed(() => panelView.value.kind === 'conversation');
+
+// The small orbit's line: "7 of 10 running, errors: 1".
+const summary = computed(() => orbitSummary(agents.value ?? []));
+
+// The full orbit opens over the console; closing it gives the focus back to
+// whatever opened it.
+const orbitOpen = ref(false);
+const orbitOverlay = ref<{ close: () => void } | null>(null);
+let orbitOpener: HTMLElement | null = null;
+// The small orbit on screen, which the full one flies out of and back into.
+const orbitOrigin = ref<HTMLElement | null>(null);
+function openOrbit() {
+  orbitOpener = document.activeElement as HTMLElement | null;
+  orbitOrigin.value =
+    [...document.querySelectorAll<HTMLElement>('[data-orbit-mini]')].find(
+      (el) => el.offsetParent !== null,
+    ) ?? null;
+  panel.value = null;
+  orbitOpen.value = true;
 }
-
-// ⌘K / Ctrl+K reaches whichever search is on screen: the map's own, or the
-// rail's (which marks its input for this).
-function onGlobalKeydown(event: KeyboardEvent) {
-  if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
-    event.preventDefault();
-    const input =
-      searchEl.value ??
-      document.querySelector<HTMLInputElement>('[data-agent-search]');
-    input?.focus();
-    input?.select();
-  }
+function closeOrbit() {
+  orbitOpen.value = false;
+  void nextTick(() => orbitOpener?.focus());
 }
-onMounted(() => window.addEventListener('keydown', onGlobalKeydown));
-onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown));
-
-const legend = computed(() => {
-  const list = agents.value ?? [];
-  return LEGEND_STATUSES.map((status) => ({
-    status,
-    count: list.filter((a) => a.status === status).length,
-    meta: agentStatusMeta(status),
-  })).filter((entry) => entry.count > 0);
-});
-
-const railOverlayOpen = ref(false);
 
 function onSelect(id: string) {
-  railOverlayOpen.value = false;
+  panel.value = null;
+  // The map goes back to its place while the agent opens under it.
+  orbitOverlay.value?.close();
   if (id === props.id) return;
   void navigateTo(localePath(`/agents/${id}`));
 }
@@ -256,6 +229,11 @@ function onSelect(id: string) {
 const deleting = ref<IAgentData | null>(null);
 // The agent whose Personality is open (RANCH-71), from its menu or the sheet.
 const editingIdentity = ref<IAgentData | null>(null);
+const editingFile = ref<IdentityFileName>('SOUL.md');
+function editIdentity(target: IAgentData | null, file: IdentityFileName = 'SOUL.md') {
+  editingFile.value = file;
+  editingIdentity.value = target;
+}
 // What a menu action could not do, said under the map; the menu itself has
 // closed by then. Keys and the agent's name, never text built here.
 const menuFailed = ref<{ actionKey: string; name: string; message: string } | null>(null);
@@ -278,7 +256,7 @@ async function onAct(action: AgentMenuAction, id: string) {
     return;
   }
   if (action === 'identity') {
-    editingIdentity.value = target;
+    editIdentity(target);
     return;
   }
   try {
@@ -304,15 +282,13 @@ function onDeleted(id: string) {
 </script>
 
 <template>
-  <!-- 3.5rem + 1px = the app header and its border. The layout already treats
-       this route as flush (no container, no footer), so the workspace owns
-       the remaining height. -->
-  <div class="agent-workspace relative flex h-[calc(100vh-3.5rem-1px)] min-h-0">
+  <!-- The columns of the agent's page (RANCH-137): its conversations, its
+       chat, and its configuration under the small orbit. The agents column
+       is the layout's, to the left of all this. -->
+  <div class="agent-workspace relative flex min-h-0 min-w-0 flex-1 gap-2 lg:p-2 lg:pl-0">
     <!-- One polite status region for the open agent's turn (CLEAN-285), in
          the page from the first render so a screen reader has registered it
-         before anything is said. It speaks four times a turn at most: the
-         agent started, it replied, it waits for the person, it did not
-         finish. Steps and arriving text are left to the feed. -->
+         before anything is said. It speaks four times a turn at most. -->
     <p class="sr-only" role="status" aria-live="polite" data-turn-status>
       {{ turnSaid ? $t(turnSaid.key, turnSaid.params) : '' }}
     </p>
@@ -328,196 +304,52 @@ function onDeleted(id: string) {
       @open-chat="leaveFirstLaunch"
       @leave="leaveFirstLaunch"
     />
-    <!-- Desktop, orbit: the map owns the width; the cockpit is a
-         column on the right. -->
+
     <section
-      v-if="view !== 'list'"
-      class="agent-workspace__map relative hidden min-w-0 flex-1 flex-col lg:flex"
+      v-if="threadsShown"
+      class="console-card w-[256px] shrink-0"
+      :aria-label="$t('workspace.threads_label')"
+      data-console-threads
     >
-      <div class="relative z-10 flex shrink-0 flex-wrap items-center gap-2 px-4 pt-3">
-        <div
-          class="inline-flex gap-0.5 rounded-full border bg-card p-0.5 text-xs"
-          role="tablist"
-          :aria-label="$t('orbit.view_label')"
-        >
-          <button
-            v-for="option in VIEWS"
-            :key="option"
-            type="button"
-            role="tab"
-            class="rounded-full px-3 py-1.5 transition"
-            :class="option === view ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'"
-            :aria-selected="option === view"
-            @click="setView(option)"
-          >
-            {{ $t(`orbit.view_${option}`) }}
-          </button>
-        </div>
-
-        <div class="relative w-60 max-w-full">
-          <Icon
-            name="search"
-            :size="14"
-            class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-          />
-          <input
-            ref="searchEl"
-            v-model="search"
-            type="search"
-            :placeholder="$t('rail.search')"
-            :aria-label="$t('rail.search')"
-            data-agent-search
-            class="w-full rounded-full border bg-card py-2 pl-8 pr-12 text-sm transition-colors placeholder:text-muted-foreground/70 focus:outline-none focus-visible:border-primary/50 focus-visible:ring-2 focus-visible:ring-primary/25"
-            @keydown="onSearchKeydown"
-          />
-          <kbd
-            class="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 rounded-md border px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground"
-            aria-hidden="true"
-          >
-            ⌘K
-          </kbd>
-        </div>
-
-        <!-- On the map nothing is taken away: the agents that are not the
-             viewer's are dimmed, the way a search dims what it does not
-             match, so every node keeps its place. -->
-        <AgentOwnerFilter
-          v-if="ownCount > 0"
-          v-model="ownerFilter"
-          :total="agents?.length ?? 0"
-          :mine="ownCount"
-        />
-      </div>
-
-      <div class="relative z-10 shrink-0 px-4 pt-2">
-        <ul v-if="legend.length" class="flex flex-wrap items-center gap-4">
-          <li
-            v-for="entry in legend"
-            :key="entry.status"
-            class="inline-flex items-center gap-1.5 font-mono text-[10.5px] text-muted-foreground"
-          >
-            <span
-              class="h-[7px] w-[7px] rounded-full"
-              :style="{ background: entry.meta.color }"
-              aria-hidden="true"
-            />
-            {{ entry.meta.labelKey ? $t(entry.meta.labelKey) : entry.status }}
-            <b class="font-medium text-foreground">{{ entry.count }}</b>
-          </li>
-        </ul>
-      </div>
-
-      <div class="min-h-0 flex-1">
-        <AgentWorkspaceOrbit
-          :agents="agents"
-          :links="links"
-          :active-id="id"
-          :pending="pending"
-          :search="search"
-          :mine-only="shownOwnerFilter === 'mine'"
-          @select="onSelect"
-          @act="onAct"
-        />
-      </div>
-
-      <p
-        v-if="menuFailed"
-        class="relative z-10 shrink-0 px-4 pb-2 text-xs text-rose-700 dark:text-rose-400"
-        role="alert"
-        data-orbit-menu-failed
-      >
-        <!-- Joined here: a leading space inside a template is condensed away. -->
-        {{ [$t('orbit.menu_failed', { action: $t(menuFailed.actionKey), name: menuFailed.name }), menuFailed.message].filter(Boolean).join(' ') }}
-      </p>
-
-      <div
-        v-if="newAgent.state !== 'hidden'"
-        class="relative z-10 flex shrink-0 items-center gap-3 px-4 pb-3"
-      >
-        <AgentCreateEntry
-          :entry="newAgent"
-          label-key="list.create"
-          button-class="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground transition hover:opacity-95"
-        />
-      </div>
+      <AgentWorkspaceThreads
+        :key="`threads:${id}`"
+        :agent-id="id"
+        :open-id="panelView.kind === 'conversation' ? panelView.chatId : null"
+        :live-shown="panelView.kind === 'chat'"
+        @open="toConversation"
+        @to-chat="toChat"
+        @collapse="toggle('threads')"
+      />
     </section>
 
-    <!-- Desktop, list view: the rail as before, the cockpit takes the rest. -->
-    <aside
-      v-else
-      class="hidden w-68 shrink-0 flex-col gap-2 border-r bg-card/40 p-3 lg:flex"
+    <section
+      class="console-card flex min-w-0 flex-1 flex-col max-lg:rounded-none max-lg:border-0"
+      :aria-label="agent?.name ?? $t('nav.agents')"
+      data-agent-pane
     >
-      <div
-        class="inline-flex shrink-0 gap-0.5 self-start rounded-full border bg-card p-0.5 text-xs"
-        role="tablist"
-        :aria-label="$t('orbit.view_label')"
-      >
-        <button
-          v-for="option in VIEWS"
-          :key="option"
-          type="button"
-          role="tab"
-          class="rounded-full px-3 py-1.5 transition"
-          :class="option === view ? 'bg-muted text-foreground' : 'text-muted-foreground hover:text-foreground'"
-          :aria-selected="option === view"
-          @click="setView(option)"
-        >
-          {{ $t(`orbit.view_${option}`) }}
-        </button>
-      </div>
-      <div class="min-h-0 flex-1">
-        <AgentWorkspaceRail
-          :agents="agents"
-          :active-id="id"
-          :pending="pending"
-          :new-agent="newAgent"
-          v-model:owner-filter="ownerFilter"
-          @select="onSelect"
-        />
-      </div>
-    </aside>
-
-    <!-- The cockpit: sheet above, chat below. A column beside the map, the
-         whole width beside the rail and on a phone. -->
-    <div
-      class="flex min-h-0 min-w-0 flex-1 flex-col"
-      :class="view !== 'list' && 'lg:w-[500px] lg:flex-none lg:border-l xl:w-[600px] 2xl:w-[720px]'"
-    >
-      <!-- Narrow screens: the list is one tap away rather than a column. -->
-      <div class="shrink-0 border-b px-3 py-2 lg:hidden">
-        <button
-          type="button"
-          class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition hover:bg-muted"
-          data-rail-open
-          @click="railOverlayOpen = true"
-        >
-          <Icon name="list" :size="13" />
-          {{ $t('rail.switch') }}
-        </button>
-      </div>
-
-      <!-- Keyed by agent: the workspace itself stays mounted across
-           `/agents/:id` (see the page), and these two hold state that is one
-           agent's own: a failed action, a restart in flight, the request
-           for its record. -->
-      <AgentWorkspaceSheet
-        :key="id"
+      <AgentWorkspaceBar
         :agent="agent"
-        :pending="pending"
-        :can-manage="canManageOpen"
+        :title="chatTitle"
         :can-share="canShareOpen"
-        :view="panelView.kind"
-        @to-chat="toChat"
-        @to-list="toList"
-        @delete="deleting = agent ?? null"
-        @identity="editingIdentity = agent ?? null"
-      />
+        :threads-hidden="!threadsShown"
+        :config-shown="configShown || panel === 'config'"
+        :phone="!desktop"
+        :orbit-open="orbitOpen"
+        @agents="panel = 'agents'"
+        @threads="onThreadsButton"
+        @config="onConfigButton"
+        @orbit="openOrbit"
+      >
+        <template #orbit>
+          <AgentWorkspaceOrbitMini :agents="agents" :active-id="id" :links="links" tiny />
+        </template>
+      </AgentWorkspaceBar>
 
-      <div class="min-h-0 flex-1" data-agent-pane>
-        <!-- The chat stays mounted under the history, hidden: its socket, the
-             text typed but not sent, the queue and the scroll position are
-             all there when the person comes back, and an answer that was on
-             its way finishes meanwhile (CLEAN-248). -->
+      <div class="min-h-0 flex-1">
+        <!-- The chat stays mounted under a closed conversation, hidden: its
+             socket, the text typed but not sent, the queue and the scroll
+             position are all there when the person comes back, and an
+             answer that was on its way finishes meanwhile (CLEAN-248). -->
         <AgentChatProvider
           v-show="panelView.kind === 'chat'"
           :id="id"
@@ -530,51 +362,158 @@ function onDeleted(id: string) {
           :agent-id="id"
           :chat-id="panelView.kind === 'conversation' ? panelView.chatId : null"
           @open="toConversation"
+          :overview-to="overviewSlot"
+          @jumped="panel = null"
           @to-chat="toChat"
           @back="panelBack"
         />
       </div>
-    </div>
+    </section>
 
-    <div
-      v-if="railOverlayOpen"
-      class="fixed inset-0 z-40 flex flex-col gap-2 bg-background p-3 lg:hidden"
+    <aside
+      v-if="configShown"
+      class="flex w-[348px] shrink-0 flex-col gap-2"
+      :aria-label="$t('workspace.config_label')"
+      data-console-config
     >
-      <div class="flex shrink-0 items-center justify-between">
-        <span class="text-sm font-medium">{{ $t('nav.agents') }}</span>
-        <button
-          type="button"
-          class="rounded-md p-1.5 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-          :aria-label="$t('rail.close')"
-          @click="railOverlayOpen = false"
+      <button
+        type="button"
+        class="console-card orbit-card relative h-[192px] shrink-0 overflow-hidden text-left"
+        :class="orbitOpen && 'invisible'"
+        :aria-label="$t('orbit.open')"
+        data-orbit-mini
+        @click="openOrbit"
+      >
+        <!-- Inset: the open agent's tile must not touch the card's edge, and
+             the summary line keeps the floor. -->
+        <span class="absolute inset-x-3 bottom-8 top-4">
+          <AgentWorkspaceOrbitMini :agents="agents" :active-id="id" :links="links" />
+        </span>
+        <span
+          class="absolute right-2 top-2 inline-flex items-center gap-1.5 rounded-[9px] bg-black/30 px-2 py-1 text-xs text-muted-foreground"
+          :class="orbitOpen ? 'opacity-0' : 'transition-opacity duration-300'"
         >
-          <Icon name="x" :size="16" />
-        </button>
-      </div>
-
-      <div class="min-h-0 flex-1">
-        <AgentWorkspaceRail
-          :agents="agents"
-          :active-id="id"
+          <Icon name="maximize-2" :size="12" aria-hidden="true" />
+          {{ $t('orbit.title') }}
+        </span>
+        <span
+          class="absolute bottom-2.5 left-3 text-xs text-muted-foreground"
+          :class="orbitOpen ? 'opacity-0' : 'transition-opacity duration-300'"
+          data-orbit-summary
+        >
+          {{ $t('orbit.summary_running', { running: summary.running, total: summary.total }) }}<template v-if="summary.failed">, {{ $t('orbit.summary_failed', { count: summary.failed }) }}</template>
+        </span>
+      </button>
+      <div class="console-card min-h-0 flex-1 overflow-y-auto">
+        <!-- Keyed by agent: the workspace itself stays mounted across
+             `/agents/:id` (see the page), and the configuration holds state
+             that is one agent's own: a failed action, a restart in flight,
+             the request for its record. -->
+        <div v-if="readingClosed" ref="overviewSlot" />
+        <AgentWorkspaceSheet
+          v-else
+          :key="id"
+          :agent="agent"
           :pending="pending"
-          :new-agent="newAgent"
-          v-model:owner-filter="ownerFilter"
-          @select="onSelect"
+          :can-manage="canManageOpen"
+          :can-share="canShareOpen"
+          @delete="deleting = agent ?? null"
+          @identity="(file) => editIdentity(agent ?? null, file)"
         />
       </div>
+    </aside>
+
+    <!-- The conversations as a panel: a drawer from 1024 px, the whole
+         screen below it. -->
+    <div
+      v-if="panel === 'threads' && !threadsShown"
+      class="fixed inset-0 z-50 flex bg-[#17111c] lg:inset-y-2 lg:left-2 lg:right-auto lg:w-[300px] lg:rounded-[14px] lg:border lg:border-white/10 lg:shadow-2xl"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="$t('workspace.threads_label')"
+    >
+      <AgentWorkspaceThreads
+        class="w-full"
+        :agent-id="id"
+        :open-id="panelView.kind === 'conversation' ? panelView.chatId : null"
+        :live-shown="panelView.kind === 'chat'"
+        panel
+        @open="(chatId) => { panel = null; toConversation(chatId); }"
+        @to-chat="() => { panel = null; toChat(); }"
+        @collapse="panel = null"
+      />
     </div>
 
+    <!-- The configuration as a panel on a phone. -->
+    <div
+      v-if="panel === 'config' && !configShown"
+      class="fixed inset-0 z-50 flex flex-col overflow-y-auto bg-[#17111c]"
+      role="dialog"
+      aria-modal="true"
+      :aria-label="$t('workspace.config_label')"
+    >
+      <div class="flex h-14 shrink-0 items-center gap-2 border-b border-white/[0.06] px-3">
+        <h2 class="m-0 flex-1 text-sm font-semibold">{{ $t('workspace.config_label') }}</h2>
+        <button
+          type="button"
+          class="grid h-10 w-10 place-items-center rounded-[10px] text-muted-foreground transition hover:bg-white/[0.07] hover:text-foreground"
+          :aria-label="$t('console.close_panel')"
+          @click="panel = null"
+        >
+          <Icon name="x" :size="18" />
+        </button>
+      </div>
+      <div v-if="readingClosed" ref="overviewSlot" />
+      <AgentWorkspaceSheet
+        v-else
+        :key="`panel:${id}`"
+        :agent="agent"
+        :pending="pending"
+        :can-manage="canManageOpen"
+        :can-share="canShareOpen"
+        share-here
+        @delete="deleting = agent ?? null"
+        @identity="(file) => editIdentity(agent ?? null, file)"
+      />
+    </div>
+
+    <AgentWorkspaceOrbitOverlay
+      v-if="orbitOpen"
+      ref="orbitOverlay"
+      :agents="agents"
+      :links="links"
+      :active-id="id"
+      :pending="pending"
+      :failed="menuFailed"
+      :origin="orbitOrigin"
+      @close="closeOrbit"
+      @select="onSelect"
+      @act="onAct"
+    />
+
     <AgentDeleteConfirm :agent="deleting" @close="deleting = null" @deleted="onDeleted" />
-    <AgentIdentityEditor :agent="editingIdentity" @close="editingIdentity = null" />
+    <AgentIdentityEditor :agent="editingIdentity" :file="editingFile" @close="editingIdentity = null" />
   </div>
 </template>
 
 <style scoped>
-.agent-workspace__map {
+/* The cards the columns sit in (the prototype): a step lighter than the
+   page, a hairline border, rounded. */
+.console-card {
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 16px;
+  background: #17111c;
+}
+.orbit-card {
   background:
-    radial-gradient(50% 50% at 50% 50%, rgba(201, 161, 228, 0.07), transparent 70%),
-    /* Ellipse kept inside the pane (62% + 40% · 70% = 90%), so the copper
-       floor fades out above the footer row instead of being cut by it. */
-    radial-gradient(60% 40% at 50% 62%, rgba(245, 161, 107, 0.1), transparent 70%);
+    radial-gradient(60% 60% at 50% 50%, rgba(201, 161, 228, 0.08), transparent 70%),
+    #17111c;
+}
+.orbit-card:hover {
+  border-color: rgba(242, 163, 110, 0.35);
+}
+.orbit-card:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 </style>

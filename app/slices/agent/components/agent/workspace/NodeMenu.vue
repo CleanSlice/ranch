@@ -9,6 +9,7 @@ import {
 } from 'reka-ui';
 import type { IAgentData } from '#agent/domain';
 import { agentMenuItems, type AgentMenuAction } from '#agent/utils/agentMenu';
+import { agentStatusMeta } from '#agent/utils/agentStatus';
 
 /**
  * The menu of one agent on the orbit (RANCH-69): a right click on its node,
@@ -25,6 +26,8 @@ const emit = defineEmits<{ act: [action: AgentMenuAction] }>();
 
 const authStore = useAuthStore();
 const items = computed(() => agentMenuItems(authStore.role, props.agent));
+// The menu says which agent and how it stands (RANCH-137): status and resources.
+const status = computed(() => agentStatusMeta(props.agent.status));
 
 const ICONS: Record<AgentMenuAction, string> = {
   open: 'message-square',
@@ -50,7 +53,7 @@ const LABELS: Record<AgentMenuAction, string> = {
 };
 
 const itemClass =
-  'flex w-full cursor-pointer select-none items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm outline-none data-[highlighted]:bg-muted';
+  'flex min-h-[38px] w-full cursor-pointer select-none items-center gap-[11px] rounded-[10px] px-[11px] text-left text-sm outline-none';
 </script>
 
 <template>
@@ -61,21 +64,37 @@ const itemClass =
     <ContextMenuPortal>
       <ContextMenuContent
         :collision-padding="8"
-        class="z-50 min-w-44 rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+        class="z-50 w-56 rounded-2xl border border-white/16 bg-[#2a2031] p-1.5 text-foreground shadow-[0_20px_50px_rgba(0,0,0,0.55)]"
         data-orbit-menu
         :data-agent-id="agent.id"
       >
-        <div class="truncate px-2 pb-1 pt-0.5 text-xs font-medium text-muted-foreground">
-          {{ agent.name }}
+        <div class="px-[11px] pb-2 pt-[9px]">
+          <strong class="block truncate text-sm font-semibold text-foreground">{{ agent.name }}</strong>
+          <span class="block truncate text-xs text-muted-foreground" data-orbit-menu-facts>
+            {{
+              $t('orbit.menu_facts', {
+                status: status.labelKey ? $t(status.labelKey) : agent.status,
+                cpu: agent.resources.cpu,
+                memory: agent.resources.memory,
+              })
+            }}
+          </span>
         </div>
         <template v-for="action in items" :key="action">
-          <ContextMenuSeparator v-if="action === 'delete'" class="my-1 h-px bg-border" />
+          <ContextMenuSeparator v-if="action === 'delete'" class="mx-2 my-[5px] h-px bg-white/[0.09]" />
           <ContextMenuItem
-            :class="[itemClass, action === 'delete' && 'text-destructive']"
+            :class="[
+              itemClass,
+              action === 'open'
+                ? 'mb-1 bg-primary font-semibold text-primary-foreground data-[highlighted]:bg-[#ffb887]'
+                : action === 'delete'
+                  ? 'text-[#f58f85] data-[highlighted]:bg-[rgba(232,104,92,0.14)]'
+                  : 'data-[highlighted]:bg-white/[0.07]',
+            ]"
             :data-orbit-menu-item="action"
             @select="emit('act', action)"
           >
-            <Icon :name="ICONS[action]" :size="14" />
+            <Icon :name="ICONS[action]" :size="16" />
             {{ $t(LABELS[action]) }}
           </ContextMenuItem>
         </template>

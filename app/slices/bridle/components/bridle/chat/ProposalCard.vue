@@ -78,15 +78,17 @@ const actionKey = (action: IBridleProposalRow['action']): string | null =>
   <div
     :data-proposal-id="proposal.id"
     :data-proposal-status="proposal.status"
-    class="w-full min-w-[16rem] max-w-xl overflow-hidden rounded-md border bg-background text-xs text-foreground"
+    class="w-full min-w-[16rem] max-w-[660px] overflow-hidden rounded-2xl border bg-[#1f1726] text-[13px] text-foreground"
+    :class="proposal.status === 'pending' ? 'border-[rgba(242,163,110,0.45)]' : 'border-white/10'"
   >
-    <div class="flex flex-wrap items-center gap-2 border-b px-3 py-2">
+    <div class="flex flex-wrap items-center gap-2 border-b border-white/[0.08] px-4 py-3">
+      <Icon name="file" :size="16" class="shrink-0 text-primary" aria-hidden="true" />
       <template v-if="isSet">
         <span class="font-medium">{{ $t('proposal.import_into', { name: proposal.agentName }) }}</span>
         <span class="text-muted-foreground">· {{ modeKey ? $t(modeKey) : proposal.mode }}</span>
       </template>
       <template v-else>
-        <span class="truncate font-mono font-medium" :title="proposal.path ?? ''">{{ proposal.path }}</span>
+        <span class="truncate text-sm font-semibold" :title="proposal.path ?? ''">{{ proposal.path }}</span>
         <span v-if="proposal.firstChangedLine" class="text-muted-foreground">
           · {{ $t('proposal.line', { n: proposal.firstChangedLine }) }}
         </span>
@@ -101,7 +103,7 @@ const actionKey = (action: IBridleProposalRow['action']): string | null =>
       </span>
     </div>
 
-    <div v-if="!isSet && rows.length" class="max-h-64 overflow-auto font-mono text-[11px] leading-5">
+    <div v-if="!isSet && rows.length" class="max-h-64 overflow-auto py-2 font-mono text-[12.5px] leading-[1.75]">
       <div
         v-for="(row, i) in rows"
         :key="i"
@@ -117,7 +119,7 @@ const actionKey = (action: IBridleProposalRow['action']): string | null =>
         <span class="min-w-0 flex-1 overflow-x-auto">{{ row.text }}</span>
       </div>
     </div>
-    <div v-else-if="!isSet" class="px-3 py-2 text-muted-foreground">
+    <div v-else-if="!isSet" class="px-4 py-3 text-muted-foreground">
       <template v-if="proposal.diffStatus === 'too_large'">
         {{ $t('proposal.too_large_body', { size: size(proposal.proposedBytes) }) }}
       </template>
@@ -128,7 +130,7 @@ const actionKey = (action: IBridleProposalRow['action']): string | null =>
         {{ $t('proposal.large_change', { lines: format.number(proposal.changedLines ?? 0), size: size(proposal.proposedBytes) }) }}
       </template>
     </div>
-    <div v-else class="px-3 py-2">
+    <div v-else class="px-4 py-3">
       <div class="max-h-56 overflow-auto font-mono text-[11px] leading-5">
         <div v-for="row in proposal.rows" :key="row.path" class="flex gap-2">
           <span
@@ -147,8 +149,8 @@ const actionKey = (action: IBridleProposalRow['action']): string | null =>
       </div>
     </div>
 
-    <div class="flex flex-wrap items-center gap-2 border-t px-3 py-2 text-muted-foreground">
-      <span v-if="proposal.status === 'pending'">{{ $t('proposal.pending') }}</span>
+    <div class="flex flex-wrap items-center gap-2 border-t border-white/[0.08] px-4 py-2.5 text-muted-foreground">
+      <span v-if="proposal.status === 'pending'" class="text-primary">{{ $t('proposal.pending') }}</span>
       <span v-else-if="proposal.status === 'applied'" class="text-emerald-700 dark:text-emerald-300">
         ✓ {{ $t('proposal.applied') }}<template v-if="actedTime"> · {{ actedTime }}</template>
         <template v-if="proposal.restartRequired"> · {{ $t('proposal.restart_hint') }}</template>

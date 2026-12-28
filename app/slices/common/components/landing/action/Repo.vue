@@ -21,7 +21,7 @@ defineProps<{
     @click="trackEvent('github_clicked', { place })"
   >
     <LandingBrandMark name="github" :size="18" />
-    <slot>{{ $t('hero.cta_star') }}</slot>
-    <LandingGithubCount />
+    <!-- One line of text: the smaller digits stand on the words' baseline. -->
+    <span><slot>{{ $t('hero.cta_star') }}</slot><LandingGithubCount /></span>
   </a>
 </template>

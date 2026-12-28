@@ -153,7 +153,7 @@ All green. `landing.mjs` prints PASS for both languages, signed out and signed i
 
 - [X] T039 Before the pull request, once: the whole test suite and the typecheck of every project this part touched (`app`, `scripts`), then part 2 of `specs/052-first-impression/quickstart.md` from beginning to end. Note what was run and what was seen; a check that was not run is named as such
 - [X] T040 Raise the version with `bun run release patch` (root `package.json`). Open the pull request "feat(app): one button style, the prompt at the end, links in "Built on" (RANCH-117)" into `main` in the shape of `CLAUDE.md`, *Pull request descriptions*, with a Before | After pair of screenshots. The release notes say that the number of copied prompts drops, because shell commands are no longer counted
-- [ ] T041 After the release, look at the landing signed out and signed in, in both languages, starting with `/?analytics=off`: the closing button copies the prompt, all five technologies open (`specs/052-first-impression/quickstart.md`, part 2)
+- [X] T041 After the release, look at the landing signed out and signed in, in both languages, starting with `/?analytics=off`: the closing button copies the prompt, all five technologies open (`specs/052-first-impression/quickstart.md`, part 2)
 
 ---
 

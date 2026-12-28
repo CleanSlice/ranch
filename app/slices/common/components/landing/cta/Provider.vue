@@ -16,9 +16,11 @@ const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
       <div class="land-cta__action" data-reveal style="--reveal-delay: 240ms">
         <LandingCtaPrompt />
         <!-- Under the button, not beside it: its words change when the session
-             and the registration setting arrive, and the button must not move. -->
+             and the registration setting arrive, and the button must not move.
+             The arrow says that it leaves the page and does not scroll it. -->
         <NuxtLinkLocale :to="signedIn ? '/agents' : accountRoute" class="land-cta__link" data-closing-link>
           {{ $t(signedIn ? 'landing_nav.open_console' : accountKey) }}
+          <Icon name="arrow-up-right" :size="18" aria-hidden="true" />
         </NuxtLinkLocale>
       </div>
     </div>
@@ -77,10 +79,18 @@ const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
   margin-top: 0.75rem;
 }
 .land-cta__link {
-  font-size: 0.95rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+  /* A finger's height; the margin gives the space back. */
+  height: 2.75rem;
+  margin-block: -0.75rem;
+  padding: 0 1rem;
+  border-radius: 999px;
+  font-size: 1rem;
+  font-weight: 500;
   color: var(--land-text-2);
-  text-decoration: underline;
-  text-underline-offset: 4px;
+  text-decoration: none;
   transition: color 0.2s var(--land-ease);
 }
 .land-cta__link:hover {
@@ -88,7 +98,5 @@ const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
 }
 .land-cta__link:focus-visible {
   outline: 2px solid var(--land-text);
-  outline-offset: 4px;
-  border-radius: 4px;
 }
 </style>

@@ -1,9 +1,11 @@
 <script setup lang="ts">
+// The way in is the middleware (RANCH-117): it opens the person's agent at
+// `/agents/:id` before anything of this page is painted. The page itself says
+// that there is nothing to open, or that the list could not be read.
+definePageMeta({ middleware: 'agent-landing' });
+
 const localePath = useLocalePath();
-// The card grid is gone (FR-019). This route is a resolver: it picks the
-// agent to open and hands over to `/agents/:id`, which is the address that
-// can be linked, shared and reached with the back button. It only renders
-// when there is nothing to open.
+const authStore = useAuthStore();
 const agentStore = useAgentStore();
 const { resolveLanding } = useLastAgent();
 
@@ -13,36 +15,50 @@ const { resolveLanding } = useLastAgent();
 const newAgent = useNewAgentEntry();
 const canCreate = computed(() => newAgent.value.state !== 'hidden');
 
-// Awaited for its loading state; the list itself is read from the store like
-// everywhere else (docs/state.md).
-const { pending } = await useAsyncData('agents', () => agentStore.fetchAll());
-const { agents } = storeToRefs(agentStore);
+// Not asked on arrival, the middleware just has. "Try again" asks, and so
+// does the console after an API update, for everything on the page.
+const { pending, refresh } = useAsyncData('agents', () => agentStore.fetchAll(), {
+  immediate: false,
+});
 
-// Remembered agent → first running → first in the list. The remembered id is
-// only honoured while it is still in this user's visible list, so a deleted
-// or newly-hidden agent is a non-event rather than a dead landing.
-const landing = computed(() => resolveLanding(agents.value));
+// Not read is not "none" (RANCH-117). Signing out clears the list as well, and
+// then there is nothing that failed.
+const failed = ref(false);
 
+// An agent appeared while this page was open: go to it. What the page said
+// stays on screen until the agent's page takes its place.
 watchEffect(() => {
-  if (landing.value) {
-    void navigateTo(localePath(`/agents/${landing.value.id}`), { replace: true });
+  const agent = agentStore.listed ? resolveLanding(agentStore.agents) : null;
+  if (agent) {
+    void navigateTo(localePath(`/agents/${agent.id}`), { replace: true });
+  } else {
+    failed.value = !!authStore.user && !agentStore.listed;
   }
 });
 </script>
 
 <template>
-  <div v-if="pending && !agents.length" class="flex flex-col gap-4">
-    <div class="h-8 w-48 animate-pulse rounded bg-muted" />
-    <div class="h-64 w-full animate-pulse rounded-xl bg-muted/70" />
-  </div>
+  <section
+    v-if="failed"
+    class="mx-auto flex w-full max-w-xl flex-col items-center gap-3 rounded-2xl border border-dashed bg-card/40 px-6 py-10 text-center"
+    data-agents-failed
+  >
+    <p class="text-sm text-muted-foreground">{{ $t('agents.load_failed') }}</p>
+    <button
+      type="button"
+      class="rounded-full border bg-background px-4 py-2 text-sm font-medium transition hover:bg-muted disabled:opacity-60"
+      :disabled="pending"
+      @click="refresh()"
+    >
+      {{ $t('agents.retry') }}
+    </button>
+  </section>
 
   <!-- A person who reaches no agents (CLEAN-231) and may create none
        (RANCH-64): "spin up your first" would send them looking for a button
-       they do not have. Whoever is offered New agent gets the state below. Only when the
-       list really came back empty: a list that could not be read leaves an
-       error in the store and is not "no access". -->
+       they do not have. Whoever is offered New agent gets the state below. -->
   <div
-    v-else-if="!landing && !canCreate && !agentStore.error"
+    v-else-if="!canCreate"
     class="rounded-xl border border-dashed bg-card/40 p-8 text-center sm:p-12"
     data-agents-empty="no_access"
   >
@@ -57,10 +73,7 @@ watchEffect(() => {
     </p>
   </div>
 
-  <div
-    v-else-if="!landing"
-    class="rounded-xl border border-dashed bg-card/40 p-12 text-center"
-  >
+  <div v-else class="rounded-xl border border-dashed bg-card/40 p-12 text-center">
     <div
       class="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground"
     >
@@ -70,7 +83,7 @@ watchEffect(() => {
     <p class="mx-auto mt-1 max-w-sm text-sm text-muted-foreground">
       {{ $t('list.empty_hint') }}
     </p>
-    <div v-if="canCreate" class="mt-5 flex justify-center">
+    <div class="mt-5 flex justify-center">
       <AgentCreateEntry
         :entry="newAgent"
         label-key="list.empty_cta"
@@ -78,8 +91,5 @@ watchEffect(() => {
         button-class="inline-flex items-center gap-1.5 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground transition hover:opacity-95"
       />
     </div>
-    <p v-else class="mt-5 text-xs text-muted-foreground/70">
-      {{ $t('list.empty_no_permission') }}
-    </p>
   </div>
 </template>

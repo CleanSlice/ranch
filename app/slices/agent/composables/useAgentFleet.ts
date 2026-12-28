@@ -5,9 +5,10 @@
  * mounted (CLEAN-217; moved out of the workspace provider so the profile page
  * shares it instead of copying the timers).
  *
- * One list request under the key `agents`, shared on purpose with the
- * resolver page and with every other caller of this composable, so landing
- * on a second page does not re-fetch what the first already read. The
+ * One list request under the key `agents`, shared on purpose with every
+ * other caller of this composable. The way in through `/agents` reads the
+ * list in its middleware (RANCH-117), so the agent's page asks for it once
+ * more right after it opens; it asks every 30 s anyway. The
  * request gives `pending` and `refresh`; callers render the store's
  * collection (docs/state.md), the same records an open chat reads by id.
  *

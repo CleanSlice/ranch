@@ -63,12 +63,12 @@ const AGENT = AGENTS.b;
  * Failed requests the scenarios provoke on purpose.
  *
  * App: the session is ended by taking the session cookie away and answering
- * the Owner's next capacity poll 401 from the script; the console then asks
+ * the Owner's next poll of the links 401 from the script; the console then asks
  * `/auth/refresh`, which the API answers 401 for a browser with no cookie.
  * Signing out when the cookie is already gone answers 401 too.
  */
 const EXPECTED_APP = [
-  { status: 401, url: '/agents/capacity' },
+  { status: 401, url: '/agent-links' },
   { status: 401, url: '/auth/refresh' },
   { status: 401, url: '/auth/logout' },
 ];
@@ -89,17 +89,29 @@ const EXPECTED_ADMIN = [
  * Runs in the page before anything else. `needles` are the sentences that
  * must not be shown to another account; they can be replaced later through
  * `__switch.needles`.
+ *
+ * Another account signing in in the dialog loads the console again
+ * (RANCH-117), so a recording started with `acrossLoad` goes on after one
+ * page load; times are therefore on the clock, not since the page began.
  */
 function recorder(needles) {
-  const state = { frames: [], needles, loginAt: null };
+  const KEEP = '__switch';
+  const kept = JSON.parse(sessionStorage.getItem(KEEP) ?? 'null');
+  sessionStorage.removeItem(KEEP);
+  const state = { frames: [], loginAt: null, ...kept, needles, acrossLoad: false };
   window.__switch = state;
+  const now = () => performance.timeOrigin + performance.now();
+  window.addEventListener('pagehide', () => {
+    if (!state.acrossLoad) return;
+    sessionStorage.setItem(KEEP, JSON.stringify({ frames: state.frames, loginAt: state.loginAt }));
+  });
   // The moment the API accepted a sign-in, stamped before the console reads
   // the answer: a listener added here runs ahead of the console's own.
   const open = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (method, url, ...rest) {
     if (String(method).toUpperCase() === 'POST' && /\/auth\/login$/.test(String(url))) {
       this.addEventListener('load', () => {
-        if (this.status >= 200 && this.status < 300) state.loginAt = performance.now();
+        if (this.status >= 200 && this.status < 300) state.loginAt = now();
       });
     }
     return open.call(this, method, url, ...rest);
@@ -108,7 +120,7 @@ function recorder(needles) {
     if (document.body) {
       const text = document.body.textContent ?? '';
       state.frames.push({
-        t: performance.now(),
+        t: now(),
         path: location.pathname,
         messages: [...document.querySelectorAll('[data-message-id]')].map((el) =>
           (el.textContent ?? '').replace(/\s+/g, ' ').trim(),
@@ -123,11 +135,12 @@ function recorder(needles) {
   requestAnimationFrame(tick);
 }
 
-const startRecording = (page) =>
-  page.evaluate(() => {
+const startRecording = (page, { acrossLoad = false } = {}) =>
+  page.evaluate((keep) => {
     window.__switch.frames.length = 0;
     window.__switch.loginAt = null;
-  });
+    window.__switch.acrossLoad = keep;
+  }, acrossLoad);
 const framesOf = (page) => page.evaluate(() => ({ frames: window.__switch.frames, loginAt: window.__switch.loginAt }));
 
 /** One line about the frames that showed something they must not. */
@@ -369,7 +382,7 @@ try {
       await context.clearCookies();
       await context.addCookies(cookies.filter((c) => c.name === 'i18n_redirected'));
       await page.route(
-        (url) => url.href.startsWith(API) && url.pathname === '/agents/capacity',
+        (url) => url.href.startsWith(API) && url.pathname === '/agent-links',
         (route) =>
           route.fulfill({
             status: 401,
@@ -379,8 +392,8 @@ try {
           }),
         { times: 1 },
       );
-      // An Owner's page reads cluster capacity again every 30 s; that
-      // request is the one answered 401. (Not the agent list: a 401 there
+      // An Owner's page reads the links between agents again every 30 s;
+      // that request is the one answered 401. (Not the agent list: a 401 there
       // empties the list behind the dialog, which is a defect of its own and
       // not this script's subject.)
       return until(async () => (await dialog.count()) > 0, { timeout: 45000, every: 300 });
@@ -394,7 +407,7 @@ try {
     await shot(page, `switch-app-session-ended-${width}`);
     await dialog.locator('input[type="email"], input[name="email"]').first().fill(USER.email);
     await dialog.locator('input[type="password"]').first().fill(USER.password);
-    await startRecording(page);
+    await startRecording(page, { acrossLoad: true });
     await dialog.locator('button[type="submit"]').first().click();
     await until(async () => (await dialog.count()) === 0, { timeout: 20000 });
     await page.waitForURL((u) => u.pathname.startsWith('/agents'), { timeout: 20000 }).catch(() => undefined);

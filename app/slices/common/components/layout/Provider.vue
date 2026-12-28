@@ -1,15 +1,12 @@
 <template>
-  <div class="min-h-screen flex flex-col bg-background">
+  <div class="console-layout min-h-screen flex flex-col bg-background">
     <header
       class="sticky top-0 z-40 shrink-0 backdrop-blur bg-background/80 border-b"
     >
-      <!-- Inside an agent the page runs edge to edge, so the header does
-           too; a centred header over a full-width console reads as two
-           different pages. -->
-      <div
-        class="flex items-center h-14 px-4 gap-5"
-        :class="isFlush ? 'w-full' : 'container mx-auto'"
-      >
+      <!-- Edge to edge on every page, as an agent's page needs it: one
+           place for the logo and the links wherever the person goes
+           (RANCH-117). -->
+      <div class="flex w-full items-center h-14 px-4 gap-5">
         <!-- Signed in, the logo is the way to the agents: with the tabs gone
              it is the header's only one (CLEAN-248). A visitor still gets
              the front page. -->
@@ -228,3 +225,16 @@ async function onLogout() {
   await navigateTo(localePath('/'));
 }
 </script>
+
+<style>
+/* An agent's page never scrolls and the others do. The scrollbar's place is
+   kept on all of them, and an open dialog does not add its width once more, so
+   the header's links stand still (RANCH-117). Not scoped: both rules are for
+   the page around this layout. */
+html:has(.console-layout) {
+  scrollbar-gutter: stable;
+}
+html:has(.console-layout) body {
+  padding-right: 0 !important;
+}
+</style>

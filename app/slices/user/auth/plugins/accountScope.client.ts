@@ -25,7 +25,11 @@ const LANDING = '/agents';
  *     account brought back after they left is dropped as well;
  *   - a different account signs in in the session-ended dialog (id → other
  *     id): the page behind the dialog was the previous person's, so it is
- *     emptied and the console goes to its landing.
+ *     emptied and the console loads again from its landing. A route change
+ *     would not do here (RANCH-117): `/agents` leads straight to an agent's
+ *     page, so the previous person's workspace would stay mounted, its chat
+ *     closed. The admin console paints its landing in between and keeps the
+ *     route change.
  * The same account signing in again in that dialog changes nothing here: the
  * id is the same, and the page is kept for them to continue (CLEAN-72).
  */
@@ -40,7 +44,6 @@ export default defineNuxtPlugin({
     }
 
     const auth = useAuthStore();
-    const router = useRouter();
 
     /** Every store that holds an account's data, each through its one function. */
     function resetAccountData() {
@@ -63,16 +66,14 @@ export default defineNuxtPlugin({
         if (id === previous) return;
         resetAccountData();
         if (id === null || previous === null) return;
-        // Another account, in place. The address may still name an agent of
-        // the previous one, so leave it; where the address does not change
-        // (the empty agents page), ask again for what the page shows.
-        void nextTick(async () => {
-          const before = router.currentRoute.value.fullPath;
-          await router.replace(LANDING).catch(() => undefined);
-          if (router.currentRoute.value.fullPath === before) {
-            await nuxtApp.runWithContext(() => refreshNuxtData());
-          }
-        });
+        // Another account, in place. In the next tick: the sign-in writes its
+        // session note right after the user, and without the note the loaded
+        // page would not ask for the session.
+        void nextTick(() =>
+          nuxtApp.runWithContext(() =>
+            reloadNuxtApp({ path: useLocalePath()(LANDING), force: true }),
+          ),
+        );
       },
       { flush: 'sync' },
     );

@@ -2,8 +2,10 @@
   "version": 1,
   "hashes": {
     "agent:ru": {
+      "agents.load_failed": "f162cfca8d22",
       "agents.no_access_body": "a988aa49d6a8",
       "agents.no_access_title": "971b61f8cb4d",
+      "agents.retry": "d8b8392e2c54",
       "chat.loading": "ba3bbbe10d8b",
       "chat.not_found": "a50ba166a23a",
       "chat.restart": "6b983a81e5e8",
@@ -122,7 +124,6 @@
       "list.create": "5a614e73e098",
       "list.empty_cta": "88dcddea044f",
       "list.empty_hint": "3b00ddd1d6b2",
-      "list.empty_no_permission": "11c1123faf1d",
       "list.empty_title": "971b61f8cb4d",
       "notices.blocked": "954023500199",
       "notices.label": "7761b572aba8",

@@ -20,7 +20,7 @@ interface GhTag {
   name: string;
 }
 
-function readLocalVersion(root: string): string | null {
+export function readLocalVersion(root: string): string | null {
   try {
     const pkg = JSON.parse(
       readFileSync(join(root, "package.json"), "utf8"),

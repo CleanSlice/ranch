@@ -22,6 +22,33 @@ With the cluster, `ranch dev` also downloads the agent runtime image (`ghcr.io/c
 
 Run `ranch --help` or `ranch <cmd> --help` for the full list.
 
+### The banner
+
+`ranch` without a command, `ranch dev` and `ranch up` begin with a banner:
+
+```text
+  ██████   █████  ███    ██  ██████ ██   ██
+  ██   ██ ██   ██ ████   ██ ██      ██   ██
+  ██████  ███████ ██ ██  ██ ██      ███████
+  ██   ██ ██   ██ ██  ██ ██ ██      ██   ██
+  ██   ██ ██   ██ ██   ████  ██████ ██   ██
+
+  cli      v0.1.18
+  ranch    v0.3.210
+  project  ~/code/ranch
+  api      http://localhost:3333/api
+  app      http://localhost:3000
+  admin    http://localhost:3001
+
+  ranch dev · ranch status · ranch down · ranch --help
+```
+
+- `cli` is the version of this package.
+- `ranch` and `project` are the checkout the command works on (see [the resolution order](#first-run--auto-setup)) and the version in its `package.json`. Both are left out while no checkout is known. Your home folder is written as `~` and the name in another person's home as `…`, so a picture of your terminal names nobody.
+- The addresses are the ones a local start is going to open, so only `ranch dev` and `ranch up` list them, and with a target only its own. The API's port comes from `api/.env`. When a port is taken, Nuxt may choose another and prints it below.
+
+It appears only in a terminal: output sent to a file or to another program stays as it was. In a window narrower than 55 columns it is one line, `RANCH v0.1.18`. There is no switch of its own; `NO_COLOR`, `TERM` and `CI` below change it.
+
 ## Install
 
 Install globally so the `ranch` command is available everywhere:
@@ -44,6 +71,10 @@ Verify:
 ```bash
 ranch --help
 ```
+
+On macOS and Linux, after `bun add -g`, the first command you run adds bun's
+global folder to your shell's startup file, once, and says so in a box. Bun
+itself does that only when it was installed by its own script.
 
 ## First run — auto-setup
 
@@ -77,7 +108,9 @@ Every non-internal environment variable read by `cli/src`:
 - `RANCH_ROOT` — Explicit path to a Ranch checkout; checked before directory walk-up and cached config (default: unset).
 - `RANCH_NO_UPDATE_CHECK` — Set to `1` to disable both CLI and platform update checks (default: unset; update checks run unless `CI` is set).
 - `RANCH_SKIP_PLATFORM_UPDATE` — Set to `1` to skip platform repository update checks while keeping CLI update checks (default: unset).
-- `CI` — When set to a non-empty value, disables CLI/platform update checks and skips automatic shell `PATH` setup (default: unset).
+- `CI` — When set to a non-empty value, disables CLI/platform update checks and the banner, and skips automatic shell `PATH` setup (default: unset).
+- `NO_COLOR` — When set, output has no colour, the banner included; `--no-color` does the same for one command (default: unset).
+- `TERM` — `dumb` switches the banner off (default: set by the terminal).
 - `XDG_CONFIG_HOME` / `APPDATA` — Base directory for `ranch/config.json` on macOS/Linux vs Windows (defaults: `~/.config` on macOS/Linux; `~/AppData/Roaming` on Windows).
 - `XDG_CACHE_HOME` / `LOCALAPPDATA` — Base directory for CLI update-check cache files on macOS/Linux vs Windows (defaults: `~/.cache/ranch` on macOS/Linux; `~/AppData/Local/ranch/cache` on Windows).
 - `BUN_INSTALL` — Checked by `ranch upgrade` when detecting a Bun-installed CLI (default: unset).

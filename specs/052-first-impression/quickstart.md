@@ -65,7 +65,8 @@ Contrast is measured on screenshots, not judged: the text of both looks against 
 
 ## 3. Connection scheme (Story 5)
 
-- Lines join the cards at four widths and two languages, at a screen scale of 110, 125 and 150 %, and in Chrome, Firefox and Safari; `landing.mjs` compares painted pixels in Chrome. With the browser's text size at "Very large" nothing is cut off. A browser without `offset-path: rect()` or `clip-path: shape()` shows lines and no lights.
+- Lines join the cards at four widths and two languages, at a screen scale of 110, 125 and 150 %, and in Chrome, Firefox and Safari; `landing.mjs` compares painted pixels in Chrome. With the browser's text size at "Very large" nothing is cut off. A browser without `offset-path: shape()` or `clip-path: shape()` shows lines and no lights.
+- `landing.mjs --only lights` follows the light on every line: from behind one end, one way, out behind the other, all at one speed. On v0.3.216 it must **fail**, above all on "Share link" and "Usage and cost".
 - The lights stop off screen, in a hidden tab, by the button and with less motion, and go on after the first three. A contrast theme (Windows) has edges on every card, no lights and no button.
 - A screen reader's text of the section has every name once; the section has one keyboard stop.
 - `bun test scripts/model-providers-twin.test.ts` fails when a provider is added on one side only.

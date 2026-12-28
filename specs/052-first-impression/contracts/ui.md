@@ -45,7 +45,7 @@ Section 03 "Connections", after "How it works". From 1024 px (64em, so later whe
 | What an agent works with | Language model (`Anthropic, OpenAI`) · Knowledge bases · Skills · Tool servers (`MCP`) |
 | What the owner gets | Logs · Usage and cost · Request limits |
 
-Title: "Where people reach an agent, and what it works with." The pause button ("Pause the animation", "Resume the animation"), at the end of the small heading's row, above the title, is the section's only tab stop; it is not shown where there is nothing to pause. Every name is text and is read once. Lights run along the lines from who asks to what answers. They stop off screen, in a hidden tab, by the button and with less motion; the lines stay.
+Title: "Where people reach an agent, and what it works with." The pause button ("Pause the animation", "Resume the animation"), at the end of the small heading's row, above the title, is the section's only tab stop; it is not shown where there is nothing to pause. Every name is text and is read once. Lights run along the lines from who asks to what answers: each comes from behind one end, never turns back or stops, and leaves behind the other, all at one speed. They stop off screen, in a hidden tab, by the button and with less motion; the lines stay.
 
 ## Landing: "Built on" (Story 7)
 

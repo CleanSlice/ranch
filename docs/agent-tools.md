@@ -1401,6 +1401,11 @@ puts the block back (it is idempotent and `make init` runs it).
 
 ## Review checklist
 
+- Is every route the PR adds filed in
+  `api/src/slices/mcp/toolCoverage.table.ts`, with the tool that does the
+  same, the reason it stays in the console, or a gap with its task
+  (RANCH-122)? `toolCoverage.spec.ts` fails until it is. What the spec
+  cannot judge is whether a `consoleOnly` reason is true: read it.
 - Does the PR add or change a console capability? Then: is there a tool, in
   the slice, with topic/title/template/effect, gated to the right audience,
   with a spec?

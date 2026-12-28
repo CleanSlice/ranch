@@ -300,6 +300,7 @@ async function look({ lang, signedIn, width }) {
   });
   ok(section.light && section.whole, 'the closing section has its light and its title is whole', JSON.stringify(section));
   const link = page.locator('[data-closing-link]');
+  ok((await link.locator('svg').count()) === 1 && (await link.boundingBox()).height >= 44, 'its link has an arrow and the height of a finger');
   ok((await link.getAttribute('href')) === `${pre}${signedIn ? '/agents' : '/register'}`, 'the closing section has one link, to the console or the account', await link.getAttribute('href'));
 
   await goto('/install');

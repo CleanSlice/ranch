@@ -3,6 +3,7 @@ import {
   CLEANSLICE_MCP_ID,
   DOCUMENTS_MCP_ID,
   KNOWLEDGE_MCP_ID,
+  RANCH_MCP_ID,
 } from './mcpServer.seeder';
 import type { IMcpServerData } from './mcpServer.types';
 
@@ -16,27 +17,38 @@ import type { IMcpServerData } from './mcpServer.types';
  *
  * These pin the canonical set. Both call sites now run this one function, so
  * a future gap can only be a gap in both at once.
+ *
+ * And since RANCH-120 the set holds one server of Ranch's own. Ranch,
+ * Knowledge and Documents were one address under three names, and an agent
+ * handed two of them was offered every tool twice.
  */
-function server(id: string, enabled = true): IMcpServerData {
-  return { id, name: id, url: `http://${id}`, enabled } as IMcpServerData;
+const RANCH_URL = 'http://ranch-api.example.com/mcp/mcp';
+
+function server(
+  id: string,
+  enabled = true,
+  url = `http://${id}`,
+): IMcpServerData {
+  return { id, name: id, url, enabled } as IMcpServerData;
 }
+
+/** The rows of a database from before RANCH-120: three names, one address. */
+const before = (off: string[] = []) => [
+  server(CLEANSLICE_MCP_ID),
+  ...[RANCH_MCP_ID, DOCUMENTS_MCP_ID, KNOWLEDGE_MCP_ID].map((id) =>
+    server(id, !off.includes(id), RANCH_URL),
+  ),
+];
 
 function build(opts: {
   templateServerIds?: string[];
-  templateDefaultKnowledgeIds?: string[];
   rows?: IMcpServerData[];
-  knowledgeEnabled?: boolean;
-  existingKnowledge?: string[];
   template?: unknown;
 }) {
   const rows = new Map(
-    (
-      opts.rows ?? [
-        server(CLEANSLICE_MCP_ID),
-        server(DOCUMENTS_MCP_ID),
-        server(KNOWLEDGE_MCP_ID),
-      ]
-    ).map((r) => [r.id, r]),
+    (opts.rows ?? [server(CLEANSLICE_MCP_ID), server(RANCH_MCP_ID)]).map(
+      (r) => [r.id, r],
+    ),
   );
 
   const templateGateway = {
@@ -44,10 +56,7 @@ function build(opts: {
       Promise.resolve(
         opts.template === null
           ? null
-          : {
-              mcpServerIds: opts.templateServerIds ?? [],
-              defaultKnowledgeIds: opts.templateDefaultKnowledgeIds ?? [],
-            },
+          : { mcpServerIds: opts.templateServerIds ?? [] },
       ),
   };
   const mcpServerGateway = {
@@ -55,146 +64,107 @@ function build(opts: {
     findByIds: (ids: string[]) =>
       Promise.resolve(ids.map((i) => rows.get(i)).filter(Boolean)),
   };
-  const knowledgeGateway = {
-    findExistingByIds: (ids: string[]) =>
-      Promise.resolve(
-        (opts.existingKnowledge ?? ids).map((id) => ({ id })) as never,
-      ),
-  };
-  const knowledgeConfig = {
-    isEnabled: () => Promise.resolve(opts.knowledgeEnabled ?? false),
-  };
 
   return new AgentMcpResolver(
     templateGateway as never,
     mcpServerGateway as never,
-    knowledgeGateway as never,
-    knowledgeConfig as never,
   );
 }
 
 const idsOf = (rows: IMcpServerData[]) => rows.map((r) => r.id).sort();
+const ALWAYS_ON = [CLEANSLICE_MCP_ID, RANCH_MCP_ID].sort();
 
 describe('AgentMcpResolver', () => {
   it('gives every agent both always-on built-ins', async () => {
     // The whole point of CLEAN-87: neither list may be missing one of these.
-    const resolver = build({});
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: [],
-    });
+    const out = await build({}).resolveForAgent({ templateId: 't1' });
 
-    expect(idsOf(out)).toEqual([CLEANSLICE_MCP_ID, DOCUMENTS_MCP_ID].sort());
+    expect(idsOf(out)).toEqual(ALWAYS_ON);
   });
 
   it('keeps the template’s own enabled servers', async () => {
     const resolver = build({
-      templateServerIds: ['mcp-silpo'],
+      templateServerIds: ['mcp-bakery'],
       rows: [
-        server('mcp-silpo'),
+        server('mcp-bakery'),
         server(CLEANSLICE_MCP_ID),
-        server(DOCUMENTS_MCP_ID),
+        server(RANCH_MCP_ID),
       ],
     });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: [],
-    });
+    const out = await resolver.resolveForAgent({ templateId: 't1' });
 
-    expect(idsOf(out)).toContain('mcp-silpo');
+    expect(idsOf(out)).toContain('mcp-bakery');
   });
 
   it('drops a template server an operator disabled', async () => {
     const resolver = build({
-      templateServerIds: ['mcp-silpo'],
+      templateServerIds: ['mcp-bakery'],
       rows: [
-        server('mcp-silpo', false),
+        server('mcp-bakery', false),
         server(CLEANSLICE_MCP_ID),
-        server(DOCUMENTS_MCP_ID),
+        server(RANCH_MCP_ID),
       ],
     });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: [],
-    });
+    const out = await resolver.resolveForAgent({ templateId: 't1' });
 
-    expect(idsOf(out)).not.toContain('mcp-silpo');
+    expect(idsOf(out)).not.toContain('mcp-bakery');
   });
 
   it('omits a built-in that is disabled globally', async () => {
     const resolver = build({
-      rows: [server(CLEANSLICE_MCP_ID), server(DOCUMENTS_MCP_ID, false)],
+      rows: [server(CLEANSLICE_MCP_ID), server(RANCH_MCP_ID, false)],
     });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: [],
-    });
+    const out = await resolver.resolveForAgent({ templateId: 't1' });
 
     expect(idsOf(out)).toEqual([CLEANSLICE_MCP_ID]);
   });
 
   it('never lists a built-in twice when the template already attaches it', async () => {
-    const resolver = build({ templateServerIds: [DOCUMENTS_MCP_ID] });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: [],
-    });
+    const resolver = build({ templateServerIds: [RANCH_MCP_ID] });
+    const out = await resolver.resolveForAgent({ templateId: 't1' });
 
-    expect(out.filter((r) => r.id === DOCUMENTS_MCP_ID)).toHaveLength(1);
-  });
-
-  it('adds Knowledge when the agent has a base and the feature is on', async () => {
-    const resolver = build({ knowledgeEnabled: true });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: ['kb1'],
-    });
-
-    expect(idsOf(out)).toContain(KNOWLEDGE_MCP_ID);
-  });
-
-  it('withholds Knowledge when the feature is off', async () => {
-    const resolver = build({ knowledgeEnabled: false });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: ['kb1'],
-    });
-
-    expect(idsOf(out)).not.toContain(KNOWLEDGE_MCP_ID);
-  });
-
-  it('withholds Knowledge when the referenced base does not exist', async () => {
-    const resolver = build({ knowledgeEnabled: true, existingKnowledge: [] });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: ['gone'],
-    });
-
-    expect(idsOf(out)).not.toContain(KNOWLEDGE_MCP_ID);
-  });
-
-  it('falls back to the template’s default bases when the agent has none', async () => {
-    const resolver = build({
-      knowledgeEnabled: true,
-      templateDefaultKnowledgeIds: ['kb-default'],
-    });
-    const out = await resolver.resolveForAgent({
-      templateId: 't1',
-      knowledgeIds: [],
-    });
-
-    expect(idsOf(out)).toContain(KNOWLEDGE_MCP_ID);
+    expect(out.filter((r) => r.id === RANCH_MCP_ID)).toHaveLength(1);
   });
 
   it('still returns the always-on built-ins when the template is gone', async () => {
     // A missing template used to return [] on the endpoint path, which would
     // silently strip an agent of every tool.
     const resolver = build({ template: null });
-    const out = await resolver.resolveForAgent({
-      templateId: 'missing',
-      knowledgeIds: [],
+    const out = await resolver.resolveForAgent({ templateId: 'missing' });
+
+    expect(idsOf(out)).toEqual(ALWAYS_ON);
+  });
+
+  describe('one server of Ranch’s own (RANCH-120)', () => {
+    it('hands out neither Knowledge nor Documents, also while the rows still exist', async () => {
+      // The start of the build removes them; a request served before that
+      // reads them in the table.
+      const out = await build({ rows: before() }).resolveForAgent({
+        templateId: 't1',
+      });
+
+      expect(idsOf(out)).toEqual(ALWAYS_ON);
     });
 
-    expect(idsOf(out)).toEqual([CLEANSLICE_MCP_ID, DOCUMENTS_MCP_ID].sort());
+    it('leaves them out when the template still attaches them', async () => {
+      const resolver = build({
+        rows: before(),
+        templateServerIds: [DOCUMENTS_MCP_ID, KNOWLEDGE_MCP_ID, RANCH_MCP_ID],
+      });
+      const out = await resolver.resolveForAgent({ templateId: 't1' });
+
+      expect(idsOf(out)).toEqual(ALWAYS_ON);
+    });
+
+    it('never hands an agent two servers with one address', async () => {
+      const resolver = build({
+        rows: before(),
+        templateServerIds: [DOCUMENTS_MCP_ID, KNOWLEDGE_MCP_ID],
+      });
+      const out = await resolver.resolveForAgent({ templateId: 't1' });
+
+      const urls = out.map((r) => r.url);
+      expect(new Set(urls).size).toBe(urls.length);
+    });
   });
 });

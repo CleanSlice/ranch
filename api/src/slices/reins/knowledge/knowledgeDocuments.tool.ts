@@ -9,7 +9,7 @@ import { ITemplateGateway } from '#/agent/template/domain';
 import { SourceService } from '../source/domain/source.service';
 import type { ISourceData, SourceTypes } from '../source/domain/source.types';
 import { IKnowledgeGateway } from './domain/knowledge.gateway';
-import { boundKnowledgeIds } from './domain/boundKnowledge';
+import { agentHasKnowledge, boundKnowledgeIds } from './domain/boundKnowledge';
 import {
   IDocumentInventory,
   selectDocumentsByName,
@@ -77,8 +77,20 @@ export class KnowledgeDocumentsTool implements IConditionallyListedTool {
     private readonly knowledgeGateway: IKnowledgeGateway,
   ) {}
 
+  /**
+   * For an agent that has a knowledge base. The tools came with the
+   * Knowledge server, which an agent was handed only when it had one; every
+   * agent has the one Ranch server now, so the tool says it (RANCH-120).
+   */
   async isListedForRequest(httpRequest: Request): Promise<boolean> {
-    return Promise.resolve(callerAgentId(httpRequest) !== null);
+    const agentId = callerAgentId(httpRequest);
+    if (agentId === null) return false;
+    return agentHasKnowledge(
+      agentId,
+      this.agentGateway,
+      this.templateGateway,
+      this.knowledgeGateway,
+    );
   }
 
   @Tool({

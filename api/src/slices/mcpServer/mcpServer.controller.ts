@@ -55,7 +55,7 @@ export class McpServerController {
   @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
   @ApiOperation({
     summary:
-      'The tools the built-in Documents MCP server offers — name, topic, title, description — for a template tool allowlist (CLEAN-209). The static catalogue: per-caller gating is not applied here.',
+      'The tools the built-in Ranch MCP server offers — name, topic, title, description — for a template tool allowlist (CLEAN-209). The static catalogue: per-caller gating is not applied here.',
   })
   @ApiOkResponse({ type: [McpToolSummaryDto] })
   listTools(): McpToolSummaryDto[] {

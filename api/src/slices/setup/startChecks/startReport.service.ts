@@ -42,6 +42,8 @@ export const START_REPORT_KINDS = {
     'A template still holds a credential that its manifest or its repository address spelled out. Nobody is given it when the template is read any more, but everybody who could read the template before could read it, and it is still in the stored template. Replace the credential where it was issued, then install the template again with a $secret:NAME reference in its place, which stores it without the credential. This is said at every start until then',
   tool_server_address_refused:
     'A registered tool server has an address the outside-address rule does not accept: not https, credentials in the address, or a host inside this installation that is not on the internal host list. It is still handed to its agents as before; the API itself does not probe it or run its sign-in, and its address can only be changed to one that passes. If the host named here is this installation’s own, the Owner adds it under Settings → Internal hosts',
+  tools_hidden_from_agents:
+    'A setting hides tools from every agent of this installation, the Ranch assistant included: a built-in tool server had been switched off before Knowledge and Documents became part of the Ranch server, and its tools stayed off. The name is the setting and the tools it hides. The Owner changes the list; an empty one hides nothing',
 } as const;
 
 export type StartReportKindTypes = keyof typeof START_REPORT_KINDS;

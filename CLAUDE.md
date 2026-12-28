@@ -115,6 +115,16 @@ that names an agent also checks that party reaches it), `confirm` on anything de
 The API refuses to boot a tool without that metadata; the reviewer checks the
 rest against the checklist at the end of that doc.
 
+**Tool server (`api`):** Ranch has one tool server of its own, the built-in
+row `mcp-ranch`, handed to every agent once (`docs/mcp.md`). A tool is
+registered on it and never on a second built-in row. Whether a caller is
+offered a tool is decided by the party the call is made for and by the tool
+itself (`isListedForRequest`), never by which server a connection came
+through. The ids `mcp-knowledge` and `mcp-documents` stay reserved. A new or
+renamed tool goes into `docs/mcp-tools.md`, which
+`api/src/slices/mcp/toolList.spec.ts` writes (`UPDATE_TOOL_LIST=1`) and fails
+on when it falls behind. Why: `docs/adr/one-tool-server.md`.
+
 **Statistics (`api`):** read `docs/statistics.md` before adding a number to a
 page or changing how one is counted. A fact is kept once, by time, by the slice
 that owns it: what already exists as a row with a time (a rating, a citation, a

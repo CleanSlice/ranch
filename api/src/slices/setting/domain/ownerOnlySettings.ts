@@ -87,6 +87,15 @@ const OWNER_ONLY_ENTRIES: Readonly<Record<string, IOwnerOnlyEntry>> = {
     code: OwnerOnlySettingCodes.AssistantBuiltFrom,
     reason: 'decides what the Ranch assistant is built from',
   },
+  // What a built-in tool server that was switched off left behind
+  // (RANCH-120). Those rows were the Owner's to switch (CLEAN-271), and the
+  // list decides which tools the assistant is offered too.
+  'agent_defaults.hidden_tools': {
+    code: OwnerOnlySettingCodes.AssistantBuiltFrom,
+    reason:
+      'decides which tools every agent is offered, the Ranch assistant ' +
+      'included',
+  },
   'auth.registration_enabled': {
     code: OwnerOnlySettingCodes.Registration,
     reason: 'decides whether anyone can create an account on this installation',

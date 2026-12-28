@@ -15,11 +15,12 @@ describe('SPREADSHEET_HINT', () => {
   it('warns that the runtime may prefix it with the MCP server name', () => {
     // runtime/src/slices/setup/mcp/data/mcp.gateway.ts registers every MCP
     // tool as `${serverName}__${tool.name}`, so the bare name alone is not
-    // callable. The api cannot know which server a given agent got it from —
-    // Documents is injected for all, but a template may attach Ranch or
-    // Knowledge, which serve the same registry — so the hint has to cover
-    // both shapes rather than hardcode one.
-    expect(SPREADSHEET_HINT).toContain('Documents__query_attachment');
+    // callable. Every agent gets it from the one Ranch server now
+    // (RANCH-120); a pod that has not restarted since still holds it under
+    // the name of the row it was started with, so the hint names the shape
+    // and tells the agent to call whichever name is there.
+    expect(SPREADSHEET_HINT).toContain('Ranch__query_attachment');
+    expect(SPREADSHEET_HINT).toContain('call whichever name is there');
   });
 
   it('still says the inlined content is only a preview', () => {

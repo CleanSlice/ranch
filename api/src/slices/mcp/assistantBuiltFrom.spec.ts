@@ -706,13 +706,9 @@ describe('what the assistant’s next pod is assembled from', () => {
       ).toString('utf8'),
     ) as { id: string; url: string; authValue: string | null }[];
     expect(servers.map((s) => s.id).sort()).toEqual(
-      [
-        RANCH_MCP_ID,
-        OF_RANCH.mcpServer,
-        CLEANSLICE_MCP_ID,
-        DOCUMENTS_MCP_ID,
-        KNOWLEDGE_MCP_ID,
-      ].sort(),
+      // One server of Ranch's own (RANCH-120): Knowledge and Documents were
+      // its address under two more names.
+      [RANCH_MCP_ID, OF_RANCH.mcpServer, CLEANSLICE_MCP_ID].sort(),
     );
     // The Ranch server is sent the assistant's own token, which carries
     // Owner: whoever writes its address receives it.
@@ -735,7 +731,15 @@ describe('what the assistant’s next pod is assembled from', () => {
     expect(built).toEqual({
       template: [OF_RANCH.template],
       skill: [OF_RANCH.skill],
-      mcpServer: [RANCH_MCP_ID, OF_RANCH.mcpServer, ...INJECTED_MCP_IDS],
+      // What it attaches, what every agent is handed, and the two ids that
+      // stay reserved since their rows were retired (RANCH-120).
+      mcpServer: [
+        RANCH_MCP_ID,
+        OF_RANCH.mcpServer,
+        CLEANSLICE_MCP_ID,
+        DOCUMENTS_MCP_ID,
+        KNOWLEDGE_MCP_ID,
+      ],
       llmCredential: [OF_RANCH.llmCredential],
       knowledge: [OF_RANCH.knowledge, OF_RANCH.defaultKnowledge],
     });
@@ -755,7 +759,6 @@ describe('what the assistant’s next pod is assembled from', () => {
     });
     const injected = await world.mcpResolver.resolveForAgent({
       templateId: SPARE.template,
-      knowledgeIds: [],
     });
     expect(injected.map((s) => s.id).sort()).toEqual(
       [...INJECTED_MCP_IDS].sort(),
@@ -923,21 +926,9 @@ const WRITES: IWrite[] = [
   },
   {
     tool: 'update_mcp_server',
-    onRanch: { id: DOCUMENTS_MCP_ID, enabled: false },
-    thing: 'The tool server «Documents»',
-    onOther: { id: SPARE.mcpServer, description: 'spare' },
-  },
-  {
-    tool: 'update_mcp_server',
     onRanch: { id: CLEANSLICE_MCP_ID, enabled: false },
     thing: 'The tool server «CleanSlice»',
     onOther: { id: SPARE.mcpServer, name: 'Spare 2' },
-  },
-  {
-    tool: 'update_mcp_server',
-    onRanch: { id: KNOWLEDGE_MCP_ID, enabled: false },
-    thing: 'The tool server «Knowledge»',
-    onOther: { id: SPARE.mcpServer, authValue: 'new-key' },
   },
   {
     tool: 'delete_mcp_server',
@@ -1797,9 +1788,11 @@ describe('an Admin cannot take over the key an ingredient is found by', () => {
     expect(await world.assembled()).toBe(pod);
   });
 
-  it('an install cannot register a server under the id of one every agent is handed', async () => {
-    // The row is gone (a restored database, a seeder that has not run yet).
-    world.state.servers.delete(DOCUMENTS_MCP_ID);
+  it('an install cannot register a server under an id every agent was once handed', async () => {
+    // The row is gone since RANCH-120 retired it, and the id stays the
+    // Owner's: a build from before that hands whatever sits under it to
+    // every agent, with the agent's own token.
+    expect(world.state.servers.has(DOCUMENTS_MCP_ID)).toBe(false);
     const rows = everything();
     expect(
       await asAdmin('install_template_from_git', {

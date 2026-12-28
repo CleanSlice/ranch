@@ -6,8 +6,10 @@ import {
   KNOWLEDGE_MCP_ID,
   LEGACY_RANCH_MCP_URL,
   McpServerSeeder,
+  RANCH_MCP_DESCRIPTION,
   RANCH_MCP_ID,
 } from './mcpServer.seeder';
+import type { HiddenToolsService } from './hiddenTools';
 import { IMcpServerGateway } from './mcpServer.gateway';
 import type { IMcpServerData } from './mcpServer.types';
 import type { ISettingGateway } from '#/setting/domain/setting.gateway';
@@ -37,11 +39,21 @@ class FakeGateway {
     return Promise.resolve(row);
   }
 
-  update(id: string, data: { url?: string }): Promise<IMcpServerData> {
-    this.updates.push({ id, url: data.url });
+  update(
+    id: string,
+    data: { url?: string; enabled?: boolean; description?: string },
+  ): Promise<IMcpServerData> {
+    // `updates` is the list of url repairs, which is what the healing cases
+    // count; a retirement's writes are read off the rows.
+    if (data.url) this.updates.push({ id, url: data.url });
     const row = this.rows.get(id);
-    if (row && data.url) this.rows.set(id, { ...row, url: data.url });
+    if (row) this.rows.set(id, { ...row, ...data } as IMcpServerData);
     return Promise.resolve(this.rows.get(id) as IMcpServerData);
+  }
+
+  delete(id: string): Promise<void> {
+    this.rows.delete(id);
+    return Promise.resolve();
   }
 }
 
@@ -50,18 +62,143 @@ function build(env: Record<string, string | undefined> = {}) {
   const config = {
     get: (key: string) => env[key],
   } as unknown as ConfigService;
+  const hidden: string[] = [];
   const seeder = new McpServerSeeder(
     gateway as unknown as IMcpServerGateway,
     config,
     // The list exists here, so these cases write no setting: the first
     // start is covered at the end of the file.
     outsideAddressServiceFor({ internalHosts: [] }),
+    {
+      hide: (names: readonly string[]) => {
+        hidden.push(...names);
+        return Promise.resolve();
+      },
+    } as unknown as HiddenToolsService,
   );
-  return { gateway, seeder };
+  return { gateway, seeder, hidden };
 }
 
-/** Every built-in that is served by the api itself, so shares one URL. */
-const API_HOSTED = [RANCH_MCP_ID, KNOWLEDGE_MCP_ID, DOCUMENTS_MCP_ID];
+/** The built-in that is served by the api itself. */
+const API_HOSTED = [RANCH_MCP_ID];
+
+/** A row as a database seeded before RANCH-120 holds it. */
+const builtInRow = (id: string, enabled = true): IMcpServerData =>
+  ({
+    id,
+    name: id,
+    url: DEFAULT_RANCH_MCP_URL,
+    builtIn: true,
+    enabled,
+  }) as IMcpServerData;
+
+/**
+ * Knowledge and Documents were the Ranch address under two more names. The
+ * start of this build removes the rows, and nothing an operator chose with
+ * them is lost on the way.
+ */
+describe('McpServerSeeder retiring Knowledge and Documents (RANCH-120)', () => {
+  function seededBefore(off: string[] = []) {
+    const built = build();
+    for (const id of [RANCH_MCP_ID, KNOWLEDGE_MCP_ID, DOCUMENTS_MCP_ID]) {
+      built.gateway.rows.set(id, builtInRow(id, !off.includes(id)));
+    }
+    return built;
+  }
+
+  it('seeds neither on a fresh database', async () => {
+    const { gateway, seeder } = build();
+    await seeder.onApplicationBootstrap();
+
+    expect([...gateway.rows.keys()].sort()).toEqual(
+      [CLEANSLICE_MCP_ID, RANCH_MCP_ID].sort(),
+    );
+  });
+
+  it('removes both rows and hides nothing when both were on', async () => {
+    const { gateway, seeder, hidden } = seededBefore();
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.rows.has(KNOWLEDGE_MCP_ID)).toBe(false);
+    expect(gateway.rows.has(DOCUMENTS_MCP_ID)).toBe(false);
+    expect(hidden).toEqual([]);
+  });
+
+  it('keeps the tools of a row that was off hidden from agents', async () => {
+    const { gateway, seeder, hidden } = seededBefore([DOCUMENTS_MCP_ID]);
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.rows.has(DOCUMENTS_MCP_ID)).toBe(false);
+    expect(hidden).toEqual(['query_attachment']);
+  });
+
+  it('hides the knowledge tools when Knowledge was off', async () => {
+    const { seeder, hidden } = seededBefore([KNOWLEDGE_MCP_ID]);
+    await seeder.onApplicationBootstrap();
+
+    expect([...hidden].sort()).toEqual([
+      'list_knowledge_documents',
+      'query_knowledge',
+    ]);
+  });
+
+  it('switches Ranch on when it was off and a retired row was on', async () => {
+    // Those agents reached this catalogue through the other name; left off,
+    // they would be handed no Ranch tool at all.
+    const { gateway, seeder } = seededBefore([RANCH_MCP_ID]);
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.rows.get(RANCH_MCP_ID)?.enabled).toBe(true);
+  });
+
+  it('leaves Ranch off when everything was off', async () => {
+    const { gateway, seeder } = seededBefore([
+      RANCH_MCP_ID,
+      KNOWLEDGE_MCP_ID,
+      DOCUMENTS_MCP_ID,
+    ]);
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.rows.get(RANCH_MCP_ID)?.enabled).toBe(false);
+  });
+
+  it('says on the Ranch row that every Ranch tool comes through it', async () => {
+    const { gateway, seeder } = seededBefore();
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.rows.get(RANCH_MCP_ID)?.description).toBe(
+      RANCH_MCP_DESCRIPTION,
+    );
+  });
+
+  it('does nothing on the start after', async () => {
+    const { gateway, seeder, hidden } = seededBefore([DOCUMENTS_MCP_ID]);
+    await seeder.onApplicationBootstrap();
+    hidden.length = 0;
+    gateway.rows.set(RANCH_MCP_ID, {
+      ...(gateway.rows.get(RANCH_MCP_ID) as IMcpServerData),
+      description: 'as the Owner rewrote it',
+    });
+
+    await seeder.onApplicationBootstrap();
+
+    expect(hidden).toEqual([]);
+    expect(gateway.rows.get(RANCH_MCP_ID)?.description).toBe(
+      'as the Owner rewrote it',
+    );
+  });
+
+  it('leaves alone a row of that id that is not a built-in', async () => {
+    const { gateway, seeder } = build();
+    gateway.rows.set(DOCUMENTS_MCP_ID, {
+      ...builtInRow(DOCUMENTS_MCP_ID),
+      builtIn: false,
+    });
+    await seeder.onApplicationBootstrap();
+
+    expect(gateway.rows.has(DOCUMENTS_MCP_ID)).toBe(true);
+  });
+});
 
 describe('DEFAULT_RANCH_MCP_URL', () => {
   it('is the cross-namespace address that answers in the live cluster', () => {
@@ -93,10 +230,10 @@ describe('McpServerSeeder on a fresh database', () => {
     const { gateway, seeder } = build();
     await seeder.onApplicationBootstrap();
 
-    const documents = gateway.rows.get(DOCUMENTS_MCP_ID);
-    expect(documents?.builtIn).toBe(true);
-    expect(documents?.enabled).toBe(true);
-    expect(documents?.authValue).toBe('${RANCH_API_TOKEN}');
+    const ranch = gateway.rows.get(RANCH_MCP_ID);
+    expect(ranch?.builtIn).toBe(true);
+    expect(ranch?.enabled).toBe(true);
+    expect(ranch?.authValue).toBe('${RANCH_API_TOKEN}');
   });
 
   it('honours RANCH_MCP_URL for the api-hosted entries', async () => {
@@ -165,15 +302,15 @@ describe('McpServerSeeder healing an existing deployment', () => {
 
   it('never touches enabled, so an operator who disabled one keeps it off', async () => {
     const { gateway, seeder } = seededWithBrokenUrl();
-    gateway.rows.set(DOCUMENTS_MCP_ID, {
-      ...(gateway.rows.get(DOCUMENTS_MCP_ID) as IMcpServerData),
+    gateway.rows.set(RANCH_MCP_ID, {
+      ...(gateway.rows.get(RANCH_MCP_ID) as IMcpServerData),
       enabled: false,
     });
 
     await seeder.onApplicationBootstrap();
 
-    expect(gateway.rows.get(DOCUMENTS_MCP_ID)?.enabled).toBe(false);
-    expect(gateway.rows.get(DOCUMENTS_MCP_ID)?.url).toBe(DEFAULT_RANCH_MCP_URL);
+    expect(gateway.rows.get(RANCH_MCP_ID)?.enabled).toBe(false);
+    expect(gateway.rows.get(RANCH_MCP_ID)?.url).toBe(DEFAULT_RANCH_MCP_URL);
   });
 });
 
@@ -211,9 +348,10 @@ describe('McpServerSeeder meeting a hand-corrected row', () => {
     expect(gateway.updates).toEqual([]);
   });
 
-  it('still repairs the dead legacy address on its neighbours', async () => {
-    // The production shape: Ranch and Knowledge corrected by hand, Documents
-    // missed and still on the address that answers nowhere.
+  it('retires its neighbours whatever address they were on', async () => {
+    // The production shape before RANCH-120: Ranch and Knowledge corrected
+    // by hand, Documents missed and still on the address that answers
+    // nowhere. Neither neighbour is repaired any more: both are gone.
     const { gateway, seeder } = seededWith(HAND_FIXED, [
       RANCH_MCP_ID,
       KNOWLEDGE_MCP_ID,
@@ -228,9 +366,9 @@ describe('McpServerSeeder meeting a hand-corrected row', () => {
     await seeder.onApplicationBootstrap();
 
     expect(gateway.rows.get(RANCH_MCP_ID)?.url).toBe(HAND_FIXED);
-    expect(gateway.rows.get(KNOWLEDGE_MCP_ID)?.url).toBe(HAND_FIXED);
-    expect(gateway.rows.get(DOCUMENTS_MCP_ID)?.url).toBe(DEFAULT_RANCH_MCP_URL);
-    expect(gateway.updates.map((u) => u.id)).toEqual([DOCUMENTS_MCP_ID]);
+    expect(gateway.rows.has(KNOWLEDGE_MCP_ID)).toBe(false);
+    expect(gateway.rows.has(DOCUMENTS_MCP_ID)).toBe(false);
+    expect(gateway.updates).toEqual([]);
   });
 
   it('keeps converging CleanSlice unconditionally, as it did before', async () => {
@@ -348,6 +486,7 @@ describe('McpServerSeeder: the internal host list at first start', () => {
       gateway as unknown as IMcpServerGateway,
       config,
       outside,
+      { hide: () => Promise.resolve() } as unknown as HiddenToolsService,
     );
     const written = (): string[] | null =>
       upsert.mock.calls.length

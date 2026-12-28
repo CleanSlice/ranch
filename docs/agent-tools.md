@@ -755,11 +755,12 @@ What a restart assembles (`AgentDeployService.restartAgent`,
 | Its template: `image`, tool allowlist, default knowledge bases | `template.image` is the pod's image | the Owner (this section) |
 | The template's files | copied over the workspace at every restart (`resyncFromTemplate`) | the Owner |
 | The skills the template attaches | written to `.agent/skills/<name>/` (`syncSkillsFromTemplate`) | the Owner, the skill and the attaching both |
-| The tool servers the template attaches, and the built-ins every agent is handed (CleanSlice, Documents, Knowledge: `INJECTED_MCP_IDS`) | `MCP_SERVERS_B64` (`AgentMcpResolver`). The Ranch server is sent the assistant's token, which carries Owner | the Owner: address, credential, enabled |
+| The tool servers the template attaches, and the built-ins every agent is handed (CleanSlice and Ranch: `INJECTED_MCP_IDS`; the ids Knowledge and Documents had stay reserved, RANCH-120) | `MCP_SERVERS_B64` (`AgentMcpResolver`). The Ranch server is sent the assistant's token, which carries Owner | the Owner: address, credential, enabled |
 | Its model credential | `LLM_*` | the Owner |
 | Its knowledge bases and their documents | what `query_knowledge` retrieves into its turns | the Owner |
 | `rancher.seeded_hash` | a changed hash makes the next API start wipe and reseed the Rancher template | the Owner (the `rancher` setting group) |
 | `agent_defaults.image` | the image `RancherService.ensureTemplate` gives the Rancher template when the Owner generates it; read nowhere else | the Owner (that one key) |
+| `agent_defaults.hidden_tools` | the tools no agent is offered: taken out of every agent's catalogue, the assistant's included (`HiddenToolsService`, RANCH-120). Empty unless a built-in server had been switched off when Knowledge and Documents became part of Ranch | the Owner (that one key) |
 | The settings that name where stored secrets and files are sent (RANCH-79): in `integrations.*` the hub and API addresses, the S3 endpoints, bucket, region and key pair, the secret provider and its prefix; in `infrastructure.*` where the manifest is posted, the API's public address, the agents' namespace, the knowledge service's address and the certificate switch; in `knowledge.*` the store's address and bucket | env of every pod, and the API's own work for every agent | the Owner, for every agent: see "Settings only the Owner writes" below |
 | The other settings every pod is built with: the rest of `integrations.*` (the hub key, the GitHub account and token), of `infrastructure.*` (the workflow provider, the installation's label) and of `knowledge.*` (its key, switches and model choices), and `a2a.*` | env of every pod, and the API's own work for the agent | an Admin writes them, for every agent but the assistant: see "The settings it is deployed from" below |
 
@@ -801,7 +802,7 @@ for itself are noted nothing and refused nothing.
 | `update_mcp_server`, `delete_mcp_server` | a server its template attaches, and each injected built-in |
 | `update_llm`, `delete_llm` | its credential |
 | `update_knowledge`, `set_knowledge_reader_access`, `index_knowledge`, `delete_knowledge`, and the five source tools | its knowledge bases, the template's defaults included |
-| `upsert_setting`, `delete_setting` | the `rancher` group, and `agent_defaults.image`. The same two tools refuse `auth.registration_enabled` and the destination settings, which are the Owner's whatever the assistant is built from: see "Settings only the Owner writes" below |
+| `upsert_setting`, `delete_setting` | the `rancher` group, `agent_defaults.image` and `agent_defaults.hidden_tools`. The same two tools refuse `auth.registration_enabled` and the destination settings, which are the Owner's whatever the assistant is built from: see "Settings only the Owner writes" below |
 
 **Binding is a write.** A new skill, server, credential or base is an
 Admin's to create: it has a new id and is attached to nothing. Making it the

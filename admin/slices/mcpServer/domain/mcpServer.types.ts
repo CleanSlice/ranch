@@ -10,12 +10,9 @@ export type McpServerAuthTypes = 'none' | 'bearer' | 'header' | 'oauth';
  * servers page — so the template page must not draw them as choices.
  * Mirrors the seeder ids; the seeder is the source of truth.
  */
-export const ALWAYS_ON_MCP_IDS: readonly string[] = ['mcp-cleanslice', 'mcp-documents'];
+export const ALWAYS_ON_MCP_IDS: readonly string[] = ['mcp-cleanslice', 'mcp-ranch'];
 
-/** Attached by the resolver only when the agent or template has knowledge bases. */
-export const KNOWLEDGE_MCP_ID = 'mcp-knowledge';
-
-/** One tool of the built-in Documents MCP server, for a template tool allowlist (CLEAN-209). */
+/** One tool of the built-in Ranch MCP server, for a template tool allowlist (CLEAN-209). */
 export interface IMcpToolSummary {
   name: string;
   topic: string | null;

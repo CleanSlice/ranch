@@ -21,8 +21,6 @@ import type { ITemplateData } from '#/agent/template/domain/template.types';
 import type { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import {
   CLEANSLICE_MCP_ID,
-  DOCUMENTS_MCP_ID,
-  KNOWLEDGE_MCP_ID,
   RANCH_MCP_ID,
 } from '#/mcpServer/domain/mcpServer.seeder';
 import { AgentMcpResolver } from '#/mcpServer/domain/agentMcpResolver.service';
@@ -300,8 +298,6 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     state.servers = new Map(
       [
         builtIn(RANCH_MCP_ID, 'Ranch'),
-        builtIn(DOCUMENTS_MCP_ID, 'Documents'),
-        builtIn(KNOWLEDGE_MCP_ID, 'Knowledge'),
         server(CLEANSLICE_MCP_ID, 'CleanSlice', {
           authType: 'none',
           authValue: null,
@@ -913,12 +909,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
           .filter((row): row is IKnowledgeRow => row !== undefined),
       ),
   };
-  const mcpResolver = new AgentMcpResolver(
-    templates,
-    servers,
-    knowledgeRecords as never,
-    { isEnabled: () => Promise.resolve(true) } as never,
-  );
+  const mcpResolver = new AgentMcpResolver(templates, servers);
 
   class CapturingWorkflowGateway extends ArgoWorkflowGateway {
     submitted: { image: string; submittedTo: string; env: unknown }[] = [];

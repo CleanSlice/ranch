@@ -12,7 +12,7 @@ export class AgentToolServerDto {
     type: String,
     description:
       "Ranch's id of the server, when the agent's config carried one.",
-    example: 'mcp-documents',
+    example: 'mcp-ranch',
   })
   id: string | null;
 

@@ -6,9 +6,9 @@
 // Two production builds of the app, v0.3.209 and the branch, started with the
 // same settings, on a machine that does nothing else. They take turns, so what
 // disturbs one disturbs the other; a new profile and the same limits per load.
-// Five loads each at 1440 px, where the largest element is the hero's video at
-// about 3 s. Thirteen at 390 px: there it is a text at about 0.7 s, and single
-// loads of one build differ by a third, so a median of five decides nothing.
+// Thirteen loads each: the largest element is the hero's video at about 3 s at
+// 1440 px and a text at about 0.7 s at 390 px, and single loads of one build
+// differ by a tenth and by a third, so a median of five decides nothing.
 // Fails when the branch's largest element is later than 1.05 of the baseline,
 // or when more moves by itself.
 //
@@ -31,9 +31,10 @@ if (!baseline || !branch) {
   console.error('usage: load.mjs <baseline address> <branch address>');
   process.exit(2);
 }
+const LOADS = 13;
 const WIDTHS = [
-  { width: 1440, loads: 5, settle: 3500 },
-  { width: 390, loads: 13, settle: 1000 },
+  { width: 1440, settle: 3500 },
+  { width: 390, settle: 1000 },
 ];
 const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
 
@@ -66,11 +67,11 @@ async function load(address, { width, settle }) {
 
 let failed = false;
 for (const at of WIDTHS) {
-  const { width, loads } = at;
+  const { width } = at;
   const seen = { baseline: [], branch: [] };
   await load(baseline, at);
   await load(branch, at);
-  for (let i = 0; i < loads; i++) {
+  for (let i = 0; i < LOADS; i++) {
     // Whichever went second goes first next time.
     for (const which of i % 2 ? ['branch', 'baseline'] : ['baseline', 'branch']) {
       seen[which].push(await load(which === 'branch' ? branch : baseline, at));

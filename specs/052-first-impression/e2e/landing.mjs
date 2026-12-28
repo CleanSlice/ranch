@@ -1,12 +1,12 @@
-// The landing's buttons, closing prompt and "Built on" (RANCH-117, User
-// Stories 1, 4 and 7; quickstart part 2).
+// The landing's buttons, connection scheme, closing prompt and "Built on"
+// (RANCH-117, User Stories 1, 4, 5 and 7; quickstart parts 2 and 3).
 //
 //   node specs/052-first-impression/e2e/landing.mjs
 //   node specs/052-first-impression/e2e/landing.mjs --only closing
 //
 // Parts: look (both languages, signed out and in, four widths, `/` and
-// `/install`), bar (the header at 1280 px), closing, stack, still (less
-// motion), contrast, counted.
+// `/install`), bar (the header at 1280 px), scheme, closing, stack, still
+// (less motion), contrast, counted.
 //
 // Needs a production build of the app and nothing else: every answer of the
 // API and of GitHub is given here, in the browser. Start it with
@@ -88,9 +88,10 @@ const browser = await chromium.launch({
 
 /** A visitor's browser. `hold` keeps every late answer back for so long;
  *  `open` is the registration setting, null when the API fails to say. */
-async function visitor({ width = 1440, height = 900, lang = 'en', signedIn = false, open = true, hold = 0, agent = false, refuse = false, touch = false, still = false, stars = 12345 } = {}) {
+async function visitor({ width = 1440, height = 900, lang = 'en', signedIn = false, open = true, hold = 0, agent = false, refuse = false, touch = false, still = false, stars = 417, scale = 1 } = {}) {
   const context = await browser.newContext({
     viewport: { width, height },
+    deviceScaleFactor: scale,
     locale: 'en-GB',
     colorScheme: 'dark',
     hasTouch: touch,
@@ -178,7 +179,7 @@ async function look({ lang, signedIn, width }) {
   // Everything that arrives late is held back for 2 s, and where things stand
   // is written down on every frame. Offsets, because an entrance moves an
   // element by a transform and leaves its place alone.
-  await page.addInitScript(() => {
+  await page.addInitScript((signedIn) => {
     const place = (el) => {
       let x = 0;
       let y = 0;
@@ -195,6 +196,12 @@ async function look({ lang, signedIn, width }) {
       const demo = document.querySelector('#demo');
       if (document.fonts.status === 'loaded' && cta && demo) {
         const buttons = [...cta.children].map(place);
+        // For a guest the words stay too, and the header's buttons: signed in,
+        // both change their words with the session.
+        if (!signedIn) {
+          for (const words of document.querySelectorAll('.land-btn[href*="github.com"] > span')) buttons.push(place(words));
+          buttons.push(...[...document.querySelector('.land-header__actions').children].map(place));
+        }
         const [x, y] = place(demo).split(',');
         window.__places.push([...buttons, `${x},${y}`].join(' | '));
         window.__words.push(cta.innerText.replace(/\s+/g, ' ').trim());
@@ -202,17 +209,20 @@ async function look({ lang, signedIn, width }) {
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  });
+  }, signedIn);
   await goto('/');
   await page.evaluate(() => (window.__places.length = window.__words.length = 0));
   const wanted = signedIn ? '.land-hero__cta a[href$="/agents"]' : '.land-hero__cta a[href$="/register"]';
   await page.locator(wanted).waitFor({ timeout: 15000 });
-  await page.waitForFunction(() => document.querySelectorAll('.land-hero__cta .land-gh-count').length === 1, null, { timeout: 15000 });
+  await page.waitForFunction(() => document.querySelectorAll('.land-hero__cta .land-gh-count[aria-label]').length === 1, null, { timeout: 15000 });
   await sleep(300);
   const places = distinct(await page.evaluate(() => window.__places));
   const words = distinct(await page.evaluate(() => window.__words));
-  ok(words.length >= 2 && !/12[.,]3/.test(words[0]) && /12[.,]3/.test(words.at(-1)), 'the hero was watched from before the answers to after them', words.join('  ->  '));
-  ok(places.length === 1, 'nothing in the hero moves when the session, the registration setting and the stars arrive', places.join('  ->  '));
+  ok(words.length >= 2 && !/417/.test(words[0]) && /417/.test(words.at(-1)), 'the hero was watched from before the answers to after them', words.join('  ->  '));
+  // Offsets are whole pixels, so a place may read one more or less.
+  const [first, ...later] = places.map((at) => at.match(/\d+/g).map(Number));
+  const stays = later.every((at) => at.length === first.length && at.every((n, i) => Math.abs(n - first[i]) <= 1));
+  ok(stays, 'nothing in the hero and the header moves when the session, the registration setting and the stars arrive', places.join('  ->  '));
 
   const read = () =>
     page.evaluate(() => {
@@ -313,9 +323,9 @@ async function look({ lang, signedIn, width }) {
 /** The header at the first width that has the row: every word must fit. */
 async function bar({ lang, signedIn }) {
   const name = `[${lang} ${signedIn ? 'signed in' : 'guest'} 1280]`;
-  const { context, page, goto } = await visitor({ width: 1280, lang, signedIn });
+  const { context, page, goto } = await visitor({ width: 1280, lang, signedIn, stars: 12345 });
   await goto('/');
-  await page.locator(signedIn ? '.land-header__actions a[href$="/agents"]' : '.land-header__actions .land-gh-count').waitFor();
+  await page.locator(signedIn ? '.land-header__actions a[href$="/agents"]' : '.land-header__actions .land-gh-count[aria-label]').waitFor();
   await sleep(900);
   const row = await page.evaluate(() => {
     const parts = [...document.querySelector('.land-header__row').children].filter((el) => el.getClientRects().length).map((el) => el.getBoundingClientRect());
@@ -339,6 +349,261 @@ async function closed({ lang, open }) {
     const [href, text] = await page.locator(at).evaluate((el) => [el.getAttribute('href'), el.textContent.trim()]);
     check(href === `${lang === 'en' ? '' : `/${lang}`}/login` && text === (lang === 'en' ? 'Sign in' : 'Войти'), `${name} ${at} leads to sign-in`, `${text} ${href}`);
   }
+  await context.close();
+}
+
+// ------------------------------------------------------------------ scheme
+
+const texts = Object.fromEntries(['en', 'ru'].map((lang) => [lang, JSON.parse(readFileSync(fileURLToPath(new URL(`../../../app/slices/common/i18n/locales/${lang}.json`, import.meta.url)), 'utf8')).connections]));
+
+/** Scrolls through the section as a reader does. Is all of it to be seen then? */
+async function arrives(page) {
+  await page.evaluate(async () => {
+    const section = document.querySelector('.land-conn');
+    section.scrollIntoView({ block: 'start', behavior: 'instant' });
+    for (let y = 0; y < section.offsetHeight; y += 300) {
+      await new Promise((r) => setTimeout(r, 80));
+      window.scrollBy({ top: 300, behavior: 'instant' });
+    }
+  });
+  await bring(page, '.land-conn__hub');
+  return page
+    .waitForFunction(() => [...document.querySelectorAll('.land-conn [data-reveal]')].every((el) => getComputedStyle(el).opacity === '1'), null, { timeout: 5000 })
+    .then(() => true, () => false);
+}
+
+/** The lines and lights as they are painted, in loud colours. The boxes of the
+ *  lines are measured in scheme(); an empty box passes there. */
+async function drawing({ lang, width, scale }) {
+  const name = `[drawing ${lang} ${width}, ${Math.round(scale * 100)} %]`;
+  const ok = (value, what, detail) => check(value, `${name} ${what}`, detail);
+  // The section fits the window whole: a part cut out of the page is drawn anew,
+  // between the pixels. The scrollbar goes, as it does in a screenshot.
+  const { context, page, goto } = await visitor({ width, lang, scale, height: 1900 });
+  await goto('/');
+  await hydrated(page);
+  await page.addStyleTag({
+    content: `html { scrollbar-width: none; }
+      .land-header, .analytics-consent { visibility: hidden !important; }
+      .land-conn { --conn-line: #0f0 !important; }
+      .e2e-dark .land-conn__trace i { visibility: hidden !important; }
+      .e2e-full .land-conn__trace i::after { inset: 0 !important; width: auto !important; height: auto !important; margin: -9px !important; offset-path: none !important; opacity: 1 !important; background: #f0f !important; animation: none !important; }`,
+  });
+  await arrives(page);
+  await page.waitForFunction(() => !document.querySelector('.land-conn').hasAttribute('data-fx-paused'));
+  const section = page.locator('.land-conn');
+  const shot = async (cls, phase) => {
+    await section.evaluate((el, { cls, phase }) => {
+      el.classList.remove('e2e-dark', 'e2e-full');
+      if (cls) el.classList.add(cls);
+      for (const a of document.getAnimations()) if (a.effect?.target?.closest?.('.land-conn__trace')) a.currentTime = a.effect.getComputedTiming().delay + 7000 * phase;
+    }, { cls, phase });
+    return (await page.screenshot()).toString('base64');
+  };
+  const [dark, full, lit] = [await shot('e2e-dark', 0), await shot('e2e-full', 0), await shot('', 0.06)];
+  await section.evaluate((el) => el.classList.remove('e2e-dark', 'e2e-full'));
+  const seen = await page.evaluate(
+    async ({ dark, full, lit }) => {
+      const pixels = async (data) => {
+        const image = new Image();
+        image.src = `data:image/png;base64,${data}`;
+        await image.decode();
+        const c = Object.assign(document.createElement('canvas'), { width: image.width, height: image.height });
+        const g = c.getContext('2d');
+        g.drawImage(image, 0, 0);
+        return { d: g.getImageData(0, 0, c.width, c.height).data, w: c.width, h: c.height };
+      };
+      const [line, all, now] = await Promise.all([dark, full, lit].map(pixels));
+      const box = document.querySelector('.land-conn').getBoundingClientRect();
+      const k = devicePixelRatio;
+      // At 110 or 125 % a browser may spread any thin border over two pixels.
+      const solid = Number.isInteger(k) ? 150 : 90;
+      const green = (x, y, much) => {
+        const i = (y * line.w + x) * 4;
+        return line.d[i + 1] - Math.max(line.d[i], line.d[i + 2]) > much;
+      };
+      const around = (x, y, reach, much) => {
+        for (let b = -reach; b <= reach; b++) for (let a = -reach; a <= reach; a++) if (x + a >= 0 && x + a < line.w && y + b >= 0 && y + b < line.h && green(x + a, y + b, much)) return true;
+        return false;
+      };
+      // Both ends of every line, a few pixels before what it runs into.
+      const at = (el) => el.getBoundingClientRect();
+      const hub = at(document.querySelector('.land-conn__hub'));
+      const pill = at(document.querySelector('.land-conn__group--gains .land-conn__title'));
+      const wide = innerWidth >= 1024;
+      const ends = [];
+      for (const card of document.querySelectorAll('.land-conn__card')) {
+        const c = at(card);
+        const l = at(card.querySelector('.land-conn__trace'));
+        const left = c.left < hub.left || !wide;
+        const middle = c.top + c.height / 2;
+        const other = Math.abs(l.top - middle) < 2 ? l.bottom : l.top;
+        const what = card.textContent.trim();
+        if (wide) ends.push([what, left ? c.right + 5 : c.left - 5, middle], [`${what}, at the hub`, left ? hub.left - 5 : hub.right + 5, other]);
+        else ends.push([what, c.left - 5, middle], [`${what}, at the hub`, l.left, card.closest('.land-conn__group--ways') ? hub.top - 5 : hub.bottom + 10]);
+      }
+      [...document.querySelectorAll('.land-conn__round')].map(at).forEach((r, i) => {
+        if (wide) ends.push([`round icon ${i + 1}`, r.left + r.width / 2, r.top - 5]);
+        else ends.push([`round icon ${i + 1}`, r.left - 5, r.top + r.height / 2]);
+      });
+      if (wide) ends.push(['the hub, downwards', hub.left + hub.width / 2, hub.bottom + 12], ["the owner's heading", pill.left + pill.width / 2, pill.top - 5]);
+      const reach = Math.ceil(2 * k);
+      const loose = ends.filter(([, x, y]) => !around(Math.round(x * k), Math.round(y * k), reach, solid)).map(([what]) => what);
+
+      const within = (r, x, y) => x > r.left - 1 && x < r.right + 1 && y > r.top - 1 && y < r.bottom + 1;
+      let lines = 0;
+      let bare = 0;
+      let beside = 0;
+      let glow = 0;
+      let hairs = 0;
+      for (let y = Math.ceil(box.top * k); y < box.bottom * k; y++) {
+        for (let x = 0; x < line.w; x++) {
+          const [X, Y] = [x / k, y / k];
+          // A quarter of the line's strength: what is paler cannot be seen.
+          if (green(x, y, 64) && !around(x, y, reach, solid)) hairs++;
+          const i = (y * line.w + x) * 4;
+          const more = (of, much) => of.d[i] - line.d[i] > much && of.d[i + 2] - line.d[i + 2] > much / 2;
+          // The line down from the hub and the edge of the owner's heading carry no light.
+          if (green(x, y, solid) && !(wide && (within(pill, X, Y) || (Y > hub.bottom && Y < pill.top)))) {
+            lines++;
+            if (all.d[i + 2] < 90) bare++;
+          } else if ((more(all, 24) || more(now, 24)) && !around(x, y, reach, 40)) beside++;
+          if (more(now, 60)) glow++;
+        }
+      }
+      return { ends: ends.length, loose, lines, bare, beside, glow, hairs };
+    },
+    { dark, full, lit },
+  );
+  ok(seen.ends === (width >= 1024 ? 23 : 21) && seen.loose.length === 0 && seen.hairs === 0, 'every line is painted up to both its ends, and nothing beside it', JSON.stringify(seen));
+  ok(seen.lines > 900 && seen.bare <= seen.lines * (Number.isInteger(scale) ? 0.02 : 0.1), 'a light can pass along the whole of every line', JSON.stringify(seen));
+  ok(seen.glow > 20 && seen.beside === 0, 'lights are to be seen, on the lines and nowhere beside them', JSON.stringify(seen));
+  await context.close();
+}
+
+/** Which lights move: where each of them stands now, and again a little later.
+ *  A pause takes hold with the next frame. */
+const moved = async (page) => {
+  await sleep(150);
+  const read = () => page.evaluate(() => document.getAnimations().filter((a) => a.effect?.target?.closest?.('.land-conn')).map((a) => a.currentTime));
+  const before = await read();
+  await sleep(250);
+  const after = await read();
+  return { all: after.length, moving: after.filter((t, i) => t !== before[i]).length };
+};
+
+async function scheme({ lang, width }) {
+  const name = `[scheme ${lang} ${width}]`;
+  const ok = (value, what, detail) => check(value, `${name} ${what}`, detail);
+  const { context, page, goto, problems } = await visitor({ width, lang, height: width < 1024 ? 844 : 900 });
+  // Before any script: the lines are in what the server sent.
+  const html = await (await context.request.get(`${APP}${lang === 'en' ? '/' : '/ru'}`)).text();
+  ok((html.match(/class="[^"]*land-conn__trace/g) ?? []).length === 12 && /class="land-conn"[^>]*data-fx-paused|data-fx-paused[^>]*class="land-conn"/.test(html), "the server's page has all twelve lines, at rest");
+  await goto('/');
+  await hydrated(page);
+  ok((await moved(page)).all === 0, 'there are no lights while the section is off the screen');
+  // The section is laid out late, so its height is a guess when a link passes it.
+  await page.evaluate(() => document.querySelector('a[href$="#platform"]').click());
+  await sleep(1500);
+  const past = await page.evaluate(() => Math.round(document.getElementById('platform').getBoundingClientRect().top));
+  ok(past >= -2 && past <= 120, "a link to the next section stops at its heading", `${past} px`);
+  ok(await arrives(page), 'everything in the section arrives as the reader scrolls through it');
+
+  // What a screen reader is given: every name once.
+  const tree = await page.locator('.land-conn').ariaSnapshot();
+  const t = texts[lang];
+  const names = [...Object.keys(t).filter((k) => /^(way|agent|with|gain)_/.test(k)).map((k) => t[k]), t.ways, t.works, t.gains, t.hub_note, 'A2A, HTTP API', 'Anthropic, OpenAI', 'MCP'];
+  const lines = tree.split('\n').map((l) => l.trim());
+  const times = (n) => lines.filter((l) => l.replace(/^- (listitem|heading|paragraph|text|button)?:?\s*/, '').replace(/"|\[level=\d\]/g, '').trim().split(/(?<=\S)\s(?=A2A,|Anthropic,|MCP$)/).includes(n)).length;
+  ok(names.length === 22 && names.every((n) => times(n) === 1), 'every name is read once', `${names.filter((n) => times(n) !== 1).join(', ')}\n${tree}`);
+
+  // Where the lines end, by the edges they must meet.
+  const loose = await page.evaluate(() => {
+    const at = (el) => el.getBoundingClientRect();
+    const near = (a, b) => Math.abs(a - b) <= 1.5;
+    const hub = at(document.querySelector('.land-conn__hub'));
+    const wide = innerWidth >= 1024;
+    const bad = [];
+    for (const [side, group] of [['left', 'ways'], ['right', 'works']]) {
+      const reached = [];
+      for (const card of document.querySelectorAll(`.land-conn__group--${group} .land-conn__card`)) {
+        const c = at(card);
+        const l = at(card.querySelector('.land-conn__trace'));
+        const middle = c.top + c.height / 2;
+        const ends = near(l.top, middle) || near(l.bottom, middle);
+        const meets = wide
+          ? (side === 'left' ? near(l.left, c.right) && near(l.right, hub.left) : near(l.right, c.left) && near(l.left, hub.right)) && (near(l.top, middle) ? l.bottom : l.top) > hub.top && (near(l.top, middle) ? l.bottom : l.top) < hub.bottom
+          : near(l.right, c.left) && l.left > hub.left && (group === 'ways' ? l.bottom >= hub.top && l.bottom < hub.bottom : l.top <= hub.bottom && l.top > hub.top);
+        if (!ends || !meets) bad.push(card.textContent.trim());
+        reached.push(near(l.top, middle) ? l.bottom : l.top);
+      }
+      if (wide && reached.some((y, i) => i && y - reached[i - 1] < 6)) bad.push(`the lines of ${group} touch at the hub`);
+    }
+    const pill = at(document.querySelector('.land-conn__group--gains .land-conn__title'));
+    const rounds = [...document.querySelectorAll('.land-conn__round')].map(at);
+    [...document.querySelectorAll('.land-conn__gain .land-conn__trace')].forEach((el, i) => {
+      const l = at(el);
+      const r = rounds[i];
+      const x = r.left + r.width / 2;
+      const meets = wide
+        ? near(l.bottom, r.top) && (near(l.left, x) || near(l.right, x)) && l.top > pill.top && l.top < pill.bottom
+        : near(l.right, x) && l.bottom > r.top && l.bottom < r.bottom && (i === 0 ? l.left > hub.left && l.top < pill.top : l.left < rounds[i - 1].right);
+      if (!meets) bad.push(`round icon ${i + 1}`);
+    });
+    return bad;
+  });
+  ok(loose.length === 0, 'the box of every line ends at its card and at the hub', loose.join(', '));
+
+  const fits = await page.evaluate(() => ({
+    sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    // Every piece of text against the card, pill or column it stands in.
+    cut: [...document.querySelectorAll('.land-conn__card, .land-conn__title, .land-conn__agents li, .land-conn__gain, .land-conn__note')].filter((el) => {
+      const box = el.getBoundingClientRect();
+      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      const words = document.createRange();
+      let out = box.left < 0 || box.right > document.documentElement.clientWidth;
+      while (walk.nextNode()) {
+        words.selectNodeContents(walk.currentNode);
+        for (const r of words.getClientRects()) out ||= r.left < box.left - 1 || r.right > box.right + 1 || r.top < box.top - 1 || r.bottom > box.bottom + 1;
+      }
+      return out;
+    }).map((el) => el.textContent.trim()),
+  }));
+  ok(fits.sideways <= 0 && fits.cut.length === 0, 'nothing is cut off or scrolls sideways', JSON.stringify(fits));
+  await page.locator('.land-conn').screenshot({ path: path.join(OUT, `scheme-${lang}-${width}.png`) });
+
+  // The lights, and the only stop of the keyboard.
+  const stops = await page.evaluate(() => [...document.querySelectorAll('.land-conn :is(a[href], button, input, [tabindex])')].filter((el) => el.getClientRects().length && el.tabIndex >= 0).length);
+  const button = page.locator('[data-conn-pause]');
+  ok(stops === 1 && (await button.getAttribute('aria-label')) === t.pause, 'one stop for the keyboard, named', `${stops} ${await button.getAttribute('aria-label')}`);
+  await bring(page, '.land-conn__hub');
+  const running = await moved(page);
+  ok(running.all >= 12 && running.moving === running.all, 'the lights run on the screen', JSON.stringify(running));
+  await button.focus();
+  await page.keyboard.press('Enter');
+  const held = await moved(page);
+  ok(held.moving === 0 && (await button.getAttribute('aria-label')) === t.resume, 'the button stops them', JSON.stringify(held));
+  await button.evaluate((el) => el.click());
+  ok((await moved(page)).moving === running.all, 'and lets them go on');
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => window.__hidden });
+    window.__hidden = true;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  ok((await moved(page)).all === 0, 'they are gone in a hidden tab');
+  await page.evaluate(() => {
+    window.__hidden = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  ok((await moved(page)).moving === running.all, 'and come back when it is shown');
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await sleep(300);
+  ok((await moved(page)).all === 0, 'they are gone again off the screen');
+  await bring(page, '.land-conn__hub');
+  ok((await page.locator('.land-header__link.is-active').count()) === 0, 'no link of the header is lit');
+  const numbers = await page.evaluate(() => [...document.querySelectorAll('section > .land-wrap > header .land-num, .land-cta .land-eyebrow .land-num')].map((el) => el.textContent.trim()).join());
+  ok(numbers === '02,03,04,05,06', 'the sections are numbered 02 to 06', numbers);
+  ok(problems.length === 0, 'no error in the console', distinct(problems).join(' | '));
   await context.close();
 }
 
@@ -597,6 +862,20 @@ async function still({ width, lang }) {
       .map((a) => a.effect.target.className),
   );
   ok(moving.length === 0, 'nothing in the row, the closing section and the buttons moves', moving.join(', '));
+  await bring(page, '.land-conn__hub');
+  const lights = await page.evaluate(() => ({
+    running: document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.target?.closest?.('.land-conn')).length,
+    lines: [...document.querySelectorAll('.land-conn__trace')].filter((el) => el.getClientRects().length && ['borderTopWidth', 'borderBottomWidth'].some((side) => getComputedStyle(el, '::after')[side] === '1px')).length,
+    lit: [...document.querySelectorAll('.land-conn__trace i')].filter((el) => getComputedStyle(el, '::after').opacity !== '0').length,
+    button: document.querySelector('[data-conn-pause]').getClientRects().length,
+  }));
+  ok(lights.running === 0 && lights.lines === 12 && lights.lit === 0 && lights.button === 0, 'the scheme shows its lines, no lights and nothing to pause', JSON.stringify(lights));
+  await page.locator('.land-conn').screenshot({ path: path.join(OUT, `scheme-still-${lang}-${width}.png`) });
+  // A contrast theme hides the button, so nothing may move there for anyone.
+  await page.emulateMedia({ forcedColors: 'active', reducedMotion: 'no-preference' });
+  await sleep(300);
+  const themed = await page.evaluate(() => [document.getAnimations().filter((a) => a.effect?.target?.closest?.('.land-conn')).length, document.querySelector('[data-conn-pause]').getClientRects().length]);
+  ok(themed.join() === '0,0', 'a contrast theme has no lights and no button', themed.join());
   await context.close();
 }
 
@@ -607,9 +886,9 @@ async function contrast({ phone }) {
   const { context, page, goto } = await visitor(phone ? { width: 390, height: 844, lang: 'ru', touch: true } : { agent: true });
   await goto('/');
   await hydrated(page);
-  await page.locator('.land-hero__cta .land-gh-count').waitFor();
+  await page.locator('.land-hero__cta .land-gh-count[aria-label]').waitFor();
   await sleep(1800);
-  await page.addStyleTag({ content: '.e2e-bare { color: transparent !important; text-decoration: none !important; } .e2e-bare svg { visibility: hidden; }' });
+  await page.addStyleTag({ content: '.e2e-bare { color: transparent !important; text-decoration: none !important; } .e2e-bare svg, li.e2e-bare::before { visibility: hidden; }' });
   const canvas = await context.newPage();
   await canvas.goto('about:blank');
   // A tab in the background is photographed as it was some frames ago.
@@ -662,6 +941,20 @@ async function contrast({ phone }) {
     await words('.land-hero__cta .land-btn--second', "the hero's second button, over the beam", 1.35);
     await words('.land-header__actions .land-btn--main', "the header's button", 1.07);
   }
+  await bring(page, '.land-conn__hub');
+  await sleep(900);
+  for (const [at, where] of [
+    ['.land-conn__group--ways .land-conn__title', "a group's heading"],
+    ['.land-conn__name', "a card's name"],
+    ['.land-conn__group--ways .land-conn__detail', "a card's detail"],
+    ['.land-conn__agents li', 'an agent on the hub'],
+    ['.land-conn__note', 'the sentence on the hub'],
+    ['.land-conn__group--gains .land-conn__title', "the owner's heading"],
+    ['.land-conn__gain:last-child', "a round icon's caption"],
+  ]) {
+    await bring(page, at);
+    await words(at, `the scheme: ${where}`);
+  }
   await bring(page, '[data-closing-copy]');
   if (phone) await words('.land-cta-prompt__touch', 'the line under the button, over the light');
   else await words('[data-closing-copy]', 'the closing button', 1.07);
@@ -706,12 +999,17 @@ for (const lang of ['en', 'ru']) {
     for (const width of [1440, 1024, 768, 390]) jobs.push(['look', `look ${lang} ${signedIn} ${width}`, () => look({ lang, signedIn, width })]);
     jobs.push(['bar', `bar ${lang} ${signedIn}`, () => bar({ lang, signedIn })]);
   }
+  for (const width of [1440, 1024, 768, 390]) jobs.push(['scheme', `scheme ${lang} ${width}`, () => scheme({ lang, width })]);
   for (const width of [1440, 1024]) jobs.push(['closing', `closing ${lang} ${width}`, () => closing({ lang, width })]);
   for (const open of [false, null]) jobs.push(['look', `registration ${lang} ${open}`, () => closed({ lang, open })]);
   jobs.push(['closing', `touch ${lang}`, () => touchScreen({ lang })], ['closing', `refused ${lang}`, () => refused({ lang })]);
   jobs.push(['still', `still ${lang} 390`, () => still({ lang, width: 390 })]);
 }
 jobs.push(['still', 'still en 1440', () => still({ lang: 'en', width: 1440 })]);
+// The sizes Windows gives a laptop's screen too: a line then falls between pixels.
+for (const [lang, width, scale] of [['en', 1440, 1], ['ru', 1024, 1], ['ru', 1280, 1.5], ['en', 1536, 1.25], ['en', 1745, 1.1], ['ru', 390, 2], ['en', 768, 1]]) {
+  jobs.push(['scheme', `drawing ${lang} ${width}`, () => drawing({ lang, width, scale })]);
+}
 for (const width of [1440, 390]) jobs.push(['stack', `stack ${width}`, () => stack({ width })]);
 
 const queue = jobs.filter(([part]) => !only || part === only);

@@ -118,7 +118,7 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 ### B9. What goes away
 
-**Decision**: `ShimmerButton`, `Meteors`, `useButtonGlow`, eight pictures of the old closing section (about 560 KB), four text keys. Each has no other user.
+**Decision**: `ShimmerButton`, `Meteors`, `useButtonGlow`, eight pictures of the old closing section (about 560 KB), four text keys. Each has no other user. The thin line and the falling sparks in the hero's beam went with part 3: above the demo chat they looked out of place (the owner, 2026-12-28). The soft wide beam stays.
 
 ## C. Connection scheme and "Built on" (Stories 5 and 7)
 
@@ -134,13 +134,19 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 ### C3. Lines without measuring
 
-**Decision**: each line is an absolutely positioned box whose two borders are the line, sized in percent of the element it starts from. Pulses are a light on `offset-path: rect()`, behind `@supports`. One breakpoint, 1024 px, one order of elements for every width.
+**Decision**: each line is an absolutely positioned box whose two borders are the line, sized in percent of the element it starts from; a line with two corners is two such boxes. A light is a round glow on `offset-path: rect()`, cut to a band along the line with `clip-path: shape()`, behind `@supports`. One breakpoint, 1024 px written as 64em, one order of elements for every width.
 
-**Rationale**: the lines cannot come apart at any width, language or zoom, and they are complete before any script runs. `AnimatedBeam` measures every line with an observer and puts a random id on a server-rendered page.
+**Rationale**: the lines cannot come apart at any width, language or zoom, and they are complete before any script runs. `AnimatedBeam` measures every line with an observer and puts a random id on a server-rendered page. A bar that travels the path instead of a glow stuck out at the corners. A mask made of a box minus the same box without its border was tried and dropped: when an edge falls between pixels, Firefox, and Chrome at 110 to 150 % screen scale, draw a hair beside the line, and WebKit loses its last pixel. The band is half a pixel wider than the line on each side, so nothing has to coincide. A line that goes up or to the left is drawn with the other borders of its box, never flipped with a transform: Chrome puts a flipped line between pixels, pale and two pixels wide. At 110 or 125 % screen scale it does so with any thin border, on this page as on any other. Media queries in em, because the cards and the hub are in rem: with "Very large" text in the browser three columns do not fit into 1024 px.
 
 ### C4. Four reasons to stop
 
 **Decision**: `useFxPause` covers "off screen" and "hidden tab"; the attribute is also written statically, so nothing runs before hydration; reduced motion uses the existing rule; the pause button sets the same attribute on the inner container. The choice is not stored.
+
+### C6. Nothing before it is needed
+
+**Decision**: the section is laid out when the reader comes near it (`content-visibility: auto`, with a height that stands in until then), its script when it is 300 px away (`hydrate-on-visible`), and its lights do not exist while it is off screen. The landing's layout fetches the script once it is idle, so that coming from the install guide does not wait for it.
+
+**Rationale**: measured against v0.3.209 with a processor four times slower, the section below the fold cost the first screen 50 ms of style and layout at 390 px, and at 1440 px its resting lights cost 250 ms, because a paused animation keeps a layer. With both the first screen is as fast as before (SC-010).
 
 ### C5. The row of technologies
 

@@ -9,7 +9,7 @@ const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
   <section class="land-cta" :aria-label="$t('final.region')">
     <div class="land-wrap land-cta__inner">
       <p class="land-eyebrow" data-reveal>
-        <span class="land-num">05</span>{{ $t('final.eyebrow') }}
+        <span class="land-num">06</span>{{ $t('final.eyebrow') }}
       </p>
       <h2 class="land-h2 land-cta__title land-reveal--blur" data-reveal style="--reveal-delay: 80ms">{{ $t('final.title') }}</h2>
       <p class="land-lede land-cta__lede" data-reveal style="--reveal-delay: 160ms">{{ $t('final.lede') }}</p>

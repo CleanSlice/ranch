@@ -1,6 +1,7 @@
 import type { AgentStatusTypes } from '#/agent/agent/domain';
 import type { IAgentChannelGateway } from './agentChannel.gateway';
-import type { ITelegramFileEntry } from './agentChannel.types';
+import type { IAgentAnswers, ITelegramFileEntry } from './agentChannel.types';
+import type { AnswerRuleService } from './answerRule.service';
 import type { ChannelCheckService, IChannelLook } from './channelCheck.service';
 import { ChannelStateService } from './channelState.service';
 
@@ -27,7 +28,13 @@ const UNCHECKED: IChannelLook = { answer: 'unchecked' };
 const agent = (
   status: AgentStatusTypes = 'running',
   lastDeployStartedAt: Date | null = STARTED,
-) => ({ id: 'agent-a', status, lastDeployStartedAt });
+) => ({ id: 'agent-a', status, lastDeployStartedAt, isPublic: false });
+
+// Who the agent answers is the rule service's to read; here it is passed on.
+const ANSWERS: IAgentAnswers = {
+  rule: 'let_in',
+  alsoDecides: { shareLink: false, embed: false },
+};
 
 function harness(telegram?: ITelegramFileEntry, look: IChannelLook = ACCEPTED) {
   // Reads only: a state read that tried to save would fail on a missing method.
@@ -35,11 +42,13 @@ function harness(telegram?: ITelegramFileEntry, look: IChannelLook = ACCEPTED) {
     getStored: jest.fn().mockResolvedValue(telegram ? { telegram } : {}),
   };
   const check = { look: jest.fn().mockResolvedValue(look) };
+  const answerRule = { read: jest.fn().mockResolvedValue(ANSWERS) };
   const service = new ChannelStateService(
     channels as unknown as IAgentChannelGateway,
     check as unknown as ChannelCheckService,
+    answerRule as unknown as AnswerRuleService,
   );
-  return { service, channels, check };
+  return { service, channels, check, answerRule };
 }
 
 const connected = (more: ITelegramFileEntry = {}): ITelegramFileEntry => ({
@@ -57,6 +66,7 @@ describe('ChannelStateService: what a connection is', () => {
       channels: [
         { type: 'telegram', state: 'connected', botName: 'docs_helper_bot' },
       ],
+      answers: ANSWERS,
     });
     // Asked once, for the person the read is made for.
     expect(check.look.mock.calls).toEqual([
@@ -223,6 +233,7 @@ describe('ChannelStateService: admin chat ids', () => {
     expect(await service.read(agent(), OPERATOR)).toEqual({
       channels: [],
       adminIds: '42',
+      answers: ANSWERS,
     });
   });
 
@@ -240,11 +251,40 @@ describe('ChannelStateService: admin chat ids', () => {
   });
 });
 
+describe('ChannelStateService: who the agent answers', () => {
+  const WAITING: IAgentAnswers = {
+    rule: 'let_in',
+    chosen: 'everyone',
+    alsoDecides: { shareLink: true, embed: false },
+  };
+
+  it('answers rule, chosen and alsoDecides as the rule service reads them, about this agent', async () => {
+    const { service, answerRule } = harness(connected());
+    answerRule.read.mockResolvedValue(WAITING);
+
+    expect((await service.read(agent(), OPERATOR)).answers).toEqual(WAITING);
+    expect(answerRule.read.mock.calls).toEqual([[agent()]]);
+  });
+
+  it('the agent’s creator reads it too, and with no bot connected', async () => {
+    const { service, answerRule } = harness();
+    answerRule.read.mockResolvedValue(WAITING);
+
+    expect(await service.read(agent(), CREATOR)).toEqual({
+      channels: [],
+      answers: WAITING,
+    });
+  });
+});
+
 describe('ChannelStateService: what it leaves alone', () => {
   it('answers an agent with nothing stored with an empty list, and asks nobody', async () => {
     const { service, check } = harness();
 
-    expect(await service.read(agent(), OPERATOR)).toEqual({ channels: [] });
+    expect(await service.read(agent(), OPERATOR)).toEqual({
+      channels: [],
+      answers: ANSWERS,
+    });
     expect(check.look).not.toHaveBeenCalled();
   });
 

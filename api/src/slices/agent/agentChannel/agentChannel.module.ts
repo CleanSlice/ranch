@@ -1,12 +1,14 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { FileModule } from '#/agent/file/file.module';
 import { AgentModule } from '#/agent/agent/agent.module';
+import { ShareLinkModule } from '#/agent/shareLink/shareLink.module';
 import { AuthModule } from '#/user/auth/auth.module';
 import { AgentChannelController } from './agentChannel.controller';
 import { AgentChannelTool } from './agentChannel.tool';
 import { IAgentChannelGateway } from './domain/agentChannel.gateway';
 import { AgentChannelGateway } from './data/agentChannel.gateway';
 import { AgentChannelMapper } from './data/agentChannel.mapper';
+import { AnswerRuleService } from './domain/answerRule.service';
 import { ChannelCheckService } from './domain/channelCheck.service';
 import { ChannelConnectService } from './domain/channelConnect.service';
 import { ChannelStateService } from './domain/channelState.service';
@@ -25,16 +27,23 @@ import { ChannelStateService } from './domain/channelState.service';
 // (RANCH-126): the check asks Telegram, and the route and the tool both go
 // through the other two. `StartReportService`, which the check names its
 // stand-in variable to, comes from a global module.
+//
+// ShareLinkModule (ShareLinkService, for whether the agent has an active
+// share link: the rule of who it answers decides those visitors too) is a
+// forwardRef for the same cycle: it imports AgentModule, which reaches this
+// module through WorkflowModule.
 @Module({
   imports: [
     forwardRef(() => FileModule),
     forwardRef(() => AgentModule),
+    forwardRef(() => ShareLinkModule),
     AuthModule,
   ],
   controllers: [AgentChannelController],
   providers: [
     AgentChannelMapper,
     AgentChannelTool,
+    AnswerRuleService,
     ChannelCheckService,
     ChannelConnectService,
     ChannelStateService,

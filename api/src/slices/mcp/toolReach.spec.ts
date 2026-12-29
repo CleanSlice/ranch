@@ -285,6 +285,7 @@ const channels = new AgentChannelTool(
   permission,
   never('channelConnect'),
   never('channelState'),
+  never('answerRule'),
 );
 const eventTool = new AgentEventTool(
   events,
@@ -582,6 +583,12 @@ const BY_AGENT_ID: Record<string, ToolCall> = {
     channels.checkAgentChannels({ agentId }, null, req),
   set_agent_channels: (agentId, req) =>
     channels.setAgentChannels({ agentId, channels: [] }, null, req),
+  set_agent_answer_rule: (agentId, req) =>
+    channels.setAgentAnswerRule(
+      { agentId, rule: 'everyone', confirm: true },
+      null,
+      req,
+    ),
   // agentEvent.tool.ts
   list_agent_events: (agentId, req) =>
     eventTool.listAgentEvents({ agentId }, null, req),

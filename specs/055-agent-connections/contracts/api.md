@@ -260,9 +260,13 @@ With a rule recorded, a start does, in this order: stamp the start; remove
 the agent's pod; wait until the pod list, resynced, shows none, 35 s at
 most; write `data/access.json` once, with the creator and the rule; remove
 the record; submit. If the pod is still there after the wait, the store is
-written and the record kept. The rule is written for the Ranch assistant
-and for an agent with no creator as well. Looking for the record never
-stops a start. With no rule recorded, a start is what it is today.
+written and the record kept; a pod list that could not be read counts as a
+pod still there. The rule written is the record as it reads once the wait
+is over, so a choice made during the wait is the one applied. An agent
+stopped during the wait stays stopped: nothing is submitted. The rule is
+written for the Ranch assistant and for an agent with no creator as well.
+Looking for the record never stops a start. With no rule recorded, a start
+is what it is today.
 
 ## The hub (pull request 4)
 

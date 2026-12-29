@@ -13,6 +13,12 @@ import {
 } from '../domain/agentChannel.types';
 import { AgentChannelMapper } from './agentChannel.mapper';
 import { IFileGateway } from '#/agent/file/domain';
+import {
+  ANSWER_RULE_PATH,
+  type AnswerRuleChoiceTypes,
+  chosenRule,
+} from '#/agent/agent/domain/answerRule';
+import { RUNTIME_ACCESS_PATH } from '#/agent/agent/domain/creatorAccess';
 
 // Source of truth — the runtime's per-channel layout, mutated by its
 // channel_* tools and by PUT /agents/:id/channels (read-modify-write so
@@ -99,6 +105,25 @@ export class AgentChannelGateway extends IAgentChannelGateway {
     return this.getForAgent(agentId);
   }
 
+  async getChosenRule(agentId: string): Promise<AnswerRuleChoiceTypes | null> {
+    return chosenRule(await this.readText(agentId, ANSWER_RULE_PATH));
+  }
+
+  async setChosenRule(
+    agentId: string,
+    rule: AnswerRuleChoiceTypes,
+  ): Promise<void> {
+    await this.files.save(
+      agentId,
+      ANSWER_RULE_PATH,
+      toJson({ rule, chosenAt: new Date().toISOString() }),
+    );
+  }
+
+  async getAccessStore(agentId: string): Promise<string | null> {
+    return this.readText(agentId, RUNTIME_ACCESS_PATH);
+  }
+
   /**
    * Effective config per type: the per-channel file is authoritative when it
    * carries credentials or a tombstone; a groups-only file (bot configured
@@ -126,20 +151,25 @@ export class AgentChannelGateway extends IAgentChannelGateway {
     agentId: string,
     path: string,
   ): Promise<T | null> {
-    let raw: string;
-    try {
-      const file = await this.files.read(agentId, path);
-      raw = file.content;
-    } catch (err) {
-      if (err instanceof NotFoundException) return null;
-      throw err;
-    }
-    if (!raw.trim()) return null;
+    const raw = await this.readText(agentId, path);
+    if (!raw?.trim()) return null;
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return null;
     }
     return parsed as T;
+  }
+
+  private async readText(
+    agentId: string,
+    path: string,
+  ): Promise<string | null> {
+    try {
+      return (await this.files.read(agentId, path)).content;
+    } catch (err) {
+      if (err instanceof NotFoundException) return null;
+      throw err;
+    }
   }
 }
 

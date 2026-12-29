@@ -4,16 +4,28 @@ import type { Request } from 'express';
 import { AgentChannelTool } from './agentChannel.tool';
 import type { IAgentChannelGateway } from './domain/agentChannel.gateway';
 import type {
+  IAgentAnswers,
   IAgentChannel,
   IAgentChannelState,
 } from './domain/agentChannel.types';
+import type { AnswerRuleService } from './domain/answerRule.service';
 import { ChannelRefusal } from './domain/channelCheck.service';
 import type { ChannelConnectService } from './domain/channelConnect.service';
 import type { ChannelStateService } from './domain/channelState.service';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import { UserRoleTypes } from '#/user/user/domain';
+import {
+  MCP_TOOL_METADATA_KEY,
+  toolAudienceOf,
+  type ToolMetadata,
+} from '#/mcp/decorators';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
-import { setCalledTool, setCallerAssistantGrant } from '#/mcp/tooling';
+import {
+  OPERATOR_REFUSAL,
+  setCalledTool,
+  setCallerAssistantGrant,
+  setCallerOwnerOnlyAgent,
+} from '#/mcp/tooling';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 
 /**
@@ -41,11 +53,17 @@ const channel = (overrides: Partial<IAgentChannel> = {}): IAgentChannel => ({
   ...overrides,
 });
 
+const ANSWERS: IAgentAnswers = {
+  rule: 'let_in',
+  alsoDecides: { shareLink: false, embed: false },
+};
+
 const STATE: IAgentChannelState = {
   channels: [
     { type: 'telegram', state: 'connected', botName: 'docs_helper_bot' },
   ],
   adminIds: '42',
+  answers: ANSWERS,
 };
 
 /** The assistant's own token: it carries Owner, whoever it answers. */
@@ -72,6 +90,7 @@ interface Harness {
   channels: { getForAgent: jest.Mock };
   connect: { save: jest.Mock };
   state: { read: jest.Mock };
+  answerRule: { read: jest.Mock; choose: jest.Mock };
   agents: { findById: jest.Mock };
 }
 
@@ -83,6 +102,14 @@ function harness(): Harness {
       .mockResolvedValue({ channels: [channel()], adminIdsLeftOut: false }),
   };
   const state = { read: jest.fn().mockResolvedValue(STATE) };
+  const answerRule = {
+    read: jest.fn().mockResolvedValue(ANSWERS),
+    choose: jest
+      .fn()
+      .mockImplementation((_agent: unknown, chosen: string) =>
+        Promise.resolve({ ...ANSWERS, chosen }),
+      ),
+  };
   const agents = { findById: jest.fn().mockResolvedValue(AGENT) };
   const tool = new AgentChannelTool(
     channels as unknown as IAgentChannelGateway,
@@ -90,8 +117,9 @@ function harness(): Harness {
     permissionOver(agents),
     connect as unknown as ChannelConnectService,
     state as unknown as ChannelStateService,
+    answerRule as unknown as AnswerRuleService,
   );
-  return { tool, channels, connect, state, agents };
+  return { tool, channels, connect, state, answerRule, agents };
 }
 
 const textOf = (result: { content: { text: string }[] }) =>
@@ -122,6 +150,8 @@ const nothingReached = (h: Harness) => {
   expect(h.channels.getForAgent).not.toHaveBeenCalled();
   expect(h.connect.save).not.toHaveBeenCalled();
   expect(h.state.read).not.toHaveBeenCalled();
+  expect(h.answerRule.read).not.toHaveBeenCalled();
+  expect(h.answerRule.choose).not.toHaveBeenCalled();
 };
 
 describe('AgentChannelTool — who may use it', () => {
@@ -334,6 +364,11 @@ describe('AgentChannelTool — replacing the set', () => {
     });
     expect(text).toContain('Channels of «Docs Helper» replaced');
     expect(text).toContain('restart_agent with id=agent-a');
+    // Connecting a bot changes nothing about who it answers; the answer
+    // says who that is (FR-023).
+    expect((JSON.parse(text) as { answers: unknown }).answers).toEqual({
+      rule: 'let_in',
+    });
     expect(text).not.toContain(BOT_TOKEN);
     expect(text).not.toContain('"botToken"');
     expect(text).toContain('"botTokenSet": true');
@@ -425,6 +460,19 @@ describe('AgentChannelTool — replacing the set', () => {
     ).rejects.toThrow('s3 is down');
   });
 
+  it('reads who the bot answers before it saves: a read that fails saves nothing', async () => {
+    const { tool, connect, answerRule } = harness();
+    answerRule.read.mockRejectedValue(new Error('s3 is down'));
+    await expect(
+      tool.setAgentChannels(
+        { agentId: 'agent-a', channels: input() },
+        null,
+        operator(),
+      ),
+    ).rejects.toThrow('s3 is down');
+    expect(connect.save).not.toHaveBeenCalled();
+  });
+
   describe('for the agent’s creator, who is not an operator', () => {
     const withAdminIds = () => [
       {
@@ -494,6 +542,150 @@ describe('AgentChannelTool — replacing the set', () => {
       expect(text).toContain('whoIsLetIn');
       expect(text).not.toContain('leftOut');
     });
+  });
+});
+
+describe('AgentChannelTool — who the bot answers', () => {
+  type RuleArgs = {
+    agentId: string;
+    rule: 'everyone' | 'let_in';
+    confirm: boolean;
+  };
+  const setRule = (h: Harness, req: Request, args: Partial<RuleArgs> = {}) =>
+    h.tool.setAgentAnswerRule(
+      { agentId: 'agent-a', rule: 'everyone', confirm: true, ...args },
+      null,
+      req,
+    );
+  const owner = () => asPerson(request(), UserRoleTypes.Owner, 'user-owner');
+
+  it('is an operator’s, narrower than its class, a write that asks for a yes', () => {
+    const method = AgentChannelTool.prototype.setAgentAnswerRule;
+    const metadata = Reflect.getMetadata(
+      MCP_TOOL_METADATA_KEY,
+      method,
+    ) as ToolMetadata;
+
+    expect(metadata.name).toBe('set_agent_answer_rule');
+    expect(toolAudienceOf(AgentChannelTool, method)).toBe('admin');
+    expect(metadata.effect).toBe('write');
+    expect(metadata.destructive).toBe(true);
+  });
+
+  it.each([
+    ['the assistant for itself', operator],
+    ['the assistant answering an Admin', admin],
+    ['the assistant answering the Owner', owner],
+  ])(
+    'records the choice through the rule service: %s',
+    async (_who, caller) => {
+      const h = harness();
+      const answer = JSON.parse(await said(setRule(h, caller()))) as {
+        answers: IAgentAnswers;
+        note: string;
+      };
+
+      expect(h.answerRule.choose.mock.calls).toEqual([[AGENT, 'everyone']]);
+      expect(answer.answers).toEqual({ ...ANSWERS, chosen: 'everyone' });
+      // Nothing changes until the agent starts again.
+      expect(answer.note).toContain('restart_agent with id=agent-a');
+    },
+  );
+
+  it.each([['everyone'], ['let_in']] as const)(
+    'without a yes, %s is not recorded, and the answer names the agent and asks for one',
+    async (rule) => {
+      const h = harness();
+      const result = (await setRule(h, admin(), { rule, confirm: false })) as {
+        isError?: boolean;
+        content: { text: string }[];
+      };
+
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain('«Docs Helper»');
+      expect(textOf(result)).toContain('confirm: true');
+      expect(h.answerRule.choose).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([['everyone'], ['let_in']] as const)(
+    'the question for %s names the share link and the embed only when the agent has them',
+    async (rule) => {
+      const asked = async (alsoDecides: IAgentAnswers['alsoDecides']) => {
+        const h = harness();
+        h.answerRule.read.mockResolvedValue({ ...ANSWERS, alsoDecides });
+        return said(setRule(h, admin(), { rule, confirm: false }));
+      };
+
+      const neither = await asked({ shareLink: false, embed: false });
+      expect(neither).not.toMatch(/share link|embed/);
+
+      const link = await asked({ shareLink: true, embed: false });
+      expect(link).toContain('share link');
+      expect(link).not.toContain('embed');
+
+      const embed = await asked({ shareLink: false, embed: true });
+      expect(embed).toContain('embed');
+      expect(embed).not.toContain('share link');
+
+      const both = await asked({ shareLink: true, embed: true });
+      expect(both).toContain('its share link and its embed');
+    },
+  );
+
+  it.each([
+    ['the agent’s creator, a User', creator],
+    [
+      'a User the channel tools were ticked for',
+      () => grantOnly('set_agent_answer_rule'),
+    ],
+    ['an agent that is not a Ranch operator', plainAgent],
+  ])(
+    'refuses %s, though the assistant’s own token carries Owner, and reaches nothing',
+    async (_who, caller) => {
+      const h = harness();
+
+      await expect(setRule(h, caller())).rejects.toThrow(OPERATOR_REFUSAL);
+      nothingReached(h);
+      expect(h.agents.findById).not.toHaveBeenCalled();
+    },
+  );
+
+  it('an Admin is told the Ranch admin agent’s rule is the Owner’s, and the Owner reaches it', async () => {
+    const h = harness();
+    h.agents.findById.mockResolvedValue({
+      ...AGENT,
+      id: 'agent-ranch',
+      name: 'Ranch',
+      isAdmin: true,
+      createdById: null,
+    });
+    const req = admin();
+    // What the MCP handler notes on a call of an `admin` tool for a person
+    // who has the assistant: list_agents shows it to them (CLEAN-263).
+    setCallerOwnerOnlyAgent(req, { id: 'agent-ranch', name: 'Ranch' }, false);
+
+    expect(
+      JSON.parse(await said(setRule(h, req, { agentId: 'agent-ranch' }))),
+    ).toEqual({
+      error:
+        'Ranch is the Ranch assistant. Only the Owner can restart, stop or change it.',
+      reason: 'owner_only',
+    });
+    nothingReached(h);
+
+    await setRule(h, owner(), { agentId: 'agent-ranch' });
+    expect(h.answerRule.choose).toHaveBeenCalledTimes(1);
+  });
+
+  it('names the next move when the agent does not exist, and records nothing', async () => {
+    const h = harness();
+    h.agents.findById.mockResolvedValue(null);
+    const text = await said(setRule(h, operator(), { agentId: 'agent-x' }));
+
+    expect(text).toContain('Agent agent-x not found');
+    expect(text).toContain('list_agents');
+    nothingReached(h);
   });
 });
 

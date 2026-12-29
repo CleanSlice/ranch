@@ -310,6 +310,7 @@ const instances = new Map<unknown, object>([
       permission,
       never('channelConnect'),
       never('channelState'),
+      never('answerRule'),
     ),
   ],
   [

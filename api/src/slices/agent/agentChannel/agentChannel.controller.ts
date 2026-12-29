@@ -25,6 +25,7 @@ import type { Request, Response } from 'express';
 import { IAgentChannelGateway } from './domain/agentChannel.gateway';
 import { agentChannelAsRead } from './domain/agentChannelAsRead';
 import type { IChannelCaller } from './domain/agentChannel.types';
+import { AnswerRuleService } from './domain/answerRule.service';
 import {
   ChannelRefusal,
   type ChannelRefusalCodeTypes,
@@ -32,9 +33,11 @@ import {
 import { ChannelConnectService } from './domain/channelConnect.service';
 import { ChannelStateService } from './domain/channelState.service';
 import {
+  AgentAnswersDto,
   AgentChannelStateDto,
   AgentChannelViewDto,
   ChannelRefusalDto,
+  SetAgentAnswerRuleDto,
   SetAgentChannelsDto,
 } from './dtos';
 import { JwtAuthGuard, Roles, RolesGuard } from '#/user/auth/guards';
@@ -105,6 +108,7 @@ export class AgentChannelController {
     private gateway: IAgentChannelGateway,
     private connect: ChannelConnectService,
     private state: ChannelStateService,
+    private answerRule: AnswerRuleService,
     private agents: IAgentGateway,
   ) {}
 
@@ -181,5 +185,26 @@ export class AgentChannelController {
     const agent = await this.agents.findById(id);
     if (!agent) throw new NotFoundException('Agent not found');
     return this.state.read(agent, channelCallerOf(req));
+  }
+
+  // An Owner's and an Admin's in every pull request of RANCH-126: under
+  // "everyone" the agent talks to people nobody chose. An agent's creator
+  // reads the rule in the state read and does not change it.
+  @Put(':id/channels/answers')
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  @ApiOperation({
+    operationId: 'setAgentAnswerRule',
+    summary:
+      "Choose who the agent answers: everyone who writes, or only people let in. The rule is the agent's, so it decides the visitors of its share link and of its embed as well. The choice is recorded, not applied: the agent takes it at its next start, once its previous instance is gone, and until then the answer and GET /agents/{id}/channels/state carry it as chosen. Answers the answers object of that read.",
+  })
+  @ApiOkResponse({ type: AgentAnswersDto })
+  async setAnswerRule(
+    @Param('id') id: string,
+    @Body() dto: SetAgentAnswerRuleDto,
+  ): Promise<AgentAnswersDto> {
+    const agent = await this.agents.findById(id);
+    if (!agent) throw new NotFoundException('Agent not found');
+    // The same service the assistant's tool calls.
+    return this.answerRule.choose(agent, dto.rule);
   }
 }

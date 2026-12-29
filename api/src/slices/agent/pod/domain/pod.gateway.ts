@@ -10,7 +10,8 @@ export abstract class IPodGateway {
   abstract delete(agentId: string): Promise<void>;
   abstract list(): Promise<IAgentPodStatus[]>;
   abstract events$(): Observable<IAgentPodEvent>;
-  abstract resync(): Promise<void>;
+  /** Reads the pod list again; false when it could not be read. */
+  abstract resync(): Promise<boolean>;
   abstract getMetrics(agentId: string): Promise<IAgentMetrics | null>;
   abstract getClusterCapacity(): Promise<IClusterCapacity | null>;
 }

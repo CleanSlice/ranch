@@ -114,6 +114,7 @@
     "expired_body": "It is out of date or was already used. Go back to the client and start connecting again.",
     "not_you": "Was it not you who started connecting? Press “Refuse”.",
     "scene_mismatch": "the address does not match",
-    "scene_client": "client"
+    "scene_client": "client",
+    "other_host": "We cannot check that this is {client}. It describes itself at {host} but sends you back to {back}. Allow it only if you trust both."
   }
 }

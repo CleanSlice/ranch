@@ -65,7 +65,8 @@ Replace (or `set_agent_secret`). The runtime reads secrets when it needs
 them.
 
 **A Telegram bot**: in BotFather, `/revoke` the bot's token and take the new
-one; the agent's Channels → Telegram → bot token → save; restart the agent.
+one; the agent's Connections → Telegram → Edit → bot token → Save; restart the
+agent.
 
 **AWS keys**: in IAM, create a second access key for the same user, set both
 `aws_access_key_id` and `aws_secret_access_key` on Settings → Storage, restart

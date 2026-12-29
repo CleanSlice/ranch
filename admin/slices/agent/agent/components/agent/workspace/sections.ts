@@ -99,8 +99,8 @@ export const SECTIONS = [
   },
   {
     value: 'channels',
-    title: 'Channels',
-    desc: 'Messaging platforms (Telegram, …) the agent talks on.',
+    title: 'Connections',
+    desc: 'Messengers this agent is connected to.',
     countKey: 'channels',
     icon: IconMessageCircle,
     group: 'configure',

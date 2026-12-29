@@ -102,6 +102,11 @@ describe('SECTIONS', () => {
     expect(countable).toEqual(['knowledge', 'a2a', 'channels', 'secrets', 'files']);
   });
 
+  test('Connections is where Channels was: the value in old links is unchanged (RANCH-126)', () => {
+    expect(sectionOf('channels')?.title).toBe('Connections');
+    expect(sectionOf('channels')?.countKey).toBe('channels');
+  });
+
   test('the workspace has exactly two tabs and chat is the default', () => {
     expect(WORKSPACE_TABS).toEqual(['chat', 'settings']);
     expect(DEFAULT_TAB).toBe('chat');

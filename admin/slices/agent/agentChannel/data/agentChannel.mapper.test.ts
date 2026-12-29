@@ -58,3 +58,36 @@ describe('AgentChannelMapper (RANCH-126: what a channel carries)', () => {
     expect(Object.keys(dto.config).sort()).toEqual(['adminIds', 'botToken']);
   });
 });
+
+describe('AgentChannelMapper (RANCH-126: the state read)', () => {
+  test('a state word this console does not know reads as unchecked, never Connected', () => {
+    const state = mapper.toState({
+      channels: [{ type: 'telegram', state: 'paused', botName: 'docs_helper_bot' }],
+      answers: { rule: 'let_in', alsoDecides: { shareLink: false, embed: false } },
+    });
+    expect(state.channels).toEqual([
+      { type: 'telegram', state: 'unchecked', botName: 'docs_helper_bot' },
+    ]);
+  });
+
+  test('a rule that is neither of the two reads as other, with its name', () => {
+    expect(
+      mapper.toAnswers({
+        rule: 'other',
+        runtimeName: 'allowlist',
+        alsoDecides: { shareLink: true, embed: true },
+      }),
+    ).toEqual({
+      rule: 'other',
+      runtimeName: 'allowlist',
+      chosen: undefined,
+      alsoDecides: { shareLink: true, embed: true },
+    });
+    expect(mapper.toAnswers({ rule: 'whitelist' }).rule).toBe('other');
+  });
+
+  test('a choice that waits is kept only when it is one of the two', () => {
+    expect(mapper.toAnswers({ rule: 'let_in', chosen: 'everyone' }).chosen).toBe('everyone');
+    expect(mapper.toAnswers({ rule: 'let_in', chosen: 'nobody' }).chosen).toBe(undefined);
+  });
+});

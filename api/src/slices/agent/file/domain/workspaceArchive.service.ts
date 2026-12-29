@@ -22,7 +22,7 @@ import { isSecretStorePath } from './secretStorePaths';
 
 /** Why an archive entry under a secret store is not written (RANCH-8). */
 export const SECRET_STORE_SKIP_REASON =
-  'stored secrets are write-only: set them in the Secrets or Channels settings';
+  'stored secrets are write-only: set them in the Secrets or Connections settings';
 
 /**
  * Why the agent's store of who is let in is neither written nor removed by

@@ -447,7 +447,6 @@ onBeforeUnmount(() => {
      backdrop under an animating panel leaves stale ghosts of it in Chromium. */
   background: var(--land-bg-2);
   backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 .land-header__menu-nav {
   display: flex;

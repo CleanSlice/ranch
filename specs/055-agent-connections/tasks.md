@@ -117,7 +117,7 @@ description: "Task list for Agent connections"
 - [x] T036 Quickstart, pull request 1, steps 1 to 11 by hand against the stand-in
 - [x] T037 Playwright on a local console: the agent's Channels section at 390 and 1440 px, console and network clean; a Before and After pair for the pull request, never committed
 - [x] T038 Full gate, once: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest`, `cd api && bun run build`, `cd admin && bun test slices && npx nuxt typecheck`, `cd app && bun test slices`, `bun run test:scripts`, `bun run locale:check`
-- [ ] T039 Version bump in the root `package.json`, the pull request into `main` with its description and screenshots, the link on RANCH-126
+- [x] T039 Version bump in the root `package.json`, the pull request into `main` with its description and screenshots, the link on RANCH-126
 
 ---
 
@@ -231,7 +231,7 @@ description: "Task list for Agent connections"
 
 - [ ] T080 [US5] The slice `app/slices/agentChannel`: `nuxt.config.ts` with the alias `#agentChannel`, `plugins/di.ts`, `domain/`, `data/`, `stores/agentChannel.ts`, `utils/messengers.ts`, `utils/channelTokenShape.ts`, `utils/applyPlan.ts`, `i18n/locales/en.json` (docs/i18n.md: names as placeholders, refusals by code) (R12)
 - [ ] T081 [US5] `app/slices/agentChannel/components/agentChannel/Mark.vue`, `Row.vue`, `List.vue`, `Dialog.vue`: one field, who the bot will answer, that the agent will be away for a moment; the Telegram mark from Simple Icons named in `NOTICE`
-- [ ] T082 [US5] `app/slices/agentChannel/components/agentChannel/Window.vue`: four views (the list, a messenger's step, applying, what to do next), a fixed header and footer at 390 px, closing when the agent can no longer be managed
+- [ ] T082 [US5] `app/slices/agentChannel/components/agentChannel/Window.vue`: four views (the list, a messenger's step, applying, what to do next, with its line for a chat the bot answers instead of giving a code, User Story 5.14), a fixed header and footer at 390 px, closing when the agent can no longer be managed
 - [ ] T083 [US5] `app/slices/agentChannel/components/agentChannel/Block.vue` in the configuration, between Personality and Tool servers: `app/slices/agent/components/agent/workspace/Sheet.vue`; the window mounted in `workspace/Provider.vue`, which closes the configuration panel on a phone
 - [ ] T084 [US5] `connections` in `app/slices/agent/utils/agentMenu.ts` and `app/slices/agent/components/agent/workspace/NodeMenu.vue`
 - [ ] T085 [US5] `bun run i18n:sync`; `bun run i18n:check`, `bun run locale:check`, `bun run route:check`

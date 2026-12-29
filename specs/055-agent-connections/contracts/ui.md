@@ -173,8 +173,12 @@ which a phone opens as a full-screen panel.
   - `let_in`: "One more step: confirm it is you." Then three lines: "Open
     {bot} in Telegram and press Start.", with a link to `https://t.me/` and
     the bot's username; "It answers with a code."; "Send that code to
-    {agent}, here in its chat, exactly as the bot wrote it." And **Open
-    chat**, which closes the window on that agent's chat.
+    {agent}, here in its chat, exactly as the bot wrote it." Under them, in
+    the muted style: "If {bot} answers your message instead, you are let in
+    already: nothing more to do." That is the chat of a bot administrator,
+    which gets no code; the console cannot tell it apart, since admin chat
+    ids are not shown to whoever is not an operator. And **Open chat**,
+    which closes the window on that agent's chat.
   - `everyone`: "An administrator opened this agent to everyone: whoever
     writes to {bot} is answered."
   - `other`: the row's sentence.

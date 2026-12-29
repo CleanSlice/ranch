@@ -457,6 +457,11 @@ answer.
 13. **Given** a connected agent, **When** the User looks at who the bot
     answers, **Then** they read the rule and how a person gets in, and have
     no way to change the rule.
+14. **Given** a chat an operator listed in the agent's admin chat ids,
+    **When** its person writes to the bot under "only people let in",
+    **Then** the bot answers at once and gives no code: a bot administrator
+    passes the door under every rule. The window's step says what to do
+    when the bot answers instead of giving a code.
 
 ---
 

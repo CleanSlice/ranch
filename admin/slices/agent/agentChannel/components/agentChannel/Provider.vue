@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue';
-import type {
-  IAgentChannel,
-  IAgentChannelInput,
-} from '#agentChannel/stores/agentChannel';
-import { adminIdsToSend } from '#agentChannel/utils/adminIdsToSend';
-import { isChannelTokenShape } from '#agentChannel/utils/channelTokenShape';
+import { computed, ref, watch } from 'vue';
+import type { AnswerRule } from '#agentChannel/stores/agentChannel';
+import { connectionView } from '#agentChannel/utils/connectionView';
+import { MESSENGERS, type MessengerType } from '#agentChannel/utils/messengers';
+import {
+  ANSWER_CHANGE_TITLE,
+  DISCONNECT_WORDS,
+  answerChangeWords,
+} from '#agentChannel/utils/messengerCopy';
+import { partState } from '#common/utils/partState';
 import {
   Card,
   CardContent,
@@ -13,412 +16,252 @@ import {
   CardHeader,
   CardTitle,
 } from '#theme/components/ui/card';
-import { Button } from '#theme/components/ui/button';
-import { Input } from '#theme/components/ui/input';
-import { Label } from '#theme/components/ui/label';
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '#theme/components/ui/select';
-import { Skeleton } from '#theme/components/ui/skeleton';
-import {
-  IconBrandTelegram,
-  IconPencil,
-  IconPlus,
-  IconTrash,
-  IconX,
-} from '@tabler/icons-vue';
+  Tabs,
+  TabsContent,
+  TabsList,
+  TabsTrigger,
+} from '#theme/components/ui/tabs';
 
+/**
+ * The agent's Connections section (RANCH-126,
+ * specs/055-agent-connections/contracts/ui.md): a tab bar with one tab,
+ * Channels, and under it one row per messenger an agent can be connected to.
+ * A messenger that is not connected is a row with a plus, so there is no
+ * empty state and no Add button.
+ */
 const props = defineProps<{
   agentId: string;
 }>();
 
+const emit = defineEmits<{ restart: [] }>();
+
 const agentStore = useAgentStore();
-const agentChannelStore = useAgentChannelStore();
+const store = useAgentChannelStore();
 
-// Always fresh on tab open — data/channels/<type>.json is also mutated by
-// the runtime (channel_telegram_set tool), so a stale client view would be
-// misleading. No polling: re-open the tab to see runtime-side changes.
-const channels = ref<IAgentChannel[]>([]);
-const loading = ref(true);
-const loadError = ref<string | null>(null);
-
-async function loadChannels() {
-  loading.value = true;
-  loadError.value = null;
-  try {
-    channels.value = await agentChannelStore.fetchForAgent(props.agentId);
-  } catch (err) {
-    loadError.value = (err as Error).message || 'Failed to load channels';
-    channels.value = [];
-  } finally {
-    loading.value = false;
-  }
-}
-
-onMounted(loadChannels);
-watch(() => props.agentId, loadChannels);
-
-// "Add channel" picker — currently only Telegram. Adding Slack/Discord later
-// is a matter of adding entries here + a matching form below.
-type ChannelType = 'telegram';
-const CHANNEL_OPTIONS: { value: ChannelType; label: string }[] = [
-  { value: 'telegram', label: 'Telegram' },
-];
-
-const formOpen = ref(false);
-const editingIndex = ref<number | null>(null);
-const formType = ref<ChannelType>('telegram');
-const formBotToken = ref('');
-const formAdminIds = ref('');
-// What the Admin chat IDs field held when the form opened: a save sends the
-// field only when it differs from this (`adminIdsToSend`).
-const loadedAdminIds = ref('');
-const submitting = ref(false);
-const saveError = ref<string | null>(null);
-
-// The bot token is write-only for everybody (CLEAN-275): a channel comes
-// back with `botTokenSet`, never the token. The edit form starts empty; left
-// empty it keeps the stored token, typed into it replaces it.
-const editingTokenSet = computed(() =>
-  editingIndex.value !== null
-    ? (channels.value[editingIndex.value]?.config.botTokenSet ?? false)
-    : false,
+// Rows from the store, loading state from the requests (docs/state.md), and
+// neither request is waited for. The list calls nobody.
+const { status, error, refresh } = useAsyncData(
+  `admin-agent-channels-${props.agentId}`,
+  () => store.fetchForAgent(props.agentId).then(() => true),
+  { lazy: true },
+);
+const channels = computed(() => store.channelsByAgent[props.agentId]);
+const part = computed(() =>
+  partState({ status: status.value, hasContent: channels.value !== undefined }),
 );
 
-// Typed text that is not shaped like a bot token is not sent: the API would
-// refuse it (RANCH-126). An empty field is no mistake, see `buildChannel`.
-const tokenMisshaped = computed(() => {
-  const token = formBotToken.value.trim();
-  return token !== '' && !isChannelTokenShape(token);
-});
-
-/** A channel written back as it is: its token is kept by leaving it out. */
-function asWritten(c: IAgentChannel): IAgentChannelInput {
-  return {
-    type: c.type,
-    config: { adminIds: c.config.adminIds },
-  };
-}
-
-const existingTypes = computed(
-  () => new Set(channels.value.map((c) => c.type)),
+// The state read asks the provider about the stored token, and the API caps
+// those calls. So it is made when the section opens, after each save, and
+// once when the agent has started or failed: never on a timer.
+const { status: stateStatus, refresh: refreshState } = useAsyncData(
+  `admin-agent-channel-state-${props.agentId}`,
+  () => store.fetchState(props.agentId).then(() => true),
+  { lazy: true },
 );
-const availableTypes = computed(() =>
-  CHANNEL_OPTIONS.filter(
-    (o) => editingIndex.value !== null || !existingTypes.value.has(o.value),
-  ),
+const state = computed(() => store.stateByAgent[props.agentId]);
+
+watch(
+  () => agentStore.byId(props.agentId)?.status,
+  (now, before) => {
+    if (now !== before && (now === 'running' || now === 'failed')) {
+      void refreshState();
+    }
+  },
 );
 
-async function openAddForm() {
-  // A removed bot's admin chat ids are kept for the next one. Read before the
-  // form is shown, so what is applied is what is shown (RANCH-126).
-  const kept = (await agentChannelStore.fetchAdminIds(props.agentId)) ?? '';
-  if (formOpen.value || availableTypes.value.length === 0) return;
-  editingIndex.value = null;
-  formType.value = availableTypes.value[0].value;
-  formBotToken.value = '';
-  formAdminIds.value = kept;
-  loadedAdminIds.value = kept;
-  saveError.value = null;
-  formOpen.value = true;
-}
-
-function openEditForm(index: number) {
-  const ch = channels.value[index];
-  if (!ch) return;
-  editingIndex.value = index;
-  formType.value = ch.type;
-  formBotToken.value = '';
-  formAdminIds.value = ch.config.adminIds ?? '';
-  loadedAdminIds.value = formAdminIds.value;
-  saveError.value = null;
-  formOpen.value = true;
-}
-
-function closeForm() {
-  formOpen.value = false;
-  editingIndex.value = null;
-  formBotToken.value = '';
-  saveError.value = null;
-}
-
-function buildChannel(): IAgentChannelInput | null {
-  if (formType.value === 'telegram') {
-    const token = formBotToken.value.trim();
-    // Empty keeps the stored token; a channel without one needs one.
-    if (!token && !editingTokenSet.value) return null;
+const rows = computed(() =>
+  MESSENGERS.map((messenger) => {
+    const channel = channels.value?.find((c) => c.type === messenger.type) ?? null;
+    const entry = state.value?.channels.find((c) => c.type === messenger.type);
     return {
-      type: 'telegram',
-      config: {
-        botToken: token || undefined,
-        // Left out unless the field differs from what the form opened with;
-        // emptied, it is sent as empty, which clears the stored ids.
-        adminIds: adminIdsToSend(formAdminIds.value, loadedAdminIds.value),
-      },
+      messenger,
+      channel,
+      // A messenger that is not connected has a state only when the server
+      // names one: a bot whose removal the agent has not taken yet.
+      view:
+        channel || entry
+          ? connectionView({
+              channel,
+              entry,
+              status: stateStatus.value,
+              name: messenger.name,
+            })
+          : null,
     };
-  }
-  return null;
+  }),
+);
+
+// The page's banner offers the restart once a change is saved; the row has
+// its own button only while that banner is not up (CLEAN-98), and not while
+// the agent is already starting: a restart asked for then does nothing.
+const restartOffered = computed(
+  () =>
+    !agentStore.isPendingRestart(props.agentId) &&
+    agentStore.byId(props.agentId)?.status !== 'deploying',
+);
+
+const dialogOpen = ref(false);
+const dialogType = ref<MessengerType>(MESSENGERS[0].type);
+
+function openDialog(type: MessengerType) {
+  // The line of an earlier refusal does not stay under what the dialog saves.
+  actionError.value = null;
+  dialogType.value = type;
+  dialogOpen.value = true;
 }
 
-async function persist(next: IAgentChannelInput[]): Promise<void> {
-  submitting.value = true;
-  saveError.value = null;
+// One confirmation for both things a row asks about. `rule` is the rule to
+// change to; null is a disconnect. The words are fixed when it is asked, so
+// that they do not move while the dialog closes.
+const asked = ref<{
+  type: MessengerType;
+  rule: AnswerRule | null;
+  title: string;
+  description: string;
+  confirmLabel: string;
+} | null>(null);
+const confirmOpen = ref(false);
+const busyType = ref<MessengerType | null>(null);
+const actionError = ref<string | null>(null);
+
+function askDisconnect(type: MessengerType, name: string) {
+  asked.value = {
+    type,
+    rule: null,
+    title: `Disconnect ${name}?`,
+    description: DISCONNECT_WORDS,
+    confirmLabel: 'Disconnect',
+  };
+  confirmOpen.value = true;
+}
+
+function askAnswers(type: MessengerType, rule: AnswerRule) {
+  const answers = state.value?.answers;
+  if (!answers) return;
+  asked.value = {
+    type,
+    rule,
+    title: ANSWER_CHANGE_TITLE[rule],
+    description: answerChangeWords(rule, answers.alsoDecides),
+    confirmLabel: 'Change',
+  };
+  confirmOpen.value = true;
+}
+
+async function onConfirm() {
+  const ask = asked.value;
+  if (!ask) return;
+  busyType.value = ask.type;
+  actionError.value = null;
   try {
-    channels.value = await agentChannelStore.setForAgent(props.agentId, next);
-    agentStore.markPendingRestart(props.agentId);
-    closeForm();
+    if (ask.rule === null) {
+      await store.disconnect(props.agentId, ask.type);
+      void refreshState();
+    } else {
+      await store.setAnswers(props.agentId, ask.rule);
+      // A state read already on its way may have been answered before the
+      // choice was recorded, and would land over it: ask again instead.
+      if (stateStatus.value === 'pending') void refreshState();
+    }
   } catch (err) {
-    saveError.value = (err as Error).message || 'Save failed';
+    actionError.value = (err as Error).message || 'Save failed';
   } finally {
-    submitting.value = false;
+    busyType.value = null;
   }
 }
-
-async function onSave() {
-  const ch = buildChannel();
-  if (!ch) {
-    saveError.value = 'Bot token is required.';
-    return;
-  }
-  const next = channels.value.map(asWritten);
-  if (editingIndex.value !== null) {
-    next[editingIndex.value] = ch;
-  } else {
-    next.push(ch);
-  }
-  await persist(next);
-}
-
-async function onRemove(index: number) {
-  const ch = channels.value[index];
-  if (!ch) return;
-  if (!window.confirm(`Remove ${ch.type} channel from this agent?`)) return;
-  const next = channels.value.filter((_, i) => i !== index).map(asWritten);
-  await persist(next);
-}
-
-const typeLabel = (t: ChannelType) =>
-  CHANNEL_OPTIONS.find((o) => o.value === t)?.label ?? t;
-
 </script>
 
 <template>
-  <Card>
-    <CardHeader class="flex flex-row items-start justify-between gap-2 space-y-0">
-      <div>
-        <CardTitle>Channels</CardTitle>
-        <CardDescription>
-          Messaging platforms this agent talks on. Stored per channel as
-          <code>data/channels/&lt;type&gt;.json</code> in S3 — the same files
-          the runtime edits via its channel_* tools, so bots configured from
-          agent chat show up here too. Changes made here take effect on the
-          next agent restart; chat-side changes apply immediately.
-        </CardDescription>
-      </div>
-      <Button
-        v-if="availableTypes.length > 0 && !formOpen && !loading"
-        size="sm"
-        @click="openAddForm"
-      >
-        <IconPlus class="size-4" />
-        Add channel
-      </Button>
-    </CardHeader>
+  <div data-connections>
+    <Card>
+      <CardHeader>
+        <CardTitle>Connections</CardTitle>
+        <CardDescription>Messengers this agent is connected to.</CardDescription>
+      </CardHeader>
 
-    <CardContent class="flex flex-col gap-3">
-      <div v-if="loading" class="flex flex-col gap-2">
-        <Skeleton class="h-16 w-full" />
-        <Skeleton class="h-16 w-full" />
-      </div>
+      <CardContent>
+        <Tabs default-value="channels" class="gap-3">
+          <TabsList>
+            <TabsTrigger value="channels" class="px-4">Channels</TabsTrigger>
+          </TabsList>
 
-      <div
-        v-else-if="loadError"
-        class="rounded-md border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive"
-      >
-        {{ loadError }}
-      </div>
+          <TabsContent value="channels">
+            <LoadingRows v-if="part.state === 'loading'" :rows="MESSENGERS.length" />
 
-      <template v-else>
-        <div
-          v-if="channels.length === 0 && !formOpen"
-          class="rounded-md border border-dashed p-8 text-center text-sm text-muted-foreground"
-        >
-          No channels configured. Add Telegram to let users message this agent
-          via @BotFather.
-        </div>
-
-        <div
-          v-for="(channel, index) in channels"
-          :key="`${channel.type}-${index}`"
-          class="flex flex-col gap-2 rounded-md border bg-muted/20 p-3"
-        >
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <IconBrandTelegram
-                v-if="channel.type === 'telegram'"
-                class="size-4 text-primary"
+            <div v-else-if="part.state === 'failed'" class="flex flex-col gap-2">
+              <LoadingFailed
+                what="Connections"
+                :busy="status === 'pending'"
+                @retry="refresh()"
               />
-              <span class="font-medium">{{ typeLabel(channel.type) }}</span>
-              <span
-                v-if="channel.type === 'telegram' && channel.config.botName"
-                class="text-xs text-muted-foreground"
-              >
-                @{{ channel.config.botName }}
-              </span>
+              <!-- The API's own reason, as received. -->
+              <p v-if="error" class="text-xs text-destructive">{{ error.message }}</p>
             </div>
-            <div class="flex gap-1">
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2"
-                aria-label="Edit"
-                title="Edit"
-                :disabled="formOpen"
-                @click="openEditForm(index)"
-              >
-                <IconPencil class="size-3.5" />
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                class="h-7 px-2 text-destructive hover:text-destructive"
-                aria-label="Remove"
-                title="Remove"
-                :disabled="formOpen || submitting"
-                @click="onRemove(index)"
-              >
-                <IconTrash class="size-3.5" />
-              </Button>
-            </div>
-          </div>
 
-          <dl class="grid grid-cols-[auto_minmax(0,1fr)_auto] gap-x-3 gap-y-1 text-xs">
-            <dt class="text-muted-foreground">Bot token</dt>
-            <dd><SecretState :set="channel.config.botTokenSet" /></dd>
-            <dd />
-            <template v-if="channel.config.adminIds">
-              <dt class="text-muted-foreground">Admin IDs</dt>
-              <dd class="font-mono break-all">{{ channel.config.adminIds }}</dd>
-              <dd />
-            </template>
-          </dl>
-        </div>
-
-        <div v-if="formOpen" class="flex flex-col gap-3 rounded-md border p-3">
-          <div class="flex items-center justify-between">
-            <h3 class="text-sm font-semibold">
-              {{ editingIndex !== null ? 'Edit channel' : 'Add channel' }}
-            </h3>
-            <Button
-              variant="ghost"
-              size="sm"
-              class="h-7 px-2"
-              aria-label="Close"
-              title="Close"
-              :disabled="submitting"
-              @click="closeForm"
-            >
-              <IconX class="size-3.5" />
-            </Button>
-          </div>
-
-          <div class="flex flex-col gap-1.5">
-            <Label class="text-xs">Type</Label>
-            <Select
-              v-model="formType"
-              :disabled="editingIndex !== null || submitting"
-            >
-              <SelectTrigger class="h-9">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem
-                  v-for="opt in availableTypes"
-                  :key="opt.value"
-                  :value="opt.value"
-                >
-                  {{ opt.label }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-
-          <template v-if="formType === 'telegram'">
-            <div class="flex flex-col gap-1.5">
-              <div class="flex items-center justify-between gap-2">
-                <Label for="telegram-token" class="text-xs">
-                  Bot token
-                  <span class="text-muted-foreground">(from @BotFather)</span>
-                </Label>
-                <SecretState v-if="editingIndex !== null" :set="editingTokenSet" />
-              </div>
-              <Input
-                id="telegram-token"
-                v-model="formBotToken"
-                type="password"
-                autocomplete="new-password"
-                data-secret-field="botToken"
-                :placeholder="
-                  editingIndex === null
-                    ? '123456:ABC-DEF...'
-                    : editingTokenSet
-                      ? 'Set · replace'
-                      : 'Not set'
-                "
-                :disabled="submitting"
-                :aria-invalid="tokenMisshaped"
-                :aria-describedby="tokenMisshaped ? 'telegram-token-error' : undefined"
-                class="font-mono text-xs"
+            <div v-else class="flex flex-col gap-3" :data-load-state="part.state">
+              <LoadingFailed
+                v-if="part.refreshFailed"
+                quiet
+                :busy="status === 'pending'"
+                @retry="refresh()"
               />
+              <!-- A state read that failed is said by a connected row, with
+                   Check again. With no such row nothing says it, and the
+                   dialog would wait for the state without end. -->
+              <LoadingFailed
+                v-if="stateStatus === 'error' && !rows.some((row) => row.view)"
+                quiet
+                @retry="refreshState()"
+              />
+
+              <AgentChannelRow
+                v-for="row in rows"
+                :key="row.messenger.type"
+                :messenger="row.messenger"
+                :channel="row.channel"
+                :view="row.view"
+                :answers="state?.answers ?? null"
+                :busy="busyType === row.messenger.type"
+                :restart-offered="restartOffered"
+                @connect="openDialog(row.messenger.type)"
+                @edit="openDialog(row.messenger.type)"
+                @disconnect="askDisconnect(row.messenger.type, row.messenger.name)"
+                @answers="(rule: AnswerRule) => askAnswers(row.messenger.type, rule)"
+                @restart="emit('restart')"
+                @recheck="refreshState()"
+              />
+
+              <!-- A refused disconnect or change of rule has no dialog to say it in. -->
               <p
-                v-if="tokenMisshaped"
-                id="telegram-token-error"
+                v-if="actionError"
+                role="alert"
                 class="text-xs text-destructive"
+                data-submit-error
               >
-                This does not look like a bot token
+                {{ actionError }}
               </p>
             </div>
+          </TabsContent>
+        </Tabs>
+      </CardContent>
+    </Card>
 
-            <div class="flex flex-col gap-1.5">
-              <Label for="telegram-admins" class="text-xs">
-                Admin chat IDs
-                <span class="text-muted-foreground">(comma-separated, optional)</span>
-              </Label>
-              <Input
-                id="telegram-admins"
-                v-model="formAdminIds"
-                placeholder="123456789,987654321"
-                :disabled="submitting"
-                class="font-mono text-xs"
-              />
-            </div>
-          </template>
+    <AgentChannelDialog
+      v-model:open="dialogOpen"
+      :agent-id="agentId"
+      :type="dialogType"
+      @saved="refreshState()"
+    />
 
-          <p v-if="saveError" data-submit-error class="text-xs text-destructive">{{ saveError }}</p>
-
-          <div class="flex justify-end gap-2">
-            <Button
-              variant="outline"
-              :disabled="submitting"
-              @click="closeForm"
-            >
-              Cancel
-            </Button>
-            <Button :disabled="submitting || tokenMisshaped" @click="onSave">
-              {{
-                submitting ? 'Saving…' : editingIndex !== null ? 'Save' : 'Add'
-              }}
-            </Button>
-          </div>
-        </div>
-
-        <!-- A refused remove has no form to say it in. -->
-        <p v-if="saveError && !formOpen" data-submit-error class="text-xs text-destructive">{{ saveError }}</p>
-      </template>
-    </CardContent>
-  </Card>
+    <ConfirmDialog
+      v-model:open="confirmOpen"
+      :title="asked?.title"
+      :description="asked?.description"
+      :confirm-label="asked?.confirmLabel"
+      :variant="asked?.rule === null ? 'destructive' : 'default'"
+      :busy="busyType !== null"
+      @confirm="onConfirm"
+    />
+  </div>
 </template>

@@ -1,8 +1,22 @@
 import type { AgentChannelDto } from '#api/data/repositories/api/types.gen';
 import type {
+  AnswerRule,
+  IAgentAnswers,
   IAgentChannel,
   IAgentChannelInput,
+  IAgentChannelState,
+  IChannelState,
 } from '../domain/agentChannel.types';
+
+const asRecord = (raw: unknown): Record<string, unknown> =>
+  raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+
+const isAnswerRule = (raw: unknown): raw is AnswerRule =>
+  raw === 'everyone' || raw === 'let_in';
+
+const CHANNEL_STATES = ['connected', 'waiting', 'stopped', 'refused', 'unchecked'];
+const isChannelState = (raw: unknown): raw is IChannelState['state'] =>
+  typeof raw === 'string' && CHANNEL_STATES.includes(raw);
 
 /**
  * Maps the agent-channels API onto the domain shape. A channel is read with
@@ -48,6 +62,38 @@ export class AgentChannelMapper {
         adminIds: c.config.adminIds,
       },
     }));
+  }
+
+  /**
+   * The state read. A state word this console does not know reads as
+   * `unchecked`: the row then says it could not check, never Connected.
+   */
+  toState(raw: unknown): IAgentChannelState {
+    const o = asRecord(raw);
+    const channels = Array.isArray(o.channels) ? o.channels.map(asRecord) : [];
+    return {
+      channels: channels
+        .filter((c) => c.type === 'telegram')
+        .map((c) => ({
+          type: 'telegram',
+          state: isChannelState(c.state) ? c.state : 'unchecked',
+          botName: typeof c.botName === 'string' ? c.botName : undefined,
+        })),
+      adminIds: typeof o.adminIds === 'string' ? o.adminIds : undefined,
+      answers: this.toAnswers(o.answers),
+    };
+  }
+
+  /** Who the agent answers. A rule that is neither of the two reads `other`. */
+  toAnswers(raw: unknown): IAgentAnswers {
+    const o = asRecord(raw);
+    const also = asRecord(o.alsoDecides);
+    return {
+      rule: isAnswerRule(o.rule) ? o.rule : 'other',
+      runtimeName: typeof o.runtimeName === 'string' ? o.runtimeName : undefined,
+      chosen: isAnswerRule(o.chosen) ? o.chosen : undefined,
+      alsoDecides: { shareLink: also.shareLink === true, embed: also.embed === true },
+    };
   }
 
   private toChannel(raw: unknown): IAgentChannel | null {

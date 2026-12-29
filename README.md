@@ -136,8 +136,8 @@ Press **Share** on an agent in the console. You get one public link that opens a
 ### Talk to an agent in Telegram
 
 1. Make a bot with [@BotFather](https://t.me/BotFather) and copy its token.
-2. In the admin panel open the agent, go to **Settings → Channels**, press **Add channel** and paste the token.
-3. Restart the agent. The badge beside the channel says when the bot is connected.
+2. In the admin panel open the agent, go to **Settings → Connections**, press the plus beside **Telegram** and paste the token.
+3. Restart the agent. The Telegram row says **Connected** once the bot is.
 4. Write to the bot. It answers a new person, you included, with a code. Send that code to the agent in its chat in the admin panel, and the person is let in.
 
 The agent talks to Telegram directly, not through the API, so request limits do not cover these messages.

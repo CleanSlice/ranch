@@ -117,6 +117,7 @@ const restartUnderway = computed(
         <AgentChannelProvider
           v-else-if="open === 'channels'"
           :agent-id="agent.id"
+          @restart="emit('restart')"
         />
 
         <AgentLogsPanel

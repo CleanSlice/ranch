@@ -41,7 +41,7 @@ export abstract class IAgentGateway {
   abstract metrics(id: string): Promise<IAgentMetrics | null>;
   /** What its empty chat offers to ask, from its template (RANCH-108). */
   abstract exampleQuestions(id: string): Promise<string[]>;
-  /** What the runtime says of its tool servers; `null` when nothing is known. */
+  /** What the runtime says of its tool servers; `null` is its "no report", and a read that failed throws. */
   abstract toolState(id: string): Promise<IAgentToolState | null>;
   abstract capacity(): Promise<IClusterCapacityData | null>;
 }

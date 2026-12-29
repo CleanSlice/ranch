@@ -261,9 +261,13 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
+  // A refused or unreachable read is thrown (RANCH-126, twin of the app
+  // gateway): null is the API's own "no report", and the status store drops
+  // the detail on it.
   toolState(id: string): Promise<IAgentToolState | null> {
     return this.execute(async () => {
       const res = await AgentsService.getAgentToolState({ path: { id } });
+      throwIfRefused(res, 'Tool state');
       return this.mapper.toToolState(unwrapEnvelope(res.data));
     });
   }

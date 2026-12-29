@@ -15,7 +15,7 @@ export interface IBlogArticle {
 /**
  * Every article, the newest first. To add one:
  *   1. `content/<slug>.<language>.md` for each language, without the title;
- *   2. its picture, `app/public/blog/<slug>.svg`, 300 by 168;
+ *   2. its picture, `app/public/blog-covers/<slug>.svg`, 300 by 168;
  *   3. an entry here. The pages, the sitemap and the head read this list.
  *
  * The texts are the author's in each language, not translations of a source,
@@ -42,4 +42,5 @@ export function findArticle(slug: string): IBlogArticle | null {
 }
 
 export const articlePath = (slug: string): string => `/blog/${slug}`;
-export const articleCover = (slug: string): string => `/blog/${slug}.svg`;
+// Not `/blog/…`: a folder named like the page makes a static server send `/blog` to `/blog/`.
+export const articleCover = (slug: string): string => `/blog-covers/${slug}.svg`;

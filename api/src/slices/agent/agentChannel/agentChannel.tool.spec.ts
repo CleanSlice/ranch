@@ -560,6 +560,7 @@ describe('AgentChannelTool — who the bot answers', () => {
   const owner = () => asPerson(request(), UserRoleTypes.Owner, 'user-owner');
 
   it('is an operator’s, narrower than its class, a write that asks for a yes', () => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- read for its metadata, never called
     const method = AgentChannelTool.prototype.setAgentAnswerRule;
     const metadata = Reflect.getMetadata(
       MCP_TOOL_METADATA_KEY,

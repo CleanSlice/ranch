@@ -17,6 +17,8 @@ function toEntity(record: McpConnection): IMcpConnectionData {
     lastUsedAt: record.lastUsedAt,
     expiresAt: record.expiresAt,
     createdAt: record.createdAt,
+    kind: record.kind === 'browser' ? 'browser' : 'key',
+    clientHost: record.clientHost,
   };
 }
 

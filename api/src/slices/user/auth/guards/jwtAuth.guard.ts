@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { ModuleRef, Reflector } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { Request } from 'express';
+import { Request, Response } from 'express';
 import { SessionService } from '#/user/session/domain/session.service';
 import {
   AuthErrorCodes,
@@ -22,7 +22,11 @@ import { PUBLIC_METADATA_KEY } from './public.decorator';
 import { CLIENT_KEY_METADATA_KEY } from './acceptsClientKey.decorator';
 import { McpConnectionService } from '#/user/mcpConnection/domain/mcpConnection.service';
 import { CLIENT_KEY_PREFIX } from '#/user/mcpConnection/domain/mcpConnection.types';
-import { markClientKeyRequest } from '#/user/mcpConnection/domain/clientKeyLimits';
+import {
+  SIGN_IN_HINT,
+  markClientKeyRequest,
+  type ISignInHint,
+} from '#/user/mcpConnection/domain/clientKeyLimits';
 
 /**
  * Verifies the `Authorization: Bearer <token>` header, decodes the JWT and
@@ -85,7 +89,49 @@ export class JwtAuthGuard implements CanActivate {
     private moduleRef?: ModuleRef,
   ) {}
 
+  /**
+   * A refusal on the tool server also says where a client may sign in
+   * (RANCH-123): the `WWW-Authenticate` header a client of the tool
+   * protocol reads on a 401. On every other route, and where browser
+   * sign-in is not set up, the refusal is as it was.
+   */
   canActivate(context: ExecutionContext): boolean | Promise<boolean> {
+    try {
+      const admitted = this.admit(context);
+      return admitted instanceof Promise
+        ? admitted.catch((refusal: unknown) => {
+            this.sayWhereToSignIn(context);
+            throw refusal;
+          })
+        : admitted;
+    } catch (refusal) {
+      this.sayWhereToSignIn(context);
+      throw refusal;
+    }
+  }
+
+  private sayWhereToSignIn(context: ExecutionContext): void {
+    try {
+      const toolServer = this.reflector.getAllAndOverride<boolean>(
+        CLIENT_KEY_METADATA_KEY,
+        [context.getHandler(), context.getClass()],
+      );
+      if (!toolServer) return;
+      const hint = this.moduleRef
+        ?.get<ISignInHint>(SIGN_IN_HINT, { strict: false })
+        .challenge();
+      if (hint) {
+        context
+          .switchToHttp()
+          .getResponse<Response>()
+          .setHeader('WWW-Authenticate', hint);
+      }
+    } catch {
+      // A hint that cannot be given changes nothing about the refusal.
+    }
+  }
+
+  private admit(context: ExecutionContext): boolean | Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(
       PUBLIC_METADATA_KEY,
       [context.getHandler(), context.getClass()],

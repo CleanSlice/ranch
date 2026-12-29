@@ -502,6 +502,10 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
       'The key of a new connection is shown once in the console; a key said in a chat stays in the conversation.',
   },
   'DELETE /me/mcp-connections/:id': { tools: ['revoke_my_mcp_connection'] },
+  'POST /oauth/authorize/decide': {
+    consoleOnly:
+      'The person’s own yes to a client that asks to act as them, given on the consent page they were sent to; an agent must not give it for them.',
+  },
 
   // Settings
   'GET /settings': { tools: ['list_settings'] },

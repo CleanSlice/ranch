@@ -53,6 +53,8 @@ class MemoryGateway extends IMcpConnectionGateway {
       lastUsedAt: null,
       createdAt: new Date('2026-12-28T10:00:00.000Z'),
       ...data,
+      kind: data.kind ?? 'key',
+      clientHost: data.clientHost ?? null,
     };
     this.rows.set(row.id, row);
     return Promise.resolve(this.strip(row));

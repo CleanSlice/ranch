@@ -36,6 +36,20 @@ export class McpConnectionDto {
 
   @ApiProperty()
   createdAt: Date;
+
+  @ApiProperty({
+    enum: ['key', 'browser'],
+    description:
+      'How the client got its key: `key` made on the connect page, `browser` signed in through the consent page.',
+  })
+  kind: 'key' | 'browser';
+
+  @ApiPropertyOptional({
+    nullable: true,
+    description:
+      'For `browser`: the host of the address the client described itself at.',
+  })
+  clientHost: string | null;
 }
 
 export class MyMcpConnectionsDto {

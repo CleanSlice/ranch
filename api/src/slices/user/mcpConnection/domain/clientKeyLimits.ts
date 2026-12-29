@@ -18,6 +18,18 @@
  */
 export const CLIENT_KEY_REQUEST_MARK = 'ranchClientKey';
 
+/**
+ * What a refusal of the tool server adds to say where a client may sign in
+ * (RANCH-123). A token and an interface here, in a file that imports
+ * nothing, because the guard that reads it is imported by nearly every
+ * module: naming the service's class there closes an import cycle.
+ */
+export const SIGN_IN_HINT = Symbol('SIGN_IN_HINT');
+export interface ISignInHint {
+  /** The `WWW-Authenticate` value, or null when browser sign-in is off. */
+  challenge(): string | null;
+}
+
 export const CLIENT_KEY_CONSOLE_ONLY =
   'A client connected with a key cannot issue or change a sign-in ' +
   'credential: an API key, a new account, a password or an email. That is ' +

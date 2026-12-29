@@ -3,7 +3,7 @@ import { Logger, ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import * as fs from 'fs';
 
-import { json } from 'express';
+import { json, urlencoded } from 'express';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import * as cookieParser from 'cookie-parser';
 
@@ -32,6 +32,7 @@ import { SecretsKeyRefusal } from './slices/setup/prisma/secretColumns/secretsKe
 import {
   applyOriginRules,
   refuseFormBodies,
+  FORM_BODY_ROUTE,
 } from './slices/setup/origin/crossSiteWrite';
 import { IAgentGateway } from '#/agent/agent/domain';
 
@@ -121,6 +122,9 @@ async function bootstrap() {
   // so before anything parses it (RANCH-79): a form is what a page on
   // another site can make a browser send.
   app.use(refuseFormBodies());
+  // The one form body that is read: an MCP client's exchange of a sign-in
+  // code (RANCH-123, see FORM_BODY_ROUTE). A few short fields, so 8kb.
+  app.use(FORM_BODY_ROUTE, urlencoded({ extended: false, limit: '8kb' }));
   // Express defaults to a ~100KB json body — smaller than the 1 MiB file
   // cap in the file gateways, so large SOUL.md saves died with 413 before
   // ever reaching the size check (CLEAN-56). 2mb leaves headroom over the

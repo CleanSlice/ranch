@@ -61,7 +61,22 @@ import {
  *
  * With no list configured (`CORS_ORIGIN` empty, a run from source) there is
  * nothing to check an origin against and rule 2 is off; rule 1 needs none.
+ *
+ * **One route is outside both rules: `POST /oauth/token` (RANCH-123).** It
+ * is where an MCP client exchanges a sign-in code for its connection, the
+ * exchange is form-encoded by its standard, and a client that runs in a
+ * browser calls it from its own site. The two rules guard routes that act
+ * on what the browser carries by itself (a cookie) or that write for an
+ * unnamed caller. This one does neither: its answer depends on a code that
+ * lives a minute and on the secret half of a pair only the client that
+ * started the sign-in holds, and it reads no cookie. A page that posts
+ * there for a visitor gets `invalid_grant`.
  */
+export const FORM_BODY_ROUTE = '/oauth/token';
+
+function isExchange(req: Request): boolean {
+  return req.method === 'POST' && pathOf(req) === FORM_BODY_ROUTE;
+}
 
 export const FORM_BODY_REFUSED = {
   statusCode: 415,
@@ -116,7 +131,7 @@ function isFormEncoded(req: Request): boolean {
 /** Rule 1. Registered before any body parser. */
 export function refuseFormBodies(): RequestHandler {
   return (req, res, next) => {
-    if (!isFormEncoded(req) || !hasBody(req)) return next();
+    if (!isFormEncoded(req) || !hasBody(req) || isExchange(req)) return next();
     logger.warn(`Refused a form-encoded body: ${req.method} ${pathOf(req)}`);
     res.status(FORM_BODY_REFUSED.statusCode).json(FORM_BODY_REFUSED);
   };
@@ -136,7 +151,7 @@ export function refuseCrossSiteWrites(allowed: AllowedOrigins): RequestHandler {
 
   return (req, res, next) => {
     if (!allowed.configured) return next();
-    if (SAFE_METHODS.has(req.method)) return next();
+    if (SAFE_METHODS.has(req.method) || isExchange(req)) return next();
     if (req.headers['sec-fetch-site'] !== 'cross-site') return next();
     if (req.headers.authorization) return next();
 

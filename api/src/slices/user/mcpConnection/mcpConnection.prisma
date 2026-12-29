@@ -16,6 +16,12 @@ model McpConnection {
   // Set once at creation and never changed: a connection ends by itself.
   expiresAt  DateTime
   createdAt  DateTime  @default(now())
+  // How the client got its key (RANCH-123): `key` when the person made it
+  // on the connect page, `browser` when the client signed in through the
+  // consent page. The same connection either way.
+  kind       String    @default("key")
+  // For `browser`: the host of the address the client described itself at.
+  clientHost String?
 
   @@index([userId])
 }

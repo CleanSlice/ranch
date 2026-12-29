@@ -65,6 +65,12 @@ const EXPECTED_PUBLIC_ROUTES: Record<string, number> = {
   // the global guard would reject as a bad JWT before the peer guards run.
   // Not in the fork yet; carry it over at the next catch-up.
   'slices/agent/peer/a2a.controller.ts': 2,
+  // Browser sign-in of an MCP client (RANCH-123): the two documents a
+  // client reads to find out where to sign in, what the consent page shows
+  // before the person is signed in (it reads the client's own description
+  // and writes nothing), and the exchange of a code, where the code and
+  // the client's secret half are the credential.
+  'slices/user/mcpConnection/signIn/clientSignIn.controller.ts': 4,
 };
 
 const SRC_ROOT = path.resolve(__dirname, '../../../..');

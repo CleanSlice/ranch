@@ -193,6 +193,7 @@ export const GithubTokenCheckDtoSchema = {
     },
     rateLimit: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GithubRateLimitDto",
@@ -609,6 +610,7 @@ export const TemplateDtoSchema = {
       nullable: true,
       description:
         "Who created or installed it; null when not recorded. name and email are null for a removed account, and for a reader who is not an operator.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/TemplateCreatorDto",
@@ -979,6 +981,7 @@ export const UserDtoSchema = {
       nullable: true,
       description:
         "The person who created the account. Null for a sign-up, the setup Owner, an account older than the field, a creation by a trusted party, or when the creator was removed.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/UserCreatorDto",
@@ -1230,6 +1233,7 @@ export const AgentDtoSchema = {
       nullable: true,
       description:
         "Who created the agent (CLEAN-232). Resolved for an Owner or Admin reader only: `{ id, name, email }`, with null `name` and `email` when that account has since been removed. Null when nobody is recorded (the agent is older than the field, or a trusted party created it) and always null for a User reader and on the public routes.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AgentCreatorDto",
@@ -1363,6 +1367,7 @@ export const AgentStatusDtoSchema = {
       nullable: true,
       description:
         "Live pod status; null if no pod is currently running for this agent.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AgentPodStatusDto",
@@ -1778,6 +1783,7 @@ export const CreateAgentDtoSchema = {
       nullable: true,
       description:
         "Request limits, saved together with the rest (CLEAN-224). A public agent needs at least one: making an agent public without limits, or removing the last limit from a public one, is refused with PUBLIC_AGENT_NEEDS_LIMITS. Null switches limits off; absent leaves them as they are.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/SetAgentLimitsDto",
@@ -1846,6 +1852,7 @@ export const UpdateAgentDtoSchema = {
       nullable: true,
       description:
         "Request limits, saved together with the rest (CLEAN-224). A public agent needs at least one: making an agent public without limits, or removing the last limit from a public one, is refused with PUBLIC_AGENT_NEEDS_LIMITS. Null switches limits off; absent leaves them as they are.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/SetAgentLimitsDto",
@@ -2116,6 +2123,7 @@ export const AgentBuiltFromDtoSchema = {
     },
     model: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/BuiltFromModelDto",
@@ -2995,6 +3003,7 @@ export const FileChangeProposalDtoSchema = {
     },
     summary: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/ProposalSetSummaryDto",
@@ -3797,6 +3806,7 @@ export const ShareResolvedDtoSchema = {
     limits: {
       nullable: true,
       description: "Null when the agent has no request limits.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/ShareLimitsDto",
@@ -3912,6 +3922,7 @@ export const AgentLimitsStateDtoSchema = {
     limits: {
       nullable: true,
       description: "Null when limits are off for this agent.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AgentLimitsDto",
@@ -4026,6 +4037,7 @@ export const AgentLoadDtoSchema = {
   properties: {
     limits: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AgentLimitsDto",
@@ -5419,6 +5431,7 @@ export const ChatSessionDtoSchema = {
       nullable: true,
       description:
         'The signed-in person the conversation is with, by name: an account, or the Owner for `externalUserId: "admin"`. Null for a visitor, a messenger chat and another agent.',
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/ChatPersonDto",
@@ -5429,6 +5442,7 @@ export const ChatSessionDtoSchema = {
       nullable: true,
       description:
         "Set when the conversation is a question another agent handed over (`externalUserId` starts with `peer:`). Null otherwise.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/ChatPeerDto",
@@ -6152,6 +6166,7 @@ export const CreatePaddockScenarioDtoSchema = {
     },
     setup: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/CreatePaddockScenarioSetupDto",
@@ -6253,6 +6268,7 @@ export const UpdatePaddockScenarioDtoSchema = {
     },
     setup: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/CreatePaddockScenarioSetupDto",
@@ -6812,6 +6828,7 @@ export const AgentOfferDtoSchema = {
     quota: {
       nullable: true,
       description: "Null for an Owner or Admin: their agents are not counted.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AgentOfferQuotaDto",
@@ -6914,6 +6931,7 @@ export const AssistantRoleRowDtoSchema = {
     },
     pick: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AssistantPickDto",
@@ -7060,6 +7078,7 @@ export const AssistantOverviewDtoSchema = {
     assistant: {
       nullable: true,
       description: "Null while the installation has no assistant.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AssistantRefDto",
@@ -7079,6 +7098,7 @@ export const AssistantOverviewDtoSchema = {
       nullable: true,
       description:
         "Until the Owner has saved the Users’ setting: how many Users created agents and, starting on Basic, no longer manage them through the chat. Null afterwards, and when there are none.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AssistantNoticeDto",
@@ -7247,6 +7267,7 @@ export const AssistantRoleDtoSchema = {
     },
     pick: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AssistantPickDto",
@@ -7302,6 +7323,7 @@ export const AssistantAccountDtoSchema = {
     },
     pick: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AssistantPickDto",
@@ -7318,6 +7340,7 @@ export const AssistantAccountDtoSchema = {
     roleSetting: {
       nullable: true,
       description: "What the account would get without its own setting.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/AssistantResolvedDto",
@@ -7664,6 +7687,7 @@ export const AgentPeerDtoSchema = {
       description:
         "Who made the connection. Null when it was made before that was recorded, and on a masked row.",
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/PeerPersonDto",
@@ -7680,6 +7704,7 @@ export const AgentPeerDtoSchema = {
       description:
         "External peers only: the one person this connection serves, when somebody who does not manage the agent added it. Null: it serves everybody who talks to the agent.",
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/PeerPersonDto",
@@ -8334,6 +8359,7 @@ export const NotificationDestinationDtoSchema = {
     },
     lastDelivery: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/NotificationLastDeliveryDto",
@@ -9246,6 +9272,7 @@ export const MyStatsHandoversDtoSchema = {
     topPeer: {
       nullable: true,
       description: "The peer asked most. Null when nothing was handed over.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/MyStatsTopPeerDto",
@@ -10311,6 +10338,7 @@ export const GrowthFunnelDtoSchema = {
       nullable: true,
       description:
         "Clicks on a GitHub link by place: hero, header, closing, footer, menu.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthClicksDto",
@@ -10535,6 +10563,7 @@ export const GrowthPageDtoSchema = {
     goal: {
       nullable: true,
       description: "Null: no goal yet.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthGoalViewDto",
@@ -10543,6 +10572,7 @@ export const GrowthPageDtoSchema = {
     },
     headline: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthHeadlineDto",
@@ -10552,6 +10582,7 @@ export const GrowthPageDtoSchema = {
     thisWeek: {
       nullable: true,
       description: "Null outside the goal.",
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthThisWeekDto",
@@ -10560,6 +10591,7 @@ export const GrowthPageDtoSchema = {
     },
     github: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthGithubDto",
@@ -10568,6 +10600,7 @@ export const GrowthPageDtoSchema = {
     },
     figures: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthFiguresDto",
@@ -10595,6 +10628,7 @@ export const GrowthPageDtoSchema = {
     },
     funnel: {
       nullable: true,
+      type: "object",
       allOf: [
         {
           $ref: "#/components/schemas/GrowthFunnelDto",

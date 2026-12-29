@@ -23,7 +23,7 @@ Six places decide what a newcomer thinks of Ranch in the first minutes: the firs
 - **Templates.** A card shows a name, one short line, the size of the pod and three zeroes: "no skills, no tool servers, no knowledge bases". A new installation has no template an ordinary agent can be made from, and the page called Templates is always empty.
 - **Command line.** It starts with plain text, and the local start does not say which version of Ranch is running.
 
-**The question about a bucket.** Yes, there is one, and it costs nothing extra: an installation keeps the files of its agents and templates in its own private storage, once that storage is set up, and small pictures add next to nothing to it. Pictures that operators upload for their templates go there (FR-025). A template without an uploaded picture gets a drawn one and needs no storage.
+**The question about a bucket.** No bucket is needed. The picture of a template is its cover, one of ten drawn ones, and the console draws it from the template's use case and identity (FR-020). No file is stored for it.
 
 ## Scope
 
@@ -43,7 +43,7 @@ Six places decide what a newcomer thinks of Ranch in the first minutes: the firs
 - Generating pictures inside the product with an image model.
 - Demo videos on template pages, and a start command for one particular template.
 - A set of templates delivered with every new installation. A new installation starts with an empty catalogue, and its operators fill it.
-- Pictures inside exported template files.
+- Uploading a picture for a template (see Clarifications, 2026-12-29).
 - Turning the command line into a full-screen program with keyboard shortcuts.
 - The deployment story already told by "How it works", "Platform" and "Infrastructure": those sections keep their content.
 - Buttons inside the signed-in consoles, and the sign-in and registration forms.
@@ -60,13 +60,18 @@ Six places decide what a newcomer thinks of Ranch in the first minutes: the firs
 
 ### Session 2026-12-28
 
-- Q: May operators upload a picture of their own for a template? → A: Yes. A template without one gets a drawn picture.
 - Q: Which templates are official? → A: Those that operators offer to Users. There is no separate set delivered with Ranch.
 - Q: Who sees the catalogue? → A: Everyone, unregistered visitors included. Narrowed while writing: on an installation with closed registration only signed-in people, because there a visitor cannot become a User by themselves.
 - Q: Which official templates come first? → A: Three, made through the operator's console: answers from documents, website support, web research.
 - Q: The public site already has a general template, Default, closed to Users. Does it become official? → A: Yes, together with the three new ones and with proper texts, not earlier.
 - Q: May the marks of Claude Code, Codex and Cursor be shown on the button? → A: Yes.
 - Q: Is the look of the drawn pictures right (one colour pair and line icon per use case, light and pattern different for every template)? → A: Yes, approved on an example.
+
+### Session 2026-12-29
+
+- Q: May operators upload a picture of their own for a template? → A: No. Uploads were considered and withdrawn by the owner on 2026-12-29.
+- Q: How does a template get its picture? → A: There are ten drawn covers, one for each use case, and a person picks one of the ten when creating or editing a template.
+- Q: What about the templates the public site already has? → A: After the release each, except the Ranch assistant's own, gets the use case closest to what it really does, and its texts.
 
 ### Changes made while planning, 2026-12-28
 
@@ -78,9 +83,8 @@ The research for the plan found requirements that could not hold as written or l
 - FR-013: "limits" are request limits; other systems reach an agent over HTTP.
 - FR-016: the row repeats its names to look endless; the repeats open the site by mouse and do not exist for the keyboard or a screen reader.
 - FR-018: the operator's list card follows the same rule; the table and the template's own page keep the figures.
-- FR-020, FR-025: while a template is being created its picture is a preview, and a picture can be uploaded once the template exists.
-- FR-025: a limit of 4096 pixels a side; what happens to moving pictures and to colour profiles.
-- FR-031: how a signed-in person's address of a picture behaves; the list of public agents stops naming their templates.
+- FR-020: while a template is being created its picture is a preview.
+- FR-031: the list of public agents stops naming their templates.
 - Story 3 scenario 5, FR-033: three reasons instead of four, because "taken back" and "deleted" may not be told apart.
 - FR-032: the consequence is visible before the choice is made, because one of the places saves on the click.
 - FR-044, FR-045: what happens when the list of agents cannot be read; the catalogue has the landing's header.
@@ -131,8 +135,8 @@ A person creates an agent and comes to the choice of a template. Each card has a
 6. **Given** an administrator's list of templates and the operator's form for a new agent, **When** templates are shown there, **Then** they use the same picture and the same description as the app.
 7. **Given** a template with all new fields filled in, **When** it is duplicated, or exported and imported into another installation, **Then** the result has the same texts and example questions; **and When** a file exported before this change is imported, **Then** it is accepted with these fields empty.
 8. **Given** a person who may change a template, **When** they ask the Ranch assistant to change its use case, **Then** the card shows the new value; a person without that right is refused.
-9. **Given** a person who may change a template, **When** they upload a picture for it, **Then** the picture replaces the drawn one on every card and page; **and When** they remove it, **Then** the drawn one is back.
-10. **Given** a file that is not a picture of an allowed kind or is too large, **When** it is uploaded, **Then** it is refused with the reason and the present picture stays.
+9. **Given** a person who may change a template, **When** they pick another of the ten covers, **Then** the card beside the fields shows it at once, and after saving every card and page has its icon, colours and label.
+10. **Given** the form for a new template, **When** it opens, **Then** none of the ten covers is picked and the card has a neutral cover without a label; **and When** the template is saved like that, **Then** it is accepted.
 11. **Given** a share page or the public card of an agent, **When** an outsider opens it, **Then** neither the longer description nor the list of needs is on it.
 
 ---
@@ -149,7 +153,7 @@ An operator makes a template and offers it to Users. From that moment it is offi
 
 1. **Given** an installation where anyone may register, **When** a guest opens the catalogue, **Then** they see every template offered to Users and no other.
 2. **Given** an installation where registration is closed, **When** a guest opens the catalogue or the page of a template, **Then** they are asked to sign in and learn nothing about the templates.
-3. **Given** an operator changes who sees a template, **When** a guest loads the catalogue again, **Then** a template newly offered to Users is there, and one no longer offered is gone. The address of its page and of its picture answers as one that never existed, with a way to the catalogue.
+3. **Given** an operator changes who sees a template, **When** a guest loads the catalogue again, **Then** a template newly offered to Users is there, and one no longer offered is gone. The address of its page answers as one that never existed, with a way to the catalogue.
 4. **Given** the catalogue, **When** a person picks a use case or types a word, **Then** only matching templates remain, and an empty result says so and offers to clear the filter.
 5. **Given** a guest on the page of a template, **When** they press the main action and sign up or sign in, **Then** they come to the creation of an agent with this template already chosen; **and if** they may not create an agent from it (their limit is reached, the template is not available for their account, or it is no longer offered), **Then** they read which of these three is the reason, no other template is chosen for them, and a link leads back to the catalogue.
 6. **Given** a signed-in person who may create an agent from this template, **When** they press the main action, **Then** they come to the same place directly.
@@ -254,14 +258,12 @@ A signed-in person clicks the logo, the "Agents" link or "Open console". The pag
 ### Edge Cases
 
 - **The Ranch assistant's own template.** It is not a choice for a new agent in either console and never appears in the catalogue, whatever its audience is. An installation that has only this template is treated as having none. An ordinary template that the assistant happens to be made from follows the general rule.
-- **Installation without file storage.** Uploading a picture is not offered, and the page says that storage must be set up first. Drawn pictures work as usual.
-- **Closed network.** The catalogue, the cards and the pictures make no request to an outside address.
+- **Closed network.** The catalogue, the cards and the covers make no request to an outside address.
 - **Private installation.** Where registration is closed, nothing about templates is open to guests. The Owner, when opening registration, is told that the templates offered to Users become visible to everyone.
 - **A person with exceptions.** A template added for one User only is not official and is not in the catalogue. A template taken away from one User stays in the catalogue, and Story 3, scenario 7 applies to them.
 - **Upgrade of an existing installation.** No template changes its name, description, audience or content. Agents made from templates are not affected. Templates already offered to Users become visible to guests only where anyone may register. Their authors wrote for signed-in people, so the release notes and the operator's list of templates say which templates guests now see.
 - **Very long texts in a template.** The card keeps its height; the whole text is in the details.
 - **Languages of a template.** Its texts are shown as the operator wrote them, in both languages of the app. Everything around them follows the language of the app.
-- **Picture fails to load.** The card shows the drawn picture and stays usable.
 - **Buttons over a bright background.** The light beam of the hero passes behind the buttons; the text of both stays readable.
 - **Other floating elements.** The prompt panel does not end up under the demo chat, the cookie notice or the video player.
 - **Slow connection on the way into the console.** While the list of agents is loading, the previous page or one calm loading state in the final layout is shown, never the layout of another page. When the address is opened directly there is no previous page, and the screen stays plain dark until the list answers.
@@ -307,23 +309,23 @@ A signed-in person clicks the logo, the "Agents" link or "Open console". The pag
 **Template cards and details (Story 2)**
 
 - **FR-017**: A template MUST be able to hold, besides its name and short description: a use case from the fixed list under Key Entities, a longer description, and what is needed before it works. All three are optional. Its example questions, which exist today, are shown in the details.
-- **FR-018**: A template's card MUST show a picture and the name, and the short description and the use case when they are filled in. What is not filled in is left out without a placeholder. The card MUST NOT show processor or memory figures or counts equal to zero. This includes the cards of the operator's list; its table view and the template's own page keep these figures, and that page keeps its hints on where to add skills and tool servers.
+- **FR-018**: A template's card MUST show the cover and the name, and the short description and the use case when they are filled in. What is not filled in is left out without a placeholder. The card MUST NOT show processor or memory figures or counts equal to zero. This includes the cards of the operator's list; its table view and the template's own page keep these figures, and that page keeps its hints on where to add skills and tool servers.
 - **FR-019**: A template's details MUST show the longer description, what is needed, the example questions, what is inside, and the size of the pod. What is inside is shown as counts, as today; the names of an installation's knowledge bases, skills and tool servers MUST NOT become visible to people who could not see them before.
-- **FR-020**: Every template MUST have a picture without anyone adding one: a picture drawn from the template's use case and identity in the brand's style, used until someone uploads another. It MUST be the same on every visit and readable on the app's dark background and the operator console's light one. While a template is being created, the form shows a preview with the right icon and colours; the final light and pattern appear once the template exists.
-- **FR-021**: The card and the details MUST be used where a person chooses a template for a new agent: the app's New agent page and both New agent forms of the operator's console. The operator's list of templates MUST show the picture and the short description. Other lists that only name templates stay as they are.
-- **FR-022**: Whoever may change a template today MUST be able to fill in and change the new fields in the operator's console, and the Ranch assistant MUST be able to do the same in chat for that person.
+- **FR-020**: Every template MUST have a cover without anyone making one: one of ten drawn pictures in the brand's style, one for each use case, with a light and a pattern that follow from the template's identity. It MUST be the same on every visit and in both consoles, and readable on the app's dark background and the operator console's light one. A template without a use case has the neutral cover, which is General's, without a label. While a template is being created, the form shows a preview with the right icon and colours; the final light and pattern appear once the template exists.
+- **FR-021**: The card and the details MUST be used where a person chooses a template for a new agent: the app's New agent page and both New agent forms of the operator's console. The operator's list of templates MUST show the cover and the short description. Other lists that only name templates stay as they are.
+- **FR-022**: Whoever may change a template today MUST be able to fill in and change the new fields in the operator's console, and the Ranch assistant MUST be able to do the same in chat for that person. In the console the use case is picked by its cover: the forms for a new and for an existing template show all ten covers with their names, and beside them the card as it will look, before it is saved. A new template starts with none picked and can be saved like that. A picked use case can be changed to another one, General being the neutral one; the form does not take it away, the Ranch assistant can.
 - **FR-023**: The longer description and the list of needs MUST NOT appear in places that show a template's short description to outsiders today, such as share pages and the public card of an agent.
 - **FR-024**: Copying, exporting and importing a template MUST keep the use case, the longer description, the list of needs and the example questions, with the values the template has at that moment. A template file made before this change MUST still be accepted.
-- **FR-025**: Whoever may change a template MUST be able to upload a picture for it, replace it and remove it. PNG, JPEG and WebP up to 1 MB are accepted; the content is checked, not only the name of the file, and hidden data inside it (place, device, author) is removed before it is stored. The form shows how the picture will look on a card before it is saved. The picture MUST survive any change to the template's files, MUST be kept when the template is duplicated, MUST be deleted together with the template, and MUST NOT be passed to agents. A picture may be at most 4096 pixels on a side. A moving WebP is refused, and a moving PNG keeps its first image. The colour profile is removed with the hidden data, and a photo keeps the way up it was taken. A picture can be uploaded once the template exists; the form for a new template says so.
+- **FR-025**: Withdrawn 2026-12-29: nobody uploads a picture for a template; the ten drawn covers take its place (FR-020, FR-022).
 
 **Official catalogue (Story 3)**
 
-- **FR-026**: The app MUST have a catalogue of official templates at the address of today's Templates page, which is always empty, with a picture, name, one-line description, use case and an "Official" mark for each, a filter by use case and a search by word.
+- **FR-026**: The app MUST have a catalogue of official templates at the address of today's Templates page, which is always empty, with a cover, name, one-line description, use case and an "Official" mark for each, a filter by use case and a search by word.
 - **FR-027**: The catalogue and the page of each template MUST be open to everyone, guests included, when anyone may register on the installation, and only to signed-in people when registration is closed.
-- **FR-028**: Every official template MUST have its own page. It opens with the picture in a large size, the name, the one-line description, the "Official" mark, the use case and a way back to all templates. Below are what the agent does, what it needs, examples to ask and what is inside as counts. The page has one main action, as described in Story 3.
+- **FR-028**: Every official template MUST have its own page. It opens with the cover in a large size, the name, the one-line description, the "Official" mark, the use case and a way back to all templates. Below are what the agent does, what it needs, examples to ask and what is inside as counts. The page has one main action, as described in Story 3.
 - **FR-029**: The public site MUST start with four official templates. Three are new, made through the operator's console like any other: an assistant that answers from documents, a support assistant for a website, and an assistant that researches a question on the web. The fourth is its present template Default, a blank assistant that a person shapes themselves; its texts are filled in first. All four are offered to Users before the catalogue is released there, so that nobody meets it empty.
 - **FR-030**: A template MUST be official exactly while its operators offer it to Users. The one exception is the Ranch assistant's own template: it is never official, whatever its audience is, MUST NOT be a choice for a new agent in either console (today it is one for operators), and MUST NOT be shown to guests. The mark MUST appear on official templates in the catalogue, in the app's New agent page and in the operator's console.
-- **FR-031**: A guest MUST receive nothing about a template beyond its picture, name, texts, use case, example questions, counts and pod size, and only while the template is in the catalogue open to them. In particular a guest MUST NOT receive who made it, its model, its container image, its files, the names of its skills, tool servers and knowledge bases, or any sign that other templates exist. The address of a template or of a picture that is not in the open catalogue (never offered, taken back or deleted) MUST answer exactly as an address that never existed. The list of public agents that the landing reads MUST NOT name their templates to a guest. An address of a picture given to a signed-in person may work for whoever holds it for up to two hours, because a browser cannot prove who is asking for a picture; it MUST stop at once when the picture is replaced or removed or the template is deleted. Whether a new User may own an agent is a fact about the installation, and a guest may learn it.
+- **FR-031**: A guest MUST receive nothing about a template beyond its name, texts, use case, example questions, counts and pod size, and only while the template is in the catalogue open to them. In particular a guest MUST NOT receive who made it, its model, its container image, its files, the names of its skills, tool servers and knowledge bases, or any sign that other templates exist. The address of a template that is not in the open catalogue (never offered, taken back or deleted) MUST answer exactly as an address that never existed. The list of public agents that the landing reads MUST NOT name their templates to a guest. Whether a new User may own an agent is a fact about the installation, and a guest may learn it.
 - **FR-032**: Wherever an operator chooses who sees a template (creating, installing or changing it, in the console or through the Ranch assistant), the choice "Users" MUST say before it is made whether guests will see the template too, according to the present state of registration. The Ranch assistant MUST ask for confirmation when a template becomes visible to Users. Wherever the Owner opens registration, in the console or through the assistant, the same consequence MUST be stated.
 - **FR-033**: The way from a template's page through sign-up or sign-in to the creation of an agent MUST keep the chosen template. When that template cannot be used, the person MUST be told which of three reasons it is, instead of meeting an empty choice: their limit is reached (a limit of no agents at all included), the template is not available for their account, or it is no longer offered. The reason and the way back to the catalogue are given also where the form itself is not shown, because the person may create nothing now. A template that was taken back and one that was deleted MUST read the same.
 - **FR-034**: Each of the first four templates MUST work as described on its page for an agent that a User makes on the public site. What a User cannot set up today (a knowledge base, a key, a tool server, permission for a website to show the agent) MUST either be set up on the template by its operator or be named on the page as something an administrator does. The templates MUST contain no name of a real client, partner or product made for one.
@@ -350,10 +352,10 @@ A signed-in person clicks the logo, the "Agents" link or "Open console". The pag
 
 ### Key Entities
 
-- **Template**: what an agent is made from. Gains a use case, a longer description and a list of what is needed. May have an uploaded picture. Keeps its audience rules, versions and links to skills, tool servers and knowledge bases.
+- **Template**: what an agent is made from. Gains a use case, a longer description and a list of what is needed. Keeps its audience rules, versions and links to skills, tool servers and knowledge bases.
 - **Official template**: a template that its operators offer to Users. Not a separate kind of record: it becomes official and stops being official together with that choice.
-- **Use case**: one value from this fixed list: Support, Research, Documents, Data, Marketing, Development, General. Used by the card, the filter and the drawn picture. A template without one shows no use case and gets the General picture; in the catalogue it is found under General.
-- **Template picture**: uploaded by an operator, or drawn when there is none. Belongs to the template's presentation and is not part of the files an agent receives.
+- **Use case**: one value from this fixed list: Support, Research, Documents, Data, Marketing, Commerce, Website, Development, Testing, General. Used by the card, the filter and the cover. A template without one shows no use case and gets the General cover; in the catalogue it is found under General.
+- **Template cover**: one of ten drawn pictures, picked through the use case; the template's identity gives it its light and pattern. It is drawn where it is shown: nothing is stored for it, and an agent receives nothing of it.
 - **Install prompt**: one text used by the hero, the closing section and the install guide.
 
 ## Success Criteria *(mandatory)*
@@ -366,7 +368,7 @@ A signed-in person clicks the logo, the "Agents" link or "Open console". The pag
 - **SC-004**: Every name in the scheme is described in the product's documentation, and the owner confirms on screenshots at 1440 and 390 px that it shows where to talk to an agent and what an agent can use.
 - **SC-005**: A visitor at the end of the landing copies the whole install prompt with one action, by mouse, keyboard or touch, and it is identical to the hero's prompt in both languages.
 - **SC-006**: All five technologies open the right site, and going through the row by keyboard takes exactly five stops.
-- **SC-007**: With no template edited after the upgrade, every existing template has a picture on every card, and no card shows a zero count.
+- **SC-007**: With no template edited after the upgrade, every existing template has a cover on every card, and no card shows a zero count.
 - **SC-008**: For each of the three audiences a template can have, and for open and closed registration, a guest sees a template in exactly one of the six cases: offered to Users with registration open. In that case the guest receives none of the facts FR-031 forbids. The Ranch assistant's own template is seen by a guest in none of the six cases.
 - **SC-009**: The output of every command sent to a file is identical before and after the change, and in an interactive terminal the banner delays the start by less than a tenth of a second.
 - **SC-010**: In at least five page loads before and as many after the change, on the same device and connection at 390 and 1440 px, the median time at which the largest element of the first screen appears grows by no more than 5%, and unplanned movement of the page while it loads is not higher than before.
@@ -387,8 +389,8 @@ A signed-in person clicks the logo, the "Agents" link or "Open console". The pag
 - The command line has its own version and reaches people only when that version is released, so its part of the work includes a release.
 - "Official" follows the project owner's decision of 2026-12-28: templates open to Users are the official ones, and unregistered visitors see them too. Tying this to open registration is how that decision stays safe for private installations: there a guest cannot become a User by themselves.
 - A guest's main action is sign-up, not copying the install prompt: the templates belong to this installation, and a fresh one would not have them.
-- Uploading a picture is done in the operator's console only, because it takes a file from the person's device. The Ranch assistant can say whether a template has a picture and remove it.
-- The pictures of the three new templates are made by the team in one style, a simple glowing line icon on a grainy background in Ranch's colours, and uploaded like any other. Default keeps the drawn picture, which has the same style. The texts of all four are in English.
+- The first four templates of the public site have drawn covers like any other. Their texts are in English.
+- The team gives the templates that the public site already has their use case and texts once the ten covers are released, and changes nothing else in them.
 - On the public site a new User may own one agent today, so the way from the catalogue to an agent is open.
 - Rights stay as they are: the Owner and administrators create and install templates; a template is changed by its creator or the Owner, and the assistant's own only by the Owner; Users choose from what is offered to them.
 

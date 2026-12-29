@@ -211,7 +211,10 @@ export enum TemplateUseCase {
   DOCUMENTS = "documents",
   DATA = "data",
   MARKETING = "marketing",
+  COMMERCE = "commerce",
+  WEBSITE = "website",
   DEVELOPMENT = "development",
+  TESTING = "testing",
   GENERAL = "general",
 }
 
@@ -3146,10 +3149,6 @@ export type TemplateCardDto = {
   knowledgeBases: number;
   cpu: string;
   memory: string;
-  /**
-   * Path of the uploaded picture on this API; null means the drawn one.
-   */
-  pictureUrl: string | null;
   /**
    * True when the template is offered to Users and is not the Ranch assistant’s own.
    */

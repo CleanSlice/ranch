@@ -4,9 +4,8 @@ import type { IKnowledge } from '#reins/stores/knowledge';
 import type { ILlmCredentialData } from '#llm/stores/llm';
 import { cpuProblem, memoryProblem } from '#agent/utils/agentResourceFloor';
 import { focusFirstInvalid } from '#common/utils/focusInvalid';
-import { TEMPLATE_USE_CASES, type TemplateUseCase } from '#template/utils/templateCover';
+import type { TemplateUseCase } from '#template/utils/templateCover';
 import { linesProblem, linesText, textLines } from '#template/utils/templateForm';
-import { TEMPLATE_USE_CASE_LABEL } from '#template/utils/templateFormat';
 
 const props = defineProps<{
   /** Draws the template's own cover in the preview; none while it is being created. */
@@ -30,12 +29,11 @@ const emit = defineEmits<{
 // Reka UI disallows empty-string <SelectItem value="">, so "None" uses a
 // sentinel that is mapped to null on submit.
 const LLM_NONE = '__none__';
-const USE_CASE_NONE = '__none__';
 
 const form = reactive<{
   name: string;
   description: string;
-  useCase: TemplateUseCase | typeof USE_CASE_NONE;
+  useCase: TemplateUseCase | null;
   longDescription: string;
   /** One per line. */
   needs: string;
@@ -48,7 +46,7 @@ const form = reactive<{
 }>({
   name: props.initialValues?.name ?? '',
   description: props.initialValues?.description ?? '',
-  useCase: props.initialValues?.useCase ?? USE_CASE_NONE,
+  useCase: props.initialValues?.useCase ?? null,
   longDescription: props.initialValues?.longDescription ?? '',
   needs: linesText(props.initialValues?.needs ?? []),
   image: props.initialValues?.image ?? 'ghcr.io/cleanslice/runtime:latest',
@@ -73,7 +71,7 @@ const card = computed(() => ({
   id: props.templateId ?? null,
   name: form.name.trim() || 'Template name',
   description: form.description.trim(),
-  useCase: form.useCase === USE_CASE_NONE ? null : form.useCase,
+  useCase: form.useCase,
 }));
 
 // The models an agent can run on: active ones that chat. The one the
@@ -122,7 +120,7 @@ function onSubmit(event: Event): void {
   emit('submit', {
     name: form.name.trim(),
     description: form.description.trim(),
-    useCase: card.value.useCase,
+    useCase: form.useCase,
     longDescription: form.longDescription.trim(),
     needs: needs.value,
     image: form.image.trim(),
@@ -158,20 +156,7 @@ function onSubmit(event: Event): void {
             <Label for="description">Description</Label>
             <Input id="description" v-model="form.description" placeholder="Short summary" />
           </div>
-          <div class="grid gap-2">
-            <Label for="use-case">Use case</Label>
-            <Select v-model="form.useCase">
-              <SelectTrigger id="use-case" class="w-full" data-template-use-case-select>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem :value="USE_CASE_NONE">Not set</SelectItem>
-                <SelectItem v-for="useCase in TEMPLATE_USE_CASES" :key="useCase" :value="useCase">
-                  {{ TEMPLATE_USE_CASE_LABEL[useCase] }}
-                </SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <TemplateCoverChoice v-model="form.useCase" :template-id="templateId ?? null" />
           <div class="grid gap-2">
             <Label for="long-description">Longer description</Label>
             <Textarea

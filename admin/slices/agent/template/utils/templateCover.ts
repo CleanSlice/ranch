@@ -12,7 +12,10 @@ export const TEMPLATE_USE_CASES = [
   'documents',
   'data',
   'marketing',
+  'commerce',
+  'website',
   'development',
+  'testing',
   'general',
 ] as const;
 
@@ -44,10 +47,25 @@ const LOOKS: Record<TemplateUseCase, { main: string; second: string; icon: strin
     second: '#F5A16B',
     icon: 'M4 10v4h3l9 5V5L7 10zM19 9.5a3.5 3.5 0 0 1 0 5M8 14.5l1.2 5h2.4',
   },
+  commerce: {
+    main: '#8fd0ac',
+    second: '#f0c27a',
+    icon: 'M5 8h14l1 13H4zM8.5 11V6.5a3.5 3.5 0 0 1 7 0V11',
+  },
+  website: {
+    main: '#86c3e8',
+    second: '#c9a1e4',
+    icon: 'M3 4.5h18v15H3zM3 9h18M5.8 6.75h.01M8.3 6.75h.01M11 11.5l6 2.2-2.6 1.1-1.1 2.6z',
+  },
   development: {
     main: '#a4a9f2',
     second: '#c9a1e4',
     icon: 'M8 7l-5 5 5 5M16 7l5 5-5 5M13.5 5l-3 14',
+  },
+  testing: {
+    main: '#c3cf84',
+    second: '#8fd0ac',
+    icon: 'M4 6l1.5 1.5L8 5M4 12l1.5 1.5L8 11M4 18l1.5 1.5L8 17M11.5 6.5h8.5M11.5 12.5h8.5M11.5 18.5h8.5',
   },
   general: {
     main: '#dcc9be',

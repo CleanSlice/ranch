@@ -18,7 +18,10 @@
     "documents": "Документы",
     "data": "Данные",
     "marketing": "Маркетинг",
+    "commerce": "Коммерция",
+    "website": "Веб-сайт",
     "development": "Разработка",
+    "testing": "Тестирование",
     "general": "Универсальный"
   },
   "details": {

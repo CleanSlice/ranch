@@ -2,17 +2,15 @@
 
 Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209, then one pass that settled where they disagreed (section A). Every unknown of the Technical Context is resolved here. Exact shapes are in [data-model.md](./data-model.md) and [contracts/](./contracts/); this file keeps the decisions and their reasons.
 
-**What was not run.** The studies read code; they did not start a browser, a server or a test suite. Widths and contrast ratios are computed from the shipped font files and colour tokens. The picture cleaning (E2), the terminal behaviour (H) and the cover's hash (D7) were tried in throwaway scripts outside the repository. Checks that must happen on screen are listed in [quickstart.md](./quickstart.md).
+**What was not run.** The studies read code; they did not start a browser, a server or a test suite. Widths and contrast ratios are computed from the shipped font files and colour tokens. The terminal behaviour (H) and the cover's hash (D7) were tried in throwaway scripts outside the repository. Checks that must happen on screen are listed in [quickstart.md](./quickstart.md).
 
 ## A. Where the areas met
 
-### A1. How a picture reaches an `<img>`
+### A1. The cover is drawn where it is shown
 
-**Decision**: one public route, `GET /templates/:id/picture?v=<hash>[&token=<jwt>]`. It answers 200 when `v` is the present picture and either the template is in the catalogue open to guests, or the token is valid for this template and this `v`. Everything else gets the same 404. Signed-in answers carry the address with a token; the guest catalogue carries it without one.
+**Decision**: a card carries the template's id and use case, and each console draws the cover from them (D7, E1). No picture is stored or served.
 
-**Rationale**: an `<img>` cannot send the session: the access token lives in memory and the cookie is limited to `/auth`. An address that carries its own short permission works in both consoles and in a page rendered on the server.
-
-**Alternatives**: a second public route under `/catalogue` plus bytes fetched into blob addresses (about 40 lines per console, no browser cache, nothing in server-rendered HTML); a public bucket (stays readable after a template is taken back).
+**Rationale**: the same function in both consoles gives the same cover, a page rendered on the server has it in its HTML, and there is no address that would have to stop working when a template is taken back.
 
 ### A2. Two list routes, and 403 when registration is closed
 
@@ -42,9 +40,9 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 ### A6. Duplicate stays in the console and becomes complete
 
-**Decision**: `onDuplicate` in the admin console keeps its sequence. It gains the three new texts, the model (`llmCredentialId`) and the tool limit (`setTools`), which it silently loses today, and as the last step fetches the picture from its address and uploads it to the copy. If that last step fails the copy stays, the page stays on the original and says that the copy was created and its picture was not copied.
+**Decision**: `onDuplicate` in the admin console keeps its sequence. It gains the three new texts, the model (`llmCredentialId`) and the tool limit (`setTools`), which it silently loses today.
 
-**Rationale**: a few lines beside code that already works. A copy that loses the tool limit gives its agents more tools than the original, so it is fixed in the same edit. Cleaning a picture twice gives the same bytes, so the copy is identical.
+**Rationale**: a few lines beside code that already works. A copy that loses the tool limit gives its agents more tools than the original, so it is fixed in the same edit. The copy has the icon and colours of the original and a light of its own, because it is a new template.
 
 **Alternatives**: `POST /templates/:id/duplicate` with a `duplicate_template` tool: a new route, permission rows, a tool and specs for one caller. Worth it when a second caller appears.
 
@@ -58,13 +56,13 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 ### A8. One card shape for the offer and the catalogue
 
-**Decision**: `domain/templateCard.ts` with `templateCardOf(template, pictureUrl)` writes the fields one by one and serves the offer, both catalogue routes and nothing else. A test pins the exact set of keys and says in its message that these fields are public.
+**Decision**: `domain/templateCard.ts` with `templateCardOf(template)` writes the fields one by one and serves the offer, both catalogue routes and nothing else. A test pins the exact set of keys and says in its message that these fields are public.
 
 **Rationale**: the API has no serializer that filters, so only a hand-written mapping keeps a field in. `TemplateDto` is for operators and is never reused for guests.
 
 ### A9. Migrations and releases follow the pull requests
 
-**Decision**: two additive migrations, one for the texts and one for the picture column, each in the pull request that uses it. The delivery order is in [plan.md](./plan.md).
+**Decision**: one additive migration, for the texts, in the pull request that uses it. The three use cases added later need none (E2). The delivery order is in [plan.md](./plan.md).
 
 ## B. Buttons, hero and closing section (Stories 1 and 4)
 
@@ -182,7 +180,7 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 ### D6. No new version, no restart
 
-**Decision**: changing a text or a picture marks no agent, restarts nothing and does not enter the assistant's build fingerprint.
+**Decision**: changing a text or the use case marks no agent, restarts nothing and does not enter the assistant's build fingerprint.
 
 ### D7. The cover, as approved, painted cheaper
 
@@ -204,49 +202,43 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 **Decision**: the list card gets the cover and loses processor, memory and counts; the table keeps them. The hints "No skills attached yet" stay on the template's management page, where they lead to an action. The edit form passes the new fields in its initial values: it sends a complete record, so a forgotten field would be wiped by any other save.
 
-## E. Uploaded picture (Story 2)
+## E. Ten covers to pick from (Story 2)
 
-### E1. Where it lives
+### E1. Drawn, never uploaded
 
-**Decision**: `template-pictures/<templateId>/<hash>.<ext>` in the installation's private bucket, and one nullable column `picture` with `<hash>.<ext>`. The hash is the first 32 hex characters of the SHA-256 of the cleaned bytes.
+**Decision**: a template has one of ten drawn covers, one for each use case. Uploading a picture of one's own was considered and withdrawn by the owner on 2026-12-29.
 
-**Rationale**: everything under `templates/<id>/` is copied into agents and wiped by an upload, an upgrade and the assistant's refresh. A separate prefix gives "survives file changes" and "not passed to agents" without a rule in five places. It answers the owner's question about a bucket: the existing one is enough. Every read, write and deletion goes through `S3Repository`. The template gateway's own way to storage gives up without static keys, so on an installation with a cloud role it would leave the picture behind.
+**Consequence**: no column, storage, route or tool is needed for a picture, and covers work on an installation without file storage.
 
-### E2. Cleaning without an image library
+### E2. Three more use cases
 
-**Decision**: a pure `cleanPicture(bytes)` that decides the kind by signature and rewrites the file keeping an allow list of parts. Location, device, author, comments, colour profile and bytes after the end go; a JPEG keeps only its orientation number, otherwise phone photos would turn on their side. An animated WebP is refused; an animated PNG becomes its still first image. The Adobe colour mark of a JPEG stays, because a reader needs it to show the colours right. Up to 1,048,576 bytes and 4096 px a side; the upload parser counts a file that reaches its limit as too large, so its limit is one byte more.
+**Decision**: `commerce`, `website` and `testing` join the list. The order is support, research, documents, data, marketing, commerce, website, development, testing, general. The present seven keep their colours and icons, and the light, the tilt and the pattern are computed as before (D7).
 
-**Rationale**: `sharp` ships LGPL packages, which the core does not take without a separate decision. An allow list also removes kinds of data nobody listed. 4096 px lets through a 12-megapixel phone photo and a 4K screenshot, and keeps a decoded picture at 64 MiB in the viewer's browser; without the limit a 1 MB file can declare a size that freezes a phone. A prototype removed planted data from ten kinds of file, kept the pixels, and survived 20,000 random mutations.
+| Use case | Label | Main and second colour | Icon |
+|---|---|---|---|
+| `commerce` | Commerce | `#8fd0ac`, `#f0c27a` | a shopping bag |
+| `website` | Website | `#86c3e8`, `#c9a1e4` | a browser window with a pointer |
+| `testing` | Testing | `#c3cf84`, `#8fd0ac` | a check list |
 
-`shortcut: does not verify the compressed pixels, decode them when a picture is ever processed on the server`.
+**Rationale**: the column is a string checked against one list (D1), so there is no migration, and the routes, the import and the assistant's tools accept the new values as soon as the list has them. An earlier version reads them as null.
 
-### E3. Order of writes
+### E3. Picked by its cover
 
-**Decision**: clean, store the new object, update the row, delete the old object. A failure at any step leaves the present picture shown; the worst result is an unused object nobody can address. Deleting a template reads the stored name first, deletes the row, then the object. Both ways to delete (the route and the `delete_template` tool) call the same service for it.
+**Decision**: `CoverChoice.vue` in admin is a fieldset with ten native radio inputs, each shown as its cover with the label under it. It takes the place of the use case select in `item/Form.vue`, which both the create and the edit page use. While editing, the tiles are drawn with the template's own id; while creating there is no id and the light is neutral. Two columns on a phone, five where there is room.
 
-### E4. The token
+**Rationale**: a person sees the cover itself and does not guess from a word in a list; while editing, a tile is exactly the cover the template will have. Native radio inputs bring the keyboard and the screen reader with them. The app has no form for templates and needs nothing.
 
-**Decision**: a JWT with `typ: 'template-picture'`, added to the list of purpose tokens, so no guard takes it for a session. It names the template and the `v`, and lives one to two hours: `iat` is floored to the hour, so the address stays the same within an hour and the browser's cache works. The parameter is called `token`, which the error-tracking rules already remove.
+### E4. Nothing picked at first
 
-**Consequence**: an address given to a signed-in person works for whoever holds it until it expires, even if only the audience changed meanwhile. It stops at once when the picture or the template is gone. Links to agent files already behave this way.
+**Decision**: a new template starts with nothing chosen: a neutral cover without a label, saved as null. There is no "Not set" tile. A chosen use case can be changed to another one, General being the neutral one; the API and the assistant's tools still clear it with null.
 
-### E5. Headers
+**Rationale**: a cover chosen in advance would put a label on every template whose author never thought about it.
 
-**Decision**: through `sendStoredContent`, with one new optional field `etag`: `private, no-cache` plus `ETag`, 304 after the database check and before storage. Without the field nothing changes. The comparison with `If-None-Match` is exported from `browserContent.ts`, and the route asks it before it reads storage: a storage error found after the headers were sent could no longer become the common 404.
+### E5. `pictureUrl` leaves the card
 
-**Rationale**: "ask every time" makes a taken-back picture disappear at the next view, and saves a megabyte per card on every visit.
+**Decision**: the field goes from `templateCardOf`, from `TemplateCardDto` and from the SDK of both consoles. A card has 13 fields.
 
-### E6. Signed addresses never reach a transcript
-
-**Decision**: `pictureUrl` is added in the controller, the offer and the catalogue, never in `TemplateVisibilityService.present`, whose result feeds the assistant's tools. `tool-secrets.spec.ts` pins it.
-
-### E7. One tool
-
-**Decision**: `remove_template_picture`, marked `destructive`, with a required `confirm`, because the original file cannot be brought back from Ranch. Uploading stays in the console, as `docs/agent-tools.md` rules for files from a person's machine; the neighbouring tools say so.
-
-### E8. Upload on the Edit form only
-
-**Decision**: the create form shows the drawn cover and one line saying a picture can be uploaded afterwards. On save the picture goes first; if it is refused, its reason stands under the field, nothing else is saved and the typed values stay. Without storage the field is replaced by a link to the storage settings (`hasS3` is already served to operators).
+**Rationale**: it was always null and nothing read it.
 
 ## F. Catalogue (Story 3)
 
@@ -296,7 +288,7 @@ Phase 0 of [plan.md](./plan.md). Nine read-only studies of the code at v0.3.209,
 
 ### F10. The first four templates (FR-029, FR-034)
 
-**Decision**: made in the operator's console once pictures are released (pull request 6), checked with a User account while still closed to Users, and offered to Users right before pull request 7 is released. The catalogue then opens with four templates and is never seen empty (FR-029). The fourth is the present template Default. The owner decided on 2026-12-28 to open it together with the others and not at once: its card would say "basic agent" to every guest, so it gets its texts first.
+**Decision**: made in the operator's console once the ten covers are released (pull request 6), checked with a User account while still closed to Users, and offered to Users right before pull request 7 is released. The catalogue then opens with four templates and is never seen empty (FR-029). The fourth is the present template Default. The owner decided on 2026-12-28 to open it together with the others and not at once: its card would say "basic agent" to every guest, so it gets its texts first, together with the other templates the public site already has.
 
 A User may create only from what is offered to them and may own one agent. So the template under check is added for one User only, the team's existing test account, as the per-User exception that exists today. The agent made for the check is deleted, this exception is removed while the account's other ones stay, and the next template follows. No account is made and nothing is left behind. It is still a test agent on production; the owner agreed to it on 2026-12-28.
 
@@ -382,5 +374,5 @@ The same step shows a picture of the New agent form (`ADMIN_SHOT`, `admin-new-ag
 ## Left out on purpose
 
 - "Sign up free" in the landing's demo chat always leads to registration, also where it is closed. The same defect as in the hero, but FR-002 leaves the demo chat out. Proposal: a small ticket of its own.
-- Thumbnails, a rate limiter for the public routes, structured needs, tracking of clicks on technologies, an address per filter, a CI step for the CLI's tests, showing the banner on the install page.
+- A rate limiter for the public routes, structured needs, tracking of clicks on technologies, an address per filter, a CI step for the CLI's tests, showing the banner on the install page.
 - Template files are not deleted together with a template on installations whose storage access comes from a cloud role. An older gap, not touched here.

@@ -44,7 +44,7 @@ const only = at > 0 ? process.argv[at + 1] : null;
 const runs = (part) => !only || only === part;
 
 const PERSON = { name: "Una User", email: "user@e2e.test", password: "e2e-user-pass-31" };
-const USE_CASES = ["support", "research", "documents", "data", "marketing", "development", "general"];
+const USE_CASES = ["support", "research", "documents", "data", "marketing", "commerce", "website", "development", "testing", "general"];
 
 const FULL = {
   name: "Docs Helper",
@@ -152,8 +152,8 @@ if (runs("api")) {
   check("a template keeps its texts", same(textsOf(await template(full.id)), textsOf(FULL)));
 
   const card = (await offer(person)).templates.find((t) => t.id === full.id);
-  check("the card has 14 fields and the texts", Object.keys(card).length === 14 && same(textsOf(card), textsOf(FULL)), Object.keys(card).join());
-  check("the card says official and has no picture yet", card.official === true && card.pictureUrl === null);
+  check("the card has 13 fields and the texts", Object.keys(card).length === 13 && same(textsOf(card), textsOf(FULL)), Object.keys(card).join());
+  check("the card says official", card.official === true);
 
   for (const [who, token] of [["a User", person], ["an Admin", admin], ["the Owner", owner]]) {
     const { templates } = await offer(token);
@@ -343,6 +343,15 @@ async function adminPart(width, viewport) {
   await settle(page);
   const live = page.locator("[data-template-face]");
   check("admin " + width + ": the form's live card has the template's cover", (await live.locator("[data-template-cover]").getAttribute("data-template-cover")) === covers[full.id]);
+  const tile = (useCase) => page.locator('[data-template-cover-choice] label', { has: page.locator('input[value="' + useCase + '"]') });
+  const tiles = page.locator("[data-template-cover-choice] input");
+  check("admin " + width + ": ten covers to pick from, the saved one is chosen", (await tiles.count()) === 10 && (await tile("documents").locator("input").isChecked()));
+  check("admin " + width + ": a tile is the cover the template would have", (await tile("testing").locator("[data-template-cover]").getAttribute("data-template-cover")) === covers[full.id]);
+  await tile("commerce").click();
+  check("admin " + width + ": the live card follows the picked cover", (await live.locator("[data-template-use-case]").innerText()) === "Commerce");
+  await page.keyboard.press("ArrowRight");
+  check("admin " + width + ": an arrow picks the next cover", (await tile("website").locator("input").isChecked()) && (await live.locator("[data-template-use-case]").innerText()) === "Website");
+  await shot(page, "covers-admin-" + width);
   await page.fill("#description", "Answers from your documents.");
   check("admin " + width + ": the live card follows the typing", (await live.innerText()).includes("Answers from your documents."));
   await page.fill("#needs", Array(7).fill("One thing.").join("\n"));
@@ -353,12 +362,32 @@ async function adminPart(width, viewport) {
   await page.getByRole("button", { name: /^save/i }).click();
   await page.waitForURL((url) => !url.pathname.endsWith("/edit"));
   const saved = await template(full.id);
-  check("admin " + width + ": saving one field keeps the other texts", same(textsOf(saved), ["Answers from your documents.", ...textsOf(FULL).slice(1)]), JSON.stringify(textsOf(saved)));
+  check("admin " + width + ": saving the cover and one text keeps the others", same(textsOf(saved), textsOf({ ...FULL, description: "Answers from your documents.", useCase: "website" })), JSON.stringify(textsOf(saved)));
   await settle(page);
   const about = await page.locator("main").innerText();
   check("admin " + width + ": the template's page has its texts", about.includes("About") && about.includes("Every answer names its source") && about.includes(FULL.needs[0]));
   await shot(page, "page-admin-" + width);
-  await api("/templates/" + full.id, { method: "PUT", token: owner, body: { description: FULL.description } });
+  await api("/templates/" + full.id, { method: "PUT", token: owner, body: { description: FULL.description, useCase: FULL.useCase } });
+
+  const create = async (name, useCase) => {
+    await page.fill("#name", name);
+    if (useCase) await tile(useCase).click();
+    await shot(page, "create-admin-" + width);
+    await page.getByRole("button", { name: "Create template" }).click();
+    await page.waitForURL((url) => url.pathname.startsWith("/templates/") && !url.pathname.endsWith("/create"));
+    const created = await template(new URL(page.url()).pathname.split("/").pop());
+    made.push(created.id);
+    return created.useCase;
+  };
+  await page.goto(ADMIN + "/templates/create");
+  await page.locator("#name").waitFor();
+  await settle(page);
+  check("admin " + width + ": a new template starts without a use case", (await page.locator("[data-template-cover-choice] input:checked").count()) === 0 && (await live.locator("[data-template-use-case]").count()) === 0);
+  check("admin " + width + ": no sideways scroll in the form", (await horizontalOverflow(page)) <= 0);
+  check("admin " + width + ": and is saved without one", (await create("Plain Helper " + width)) === null);
+  await page.goto(ADMIN + "/templates/create");
+  await page.locator("#name").waitFor();
+  check("admin " + width + ": the picked cover is saved with a new template", (await create("Shop Helper " + width, "commerce")) === "commerce");
 
   quiet(page, "admin " + width);
 }
@@ -418,15 +447,15 @@ function lowestContrast() {
 }
 
 async function looksPart() {
-  const seven = [];
-  for (const useCase of USE_CASES) seven.push(await make({ ...LINE, name: LINE.name + " " + useCase, useCase }));
+  const ten = [];
+  for (const useCase of USE_CASES) ten.push(await make({ ...LINE, name: LINE.name + " " + useCase, useCase }));
   const looks = async (where, page) => {
-    await pickOf(page, seven[6].id).waitFor();
+    await pickOf(page, ten[9].id).waitFor();
     await settle(page);
     const lowest = await page.evaluate(lowestContrast);
     check(where + ": every text of the cards has a contrast of 4.5", lowest.ratio >= 4.5 && lowest.ratio < 99, lowest.ratio.toFixed(2) + " " + lowest.text);
     const labels = await page.locator("[data-template-face] [data-template-use-case]").allInnerTexts();
-    check(where + ": seven use cases have a label", new Set(labels).size === 7, labels.join());
+    check(where + ": ten use cases have a label", new Set(labels).size === 10, labels.join());
     await shot(page, "looks-" + where.replaceAll(" ", "-"));
   };
   await Promise.all([

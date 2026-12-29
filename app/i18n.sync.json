@@ -1289,13 +1289,16 @@
       "list.empty": "805cbc51a3bd",
       "list.loading": "8b31692427de",
       "list.title": "56b564b75c7f",
+      "use_case.commerce": "8a40e6aeedf2",
       "use_case.data": "cec3a9b89b2e",
       "use_case.development": "21b6a798321a",
       "use_case.documents": "b4e929d8bcfe",
       "use_case.general": "c910d474dcd7",
       "use_case.marketing": "f5904cf7a123",
       "use_case.research": "979d6300fd98",
-      "use_case.support": "be91940b79f4"
+      "use_case.support": "be91940b79f4",
+      "use_case.testing": "e806a291cfc3",
+      "use_case.website": "b5a229ac8bec"
     },
     "user/assistantAccess:ru": {
       "assistantAccess.ability_included": "7f0f70e643bc",

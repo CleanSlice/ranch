@@ -363,7 +363,6 @@ describe('UserAgentService.offer (RANCH-64)', () => {
           knowledgeBases: 1,
           cpu: '2000m',
           memory: '2Gi',
-          pictureUrl: null,
           official: true,
         },
       ],

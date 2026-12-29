@@ -212,6 +212,17 @@ const workspace = {
       })),
     ),
   ),
+  // Below Admin a markdown file is read whole first (RANCH-136).
+  read: jest.fn((_agentId: string, path: string) =>
+    Promise.resolve({
+      path,
+      kind: 'text',
+      editable: true,
+      size: 10,
+      updatedAt: savedAt,
+      content: `text-of-${path}`,
+    }),
+  ),
   readRange: jest.fn((_agentId: string, path: string) =>
     Promise.resolve({
       path,

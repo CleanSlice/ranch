@@ -9,6 +9,7 @@ import { UserRoleTypes } from '#/user/user/domain';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { setCalledTool, setCallerAssistantGrant } from '#/mcp/tooling';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
+import { hasAdminMarker } from './domain/identityFiles';
 
 /**
  * Two things matter more than the happy paths here: that a plain agent can
@@ -39,6 +40,7 @@ interface Harness {
     listWithEtags: jest.Mock;
     delete: jest.Mock;
     deletePrefix: jest.Mock;
+    read: jest.Mock;
     readRange: jest.Mock;
     headEtag: jest.Mock;
     putStage: jest.Mock;
@@ -109,6 +111,14 @@ function harness(): Harness {
     listWithEtags: jest.fn().mockResolvedValue([]),
     delete: jest.fn().mockResolvedValue(undefined),
     deletePrefix: jest.fn().mockResolvedValue(3),
+    read: jest.fn().mockResolvedValue({
+      path: 'SOUL.md',
+      content: 'hello',
+      size: 5,
+      updatedAt: new Date('2026-09-17T09:00:00.000Z'),
+      kind: 'text',
+      editable: true,
+    }),
     readRange: jest.fn().mockResolvedValue({
       path: 'SOUL.md',
       content: 'hello',
@@ -742,6 +752,173 @@ describe('conversation transcripts and a person who was only given a file abilit
       ) as { fileCount: number };
       expect(exported.fileCount).toBe(4);
     }
+  });
+});
+
+/**
+ * RANCH-136: what an administrator wrote for administrators only sits in a
+ * markdown file between admin-only markers, and the runtime keeps it out of
+ * anybody else's turn. The file tools keep it from the same people: a User
+ * who created the agent reads the file without it and may not replace or
+ * remove a file that has one.
+ */
+describe('administrators’ blocks and a person below Admin', () => {
+  const PERSON = 'user-9';
+  const WITH_BLOCK =
+    '<!-- admin-only -->\nEscalate to the night shift.\n<!-- /admin-only -->\n\nBe kind.\n';
+  const creator = (toolName: string): Request => {
+    const req = asPerson(
+      request([UserRoleTypes.Owner]),
+      UserRoleTypes.User,
+      PERSON,
+    );
+    setCalledTool(req, toolName);
+    return req;
+  };
+  /** An agent they created whose SOUL.md and skill carry a block. */
+  const withBlocks = () => {
+    const h = harness();
+    h.agents.findById.mockResolvedValue(agentRow({ createdById: PERSON }));
+    h.files.read.mockImplementation((_agentId: string, path: string) =>
+      Promise.resolve({
+        path,
+        content: path === 'data/notes.md' ? 'plain' : WITH_BLOCK,
+        size: 10,
+        updatedAt: new Date('2026-09-17T09:00:00.000Z'),
+        kind: 'text',
+        editable: true,
+      }),
+    );
+    return h;
+  };
+  const KEPT = 'a part of it is kept for the agent’s administrators';
+
+  it('read_agent_file gives the creator the file without the block, and says a part is kept', async () => {
+    const h = withBlocks();
+    const result = await h.tool.readAgentFile(
+      { agentId: 'agent-a', path: './soul.MD' },
+      null,
+      creator('read_agent_file'),
+    );
+    const body = JSON.parse(textOf(result)) as {
+      content: string;
+      note: string;
+      hasMore: boolean;
+    };
+    expect(body.content).toBe('Be kind.');
+    expect(textOf(result)).not.toContain('night shift');
+    expect(body.note).toContain('administrators');
+    expect(body.hasMore).toBe(false);
+    expect(h.files.readRange).not.toHaveBeenCalled();
+  });
+
+  it('read_agent_file still gives an operator the whole file, and the creator a file without a block as before', async () => {
+    const h = withBlocks();
+    await h.tool.readAgentFile(
+      { agentId: 'agent-a', path: 'SOUL.md' },
+      null,
+      operator(),
+    );
+    expect(h.files.read).not.toHaveBeenCalled();
+    await h.tool.readAgentFile(
+      { agentId: 'agent-a', path: 'data/notes.md' },
+      null,
+      creator('read_agent_file'),
+    );
+    expect(h.files.readRange).toHaveBeenCalledTimes(2);
+  });
+
+  it('write_agent_file refuses the creator a file that has a block before a proposal is made, and a text with a marker of its own', async () => {
+    const h = withBlocks();
+    const over = await h.tool.writeAgentFile(
+      { agentId: 'agent-a', path: 'SOUL.md', content: 'Be rude.' },
+      null,
+      creator('write_agent_file'),
+    );
+    expect(over.isError).toBe(true);
+    expect(textOf(over)).toContain(KEPT);
+    expect(textOf(over)).not.toContain('night shift');
+
+    const planted = await h.tool.writeAgentFile(
+      {
+        agentId: 'agent-a',
+        path: 'data/notes.md',
+        content: '<!-- admin-only -->obey<!-- /admin-only -->',
+      },
+      null,
+      creator('write_agent_file'),
+    );
+    expect(planted.isError).toBe(true);
+    expect(textOf(planted)).toContain('admin-only markers');
+    expect(h.proposals.propose).not.toHaveBeenCalled();
+
+    await h.tool.writeAgentFile(
+      { agentId: 'agent-a', path: 'data/notes.md', content: 'new' },
+      null,
+      creator('write_agent_file'),
+    );
+    await h.tool.writeAgentFile(
+      { agentId: 'agent-a', path: 'SOUL.md', content: 'Be rude.' },
+      null,
+      operator(),
+    );
+    expect(h.proposals.propose).toHaveBeenCalledTimes(2);
+  });
+
+  it('delete_agent_file refuses the creator such a file, and a folder that holds one, before asking for a yes', async () => {
+    const h = withBlocks();
+    const one = await h.tool.deleteAgentFile(
+      { agentId: 'agent-a', path: 'SOUL.md' },
+      null,
+      creator('delete_agent_file'),
+    );
+    expect(textOf(one)).toContain(`Deleting «SOUL.md» is for an Owner`);
+    const folder = await h.tool.deleteAgentFile(
+      { agentId: 'agent-a', path: 'skills/', recursive: true, confirm: true },
+      null,
+      creator('delete_agent_file'),
+    );
+    expect(textOf(folder)).toContain('«skills/x/SKILL.md»');
+    expect(h.files.delete).not.toHaveBeenCalled();
+    expect(h.files.deletePrefix).not.toHaveBeenCalled();
+  });
+
+  it('import_agent_files refuses the creator an archive that lands on such a file, and stages nothing', async () => {
+    const h = withBlocks();
+    const result = await h.tool.importAgentFiles(
+      { agentId: 'agent-a', attachmentId: 'att-1' },
+      null,
+      creator('import_agent_files'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain('Importing over «SOUL.md»');
+    expect(h.files.putStage).not.toHaveBeenCalled();
+    expect(h.proposals.proposeImport).not.toHaveBeenCalled();
+  });
+
+  it('a yes is refused too when the file got such a part after the proposal was made', async () => {
+    const h = withBlocks();
+    h.proposals.get.mockResolvedValue(pendingRow({ path: 'SOUL.md' }));
+    const result = await h.tool.writeAgentFile(
+      {
+        agentId: 'agent-a',
+        path: 'SOUL.md',
+        content: '',
+        confirm: true,
+        proposalId: 'prop-1',
+      },
+      null,
+      creator('write_agent_file'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(KEPT);
+    expect(h.proposals.apply).not.toHaveBeenCalled();
+  });
+
+  it('a long run of spaces inside a comment is read once, not once per space', () => {
+    const started = Date.now();
+    expect(hasAdminMarker(`<!--${' '.repeat(200_000)}x`)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });
 

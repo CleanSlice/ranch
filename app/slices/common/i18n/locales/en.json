@@ -33,6 +33,7 @@
     "close_menu": "Close menu",
     "install": "Install",
     "docs": "Docs",
+    "blog": "Blog",
     "github": "GitHub",
     "stars": "{count} stars | {count} star | {count} stars"
   },

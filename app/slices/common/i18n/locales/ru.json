@@ -33,6 +33,7 @@
     "close_menu": "Закрыть меню",
     "install": "Установка",
     "docs": "Документация",
+    "blog": "Блог",
     "github": "GitHub",
     "stars": "{count} звёзд | {count} звезда | {count} звезды | {count} звёзд"
   },

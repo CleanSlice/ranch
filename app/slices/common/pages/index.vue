@@ -7,7 +7,7 @@
     <LandingCapabilitiesProvider />
     <LandingRuntimeProvider />
     <LandingStackProvider />
-    <LandingCtaProvider />
+    <LandingCtaProvider number="06" />
   </div>
 </template>
 

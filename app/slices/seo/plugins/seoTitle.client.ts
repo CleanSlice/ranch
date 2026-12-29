@@ -1,5 +1,5 @@
 import { stripLocale } from '../../setup/i18n/domain/address';
-import { findSeoPage } from '../domain/seoPages';
+import { findSeoPage, seoText } from '../domain/seoPages';
 
 /**
  * The tab title and the document language follow the page's language while
@@ -25,8 +25,11 @@ export default defineNuxtPlugin({
       htmlAttrs: { lang: () => i18n.locale.value },
       // A page or a layout that sets its own title is registered later and
       // wins; this is the title of the public pages and the fallback.
-      title: () =>
-        i18n.t(findSeoPage(stripLocale(route.value.path).path)?.titleKey ?? 'app_name'),
+      title: () => {
+        const page = findSeoPage(stripLocale(route.value.path).path);
+        const t = (key: string) => i18n.t(key);
+        return page ? seoText(page, i18n.locale.value, t).title : t('app_name');
+      },
     });
   },
 });

@@ -17,6 +17,7 @@ const consent = useAnalyticsConsent();
       </NuxtLinkLocale>
       <nav class="land-footer__nav" :aria-label="$t('landing_nav.footer')">
         <NuxtLinkLocale to="/install">{{ $t('landing_nav.install') }}</NuxtLinkLocale>
+        <NuxtLinkLocale to="/blog">{{ $t('landing_nav.blog') }}</NuxtLinkLocale>
         <NuxtLinkLocale to="/agents">{{ $t('nav.agents') }}</NuxtLinkLocale>
         <NuxtLinkLocale to="/templates">{{ $t('nav.templates') }}</NuxtLinkLocale>
         <NuxtLinkLocale v-if="!signedIn" to="/login">{{ $t('auth.sign_in') }}</NuxtLinkLocale>

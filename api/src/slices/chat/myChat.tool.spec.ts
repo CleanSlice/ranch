@@ -267,6 +267,13 @@ describe('a person’s own conversations (RANCH-133)', () => {
       );
     });
 
+    it('an agent the person no longer reaches lists nothing of theirs', async () => {
+      const { tool, list, syncForExternalUser } = harness(['agent-1']);
+      await tool.listMyChats({ refresh: true }, null, through('agent-gone'));
+      expect(list).not.toHaveBeenCalled();
+      expect(syncForExternalUser).not.toHaveBeenCalled();
+    });
+
     it('another agent, named, is not found, and nothing is read', async () => {
       const { tool, list } = harness();
       const result = await tool.listMyChats(

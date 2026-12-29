@@ -214,13 +214,15 @@ export class MyChatTool {
     const perPage = Math.min(args.perPage ?? DEFAULT_PER_PAGE, MAX_PER_PAGE);
     const reach = await this.access.reachableIds(callerParty(httpRequest));
     const only = this.onlyWith(httpRequest);
-    if (
-      args.agentId &&
-      (!reach.has(args.agentId) || (only !== null && args.agentId !== only))
-    ) {
+    if (args.agentId && only !== null && args.agentId !== only) {
       return agentNotFound(httpRequest, args.agentId);
     }
+    // The agent that is asked about, named or not: a named agent stands in
+    // for the scope in the list below, so it is checked against the reach.
     const agentId = only ?? args.agentId;
+    if (agentId && !reach.has(agentId)) {
+      return agentNotFound(httpRequest, agentId);
+    }
     const refreshed = args.refresh
       ? await this.sync.syncForExternalUser(externalUserId, agentId, reach)
       : null;

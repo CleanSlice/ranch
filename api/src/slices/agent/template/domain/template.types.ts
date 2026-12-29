@@ -28,7 +28,10 @@ export const TEMPLATE_USE_CASES = [
   'documents',
   'data',
   'marketing',
+  'commerce',
+  'website',
   'development',
+  'testing',
   'general',
 ] as const;
 

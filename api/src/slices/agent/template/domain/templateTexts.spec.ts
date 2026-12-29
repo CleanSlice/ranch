@@ -9,14 +9,17 @@ const accepts = (key: keyof typeof templateTextShapes, value: unknown) =>
   templateTextShapes[key].safeParse(value).success;
 
 describe('template use cases', () => {
-  it('are these seven, in this order', () => {
+  it('are these ten, in this order', () => {
     expect(TEMPLATE_USE_CASES).toEqual([
       'support',
       'research',
       'documents',
       'data',
       'marketing',
+      'commerce',
+      'website',
       'development',
+      'testing',
       'general',
     ]);
   });

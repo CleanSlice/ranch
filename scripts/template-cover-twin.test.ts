@@ -34,7 +34,7 @@ describe('template cover twins', () => {
   });
 
   test('the use cases and their order are the API’s', () => {
-    expect(useCases(API).length).toBe(7);
+    expect(useCases(API).length).toBe(10);
     expect(useCases(`${ADMIN}/${COVER}`)).toEqual(useCases(API));
   });
 });

@@ -74,7 +74,7 @@ export class UserAgentService {
     if (isOperator(caller)) {
       const templates = (await this.visibility.listFor(party(caller)))
         .filter((t) => !isAssistantOwnTemplate(t))
-        .map((t) => templateCardOf(t, null));
+        .map((t) => templateCardOf(t));
       return {
         canCreate: templates.length > 0,
         reason: templates.length > 0 ? null : 'no_templates',
@@ -98,7 +98,7 @@ export class UserAgentService {
       canCreate: reason === null,
       reason,
       quota: { quota: quota.quota, owned: quota.owned },
-      templates: templates.map((t) => templateCardOf(t, null)),
+      templates: templates.map((t) => templateCardOf(t)),
     };
   }
 

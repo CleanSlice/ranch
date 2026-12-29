@@ -58,14 +58,6 @@ export class TemplateCardDto implements ITemplateCard {
   memory: string;
 
   @ApiProperty({
-    type: String,
-    nullable: true,
-    description:
-      'Path of the uploaded picture on this API; null means the drawn one.',
-  })
-  pictureUrl: string | null;
-
-  @ApiProperty({
     description:
       'True when the template is offered to Users and is not the Ranch assistant’s own.',
   })

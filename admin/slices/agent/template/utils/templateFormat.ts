@@ -107,7 +107,10 @@ export const TEMPLATE_USE_CASE_LABEL: Record<TemplateUseCase, string> = {
   documents: 'Documents',
   data: 'Data',
   marketing: 'Marketing',
+  commerce: 'Commerce',
+  website: 'Website',
   development: 'Development',
+  testing: 'Testing',
   general: 'General',
 };
 

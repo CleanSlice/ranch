@@ -16,16 +16,11 @@ export interface ITemplateCard {
   knowledgeBases: number;
   cpu: string;
   memory: string;
-  /** A path on the API; null means the drawn picture. */
-  pictureUrl: string | null;
   official: boolean;
 }
 
 /** Each field by name, never a spread: a new column must not reach a guest. */
-export function templateCardOf(
-  t: ITemplateData,
-  pictureUrl: string | null,
-): ITemplateCard {
+export function templateCardOf(t: ITemplateData): ITemplateCard {
   return {
     id: t.id,
     name: t.name,
@@ -39,7 +34,6 @@ export function templateCardOf(
     knowledgeBases: t.defaultKnowledgeIds.length,
     cpu: t.defaultResources?.cpu ?? '',
     memory: t.defaultResources?.memory ?? '',
-    pictureUrl,
     official: isOfficialTemplate(t),
   };
 }

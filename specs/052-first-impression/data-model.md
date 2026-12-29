@@ -2,25 +2,23 @@
 
 Decisions behind the shapes: [research.md](./research.md). Routes and tools: [contracts/api.md](./contracts/api.md).
 
-## Template (existing table, four new columns)
+## Template (existing table, three new columns)
 
 | Column | Type | Default | Meaning |
 |---|---|---|---|
-| `useCase` | `String?` | null | One of the seven values below. Null means "not set" and is not the same as `general` on a card |
+| `useCase` | `String?` | null | One of the ten values below. Null means "not set" and is not the same as `general` on a card |
 | `longDescription` | `String` | `''` | Plain text with its line breaks, up to 2000 characters |
 | `needs` | `String[]` | `[]` | What must be prepared, one sentence each: up to 6, up to 200 characters, none blank |
-| `picture` | `String?` | null | `<hash>.<png\|jpg\|webp>` of the uploaded picture; null means the drawn one |
 
-Two additive migrations, no backfill, no index, no table rewrite: `20261229100000_template_texts` (the first three) and `20261229110000_template_picture`. The previous version of the API runs against the new schema.
+One additive migration, no backfill, no index, no table rewrite: `20261229100000_template_texts`. The previous version of the API runs against the new schema.
 
-**Use cases** (`TEMPLATE_USE_CASES`): `support`, `research`, `documents`, `data`, `marketing`, `development`, `general`. A string column with a type guard, as skill groups are. An unknown stored value reads as null.
+**Use cases** (`TEMPLATE_USE_CASES`), in this order: `support`, `research`, `documents`, `data`, `marketing`, `commerce`, `website`, `development`, `testing`, `general`. A string column with a type guard, as skill groups are, so a new value needs no migration. An unknown stored value reads as null.
 
 **Rules**
 
 - Writing: null, `''` and `[]` clear a field; an absent key changes nothing. This now holds for the short description too.
-- `picture` is not accepted by the create or update body. Its only writer is `setPicture(id, picture | null)`.
-- Editing any of the four moves `updatedAt` and nothing else: no version, no restart, no "outdated" mark, no change of the assistant's build fingerprint.
-- Reader's rule: `useCase ?? 'general'` for the drawn picture and for the catalogue's filter.
+- Editing any of the three moves `updatedAt` and nothing else: no version, no restart, no "outdated" mark, no change of the assistant's build fingerprint.
+- Reader's rule: `useCase ?? 'general'` for the cover's colours and icon and for the catalogue's filter. A cover without a use case has no label.
 
 ## Derived, never stored
 
@@ -47,29 +45,15 @@ A template added for one User only is not official and appears in that person's 
 
 ## Template card (what people choosing a template receive)
 
-One shape for the offer and for both catalogue routes. Built field by field; a test pins this exact set.
+One shape for the offer and for both catalogue routes: 13 fields, built one by one; a test pins this exact set.
 
-`id`, `name`, `description`, `useCase`, `longDescription`, `needs`, `exampleQuestions`, `skills`, `mcpServers`, `knowledgeBases` (counts), `cpu`, `memory`, `pictureUrl`, `official`
+`id`, `name`, `description`, `useCase`, `longDescription`, `needs`, `exampleQuestions`, `skills`, `mcpServers`, `knowledgeBases` (counts), `cpu`, `memory`, `official`
 
 Never in it: creator, audience, image, model, configuration, files, names or ids of skills, tool servers and knowledge bases, dates, facts about the assistant.
 
-## Uploaded picture
-
-| | |
-|---|---|
-| Object | `template-pictures/<templateId>/<hash>.<ext>` in the installation's private bucket |
-| Hash | first 32 hex characters of the SHA-256 of the cleaned bytes |
-| Accepted | PNG, JPEG, WebP by signature; up to 1,048,576 bytes; 1 to 4096 px a side; not an animated WebP |
-| Kept from the file | the picture itself, transparency, a JPEG's orientation number and its Adobe colour mark |
-| Removed | place, device, author, comments, colour profile, anything after the end mark |
-
-**States**: drawn → uploaded → replaced (new hash, the old object deleted) → removed (drawn again). Deleting the template deletes its object, also where storage is reached through a cloud role. Uploading files, installing, upgrading, restarting and syncing agents do not touch it. A copy of a template gets an object of its own.
-
-**Picture token**: `{ typ: 'template-picture', templateId, v }`, `iat` floored to the hour, valid 2 hours from it, so between one and two hours.
-
 ## Drawn cover (computed in the console)
 
-Input: the template's id and use case. FNV-1a of the id gives four independent values: the light's x, its y, the tilt, one of three patterns. The use case gives a pair of colours and one line icon. The same function is in both consoles, byte for byte.
+Input: the template's id and use case. FNV-1a of the id gives four independent values: the light's x, its y, the tilt, one of three patterns. The use case gives a pair of colours and one line icon, ten in all. No id, while a template is being created, gives a neutral light; no use case gives the colours and icon of `general`. The same function is in both consoles, byte for byte. Nothing is stored or uploaded.
 
 ## Template file (`agent.yaml`, format `ranch/v1`)
 
@@ -82,13 +66,13 @@ Four optional keys in `metadata`: `useCase`, `longDescription`, `needs`, `exampl
 | Import, value not acceptable | the field is left out whole, with a warning that names it |
 | Import of a file made before the change | accepted, the fields stay empty |
 
-The picture is not in the file.
+The cover is not in the file: the console draws it from the use case and the id.
 
 ## Client state
 
 | Store | Change |
 |---|---|
-| admin `template` | records gain the new fields, `official`, `assistantOwn`, `pictureUrl`; `setPicture`, `removePicture` upsert the returned record |
+| admin `template` | records gain the new fields, `official`, `assistantOwn` |
 | app `agentOffer` | templates have the card shape |
 | app `agent` | gains `listed`: the whole list was read for this account; set by a successful `fetchAll`, cleared by `resetForAccount` |
 | app `template` | rewritten: `templates`, `access` (`unknown`, `open`, `signed-in`, `closed`), `usersMayCreateAgents`, `failed`, view state `useCase` and `query`; `fetchAll`, `byId`, `resetForAccount` (does nothing while `access` is `open`; the account change also keeps the page's `useAsyncData` key then) |

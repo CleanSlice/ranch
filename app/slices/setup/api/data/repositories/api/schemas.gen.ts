@@ -482,7 +482,10 @@ export const TemplateUseCaseSchema = {
     "documents",
     "data",
     "marketing",
+    "commerce",
+    "website",
     "development",
+    "testing",
     "general",
   ],
   description: "What the template is for (RANCH-117); null when not set.",
@@ -6737,12 +6740,6 @@ export const TemplateCardDtoSchema = {
       type: "string",
       example: "2Gi",
     },
-    pictureUrl: {
-      type: "string",
-      nullable: true,
-      description:
-        "Path of the uploaded picture on this API; null means the drawn one.",
-    },
     official: {
       type: "boolean",
       description:
@@ -6762,7 +6759,6 @@ export const TemplateCardDtoSchema = {
     "knowledgeBases",
     "cpu",
     "memory",
-    "pictureUrl",
     "official",
   ],
 } as const;

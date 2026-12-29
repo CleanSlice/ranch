@@ -36,7 +36,7 @@ const template: ITemplateData = {
 
 describe('templateCardOf', () => {
   it('has exactly these fields', () => {
-    const keys = Object.keys(templateCardOf(template, null)).sort();
+    const keys = Object.keys(templateCardOf(template)).sort();
     expect({
       'Guests will read every field of a card. The fields are': keys,
     }).toEqual({
@@ -52,7 +52,6 @@ describe('templateCardOf', () => {
         'name',
         'needs',
         'official',
-        'pictureUrl',
         'skills',
         'useCase',
       ],
@@ -60,8 +59,7 @@ describe('templateCardOf', () => {
   });
 
   it('carries the texts, and only counts what the template brings', () => {
-    const url = '/templates/docs-helper/picture?v=0f3c';
-    expect(templateCardOf(template, url)).toEqual({
+    expect(templateCardOf(template)).toEqual({
       id: 'docs-helper',
       name: 'Docs Helper',
       description: 'Answers questions from your documents.',
@@ -74,15 +72,12 @@ describe('templateCardOf', () => {
       knowledgeBases: 1,
       cpu: '500m',
       memory: '1Gi',
-      pictureUrl: url,
       official: true,
     });
   });
 
   it('tells nothing about who made the template or how it is built', () => {
-    expect(JSON.stringify(templateCardOf(template, null))).not.toContain(
-      MARKER,
-    );
+    expect(JSON.stringify(templateCardOf(template))).not.toContain(MARKER);
   });
 
   it('gives empty strings when no resources are stored', () => {
@@ -90,6 +85,6 @@ describe('templateCardOf', () => {
       ...template,
       defaultResources: {} as ITemplateData['defaultResources'],
     };
-    expect(templateCardOf(bare, null)).toMatchObject({ cpu: '', memory: '' });
+    expect(templateCardOf(bare)).toMatchObject({ cpu: '', memory: '' });
   });
 });

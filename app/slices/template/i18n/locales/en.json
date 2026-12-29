@@ -18,7 +18,10 @@
     "documents": "Documents",
     "data": "Data",
     "marketing": "Marketing",
+    "commerce": "Commerce",
+    "website": "Website",
     "development": "Development",
+    "testing": "Testing",
     "general": "General"
   },
   "details": {

@@ -26,6 +26,7 @@ import { ranchJwtOptions } from '#/user/auth/ranchJwtOptions';
 import { SourceAccessService } from './domain/sourceAccess.service';
 import { ConsoleReachService } from './domain/consoleReach.service';
 import { ActivityService } from './activity/activity.service';
+import { ActivityTool } from './activity/activity.tool';
 import { ActivityWsHandler } from './activity/activityWs.handler';
 import { ActivityController } from './activity/activity.controller';
 
@@ -104,6 +105,7 @@ import { ActivityController } from './activity/activity.controller';
     // What each agent is doing for one person (CLEAN-285): a snapshot and a
     // personal feed, composed from the hub and the conversation index.
     ActivityService,
+    ActivityTool,
     ActivityWsHandler,
     // MCP tool: query_attachment. Discovered by the #mcp registry like every
     // @Tool provider; served on the same endpoint as the Ranch/Knowledge

@@ -8,6 +8,7 @@ import { ToolListingGateway } from './data/toolListing.gateway';
 import { IToolListingGateway } from './domain/toolCatalog.types';
 import { ToolCatalogService } from './domain/toolCatalog.service';
 import { ToolCatalogController } from './toolCatalog.controller';
+import { ToolCatalogTool } from './toolCatalog.tool';
 
 /**
  * The chat's Tools panel, server side (CLEAN-109): GET /agents/:id/tools and
@@ -25,6 +26,7 @@ import { ToolCatalogController } from './toolCatalog.controller';
   controllers: [ToolCatalogController],
   providers: [
     ToolCatalogService,
+    ToolCatalogTool,
     { provide: IToolListingGateway, useClass: ToolListingGateway },
     { provide: TOOL_LISTING_RECORDER, useExisting: IToolListingGateway },
   ],

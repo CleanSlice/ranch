@@ -965,6 +965,8 @@ const NOT_A_LIST: Record<string, string> = {
   list_my_chats:
     'the person’s own conversations, with the agents they still reach; the description says the others are left out',
   get_chat_messages: 'names one chat',
+  get_my_activity:
+    'the person’s own: what the agents they reach are doing in their conversation',
   get_my_assistant_access:
     'the person’s own: the agents they created and still reach',
   get_paddock_evaluation: 'names one evaluation',

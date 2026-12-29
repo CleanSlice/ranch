@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AgentModule } from './agent.module';
 import { MeAgentController } from './me.controller';
+import { MyAgentTool } from './myAgent.tool';
 import { UserAgentService } from './domain/userAgent.service';
 import { TemplateModule } from '#/agent/template/template.module';
 import { TemplateAccessModule } from '#/user/templateAccess/templateAccess.module';
@@ -26,6 +27,6 @@ import { UserModule } from '#/user/user/user.module';
     UserModule,
   ],
   controllers: [MeAgentController],
-  providers: [UserAgentService],
+  providers: [UserAgentService, MyAgentTool],
 })
 export class UserAgentModule {}

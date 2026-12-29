@@ -1021,7 +1021,7 @@ written once and no tool or route changes it.
 | `agent/template/templateAdmin.tool.ts`, `agent/templateInstall/templateInstall.tool.ts` | `admin` | `templates`: no role stated |
 | `bridle/attachment.tool.ts` | `everyone` | none: reads an attachment of the calling agent |
 | `browser/browser.tool.ts` | `person` | `browser/sessions`: the caller's own sessions |
-| `agent/agent/myAgent.tool.ts` | `person` | `me/agent-offer`, `me/agents`: User. What the person may create and creating one, within their quota and from the templates offered to them; there is no argument that names a person (RANCH-132) |
+| `agent/agent/myAgent.tool.ts` | `person` | `me/agent-offer`, `me/agents`: User. Through the Ranch assistant or the person's own client only, never through another agent, which would act with an operator's role. What the person may create and creating one, within their quota and from the templates offered to them; there is no argument that names a person (RANCH-132) |
 | `agent/toolCatalog/toolCatalog.tool.ts` | `admin` | `agents/:id/tools`: Owner, Admin. The Tools panel of an agent the caller reaches: names and titles, never the descriptions (RANCH-132) |
 | `bridle/activity/activity.tool.ts` | `person` | `me/activity`: User. What each agent is doing in the person's own conversation; kept to the asking agent as the chat tools are. The open questions between agents stay with the console's feed (RANCH-132) |
 | `chat/chat.tool.ts` | `admin` | `chats`: Owner, Admin |

@@ -2,9 +2,20 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Request } from 'express';
 import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
-import { err, ok, requirePerson, type ToolResult } from '#/mcp/tooling';
+import {
+  callerKeptToAgent,
+  err,
+  ok,
+  requirePerson,
+  type ToolResult,
+} from '#/mcp/tooling';
+import type { IConditionallyListedTool } from '#/mcp/interfaces/conditional-listing.interface';
 import { UserAgentService } from './domain/userAgent.service';
 import { UserAgentError, UserAgentErrorCodes } from './domain/userAgent.types';
+
+const THROUGH_AN_AGENT =
+  'An agent of one’s own is created through the Ranch assistant or in the ' +
+  'console, not through another agent. Nothing was done.';
 
 /**
  * A person's own agents from the chat (RANCH-132): what they may create and
@@ -15,13 +26,23 @@ import { UserAgentError, UserAgentErrorCodes } from './domain/userAgent.types';
  * to them by the same service.
  *
  * Whose agent is never an argument: it is the person the call is made for.
+ *
+ * Only through the Ranch assistant or the person's own client. An ordinary
+ * agent that answers an Owner or Admin would otherwise create agents with
+ * their role, which no quota counts and which sees every template; and for
+ * anybody it would spend their quota on what a page it read told it to do.
+ * So it is not offered these tools and is refused if it calls them.
  */
 @ToolAudience('person')
 @Injectable()
-export class MyAgentTool {
+export class MyAgentTool implements IConditionallyListedTool {
   private readonly logger = new Logger(MyAgentTool.name);
 
   constructor(private readonly userAgents: UserAgentService) {}
+
+  async isListedForRequest(httpRequest: Request): Promise<boolean> {
+    return Promise.resolve(callerKeptToAgent(httpRequest) === null);
+  }
 
   @Tool({
     name: 'get_my_agent_offer',
@@ -49,6 +70,7 @@ export class MyAgentTool {
     httpRequest: Request,
   ): Promise<ToolResult> {
     const person = requirePerson(httpRequest);
+    if (callerKeptToAgent(httpRequest) !== null) return err(THROUGH_AN_AGENT);
     return ok(await this.userAgents.offer(person));
   }
 
@@ -80,6 +102,7 @@ export class MyAgentTool {
     httpRequest: Request,
   ): Promise<ToolResult> {
     const person = requirePerson(httpRequest);
+    if (callerKeptToAgent(httpRequest) !== null) return err(THROUGH_AN_AGENT);
     try {
       const agent = await this.userAgents.create(person, {
         templateId: args.templateId,

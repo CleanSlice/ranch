@@ -116,6 +116,29 @@ describe('a person’s own agents (RANCH-132)', () => {
     );
   });
 
+  it('an ordinary agent is not offered these tools and is refused, whoever it answers', async () => {
+    const { tool, offer, create } = harness();
+    // Answering the Owner: their role has no quota and sees every template.
+    const through = asPerson(
+      { user: { sub: 'agent:a2', email: '', roles: [] } } as unknown as Request,
+      UserRoleTypes.Owner,
+      'owner-1',
+    );
+    expect(await tool.isListedForRequest(through)).toBe(false);
+    expect(await tool.isListedForRequest(asUser())).toBe(true);
+    const offered = await tool.getMyAgentOffer({}, null, through);
+    const created = await tool.createMyAgent(
+      { templateId: 'template-1', name: 'Bakery' },
+      null,
+      through,
+    );
+    expect(offered.isError).toBe(true);
+    expect(created.isError).toBe(true);
+    expect(textOf(created)).toContain('Nothing was done.');
+    expect(offer).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('a guest has no agents of their own: both tools refuse before the service', async () => {
     const { tool, offer, create } = harness();
     const guest = asGuest(assistant());

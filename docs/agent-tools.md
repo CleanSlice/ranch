@@ -1022,6 +1022,7 @@ written once and no tool or route changes it.
 | `bridle/attachment.tool.ts` | `everyone` | none: reads an attachment of the calling agent |
 | `browser/browser.tool.ts` | `person` | `browser/sessions`: the caller's own sessions |
 | `chat/chat.tool.ts` | `admin` | `chats`: Owner, Admin |
+| `chat/myChat.tool.ts` | `person` | `me/chats`: User. The person's own conversations; there is no argument that names a person, and a conversation that is not theirs is not found. Read-only: rating an answer stays in the console (RANCH-133) |
 | `integration/integration.tool.ts` | `person` | `integrations`: the caller's own accounts. Connecting one is refused below Admin in the service, by the account as it is now: its credential is read for every agent of the installation (RANCH-79) |
 | `llm/llm.tool.ts` | `admin` | `llms`: no role stated |
 | `log/log.tool.ts` | `manage-agent` | `agents/:agentId/logs`: Admin by default, `@ManagesAgent` |

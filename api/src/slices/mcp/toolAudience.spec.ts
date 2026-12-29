@@ -86,6 +86,8 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   // GET /start-report: @Roles(Owner) (RANCH-79).
   'setup/startChecks/startReport.tool.ts': 'owner',
   'skill/skill.tool.ts': 'admin',
+  // `me/chats` is `@Roles(User)`: a person's own conversations (RANCH-133).
+  'chat/myChat.tool.ts': 'person',
   // `GET me/stats` is `@Roles(User)`: a person's own statistics (CLEAN-258).
   // The installation's are `admin`, on the method (METHOD_AUDIENCE).
   'stats/stats.tool.ts': 'person',

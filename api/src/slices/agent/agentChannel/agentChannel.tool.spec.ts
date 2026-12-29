@@ -1,70 +1,128 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Request } from 'express';
 import { AgentChannelTool } from './agentChannel.tool';
 import type { IAgentChannelGateway } from './domain/agentChannel.gateway';
-import type { IAgentChannel } from './domain/agentChannel.types';
+import type {
+  IAgentChannel,
+  IAgentChannelState,
+} from './domain/agentChannel.types';
+import { ChannelRefusal } from './domain/channelCheck.service';
+import type { ChannelConnectService } from './domain/channelConnect.service';
+import type { ChannelStateService } from './domain/channelState.service';
 import type { IAgentGateway } from '#/agent/agent/domain';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
+import { setCalledTool, setCallerAssistantGrant } from '#/mcp/tooling';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 
 /**
- * Two things matter more than the happy path here: that a bot token never
+ * Three things matter more than the happy path here: that a bot token never
  * reaches the model's context, in either direction (a token read back from
- * the workspace is a token in a transcript), and that a mistyped agent id is
- * reported instead of being read as "no channels" or written as a new agent.
+ * the workspace is a token in a transcript); that a mistyped agent id is
+ * reported instead of being read as "no channels" or written as a new
+ * agent; and that what is an operator's stays one's when the assistant, whose
+ * own token carries Owner, answers somebody who is not (RANCH-126).
  */
-const BOT_TOKEN = '123456:SECRET-bot-token';
+const BOT_TOKEN = `123456789:${'A'.repeat(35)}`;
+
+const CREATOR_ID = 'user-creator';
+const AGENT = {
+  id: 'agent-a',
+  name: 'Docs Helper',
+  status: 'running',
+  lastDeployStartedAt: new Date('2026-12-29T10:00:00.000Z'),
+  createdById: CREATOR_ID,
+};
 
 const channel = (overrides: Partial<IAgentChannel> = {}): IAgentChannel => ({
   type: 'telegram',
-  config: { botToken: BOT_TOKEN, botName: 'support_bot', adminIds: '42' },
-  connected: true,
-  statusReason: null,
-  statusUpdatedAt: 1758000000000,
+  config: { botToken: BOT_TOKEN, botName: 'docs_helper_bot', adminIds: '42' },
   ...overrides,
 });
 
-const request = (roles: UserRoleTypes[]): Request =>
+const STATE: IAgentChannelState = {
+  channels: [
+    { type: 'telegram', state: 'connected', botName: 'docs_helper_bot' },
+  ],
+  adminIds: '42',
+};
+
+/** The assistant's own token: it carries Owner, whoever it answers. */
+const request = (roles: UserRoleTypes[] = [UserRoleTypes.Owner]): Request =>
   ({
     user: { sub: 'agent:agent-ops', email: '', roles },
   }) as unknown as Request;
 
-const operator = () => asTrustedAgent(request([UserRoleTypes.Owner]));
+const operator = () => asTrustedAgent(request());
 const plainAgent = () => asTrustedAgent(request([UserRoleTypes.Agent]));
+const admin = () => asPerson(request(), UserRoleTypes.Admin, 'user-admin');
+/** The User who created the agent, through the assistant. */
+const creator = () => asPerson(request(), UserRoleTypes.User, CREATOR_ID);
+/** A User who manages it only because the tool was ticked for them. */
+const grantOnly = (tool: string) => {
+  const req = asPerson(request(), UserRoleTypes.User, 'user-ticked');
+  setCallerAssistantGrant(req, [tool]);
+  setCalledTool(req, tool);
+  return req;
+};
 
 interface Harness {
   tool: AgentChannelTool;
-  channels: { getForAgent: jest.Mock; setForAgent: jest.Mock };
+  channels: { getForAgent: jest.Mock };
+  connect: { save: jest.Mock };
+  state: { read: jest.Mock };
   agents: { findById: jest.Mock };
 }
 
 function harness(): Harness {
-  const channels = {
-    getForAgent: jest.fn().mockResolvedValue([channel()]),
-    setForAgent: jest.fn().mockResolvedValue([channel()]),
-  };
-  const agents = {
-    findById: jest
+  const channels = { getForAgent: jest.fn().mockResolvedValue([channel()]) };
+  const connect = {
+    save: jest
       .fn()
-      .mockResolvedValue({ id: 'agent-a', name: 'Support Bot' }),
+      .mockResolvedValue({ channels: [channel()], adminIdsLeftOut: false }),
   };
+  const state = { read: jest.fn().mockResolvedValue(STATE) };
+  const agents = { findById: jest.fn().mockResolvedValue(AGENT) };
   const tool = new AgentChannelTool(
     channels as unknown as IAgentChannelGateway,
     agents as unknown as IAgentGateway,
     permissionOver(agents),
+    connect as unknown as ChannelConnectService,
+    state as unknown as ChannelStateService,
   );
-  return { tool, channels, agents };
+  return { tool, channels, connect, state, agents };
 }
 
 const textOf = (result: { content: { text: string }[] }) =>
   result.content[0].text;
 
 const input = () => [
-  {
-    type: 'telegram' as const,
-    config: { botToken: BOT_TOKEN, botName: 'support_bot' },
-  },
+  { type: 'telegram' as const, config: { botToken: BOT_TOKEN } },
 ];
+
+/** The three tools, each called for the agent `agentId`. */
+const CALLS: Record<
+  string,
+  (h: Harness, req: Request, agentId?: string) => Promise<unknown>
+> = {
+  get_agent_channels: (h, req, agentId = 'agent-a') =>
+    h.tool.getAgentChannels({ agentId }, null, req),
+  check_agent_channels: (h, req, agentId = 'agent-a') =>
+    h.tool.checkAgentChannels({ agentId }, null, req),
+  set_agent_channels: (h, req, agentId = 'agent-a') =>
+    h.tool.setAgentChannels({ agentId, channels: input() }, null, req),
+};
+const TOOLS = Object.keys(CALLS);
+
+const said = async (run: Promise<unknown>) =>
+  textOf((await run) as { content: { text: string }[] });
+
+const nothingReached = (h: Harness) => {
+  expect(h.channels.getForAgent).not.toHaveBeenCalled();
+  expect(h.connect.save).not.toHaveBeenCalled();
+  expect(h.state.read).not.toHaveBeenCalled();
+};
 
 describe('AgentChannelTool — who may use it', () => {
   it('hides the tools from an agent that is not a Ranch operator', async () => {
@@ -77,84 +135,136 @@ describe('AgentChannelTool — who may use it', () => {
     await expect(tool.isListedForRequest(operator())).resolves.toBe(true);
   });
 
-  it('refuses a call from a plain agent even by name', async () => {
-    // Answered like an agent that does not exist (CLEAN-232): no 403 that
-    // would confirm the agent is there.
-    const { tool, channels, agents } = harness();
-    const result = await tool.setAgentChannels(
-      { agentId: 'agent-a', channels: input() },
-      null,
-      plainAgent(),
-    );
-    expect(textOf(result)).toContain('Agent agent-a not found');
-    expect(channels.setForAgent).not.toHaveBeenCalled();
-    expect(agents.findById).not.toHaveBeenCalled();
+  it.each(TOOLS)(
+    '%s: refuses a call from a plain agent even by name',
+    async (name) => {
+      // Answered like an agent that does not exist (CLEAN-232): no 403 that
+      // would confirm the agent is there.
+      const h = harness();
+      expect(await said(CALLS[name](h, plainAgent()))).toContain(
+        'Agent agent-a not found',
+      );
+      nothingReached(h);
+      expect(h.agents.findById).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(TOOLS)(
+    '%s: the assistant answering a User who neither made the agent nor was given the tool finds no agent',
+    async (name) => {
+      // The assistant's token carries Owner; the person it answers decides.
+      const h = harness();
+      const somebody = asPerson(request(), UserRoleTypes.User, 'user-other');
+
+      expect(await said(CALLS[name](h, somebody))).toContain(
+        'Agent agent-a not found',
+      );
+      nothingReached(h);
+    },
+  );
+
+  it.each(TOOLS)(
+    '%s: an Admin does not reach the Ranch admin agent’s channels, the Owner does',
+    async (name) => {
+      const h = harness();
+      h.agents.findById.mockResolvedValue({
+        ...AGENT,
+        id: 'agent-ranch',
+        name: 'Ranch',
+        isAdmin: true,
+        createdById: null,
+      });
+
+      expect(await said(CALLS[name](h, admin(), 'agent-ranch'))).toContain(
+        'Agent agent-ranch not found',
+      );
+      nothingReached(h);
+
+      const owner = asPerson(request(), UserRoleTypes.Owner, 'user-owner');
+      expect(await said(CALLS[name](h, owner, 'agent-ranch'))).not.toContain(
+        'not found',
+      );
+    },
+  );
+
+  it.each(TOOLS)(
+    '%s: a person who manages the agent only through an ability ticked for them is refused, with nothing reached',
+    async (name) => {
+      const h = harness();
+      const result = (await CALLS[name](h, grantOnly(name))) as {
+        isError?: boolean;
+        content: { text: string }[];
+      };
+
+      expect(result.isError).toBe(true);
+      expect(textOf(result)).toContain('is for an Owner or Admin');
+      expect(textOf(result)).not.toContain('docs_helper_bot');
+      nothingReached(h);
+    },
+  );
+
+  it.each(TOOLS)('%s: the agent’s creator may call it', async (name) => {
+    const h = harness();
+    const text = await said(CALLS[name](h, creator()));
+
+    expect(text).not.toContain('is for an Owner or Admin');
+    expect(text).not.toContain('not found');
   });
 
-  it('refuses a read from a plain agent too', async () => {
-    const { tool, channels } = harness();
-    const result = await tool.getAgentChannels(
-      { agentId: 'agent-a' },
-      null,
-      plainAgent(),
-    );
-    expect(textOf(result)).toContain('Agent agent-a not found');
-    expect(channels.getForAgent).not.toHaveBeenCalled();
-  });
+  it.each(TOOLS)(
+    '%s: names the next move when the agent does not exist, and reaches nothing',
+    async (name) => {
+      const h = harness();
+      h.agents.findById.mockResolvedValue(null);
+      const text = await said(CALLS[name](h, operator(), 'agent-x'));
 
-  it('an Admin does not read or set the Ranch admin agent’s channels', async () => {
-    const { tool, channels, agents } = harness();
-    agents.findById.mockResolvedValue({
-      id: 'agent-ranch',
-      name: 'Ranch',
-      isAdmin: true,
-      createdById: null,
-    });
-    const admin = () =>
-      asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin);
-
-    expect(
-      textOf(
-        await tool.getAgentChannels({ agentId: 'agent-ranch' }, null, admin()),
-      ),
-    ).toContain('Agent agent-ranch not found');
-    expect(
-      textOf(
-        await tool.setAgentChannels(
-          { agentId: 'agent-ranch', channels: input() },
-          null,
-          admin(),
-        ),
-      ),
-    ).toContain('Agent agent-ranch not found');
-    expect(channels.getForAgent).not.toHaveBeenCalled();
-    expect(channels.setForAgent).not.toHaveBeenCalled();
-
-    // The Owner does.
-    await tool.getAgentChannels(
-      { agentId: 'agent-ranch' },
-      null,
-      asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Owner),
-    );
-    expect(channels.getForAgent).toHaveBeenCalledWith('agent-ranch');
-  });
+      expect(text).toContain('Agent agent-x not found');
+      expect(text).toContain('list_agents');
+      nothingReached(h);
+    },
+  );
 });
 
 describe('AgentChannelTool — reading', () => {
-  it('reports the channels with their live state and without the bot token', async () => {
+  it('reports the channels without the bot token, and without a state it cannot know', async () => {
     const { tool, channels } = harness();
     const text = textOf(
       await tool.getAgentChannels({ agentId: 'agent-a' }, null, operator()),
     );
     expect(channels.getForAgent).toHaveBeenCalledWith('agent-a');
     expect(text).toContain('"telegram"');
-    expect(text).toContain('support_bot');
-    expect(text).toContain('"connected": true');
-    expect(text).toContain('Support Bot');
+    expect(text).toContain('docs_helper_bot');
+    expect(text).toContain('Docs Helper');
     expect(text).not.toContain(BOT_TOKEN);
     // CLEAN-275: the field goes; the config only says a token is stored.
     expect(text).not.toContain('"botToken"');
     expect(text).toContain('"botTokenSet": true');
+    // RANCH-126: what a connection is has a read of its own.
+    expect(text).not.toMatch(/"connected"|statusReason|statusUpdatedAt/);
+  });
+
+  it('an operator reads the admin chat ids: the assistant for itself, and answering an Admin', async () => {
+    for (const caller of [operator, admin]) {
+      const { tool } = harness();
+      const answer = JSON.parse(
+        textOf(
+          await tool.getAgentChannels({ agentId: 'agent-a' }, null, caller()),
+        ),
+      ) as { channels: { config: Record<string, unknown> }[] };
+
+      expect(answer.channels[0].config.adminIds).toBe('42');
+    }
+  });
+
+  it('the agent’s creator, a User, reads none, though the assistant’s own token carries Owner', async () => {
+    const { tool } = harness();
+    const text = textOf(
+      await tool.getAgentChannels({ agentId: 'agent-a' }, null, creator()),
+    );
+
+    expect(text).toContain('docs_helper_bot');
+    expect(text).not.toContain('adminIds');
+    expect(text).not.toContain('"42"');
   });
 
   it('answers an empty list for an agent with nothing configured', async () => {
@@ -165,40 +275,76 @@ describe('AgentChannelTool — reading', () => {
     );
     expect(text).toContain('"channels": []');
   });
+});
 
-  it('names the next move when the agent does not exist', async () => {
-    const { tool, channels, agents } = harness();
-    agents.findById.mockResolvedValue(null);
-    const text = textOf(
-      await tool.getAgentChannels({ agentId: 'agent-x' }, null, operator()),
-    );
-    expect(text).toContain('Agent agent-x not found');
-    expect(text).toContain('list_agents');
-    expect(channels.getForAgent).not.toHaveBeenCalled();
+describe('AgentChannelTool — checking the connections', () => {
+  it('answers the state read, for the agent it names and the party it is made for', async () => {
+    const { tool, state } = harness();
+    const answer = JSON.parse(
+      textOf(
+        await tool.checkAgentChannels({ agentId: 'agent-a' }, null, admin()),
+      ),
+    ) as Record<string, unknown>;
+
+    expect(state.read).toHaveBeenCalledWith(AGENT, {
+      accountKey: 'user-admin',
+      isOperator: true,
+    });
+    expect(answer).toEqual({
+      agentId: 'agent-a',
+      agentName: 'Docs Helper',
+      ...STATE,
+    });
+  });
+
+  it('asks as a caller who is not an operator when the assistant answers the agent’s creator', async () => {
+    const { tool, state } = harness();
+    await tool.checkAgentChannels({ agentId: 'agent-a' }, null, creator());
+
+    expect(state.read).toHaveBeenCalledWith(AGENT, {
+      accountKey: CREATOR_ID,
+      isOperator: false,
+    });
+  });
+
+  it('counts the assistant acting for itself by the calling agent', async () => {
+    const { tool, state } = harness();
+    await tool.checkAgentChannels({ agentId: 'agent-a' }, null, operator());
+
+    expect(state.read).toHaveBeenCalledWith(AGENT, {
+      accountKey: 'agent:agent-ops',
+      isOperator: true,
+    });
   });
 });
 
 describe('AgentChannelTool — replacing the set', () => {
-  it('hands the full list to the gateway and acknowledges without the token', async () => {
-    const { tool, channels } = harness();
+  it('hands the full list to the connect service and acknowledges without the token', async () => {
+    const { tool, connect } = harness();
     const text = textOf(
       await tool.setAgentChannels(
         { agentId: 'agent-a', channels: input() },
         null,
-        operator(),
+        admin(),
       ),
     );
-    expect(channels.setForAgent).toHaveBeenCalledWith('agent-a', input());
-    expect(text).toContain('Channels of «Support Bot» replaced');
+    expect(connect.save).toHaveBeenCalledWith('agent-a', input(), {
+      accountKey: 'user-admin',
+      isOperator: true,
+    });
+    expect(text).toContain('Channels of «Docs Helper» replaced');
     expect(text).toContain('restart_agent with id=agent-a');
     expect(text).not.toContain(BOT_TOKEN);
     expect(text).not.toContain('"botToken"');
     expect(text).toContain('"botTokenSet": true');
+    // An operator is told nothing about who decides: they do.
+    expect(text).not.toContain('whoIsLetIn');
+    expect(text).not.toContain('leftOut');
   });
 
   it('passes an empty list through so every channel is disconnected', async () => {
-    const { tool, channels } = harness();
-    channels.setForAgent.mockResolvedValue([]);
+    const { tool, connect } = harness();
+    connect.save.mockResolvedValue({ channels: [], adminIdsLeftOut: false });
     const text = textOf(
       await tool.setAgentChannels(
         { agentId: 'agent-a', channels: [] },
@@ -206,29 +352,70 @@ describe('AgentChannelTool — replacing the set', () => {
         operator(),
       ),
     );
-    expect(channels.setForAgent).toHaveBeenCalledWith('agent-a', []);
+    expect(connect.save).toHaveBeenCalledWith('agent-a', [], {
+      accountKey: 'agent:agent-ops',
+      isOperator: true,
+    });
     expect(text).toContain(
-      'Every channel of «Support Bot» is now disconnected',
+      'Every channel of «Docs Helper» is now disconnected',
     );
+    expect(text).toContain('restart_agent with id=agent-a');
   });
 
-  it('writes nothing for an agent that does not exist', async () => {
-    const { tool, channels, agents } = harness();
-    agents.findById.mockResolvedValue(null);
-    const text = textOf(
-      await tool.setAgentChannels(
-        { agentId: 'agent-x', channels: input() },
-        null,
-        operator(),
-      ),
+  it.each([
+    ['CHANNEL_TOKEN_SHAPE'],
+    ['CHANNEL_TOKEN_REFUSED'],
+    ['CHANNEL_BOT_IN_USE'],
+    ['CHANNEL_CHECK_UNREACHABLE'],
+  ] as const)(
+    'a refused token answers the code %s and its sentence, and says nothing was replaced',
+    async (code) => {
+      const { tool, connect } = harness();
+      connect.save.mockRejectedValue(
+        new ChannelRefusal(code, 'Telegram does not accept this bot token.'),
+      );
+      const answer = JSON.parse(
+        textOf(
+          await tool.setAgentChannels(
+            { agentId: 'agent-a', channels: input() },
+            null,
+            operator(),
+          ),
+        ),
+      ) as Record<string, unknown>;
+
+      expect(answer).toEqual({
+        error: 'Telegram does not accept this bot token.',
+        code,
+      });
+    },
+  );
+
+  it('a full cap answers RATE_LIMITED with the wait', async () => {
+    const { tool, connect } = harness();
+    connect.save.mockRejectedValue(
+      new ChannelRefusal('RATE_LIMITED', 'Too many checks.', 40),
     );
-    expect(text).toContain('not found');
-    expect(channels.setForAgent).not.toHaveBeenCalled();
+    const answer = JSON.parse(
+      textOf(
+        await tool.setAgentChannels(
+          { agentId: 'agent-a', channels: input() },
+          null,
+          operator(),
+        ),
+      ),
+    ) as Record<string, unknown>;
+
+    expect(answer).toEqual({
+      error: 'Too many checks.',
+      code: 'RATE_LIMITED',
+      retryAfterSec: 40,
+    });
   });
 
   it('lets a storage failure escape, so the MCP layer reports it as an error', async () => {
-    const { tool, channels } = harness();
-    channels.setForAgent.mockRejectedValue(new Error('s3 is down'));
+    const { tool, connect } = harness();
+    connect.save.mockRejectedValue(new Error('s3 is down'));
     await expect(
       tool.setAgentChannels(
         { agentId: 'agent-a', channels: input() },
@@ -236,5 +423,88 @@ describe('AgentChannelTool — replacing the set', () => {
         operator(),
       ),
     ).rejects.toThrow('s3 is down');
+  });
+
+  describe('for the agent’s creator, who is not an operator', () => {
+    const withAdminIds = () => [
+      {
+        type: 'telegram' as const,
+        config: { botToken: BOT_TOKEN, adminIds: '666' },
+      },
+    ];
+
+    it('saves as a caller who is not an operator, whatever the assistant’s token carries', async () => {
+      const { tool, connect } = harness();
+      await tool.setAgentChannels(
+        { agentId: 'agent-a', channels: withAdminIds() },
+        null,
+        creator(),
+      );
+
+      expect(connect.save).toHaveBeenCalledWith('agent-a', withAdminIds(), {
+        accountKey: CREATOR_ID,
+        isOperator: false,
+      });
+    });
+
+    it('names the admin chat ids it left out, shows none, and says who lets people in', async () => {
+      const { tool, connect } = harness();
+      connect.save.mockResolvedValue({
+        channels: [channel()],
+        adminIdsLeftOut: true,
+      });
+      const answer = JSON.parse(
+        textOf(
+          await tool.setAgentChannels(
+            { agentId: 'agent-a', channels: withAdminIds() },
+            null,
+            creator(),
+          ),
+        ),
+      ) as {
+        leftOut: string;
+        whoIsLetIn: string;
+        note: string;
+        channels: { config: Record<string, unknown> }[];
+      };
+
+      expect(answer.leftOut).toContain('adminIds');
+      expect(answer.whoIsLetIn).toBe(
+        'Who is let in to this bot is decided by an Owner or Admin.',
+      );
+      expect(answer.note).toContain('restart_agent with id=agent-a');
+      expect(answer.channels[0].config).toEqual({
+        botTokenSet: true,
+        botName: 'docs_helper_bot',
+      });
+      // The operator's stored ids are not read back through the answer.
+      expect(JSON.stringify(answer.channels)).not.toContain('42');
+    });
+
+    it('says who lets people in after a save that named no admin chat ids too, and nothing about leaving out', async () => {
+      const { tool } = harness();
+      const text = textOf(
+        await tool.setAgentChannels(
+          { agentId: 'agent-a', channels: input() },
+          null,
+          creator(),
+        ),
+      );
+
+      expect(text).toContain('whoIsLetIn');
+      expect(text).not.toContain('leftOut');
+    });
+  });
+});
+
+describe('AgentChannelTool — what the tools say about themselves', () => {
+  it('describe what is true now: no state the runtime reported, no name to type', () => {
+    const source = readFileSync(
+      join(__dirname, 'agentChannel.tool.ts'),
+      'utf8',
+    );
+
+    expect(source).not.toMatch(/runtime last reported|statusReason/);
+    expect(source).not.toMatch(/botName:\s*z\./);
   });
 });

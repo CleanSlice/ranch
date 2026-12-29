@@ -22,10 +22,12 @@ stays in the tool file: the refusal of a person who manages the agent only
 through an assistant grant is an `operatorOnly(` call written in each tool
 method, because the spec that pins that list reads the file's text.
 
-The shape of a token is digits, a colon, then at least 30 letters, digits,
+The shape of a token is six to sixteen digits, a colon, then 30 to 128
+letters, digits,
 hyphens or underscores. Telegram issues 35 after the colon today and
 documents no length; 30 leaves room for a shorter one and still refuses a
-half-pasted token.
+half-pasted token, and 128 leaves room for a longer one and keeps a pasted
+megabyte out of an address.
 
 **Rationale**: FR-009 asks for every path. Today the route and the tool each
 call the gateway, so a rule added to one is missing from the other, which is
@@ -91,7 +93,9 @@ token that Telegram has since revoked is shown.
 **Rationale**: the visual check needs a connected row and a refused token.
 Two e2e scripts (`specs/032-agent-user-access/e2e/secrets.mjs`,
 `leak-sweep.fixtures.mjs`) plant made-up tokens through the route; pull
-request 1 changes them to start the stand-in and to mint tokens of the real
+request 1 changes them to stop with one sentence when the API they run against was
+not started with the stand-in, since a script cannot point a running API at
+one, and to mint tokens of the real
 shape (theirs are 27 and 21 characters after the colon). A run from source
 is not only a developer's stand: a person may run Ranch that way for real.
 Loopback-only means the variable cannot send a pasted token off the machine.
@@ -135,14 +139,15 @@ open).
 - Telegram's own description goes through `scrubSecrets` before it is shown,
   as the GitHub check does (`:94`).
 - The tool server logs every request it receives, with only the acting token
-  taken out (`mcp/transport/streamable-http.controller.factory.ts:124`). A
+  taken out (`mcp/transport/streamable-http.controller.factory.ts`, in three places). A
   call of `set_agent_channels` carries the bot token in its arguments, so
   the token is in that log today. Pull request 1 makes the line log the
   method and the tool's name, and nothing of the arguments.
 - As a net, `sentry.rules.ts` masks the shape of a bot token in an address
-  path and in a text: six or more digits, a colon, 30 or more token
+  path and in a text: six to sixteen digits, a colon, 30 or more token
   characters (a bot's number has eight to ten digits today; six leaves room
-  below and still passes over a clock time or a port), with no word boundary
+  below and still passes over a clock time or a port; sixteen above keeps
+  the pattern linear on a long run of digits), with no word boundary
   on the left, since in the address the
   token follows the word `bot`. Its spec gets three fixtures: the token in
   the path masked, a bare token masked, an image digest left alone. The file
@@ -190,11 +195,13 @@ open).
 - A person who manages an agent only through an ability ticked in the
   assistant setting is refused by every connection tool, the read included.
 
-**An operator's edit of that file** is refused while the agent's status is
-pending, deploying or running, with a sentence that says to stop the agent
-first. A running agent takes an edit only at its next start, and writes its
-own copy over it about 30 s after anything at its door changes, one
-stranger's message included, so an edit made then was lost without a word.
+**An operator's edit of that file** is refused unless the agent's status is
+stopped, with a sentence that says to stop the agent first. A failed agent
+is stopped first too: its pod can still be alive, a container that keeps
+restarting. A running agent takes an edit only at its next start, and
+writes its own copy over it about 30 s after anything at its door changes,
+one stranger's message included, so an edit made then was lost without a
+word.
 With the agent stopped, the edit is in storage when the next instance pulls
 its files. The check is the agent's status, which the save route already
 loads. For about half a minute after a stop the instance that is going can
@@ -229,14 +236,15 @@ at risk, and Ranch has no list of those beyond transcripts).
 **Decision**: `botName` leaves the request and the tool's schema; the
 validation pipe strips a field it does not know and does not refuse it
 (`main.ts:142-146`), so the old form keeps working. The value is the
-username `getMe` returns at a save. It stays in the stored file, in what is
+username `getMe` returns when a token is saved; a save that sends no token
+asks nobody and keeps the stored name. It stays in the stored file, in what is
 read and in `TELEGRAM_BOT_NAME` at deploy. The state read answers the name
 Telegram gives at that moment and writes nothing: a read that wrote the file
 could put an old token back over one saved while it was asking.
 
-**Rationale**: FR-011. A username changed at BotFather without a new token
-shows correctly on the screen at once and reaches the stored file at the
-next save.
+**Rationale**: FR-011. The stored name follows the token: a username
+changed at BotFather without a new token shows correctly on the screen at
+once and reaches the stored file at the next save of a token.
 
 **Alternatives considered**: renaming the field (the runtime reads it under
 this name); storing the changed name from the state read (above).

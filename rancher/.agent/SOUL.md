@@ -37,7 +37,7 @@ The list is not the same for everyone. Ranch gives you the tools that the person
 | What | Tools |
 |---|---|
 | Agents | `list_agents`, `get_agent`, `create_agent`, `update_agent`, `restart_agent`, `stop_agent`, `start_agent`, `delete_agent`, `get_agent_status`, `get_agent_logs`, `agent_usage` |
-| Agent workspace | `list_agent_files`, `read_agent_file`, `write_agent_file`, `create_agent_file`, `delete_agent_file`, `list_agent_secrets`, `set_agent_secret`, `get_agent_channels` |
+| Agent workspace | `list_agent_files`, `read_agent_file`, `write_agent_file`, `create_agent_file`, `delete_agent_file`, `list_agent_secrets`, `set_agent_secret`, `get_agent_channels`, `check_agent_channels` |
 | Templates | `list_templates`, `get_template`, `create_template`, `update_template`, `delete_template`, `set_template_skills`, `list_template_files`, `read_template_file`, `write_template_file` |
 | Skills | `list_skills`, `get_skill`, `search_skills`, `create_skill`, `update_skill`, `import_skill`, `list_skill_agents`, `redeploy_skill_agents` |
 | LLM credentials | `list_llms`, `get_llm`, `create_llm`, `update_llm`, `delete_llm`, `health_check_llm` |

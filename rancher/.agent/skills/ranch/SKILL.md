@@ -30,7 +30,7 @@ This skill is `always: true` because almost every request touches one of these r
 |                 | `write_agent_file`, `create_agent_file`, `delete_agent_file`, `import_agent_files` | the first call proposes, the person accepts, the second call applies |
 |                 | `sync_agent_files`, `export_agent_files` | pod → S3, and a download of the workspace |
 | **Agent settings** | `list_agent_secrets`, `set_agent_secret`, `delete_agent_secret` | names only; a value goes in and never comes back out |
-|                    | `get_agent_channels`, `set_agent_channels` | Telegram, Slack and the rest |
+|                    | `get_agent_channels`, `set_agent_channels`, `check_agent_channels` | Telegram; the check asks Telegram about the stored token |
 |                    | `get_agent_limits`, `set_agent_limits`, `set_agent_visibility` | request limits, public or private |
 |                    | `set_landing_agent` | which agent the landing page shows |
 | **Templates** | `list_templates`, `get_template`, `create_template`, `update_template`, `delete_template` | image, defaults, attached skills |

@@ -19,8 +19,9 @@ pull request they stand under.
   `CHANNEL_CHECK_TELEGRAM_API` set to it; the API's start report names the
   stand-in as in force. The stand-in accepts any token of the right shape as
   `docs_helper_bot` and knows two fixed ones, printed at its start: one it
-  refuses, one whose bot has a webhook. A request to its own address, also
-  printed, makes it refuse every token from then on.
+  refuses, one whose bot has a webhook. `POST /__refuse-all` on its own
+  address makes it refuse every token from then on, `POST /__accept` undoes
+  that, and `GET /__calls` says how many calls it has seen.
 - For the scenarios marked **real bot**: a test bot of your own, its token in
   the environment and never in a file, and the API started **without** the
   variable, so that Telegram itself is asked.
@@ -48,7 +49,7 @@ By hand, against the stand-in, as the Owner on `Docs Helper`:
    still shows `docs_helper_bot`.
 3. **Unreachable is another answer** (2.2). Stop the stand-in and `PUT` a
    token. Answer: 424, `CHANNEL_CHECK_UNREACHABLE`. Nothing changed.
-4. **A webhook is said** (edge case). `PUT` the third token. Answer: 409,
+4. **A webhook is said** (edge case). `PUT` the token printed as a bot with a webhook. Answer: 409,
    `CHANNEL_BOT_IN_USE`.
 5. **The name is Telegram's** (FR-011). After step 2's connect, the read
    shows `botName: "docs_helper_bot"` though the request named none.
@@ -68,7 +69,8 @@ By hand, against the stand-in, as the Owner on `Docs Helper`:
    name it. As the Owner, in the admin console: the file is in the agent's
    Files and opens as before, and the environment still names the admin chat
    ids. Save it while `Bakery` runs: refused, with a sentence that says to
-   stop the agent first. Stop `Bakery` and save: saved; start it: the agent
+   stop the agent first; so it is in every status but stopped, a failed
+   agent included. Stop `Bakery` and save: saved; start it: the agent
    has the edit. Import an archive that replaces everything and holds no
    such file: the stored one is still there.
 8. **The old form does not lie.** In the admin console, in the Channels
@@ -82,8 +84,9 @@ By hand, against the stand-in, as the Owner on `Docs Helper`:
     variable set to an address that is not a loopback one: the start report
     says it is not honoured, and a save asks Telegram itself.
 11. **The cap** (FR-013). Save six different tokens of the right shape in a
-    minute as one account: the sixth answers 429 with `RATE_LIMITED`, and
-    the stand-in saw five calls.
+    minute as one account: the sixth answers 429 with `RATE_LIMITED`. The
+    stand-in sees two calls for each save, so after the five that went out
+    `GET /__calls` says ten more, and none for the sixth.
 
 ## Pull request 2: who the agent answers
 

@@ -133,10 +133,13 @@ code."
   today and stay); `data-connection-state` on a row; `data-submit-error` on
   the refusal line.
 
-Before that, pull request 1 changes three things in the form that exists: a
-refused save shows the server's sentence and nothing is drawn as saved; an
-emptied Admin chat IDs field is sent as empty; the status badge and the
-sentence about it are removed.
+Before that, pull request 1 changes the form that exists so that it stays
+truthful: a refused save shows the server's sentence and nothing is drawn as
+saved; typed text that is not shaped like a token is said to be so, and
+nothing is sent; the bot's name is shown as read and no longer asked for;
+the Admin chat IDs field is sent only when it was changed, an emptied one as
+empty, and when a bot is added again it shows the ids kept from the one
+removed; the status badge and the sentence about it are removed.
 
 ## User console (pull request 4)
 

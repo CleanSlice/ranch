@@ -155,7 +155,7 @@ api/src/slices/
 │   ├── file.tool.ts                      # 1: data/access.json is an operator's
 │   ├── file.controller.ts                # 1: the store is not saved or deleted while the agent runs
 │   └── domain/                           # 1: the path predicate; an import skips the file
-├── mcp/transport/, mcp/utils/redact-actor.ts   # 1: the request log holds no tool arguments
+├── mcp/transport/, mcp/utils/summarize-request.ts   # 1: the request log holds no tool arguments (replaces redact-actor.ts)
 ├── mcp/toolCoverage.table.ts, mcp/tooling.ts   # 1, 2, 4: pinned lists
 ├── setup/sentry/sentry.rules.ts          # 1: a bot token's shape is masked; with its copies in admin and app
 ├── setup/startChecks/                    # 1: two kinds for the stand-in variable
@@ -220,11 +220,14 @@ servers block stays in the `agent` slice, where the layout put it.
 Each pull request carries its own version bump.
 
 **What the admin form that exists does between 1 and 3.** Pull request 1
-changes three lines of it, so that it stays truthful: a refused save is shown
-as refused (today the form shows any save as done), an emptied Admin chat IDs
-field is sent as empty, and the status badge with its sentence goes, since
-the list no longer carries a status. The form's bot name field is ignored by
-the API from pull request 1. Pull request 3 replaces the form.
+changes it only as far as it takes to stay truthful: a refused save is shown
+as refused (today the form shows any save as done); typed text that is not
+shaped like a token is said to be so and is not sent; the bot's name is
+shown as read, and the field that asked for it goes; the Admin chat IDs
+field is sent only when it was changed, an emptied one as empty; when a bot
+is added again the field shows the ids kept from the one removed; and the
+status badge with its sentence goes, since the list no longer carries a
+status. Pull request 3 replaces the form.
 
 **What a User can do before pull request 4.** What they can today: connect a
 bot through the assistant, where their assistant offers the tool. From pull

@@ -650,6 +650,52 @@ describe('AgentAdminTool — get_agent_env', () => {
     );
   });
 
+  // RANCH-126, FR-015: who administers the agent's bot is an operator's.
+  it('withholds TELEGRAM_BOT_ADMIN_IDS from the agent’s creator and shows it to an operator', async () => {
+    const { tool, agents, workflows } = harness();
+    agents.findById.mockResolvedValue(agent({ createdById: 'user-1' }));
+    workflows.previewAgentEnv.mockResolvedValue([
+      { name: 'TELEGRAM_BOT_NAME', value: 'docs_helper_bot' },
+      { name: 'TELEGRAM_BOT_ADMIN_IDS', value: '100200300,-100400500' },
+    ]);
+    const envFor = async (req: Request) =>
+      JSON.parse(
+        textOf(await tool.getAgentEnv({ id: 'agent-a' }, null, req)),
+      ) as { name: string; value: string | null; withheld: boolean }[];
+    const name = {
+      name: 'TELEGRAM_BOT_NAME',
+      value: 'docs_helper_bot',
+      withheld: false,
+    };
+
+    const creator = asPerson(
+      request([UserRoleTypes.Owner]),
+      UserRoleTypes.User,
+      'user-1',
+    );
+    setCallerManagesAgents(creator, true);
+    expect(await envFor(creator)).toEqual([
+      name,
+      { name: 'TELEGRAM_BOT_ADMIN_IDS', value: null, withheld: true },
+    ]);
+
+    const shown = [
+      name,
+      {
+        name: 'TELEGRAM_BOT_ADMIN_IDS',
+        value: '100200300,-100400500',
+        withheld: false,
+      },
+    ];
+    expect(await envFor(operator())).toEqual(shown);
+    // An Admin in person through the assistant is an operator too.
+    expect(
+      await envFor(
+        asPerson(request([UserRoleTypes.Owner]), UserRoleTypes.Admin, 'user-2'),
+      ),
+    ).toEqual(shown);
+  });
+
   it('names the next move when the agent does not exist', async () => {
     const { tool, agents, workflows } = harness();
     agents.findById.mockResolvedValue(null);

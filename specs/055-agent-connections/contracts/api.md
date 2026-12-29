@@ -78,6 +78,11 @@ Asks Telegram about each stored token, once. Writes nothing.
   too: the ids an operator will see again at the next connect.
 - Over the cap, a channel reads `unchecked`; the route itself does not
   answer 429.
+- "Telegram refuses" is its answer 401 or 404. Any other answer, or none,
+  reads `unchecked` here and `CHANNEL_CHECK_UNREACHABLE` on a save.
+- A stored token that is not shaped like one reads `refused` and is put into
+  no address.
+- A save counts once against the caps, though it asks Telegram twice.
 - Nothing here names a chat that was let in or who confirmed it.
 
 ### `PUT /agents/:id/channels/answers` (`setAgentAnswerRule`)
@@ -118,7 +123,8 @@ The route and its answer exist (specs/035). Two changes:
 | `CHANNEL_CHECK_UNREACHABLE` | 424 |
 | `RATE_LIMITED` | 429, with `Retry-After` |
 
-Body: `{ code, message }`. The message never contains the token. None of
+Body: `{ code, message }`; a 429 also carries `retryAfterSec`, as the other
+limits do. The message never contains the token. None of
 these is reported to error tracking: each is an answer the feature expects.
 
 ## Tools
@@ -165,12 +171,18 @@ transcripts from a grant-only caller, and asks `callerIsOperator`:
 
 Two things change for operators. An import no longer overwrites or removes
 the store; they edit it as one file. And saving or deleting that file is
-refused while the agent's status is `pending`, `deploying` or `running`,
+refused unless the agent's status is `stopped`: while it is `pending`,
+`deploying`, `running`, `unreachable` (a pod that is alive and has not
+reached the hub) or `failed` (its pod may still be alive, so a failed agent
+is stopped first),
 with `AGENT_RUNNING` (409) and the sentence "Stop the agent first: while it
 runs, it writes its own copy over this file." That holds on the Files
 routes (save, delete, and the delete of a selection or of a folder that
 holds it), when a proposal that touches the file is applied, and in the
-file tools. The admin Files screen shows the sentence as it shows any
+file tools. A folder or a selection is refused only when it holds the file
+today. A proposal refused this way stays pending and is applied once the
+agent is stopped; the file tools refuse to propose the change at all until
+then. The admin Files screen shows the sentence as it shows any
 refused save. It is not reported to error tracking.
 
 ## What each pull request must extend
@@ -205,10 +217,12 @@ refused save. It is not reported to error tracking.
 - `setup/startChecks/startReport.spec.ts`: the two kinds of the stand-in
   variable; `docs/guides/deploy.md`.
 - The e2e scripts: `specs/032-agent-user-access/e2e/secrets.mjs` and
-  `leak-sweep.fixtures.mjs` start the stand-in and mint tokens of the real
-  shape; `specs/034-rancher-access/e2e/badge.mjs` holds a copy of
-  `CREATOR_OR_OPERATOR_TOOLS`; `http.mjs` lists the per-agent routes it
-  probes.
+  `leak-sweep.fixtures.mjs` mint tokens of the real shape and stop with a
+  sentence when the API was not started with the stand-in;
+  `specs/034-rancher-access/e2e/badge.mjs` holds a copy of
+  `CREATOR_OR_OPERATOR_TOOLS`; `specs/032-agent-user-access/e2e/http.mjs`
+  lists the per-agent routes it probes; the assistant's own tables of tools
+  are in `rancher/.agent/SOUL.md` and `rancher/.agent/skills/ranch/SKILL.md`.
 - Both consoles' generated SDKs (`bun run build:api` in each;
   `api/swagger-spec.json` itself is not committed).
 

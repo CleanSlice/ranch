@@ -55,8 +55,9 @@ Rules:
   import writes or removes it, for anyone. Operators keep it in Files (R6).
   Ranch's own deploy step and rule service go through the raw gateway.
 - From pull request 1 the file is saved or deleted through Ranch only while
-  the agent is stopped or failed: a running agent would write its own copy
-  over the edit (R6).
+  the agent is stopped: a running agent would write its own copy over the
+  edit, and a failed one may still have a pod alive, so it is stopped first
+  (R6).
 - Ranch writes the override only when a choice is recorded, and only once no
   instance of the agent is alive.
 - A store that cannot be read as JSON is left alone, as today.
@@ -105,7 +106,7 @@ is in research R9. Inputs: Telegram's answer about the stored token,
 
 | Value | Rule | Where |
 |---|---|---|
-| Bot token | digits, a colon, then at least 30 letters, digits, hyphens or underscores (R1) | `channelTokenShape.ts`, the same text in api, admin and app |
+| Bot token | six to sixteen digits, a colon, then 30 to 128 letters, digits, hyphens or underscores (R1) | `channelTokenShape.ts`, the same text in api, admin and app |
 | Admin chat ids | digits, a minus, commas and spaces; stored with one comma between ids | the API; the admin console turns them into chips through `chatIds.ts` |
 | Rule | `everyone` or `let_in` | the API |
 

@@ -31,8 +31,8 @@ description: "Task list for Agent connections"
 
 **Purpose**: a branch and a tree that can run the affected tests
 
-- [ ] T001 Branch `fix/RANCH-126-channel-token-check` from fresh `origin/main` with the spec commits; `bun install` at the root, in `api/` and in `admin/`; `cd api && bun run generate`; `cd admin && npx nuxt prepare`
-- [ ] T002 [P] Read before touching what they rule: `docs/agent-tools.md` (tools), `docs/state.md` (the admin store), `docs/operations/error-tracking.md` (sentry rules), `docs/adr/upgrade-start-rules.md` (start checks), `docs/adr/outside-addresses.md` (why the check does not use it, R3)
+- [x] T001 Branch `fix/RANCH-126-channel-token-check` from fresh `origin/main` with the spec commits; `bun install` at the root, in `api/` and in `admin/`; `cd api && bun run generate`; `cd admin && npx nuxt prepare`
+- [x] T002 [P] Read before touching what they rule: `docs/agent-tools.md` (tools), `docs/state.md` (the admin store), `docs/operations/error-tracking.md` (sentry rules), `docs/adr/upgrade-start-rules.md` (start checks), `docs/adr/outside-addresses.md` (why the check does not use it, R3)
 
 ---
 
@@ -42,13 +42,13 @@ description: "Task list for Agent connections"
 
 **⚠️ CRITICAL**: User Stories 2 and 3 start after this phase
 
-- [ ] T003 [P] The shape of a bot token, pure and without imports, with its spec: `api/src/slices/agent/agentChannel/domain/channelTokenShape.ts`, `channelTokenShape.spec.ts` (R1: digits, a colon, 30 or more of letters, digits, hyphen, underscore)
-- [ ] T004 [P] The same text in `admin/slices/agent/agentChannel/utils/channelTokenShape.ts`, and `scripts/agent-channel-twin.test.ts` comparing the copies by text, as `scripts/origin-twin.test.ts` does (R11, FR-036)
-- [ ] T005 [P] The stand-in for Telegram, `specs/055-agent-connections/e2e/telegramStandIn.mjs`: answers `getMe` and `getWebhookInfo` on a loopback port it prints, accepts any token of the right shape as `docs_helper_bot`, knows one refused token and one with a webhook, and one request to its own address makes it refuse every token (R3)
-- [ ] T006 `ChannelCheckService` and its spec in `api/src/slices/agent/agentChannel/domain/channelCheck.service.ts`, `channelCheck.service.spec.ts`: shape, cap, `getMe`, then `getWebhookInfo` when asked; `https://api.telegram.org` fixed in code, `redirect: 'error'`, 10 s; `CHANNEL_CHECK_TELEGRAM_API` honoured only when `isReleasedBuild` is false and the host is a loopback one; the caught error never rethrown or logged, Telegram's description through `scrubSecrets`; the caps of R4 in memory; the codes of R2 (depends on T003)
-- [ ] T007 [P] Two kinds in the start report for the stand-in variable, in force and set but not honoured, by name and never by value: `api/src/slices/setup/startChecks/startReport.service.ts`, `startReport.spec.ts`; one line in `docs/guides/deploy.md`
-- [ ] T008 [P] A bot token's shape is masked in a path and in a text: `api/src/slices/setup/sentry/sentry.rules.ts` and its byte-for-byte copies `admin/slices/setup/sentry/sentry.rules.ts`, `app/slices/setup/sentry/sentry.rules.ts`; three fixtures in `api/src/slices/setup/sentry/sentry.rules.spec.ts`; `docs/operations/error-tracking.md` (R5)
-- [ ] T009 [P] The tool server's request log holds the method and the tool's name, nothing of the arguments: `api/src/slices/mcp/transport/streamable-http.controller.factory.ts`, `api/src/slices/mcp/utils/redact-actor.ts`, with a spec beside the helper (R5, SC-009)
+- [x] T003 [P] The shape of a bot token, pure and without imports, with its spec: `api/src/slices/agent/agentChannel/domain/channelTokenShape.ts`, `channelTokenShape.spec.ts` (R1: digits, a colon, 30 or more of letters, digits, hyphen, underscore)
+- [x] T004 [P] The same text in `admin/slices/agent/agentChannel/utils/channelTokenShape.ts`, and `scripts/agent-channel-twin.test.ts` comparing the copies by text, as `scripts/origin-twin.test.ts` does (R11, FR-036)
+- [x] T005 [P] The stand-in for Telegram, `specs/055-agent-connections/e2e/telegramStandIn.mjs`: answers `getMe` and `getWebhookInfo` on a loopback port it prints, accepts any token of the right shape as `docs_helper_bot`, knows one refused token and one with a webhook, and one request to its own address makes it refuse every token (R3)
+- [x] T006 `ChannelCheckService` and its spec in `api/src/slices/agent/agentChannel/domain/channelCheck.service.ts`, `channelCheck.service.spec.ts`: shape, cap, `getMe`, then `getWebhookInfo` when asked; `https://api.telegram.org` fixed in code, `redirect: 'error'`, 10 s; `CHANNEL_CHECK_TELEGRAM_API` honoured only when `isReleasedBuild` is false and the host is a loopback one; the caught error never rethrown or logged, Telegram's description through `scrubSecrets`; the caps of R4 in memory; the codes of R2 (depends on T003)
+- [x] T007 [P] Two kinds in the start report for the stand-in variable, in force and set but not honoured, by name and never by value: `api/src/slices/setup/startChecks/startReport.service.ts`, `startReport.spec.ts`; one line in `docs/guides/deploy.md`
+- [x] T008 [P] A bot token's shape is masked in a path and in a text: `api/src/slices/setup/sentry/sentry.rules.ts` and its byte-for-byte copies `admin/slices/setup/sentry/sentry.rules.ts`, `app/slices/setup/sentry/sentry.rules.ts`; three fixtures in `api/src/slices/setup/sentry/sentry.rules.spec.ts`; `docs/operations/error-tracking.md` (R5)
+- [x] T009 [P] The tool server's request log holds the method and the tool's name, nothing of the arguments: `api/src/slices/mcp/transport/streamable-http.controller.factory.ts`, `api/src/slices/mcp/utils/summarize-request.ts` (it replaces `redact-actor.ts`), with a spec beside the helper (R5, SC-009)
 
 **Checkpoint**: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/agent/agentChannel/domain src/slices/setup/sentry src/slices/setup/startChecks src/slices/mcp/utils`; `bun run test:scripts`
 
@@ -62,20 +62,20 @@ description: "Task list for Agent connections"
 
 ### Tests for User Story 2
 
-- [ ] T010 [P] [US2] Extend `api/src/slices/agent/agentChannel/data/agentChannel.gateway.spec.ts`: `savedAt` written on a change; `adminIds` absent keeps, a string sets, `""` clears; a disconnect stores `{ removed, adminIds, savedAt }` and drops the token, the name and the groups; the effective channel of an agent that has only `data/channels.json` (R6, data-model.md)
-- [ ] T011 [P] [US2] `api/src/slices/agent/agentChannel/domain/channelConnect.service.spec.ts`: a refused token saves nothing; an unreachable provider answers `CHANNEL_CHECK_UNREACHABLE` and saves nothing; a webhook answers `CHANNEL_BOT_IN_USE`; the stored name is the one `getMe` gave; an empty token keeps the stored one and calls nobody; admin chat ids come out with one comma between them
-- [ ] T012 [P] [US2] `api/src/slices/agent/agentChannel/domain/channelState.service.spec.ts`: the five states of R9 in their order, a disconnect not yet taken reads `waiting`, over the cap reads `unchecked`, and the read writes nothing
+- [x] T010 [P] [US2] Extend `api/src/slices/agent/agentChannel/data/agentChannel.gateway.spec.ts`: `savedAt` written on a change; `adminIds` absent keeps, a string sets, `""` clears; a disconnect stores `{ removed, adminIds, savedAt }` and drops the token, the name and the groups; the effective channel of an agent that has only `data/channels.json` (R6, data-model.md)
+- [x] T011 [P] [US2] `api/src/slices/agent/agentChannel/domain/channelConnect.service.spec.ts`: a refused token saves nothing; an unreachable provider answers `CHANNEL_CHECK_UNREACHABLE` and saves nothing; a webhook answers `CHANNEL_BOT_IN_USE`; the stored name is the one `getMe` gave; an empty token keeps the stored one and calls nobody; admin chat ids come out with one comma between them
+- [x] T012 [P] [US2] `api/src/slices/agent/agentChannel/domain/channelState.service.spec.ts`: the five states of R9 in their order, a disconnect not yet taken reads `waiting`, over the cap reads `unchecked`, and the read writes nothing
 
 ### Implementation for User Story 2
 
-- [ ] T013 [US2] Storage: `api/src/slices/agent/agentChannel/data/agentChannel.gateway.ts`, `data/agentChannel.mapper.ts`, `domain/agentChannel.types.ts`, `domain/agentChannel.gateway.ts` (the rules T010 pins; `connected`, `statusReason`, `statusUpdatedAt` leave the list)
-- [ ] T014 [US2] `ChannelConnectService` in `api/src/slices/agent/agentChannel/domain/channelConnect.service.ts`: what a save does, for the route and the tool; takes whether the caller is an operator (R1, R6, R7)
-- [ ] T015 [US2] `ChannelStateService` in `api/src/slices/agent/agentChannel/domain/channelState.service.ts`: Telegram's answer about the stored token, `savedAt` against `Agent.lastDeployStartedAt`, the agent's status (R9)
-- [ ] T016 [US2] DTOs in `api/src/slices/agent/agentChannel/dtos/`: the save loses `botName`, the list loses the three status fields, a state answer, the refusal body `{ code, message }` (contracts/api.md)
-- [ ] T017 [US2] Routes in `api/src/slices/agent/agentChannel/agentChannel.controller.ts`: the save goes through the connect service, `GET /agents/:id/channels/state` is new, the refusals carry their status and are not reported to error tracking
-- [ ] T018 [US2] Tools in `api/src/slices/agent/agentChannel/agentChannel.tool.ts` with `agentChannel.tool.spec.ts`: `set_agent_channels` goes through the connect service, loses `botName`, answers the refusal's code; `check_agent_channels` is new, with `topic`, `title`, `template`, `effect`
-- [ ] T019 [US2] Wiring in `api/src/slices/agent/agentChannel/agentChannel.module.ts`; `api/src/slices/agent/agentChannel/ADR.md`: a provider's token is checked before it is saved, by a call to an address fixed in code
-- [ ] T020 [US2] The admin form stays truthful: `admin/slices/agent/agentChannel/data/agentChannel.gateway.ts` throws a refused write with the server's code and sentence; `domain/agentChannel.types.ts`, `data/agentChannel.mapper.ts` and `agentChannel.mapper.test.ts` follow the changed answer; `components/agentChannel/Provider.vue` shows the refusal and draws nothing as saved, sends an emptied Admin chat IDs field as empty, loses the status badge and its sentence, and shows the bot's name as read instead of asking for it (plan.md, "What the admin form that exists does between 1 and 3")
+- [x] T013 [US2] Storage: `api/src/slices/agent/agentChannel/data/agentChannel.gateway.ts`, `data/agentChannel.mapper.ts`, `domain/agentChannel.types.ts`, `domain/agentChannel.gateway.ts` (the rules T010 pins; `connected`, `statusReason`, `statusUpdatedAt` leave the list)
+- [x] T014 [US2] `ChannelConnectService` in `api/src/slices/agent/agentChannel/domain/channelConnect.service.ts`: what a save does, for the route and the tool; takes whether the caller is an operator (R1, R6, R7)
+- [x] T015 [US2] `ChannelStateService` in `api/src/slices/agent/agentChannel/domain/channelState.service.ts`: Telegram's answer about the stored token, `savedAt` against `Agent.lastDeployStartedAt`, the agent's status (R9)
+- [x] T016 [US2] DTOs in `api/src/slices/agent/agentChannel/dtos/`: the save loses `botName`, the list loses the three status fields, a state answer, the refusal body `{ code, message }` (contracts/api.md)
+- [x] T017 [US2] Routes in `api/src/slices/agent/agentChannel/agentChannel.controller.ts`: the save goes through the connect service, `GET /agents/:id/channels/state` is new, the refusals carry their status and are not reported to error tracking
+- [x] T018 [US2] Tools in `api/src/slices/agent/agentChannel/agentChannel.tool.ts` with `agentChannel.tool.spec.ts`: `set_agent_channels` goes through the connect service, loses `botName`, answers the refusal's code; `check_agent_channels` is new, with `topic`, `title`, `template`, `effect`
+- [x] T019 [US2] Wiring in `api/src/slices/agent/agentChannel/agentChannel.module.ts`; `api/src/slices/agent/agentChannel/ADR.md`: a provider's token is checked before it is saved, by a call to an address fixed in code
+- [x] T020 [US2] The admin form stays truthful: `admin/slices/agent/agentChannel/data/agentChannel.gateway.ts` throws a refused write with the server's code and sentence; `domain/agentChannel.types.ts`, `data/agentChannel.mapper.ts` and `agentChannel.mapper.test.ts` follow the changed answer; `components/agentChannel/Provider.vue` shows the refusal and draws nothing as saved, sends an emptied Admin chat IDs field as empty, loses the status badge and its sentence, and shows the bot's name as read instead of asking for it (plan.md, "What the admin form that exists does between 1 and 3")
 
 **Checkpoint**: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/agent/agentChannel`; `cd admin && bun test slices/agent/agentChannel`
 
@@ -89,21 +89,21 @@ description: "Task list for Agent connections"
 
 ### Tests for User Story 3
 
-- [ ] T021 [P] [US3] In `api/src/slices/agent/agentChannel/agentChannel.tool.spec.ts` and `domain/channelConnect.service.spec.ts`: a non-operator's admin chat ids are left out and named in `leftOut`; an operator's stored ids survive a non-operator's replace, disconnect and reconnect; a non-operator's read has none; a grant-only caller is refused by all three tools, the read included
-- [ ] T022 [P] [US3] One block in `api/src/slices/agent/file/file.tool.spec.ts`, beside the transcripts matrix: a grant-only caller, the creator and an operator against `data/access.json` for list, read, write, create, the confirmation of a proposal, delete and a recursive delete of `data`
-- [ ] T023 [P] [US3] `api/src/slices/agent/file/domain/workspaceArchive.service.spec.ts`: an import that holds the file leaves it out; a replace that lacks it leaves the stored one
-- [ ] T024 [P] [US3] `api/src/slices/agent/file/file.controller.spec.ts` and `domain/fileProposal.service.spec.ts`: saving or deleting the store answers `AGENT_RUNNING` (409) while the agent is `pending`, `deploying` or `running`, and works while it is `stopped` or `failed` (FR-038)
-- [ ] T025 [P] [US3] `api/src/slices/agent/agent/agentAdmin.tool.spec.ts`: `get_agent_env` withholds `TELEGRAM_BOT_ADMIN_IDS` from a non-operator and shows it to an operator
+- [x] T021 [P] [US3] In `api/src/slices/agent/agentChannel/agentChannel.tool.spec.ts` and `domain/channelConnect.service.spec.ts`: a non-operator's admin chat ids are left out and named in `leftOut`; an operator's stored ids survive a non-operator's replace, disconnect and reconnect; a non-operator's read has none; a grant-only caller is refused by all three tools, the read included
+- [x] T022 [P] [US3] One block in `api/src/slices/agent/file/file.tool.spec.ts`, beside the transcripts matrix: a grant-only caller, the creator and an operator against `data/access.json` for list, read, write, create, the confirmation of a proposal, delete and a recursive delete of `data`
+- [x] T023 [P] [US3] `api/src/slices/agent/file/domain/workspaceArchive.service.spec.ts`: an import that holds the file leaves it out; a replace that lacks it leaves the stored one
+- [x] T024 [P] [US3] `api/src/slices/agent/file/file.controller.spec.ts` and `domain/fileProposal.service.spec.ts`: saving or deleting the store answers `AGENT_RUNNING` (409) unless the agent is `stopped` (while it is `pending`, `deploying`, `running`, `unreachable` or `failed`), and works while it is `stopped` (FR-038)
+- [x] T025 [P] [US3] `api/src/slices/agent/agent/agentAdmin.tool.spec.ts`: `get_agent_env` withholds `TELEGRAM_BOT_ADMIN_IDS` from a non-operator and shows it to an operator
 
 ### Implementation for User Story 3
 
-- [ ] T026 [US3] `api/src/slices/agent/agentChannel/domain/agentChannelAsRead.ts` takes the viewer; the controller, the state read and the tools pass it; in a tool the viewer is the party the call is made for (R6)
-- [ ] T027 [US3] `operatorOnly(` calls in `get_agent_channels` and `check_agent_channels` in `api/src/slices/agent/agentChannel/agentChannel.tool.ts`; both in `CREATOR_OR_OPERATOR_TOOLS` in `api/src/slices/mcp/tooling.ts`; the answer to a non-operator says in one sentence that an operator decides who is let in
-- [ ] T028 [US3] A path predicate for the store beside `isTranscriptPath` in `api/src/slices/agent/file/domain/importPath.ts`, with its table in the neighbouring spec; the rule in `api/src/slices/agent/file/file.tool.ts` at list, read, write, create, confirm and delete, asking `callerIsOperator` (contracts/api.md, "The store of who is let in")
-- [ ] T029 [US3] An import leaves the store out, both ways, for every caller: `api/src/slices/agent/file/domain/workspaceArchive.service.ts`
-- [ ] T030 [US3] `AGENT_RUNNING` in `api/src/slices/agent/file/file.controller.ts` (save, delete, delete of a selection or of a folder that holds the file), in `api/src/slices/agent/file/domain/fileProposal.service.ts` when a proposal that touches it is applied, and in `api/src/slices/agent/file/file.tool.ts`
-- [ ] T031 [US3] `get_agent_env` masks the one name for a non-operator: `api/src/slices/agent/agent/agentAdmin.tool.ts`
-- [ ] T032 [US3] The pinned lists: a row for the state route in `api/src/slices/mcp/toolCoverage.table.ts`; the state route among the managed routes in `api/src/slices/agent/agent/guards/agentManage.guard.spec.ts`; `check_agent_channels` and the now-refusing `get_agent_channels` in `api/src/slices/mcp/toolAudience.spec.ts`, `toolReach.spec.ts`, `assistantGrantReach.spec.ts`, `creatorOrOperatorTools.spec.ts`; the new answers and fixture tokens of the real shape in `api/src/slices/mcp/tool-secrets.spec.ts` and `tool-secrets.files.spec.ts`
+- [x] T026 [US3] `api/src/slices/agent/agentChannel/domain/agentChannelAsRead.ts` takes the viewer; the controller, the state read and the tools pass it; in a tool the viewer is the party the call is made for (R6)
+- [x] T027 [US3] `operatorOnly(` calls in `get_agent_channels` and `check_agent_channels` in `api/src/slices/agent/agentChannel/agentChannel.tool.ts`; both in `CREATOR_OR_OPERATOR_TOOLS` in `api/src/slices/mcp/tooling.ts`; the answer to a non-operator says in one sentence that an operator decides who is let in
+- [x] T028 [US3] A path predicate for the store beside `isTranscriptPath` in `api/src/slices/agent/file/domain/importPath.ts`, with its table in the neighbouring spec; the rule in `api/src/slices/agent/file/file.tool.ts` at list, read, write, create, confirm and delete, asking `callerIsOperator` (contracts/api.md, "The store of who is let in")
+- [x] T029 [US3] An import leaves the store out, both ways, for every caller: `api/src/slices/agent/file/domain/workspaceArchive.service.ts`
+- [x] T030 [US3] `AGENT_RUNNING` in `api/src/slices/agent/file/file.controller.ts` (save, delete, delete of a selection or of a folder that holds the file), in `api/src/slices/agent/file/domain/fileProposal.service.ts` when a proposal that touches it is applied, and in `api/src/slices/agent/file/file.tool.ts`
+- [x] T031 [US3] `get_agent_env` masks the one name for a non-operator: `api/src/slices/agent/agent/agentAdmin.tool.ts`
+- [x] T032 [US3] The pinned lists: a row for the state route in `api/src/slices/mcp/toolCoverage.table.ts`; the state route among the managed routes in `api/src/slices/agent/agent/guards/agentManage.guard.spec.ts`; `check_agent_channels` and the now-refusing `get_agent_channels` in `api/src/slices/mcp/toolAudience.spec.ts`, `toolReach.spec.ts`, `assistantGrantReach.spec.ts`, `creatorOrOperatorTools.spec.ts`; the new answers and fixture tokens of the real shape in `api/src/slices/mcp/tool-secrets.spec.ts` and `tool-secrets.files.spec.ts`
 
 **Checkpoint**: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/agent/agentChannel src/slices/agent/file src/slices/agent/agent/agentAdmin.tool.spec.ts src/slices/agent/agent/guards/agentManage.guard.spec.ts src/slices/mcp`
 
@@ -111,12 +111,12 @@ description: "Task list for Agent connections"
 
 ## Phase 5: Pull request 1 - gate and delivery
 
-- [ ] T033 [P] `docs/mcp-tools.md` through `UPDATE_TOOL_LIST=1` and `api/src/slices/mcp/toolList.spec.ts`; `docs/agent-tools.md`: the creator is no longer "not affected" on the channel tool, the store is edited with the agent stopped and Connections is the supported way
-- [ ] T034 [P] The e2e scripts that plant tokens or copy pinned lists: `specs/032-agent-user-access/e2e/secrets.mjs`, `leak-sweep.fixtures.mjs` (start the stand-in, tokens of the real shape), `specs/034-rancher-access/e2e/badge.mjs` (its copy of `CREATOR_OR_OPERATOR_TOOLS`), `http.mjs` (the state route)
-- [ ] T035 Both consoles' generated SDKs: `cd admin && bun run build:api`, `cd app && bun run build:api`; keep only what this pull request changed
-- [ ] T036 Quickstart, pull request 1, steps 1 to 11 by hand against the stand-in
-- [ ] T037 Playwright on a local console: the agent's Channels section at 390 and 1440 px, console and network clean; a Before and After pair for the pull request, never committed
-- [ ] T038 Full gate, once: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest`, `cd api && bun run build`, `cd admin && bun test slices && npx nuxt typecheck`, `cd app && bun test slices`, `bun run test:scripts`, `bun run locale:check`
+- [x] T033 [P] `docs/mcp-tools.md` through `UPDATE_TOOL_LIST=1` and `api/src/slices/mcp/toolList.spec.ts`; `docs/agent-tools.md`: the creator is no longer "not affected" on the channel tool, the store is edited with the agent stopped and Connections is the supported way
+- [x] T034 [P] The e2e scripts that plant tokens or copy pinned lists: `specs/032-agent-user-access/e2e/secrets.mjs`, `leak-sweep.fixtures.mjs` (tokens of the real shape, and a stop with one sentence when the API was not started with the stand-in), `specs/034-rancher-access/e2e/badge.mjs` (its copy of `CREATOR_OR_OPERATOR_TOOLS`), `specs/032-agent-user-access/e2e/http.mjs` (the state route), and the assistant's tables of tools in `rancher/.agent/SOUL.md` and `rancher/.agent/skills/ranch/SKILL.md`
+- [x] T035 Both consoles' generated SDKs: `cd admin && bun run build:api`, `cd app && bun run build:api`; keep only what this pull request changed
+- [x] T036 Quickstart, pull request 1, steps 1 to 11 by hand against the stand-in
+- [x] T037 Playwright on a local console: the agent's Channels section at 390 and 1440 px, console and network clean; a Before and After pair for the pull request, never committed
+- [x] T038 Full gate, once: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest`, `cd api && bun run build`, `cd admin && bun test slices && npx nuxt typecheck`, `cd app && bun test slices`, `bun run test:scripts`, `bun run locale:check`
 - [ ] T039 Version bump in the root `package.json`, the pull request into `main` with its description and screenshots, the link on RANCH-126
 
 ---

@@ -4,6 +4,7 @@ import type { IAgentGateway } from '#/agent/agent/domain';
 import type { IBridleGateway } from '#/bridle/domain';
 import type { IFileGateway, SyncGuardService } from './domain';
 import { WorkspaceFiles } from './domain/workspaceFiles';
+import { AgentRunningRefusal } from './domain/accessStore';
 import { UserRoleTypes } from '#/user/user/domain';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { setCalledTool, setCallerAssistantGrant } from '#/mcp/tooling';
@@ -35,9 +36,11 @@ interface Harness {
   agents: { findById: jest.Mock; setLastSyncAt: jest.Mock };
   files: {
     list: jest.Mock;
+    listWithEtags: jest.Mock;
     delete: jest.Mock;
     deletePrefix: jest.Mock;
     readRange: jest.Mock;
+    headEtag: jest.Mock;
     putStage: jest.Mock;
     save: jest.Mock;
   };
@@ -103,6 +106,7 @@ function harness(): Harness {
         editable: false,
       },
     ]),
+    listWithEtags: jest.fn().mockResolvedValue([]),
     delete: jest.fn().mockResolvedValue(undefined),
     deletePrefix: jest.fn().mockResolvedValue(3),
     readRange: jest.fn().mockResolvedValue({
@@ -117,6 +121,7 @@ function harness(): Harness {
       kind: 'text',
       editable: true,
     }),
+    headEtag: jest.fn().mockResolvedValue(null),
     putStage: jest.fn().mockResolvedValue(undefined),
     save: jest.fn().mockResolvedValue(undefined),
   };
@@ -423,6 +428,33 @@ describe('export_agent_files', () => {
   });
 });
 
+// A person below Admin through the assistant, for the two blocks below.
+const PERSON = 'user-9';
+/** The assistant's runtime, answering a User whose setting holds `toolName`. */
+const granted = (toolName: string): Request => {
+  const req = asPerson(
+    request([UserRoleTypes.Owner]),
+    UserRoleTypes.User,
+    PERSON,
+  );
+  setCallerAssistantGrant(req, [toolName]);
+  setCalledTool(req, toolName);
+  return req;
+};
+const node = (path: string) => ({
+  path,
+  size: 10,
+  updatedAt: new Date('2026-09-17T09:00:00.000Z'),
+  kind: 'text',
+  editable: true,
+});
+const createdByThem = (h: Harness) =>
+  h.agents.findById.mockResolvedValue(agentRow({ createdById: PERSON }));
+const pathsOf = (result: { content: { text: string }[] }) =>
+  (JSON.parse(textOf(result)) as { files: { path: string }[] }).files.map(
+    (f) => f.path,
+  );
+
 /**
  * RANCH-79: the transcript folders hold what other people said to the
  * agent. A person who manages the agent only because the assistant setting
@@ -431,25 +463,6 @@ describe('export_agent_files', () => {
  * before.
  */
 describe('conversation transcripts and a person who was only given a file ability', () => {
-  const PERSON = 'user-9';
-  /** The assistant's runtime, answering a User whose setting holds `toolName`. */
-  const granted = (toolName: string): Request => {
-    const req = asPerson(
-      request([UserRoleTypes.Owner]),
-      UserRoleTypes.User,
-      PERSON,
-    );
-    setCallerAssistantGrant(req, [toolName]);
-    setCalledTool(req, toolName);
-    return req;
-  };
-  const node = (path: string) => ({
-    path,
-    size: 10,
-    updatedAt: new Date('2026-09-17T09:00:00.000Z'),
-    kind: 'text',
-    editable: true,
-  });
   const WORKSPACE = [
     node('SOUL.md'),
     node('data/notes.md'),
@@ -463,12 +476,6 @@ describe('conversation transcripts and a person who was only given a file abilit
     h.files.list.mockResolvedValue(WORKSPACE);
     return h;
   };
-  const createdByThem = (h: Harness) =>
-    h.agents.findById.mockResolvedValue(agentRow({ createdById: PERSON }));
-  const pathsOf = (result: { content: { text: string }[] }) =>
-    (JSON.parse(textOf(result)) as { files: { path: string }[] }).files.map(
-      (f) => f.path,
-    );
 
   it('list_agent_files leaves the transcript folders out, and says that it did', async () => {
     const { tool } = withWorkspace();
@@ -735,5 +742,370 @@ describe('conversation transcripts and a person who was only given a file abilit
       ) as { fileCount: number };
       expect(exported.fileCount).toBe(4);
     }
+  });
+});
+
+/**
+ * RANCH-126: `data/access.json` is the agent's store of who is let in: the
+ * people it answers and its rule of who it answers. It is an operator's.
+ * Nobody below Admin gets it through the assistant, the agent's creator
+ * included, which is where this differs from the transcripts above. And
+ * nobody saves or deletes it unless the agent is stopped (FR-038).
+ */
+describe('the store of who is let in (RANCH-126)', () => {
+  const STORE = 'data/access.json';
+  const WORKSPACE = [node('SOUL.md'), node('data/notes.md'), node(STORE)];
+  const AN_OPERATORS =
+    'The agent’s list of who it lets in (data/access.json) is for an Owner or Admin.';
+  const AGENT_RUNNING =
+    'Stop the agent first: while it runs, it writes its own copy over this file. (AGENT_RUNNING)';
+
+  type Who = 'granted' | 'creator' | 'operator';
+  /** `who` calling, about an agent in `status` that has a store. */
+  const scene = (who: Who, status = 'stopped') => {
+    const h = harness();
+    h.files.list.mockResolvedValue(WORKSPACE);
+    h.files.listWithEtags.mockResolvedValue(
+      WORKSPACE.map((n) => ({ path: n.path, size: n.size, etag: 'e1' })),
+    );
+    h.files.headEtag.mockResolvedValue('e1');
+    h.agents.findById.mockResolvedValue(
+      agentRow({
+        status,
+        ...(who === 'creator' ? { createdById: PERSON } : {}),
+      }),
+    );
+    h.proposals.get.mockResolvedValue(pendingRow({ path: STORE }));
+    const caller = (toolName: string) =>
+      who === 'operator' ? operator() : granted(toolName);
+    return { ...h, caller };
+  };
+  const confirmSomethingElse = {
+    agentId: 'agent-a',
+    path: 'SOUL.md',
+    content: 'x',
+    confirm: true,
+    proposalId: 'prop-1',
+  };
+
+  describe.each(['granted', 'creator'] as const)(
+    'a person below Admin (%s)',
+    (who) => {
+      it('list_agent_files and the export count leave the file out', async () => {
+        const { tool, caller } = scene(who);
+        const listed = await tool.listAgentFiles(
+          { agentId: 'agent-a' },
+          null,
+          caller('list_agent_files'),
+        );
+        expect(pathsOf(listed)).toEqual(['SOUL.md', 'data/notes.md']);
+        expect(textOf(listed)).not.toContain('access.json');
+        const exported = JSON.parse(
+          textOf(
+            await tool.exportAgentFiles(
+              { agentId: 'agent-a' },
+              null,
+              caller('export_agent_files'),
+            ),
+          ),
+        ) as { fileCount: number };
+        expect(exported.fileCount).toBe(2);
+      });
+
+      it.each([STORE, './Data//Access.JSON', 'data%2Faccess.json'])(
+        'read_agent_file refuses «%s» and reads nothing',
+        async (path) => {
+          const { tool, files, caller } = scene(who);
+          const result = await tool.readAgentFile(
+            { agentId: 'agent-a', path },
+            null,
+            caller('read_agent_file'),
+          );
+          expect(result.isError).toBe(true);
+          expect(textOf(result)).toBe(AN_OPERATORS);
+          expect(files.readRange).not.toHaveBeenCalled();
+        },
+      );
+
+      it('write_agent_file and create_agent_file refuse it before a proposal is made', async () => {
+        const { tool, proposals, caller } = scene(who);
+        const written = await tool.writeAgentFile(
+          { agentId: 'agent-a', path: STORE, content: '{}' },
+          null,
+          caller('write_agent_file'),
+        );
+        const created = await tool.createAgentFile(
+          { agentId: 'agent-a', path: STORE },
+          null,
+          caller('create_agent_file'),
+        );
+        for (const result of [written, created]) {
+          expect(result.isError).toBe(true);
+          expect(textOf(result)).toBe(AN_OPERATORS);
+        }
+        expect(proposals.propose).not.toHaveBeenCalled();
+      });
+
+      it('a proposal that changes it is not theirs to accept, whatever path the call names', async () => {
+        const { tool, proposals, caller } = scene(who);
+        const answers = [
+          await tool.writeAgentFile(
+            confirmSomethingElse,
+            null,
+            caller('write_agent_file'),
+          ),
+          await tool.importAgentFiles(
+            { agentId: 'agent-a', confirm: true, proposalId: 'prop-1' },
+            null,
+            caller('import_agent_files'),
+          ),
+        ];
+        for (const result of answers) {
+          expect(result.isError).toBe(true);
+          expect(textOf(result)).toBe(AN_OPERATORS);
+        }
+        expect(proposals.apply).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        [STORE, false],
+        ['Data/Access.json', false],
+        ['data', true],
+        ['', true],
+      ])(
+        'delete_agent_file refuses «%s» (recursive: %s) before asking for a yes',
+        async (path, recursive) => {
+          const { tool, files, caller } = scene(who);
+          const result = await tool.deleteAgentFile(
+            { agentId: 'agent-a', path, recursive, confirm: true },
+            null,
+            caller('delete_agent_file'),
+          );
+          expect(result.isError).toBe(true);
+          // A folder that could hold transcripts too is refused to a
+          // grant-only caller for those first (RANCH-79).
+          if (who === 'granted' && recursive) {
+            expect(textOf(result)).toContain('conversation transcripts');
+          } else {
+            expect(textOf(result)).toBe(AN_OPERATORS);
+          }
+          expect(files.delete).not.toHaveBeenCalled();
+          expect(files.deletePrefix).not.toHaveBeenCalled();
+        },
+      );
+
+      it('is told the file is an operator’s, not to stop the agent, while it runs', async () => {
+        const { tool, files, caller } = scene(who, 'running');
+        const result = await tool.deleteAgentFile(
+          { agentId: 'agent-a', path: STORE, confirm: true },
+          null,
+          caller('delete_agent_file'),
+        );
+        expect(textOf(result)).toBe(AN_OPERATORS);
+        expect(files.delete).not.toHaveBeenCalled();
+      });
+
+      it('sync_agent_files counts the file at risk without naming it', async () => {
+        const { tool, syncGuard, bridle, caller } = scene(who);
+        syncGuard.assess.mockResolvedValue({
+          baseline: new Date('2026-09-17T10:00:00.000Z'),
+          atRisk: [node('SOUL.md'), node(STORE)],
+        });
+        const result = await tool.syncAgentFiles(
+          { agentId: 'agent-a' },
+          null,
+          caller('sync_agent_files'),
+        );
+        const body = JSON.parse(textOf(result)) as {
+          atRisk: { path: string }[];
+          accessListAtRisk: number;
+        };
+        expect(body.atRisk.map((n) => n.path)).toEqual(['SOUL.md']);
+        expect(body.accessListAtRisk).toBe(1);
+        expect(textOf(result)).not.toContain('access.json');
+        expect(textOf(result)).not.toContain('transcriptsAtRisk');
+        expect(bridle.syncAgent).not.toHaveBeenCalled();
+      });
+
+      it('import_agent_files does not match an attachment named access.json to it', async () => {
+        const { tool, attachments, caller } = scene(who);
+        attachments.fetch.mockResolvedValue({
+          id: 'att-1',
+          name: 'access.json',
+          mimeType: 'application/json',
+          size: 2,
+          body: Buffer.from('{}'),
+        });
+        const result = await tool.importAgentFiles(
+          { agentId: 'agent-a', attachmentIds: ['att-1'] },
+          null,
+          caller('import_agent_files'),
+        );
+        const body = JSON.parse(textOf(result)) as { targets: string[] };
+        // Added as a new file at the root: the store is not a match.
+        expect(body.targets).toEqual(['access.json']);
+        expect(textOf(result)).not.toContain(STORE);
+      });
+
+      it('still reads, changes and deletes the files beside it', async () => {
+        const { tool, files, proposals, caller } = scene(who);
+        const read = await tool.readAgentFile(
+          { agentId: 'agent-a', path: 'data/notes.md' },
+          null,
+          caller('read_agent_file'),
+        );
+        expect(read.isError).toBeUndefined();
+        await tool.writeAgentFile(
+          { agentId: 'agent-a', path: 'data/notes.md', content: 'x' },
+          null,
+          caller('write_agent_file'),
+        );
+        expect(proposals.propose).toHaveBeenCalled();
+        await tool.deleteAgentFile(
+          { agentId: 'agent-a', path: 'data/notes.md', confirm: true },
+          null,
+          caller('delete_agent_file'),
+        );
+        expect(files.delete).toHaveBeenCalledWith('agent-a', 'data/notes.md');
+      });
+    },
+  );
+
+  it.each(['stopped'])(
+    'an operator lists, reads, changes and deletes it as before while the agent is %s',
+    async (status) => {
+      const { tool, files, proposals, caller } = scene('operator', status);
+      const listed = await tool.listAgentFiles(
+        { agentId: 'agent-a' },
+        null,
+        caller('list_agent_files'),
+      );
+      expect(pathsOf(listed)).toEqual(WORKSPACE.map((n) => n.path));
+
+      const read = await tool.readAgentFile(
+        { agentId: 'agent-a', path: STORE },
+        null,
+        caller('read_agent_file'),
+      );
+      expect(read.isError).toBeUndefined();
+      expect(files.readRange).toHaveBeenCalled();
+
+      const proposed = await tool.writeAgentFile(
+        { agentId: 'agent-a', path: STORE, content: '{}' },
+        null,
+        caller('write_agent_file'),
+      );
+      expect(proposed.isError).toBeUndefined();
+      expect(proposals.propose).toHaveBeenCalledWith(
+        expect.objectContaining({ path: STORE, op: 'write' }),
+      );
+
+      const accepted = await tool.writeAgentFile(
+        confirmSomethingElse,
+        null,
+        caller('write_agent_file'),
+      );
+      expect(accepted.isError).toBeUndefined();
+      expect(proposals.apply).toHaveBeenCalled();
+
+      await tool.deleteAgentFile(
+        { agentId: 'agent-a', path: STORE, confirm: true },
+        null,
+        caller('delete_agent_file'),
+      );
+      expect(files.delete).toHaveBeenCalledWith('agent-a', STORE);
+      await tool.deleteAgentFile(
+        { agentId: 'agent-a', path: 'data', recursive: true, confirm: true },
+        null,
+        caller('delete_agent_file'),
+      );
+      expect(files.delete).toHaveBeenCalledWith('agent-a', 'data/notes.md');
+    },
+  );
+
+  describe.each(['pending', 'deploying', 'running', 'unreachable', 'failed'])(
+    'an operator while the agent is %s (FR-038)',
+    (status) => {
+      it('lists and reads it', async () => {
+        const { tool, caller } = scene('operator', status);
+        const listed = await tool.listAgentFiles(
+          { agentId: 'agent-a' },
+          null,
+          caller('list_agent_files'),
+        );
+        expect(pathsOf(listed)).toContain(STORE);
+        const read = await tool.readAgentFile(
+          { agentId: 'agent-a', path: STORE },
+          null,
+          caller('read_agent_file'),
+        );
+        expect(read.isError).toBeUndefined();
+      });
+
+      it('is told to stop the agent before a change to it is proposed or the file is deleted', async () => {
+        const { tool, files, proposals, caller } = scene('operator', status);
+        const answers = [
+          await tool.writeAgentFile(
+            { agentId: 'agent-a', path: STORE, content: '{}' },
+            null,
+            caller('write_agent_file'),
+          ),
+          await tool.createAgentFile(
+            { agentId: 'agent-a', path: STORE },
+            null,
+            caller('create_agent_file'),
+          ),
+          await tool.deleteAgentFile(
+            { agentId: 'agent-a', path: STORE, confirm: true },
+            null,
+            caller('delete_agent_file'),
+          ),
+          await tool.deleteAgentFile(
+            {
+              agentId: 'agent-a',
+              path: 'data',
+              recursive: true,
+              confirm: true,
+            },
+            null,
+            caller('delete_agent_file'),
+          ),
+        ];
+        for (const result of answers) {
+          expect(result.isError).toBe(true);
+          expect(textOf(result)).toBe(AGENT_RUNNING);
+        }
+        expect(proposals.propose).not.toHaveBeenCalled();
+        expect(files.delete).not.toHaveBeenCalled();
+        expect(files.deletePrefix).not.toHaveBeenCalled();
+      });
+
+      it('deletes a folder that could hold it and does not', async () => {
+        const { tool, files, caller } = scene('operator', status);
+        files.headEtag.mockResolvedValue(null);
+        files.listWithEtags.mockResolvedValue([
+          { path: 'data/notes.md', size: 10, etag: 'e1' },
+        ]);
+        const result = await tool.deleteAgentFile(
+          { agentId: 'agent-a', path: 'data', recursive: true, confirm: true },
+          null,
+          caller('delete_agent_file'),
+        );
+        expect(result.isError).toBeUndefined();
+        expect(files.delete).toHaveBeenCalledWith('agent-a', 'data/notes.md');
+      });
+    },
+  );
+
+  it('accepting a proposal answers what the save answered: AGENT_RUNNING, with the route’s sentence', async () => {
+    const { tool, proposals, caller } = scene('operator', 'running');
+    proposals.apply.mockRejectedValue(new AgentRunningRefusal());
+    const result = await tool.writeAgentFile(
+      confirmSomethingElse,
+      null,
+      caller('write_agent_file'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toBe(AGENT_RUNNING);
   });
 });

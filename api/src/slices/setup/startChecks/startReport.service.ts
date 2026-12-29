@@ -13,6 +13,10 @@ export const START_REPORT_KINDS = {
     'An API key with an administrator scope (admin or embed:mint-admin) was not issued by the Owner. It keeps working as before; such a key is now issued by the Owner only. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
   api_key_issuer_refused_today:
     'An API key was issued by an account that would be refused one today: it is gone, disabled, below Admin, or does not reach every agent. The key keeps working and is not held to the agents of that account. The Owner revokes it on the API keys page or through revoke_api_key with the id named here, and issues a new one where it is still needed',
+  channel_check_stand_in_in_force:
+    'CHANNEL_CHECK_TELEGRAM_API is honoured in this run from source: a messenger bot’s token is checked with a stand-in on this machine in place of Telegram, so a token Telegram would refuse can be saved here. A released build does not honour the variable',
+  channel_check_stand_in_not_honoured:
+    'CHANNEL_CHECK_TELEGRAM_API is set and not honoured: a messenger bot’s token is checked with Telegram itself. The variable is read only by a run from source, and only when it names this machine (localhost, 127.0.0.0/8 or ::1). Take the variable out of the API’s environment',
   cluster_certificate_check_off:
     'KUBE_INSECURE is on in this run from source: the API does not check the certificate of the cluster it hands its credential to. A released build does not honour the variable; a cluster with a certificate authority of its own is given it through NODE_EXTRA_CA_CERTS or the kubeconfig',
   cluster_certificate_setting_retired:

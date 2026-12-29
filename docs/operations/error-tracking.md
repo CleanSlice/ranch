@@ -47,6 +47,11 @@ error adds `statusCode` and `errorCode`.
   URL, a token in a link, a `Bearer …` value, a `key=value` credential, a
   provider key, an email address. A secret with no such shape cannot be
   recognised, so do not put one into an error message.
+- A Telegram bot token is masked by its shape (a number of six or more
+  digits, a colon, thirty or more letters, digits, hyphens or underscores),
+  in the text of an error and in an address. Telegram's API carries the token
+  in the path of the address (`/bot<token>/getMe`), where no parameter name
+  marks it, so the path is searched for the shape too.
 - The user is an opaque id. No email, name or network address.
 - Console log breadcrumbs are dropped.
 - More than 20 events a minute from one process or tab are dropped, so one

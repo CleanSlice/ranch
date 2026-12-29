@@ -340,9 +340,10 @@ stopped.
 6. **Given** the same file and a stopped agent, **When** an operator opens
    the agent's Files, **Then** it is listed, opens and can be saved, as
    today.
-7. **Given** the same file and an agent that is running, **When** an
-   operator saves or deletes it, in Files or through the assistant, **Then**
-   they are refused and told to stop the agent first.
+7. **Given** the same file and an agent that is not stopped (starting,
+   running, unreachable or failed), **When** an operator saves or deletes
+   it, in Files or through the assistant, **Then** they are refused and told
+   to stop the agent first.
 
 ---
 
@@ -622,9 +623,10 @@ the User reaches and did not create shows no block.
 - **A file import that holds the store of who is let in.** The file is left
   out of the import, and an import that replaces everything leaves the stored
   one in place.
-- **An operator edits the store of who is let in while the agent runs.** The
-  save is refused and says to stop the agent first: a running agent would
-  write its own copy over the edit.
+- **An operator edits the store of who is let in while the agent is not
+  stopped.** The save is refused and says to stop the agent first: a running
+  agent would write its own copy over the edit. A failed agent is stopped
+  first too: its instance may still be alive.
 - **The built-in tool servers.** Ranch's own servers are rows like any other,
   under the names an operator sees.
 
@@ -708,8 +710,9 @@ the User reaches and did not create shows no block.
   that file as today. This holds from the first release of this feature,
   before FR-014 opens the routes.
 - **FR-038**: Saving or deleting the agent's store of who is let in MUST be
-  refused while the agent is running or starting, for operators too, with an
-  answer that says to stop the agent first.
+  refused unless the agent is stopped, for operators too, with an answer
+  that says to stop the agent first. A failed agent is stopped first too:
+  its instance may still be alive.
 - **FR-016**: The Ranch assistant's connections MUST stay with the Owner. The
   user console MUST NOT offer Connections on it to anyone.
 - **FR-017**: The assistant's tools for connections MUST follow FR-009 to
@@ -953,8 +956,9 @@ the User reaches and did not create shows no block.
   it is the runtime's question and is filed apart.
 - **An operator edits the store of who is let in with the agent stopped.**
   A running agent writes its own copy over an edit when anything at its door
-  changes, so saving is refused while it runs (FR-038); an edit made with
-  the agent stopped is taken at the next start. For about half a minute
+  changes, so saving is refused unless the agent is stopped (FR-038), and a
+  failed agent is stopped first; an edit made with the agent stopped is
+  taken at the next start. For about half a minute
   after a stop, the instance that is shutting down can still write its last
   copy. Connections stays the supported way to change who an agent answers.
   The other files a running agent writes itself, its memory and its notes,

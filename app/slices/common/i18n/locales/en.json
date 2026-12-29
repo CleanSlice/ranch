@@ -24,6 +24,13 @@
   },
   "landing_nav": {
     "sections": "Sections",
+    "product": "Product",
+    "resources": "Resources",
+    "how_hint": "Three steps to a running agent",
+    "platform_hint": "Everything the console does",
+    "infrastructure_hint": "From Deploy to the first reply",
+    "docs_hint": "Guides and reference",
+    "blog_hint": "Notes from the Ranch team",
     "footer": "Footer",
     "platform": "Platform",
     "how": "How it works",

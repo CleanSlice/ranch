@@ -24,6 +24,9 @@ const gzipAsync = promisify(gzip);
 export default defineNitroPlugin((nitroApp) => {
   nitroApp.hooks.hook('render:response', async (response, { event }) => {
     if (typeof response.body !== 'string') return;
+    // Nuxt renders the error page by a request to itself with the visitor's
+    // headers, and reads the answer as text: compressed, it would come out broken.
+    if (getRequestHeader(event, 'x-nuxt-error')) return;
     const headers = (response.headers ?? {}) as Record<string, string>;
     if (headers['content-encoding'] || getResponseHeader(event, 'content-encoding')) return;
     const type = headers['content-type'] ?? String(getResponseHeader(event, 'content-type') ?? '');

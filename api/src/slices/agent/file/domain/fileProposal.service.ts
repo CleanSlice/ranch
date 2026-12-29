@@ -16,6 +16,7 @@ import type {
   IBridleProposalUpdateEvent,
 } from '#/bridle/domain';
 import { WorkspaceFiles } from './workspaceFiles';
+import { AgentRunningRefusal, agentWritesAccessStore } from './accessStore';
 import {
   DIFF_COMPARE_MAX_BYTES,
   DIFF_INLINE_MAX_BYTES,
@@ -24,6 +25,7 @@ import {
   PROPOSAL_LIST_ROWS,
 } from './file.limits';
 import { extensionOf, kindFromPath, sniffKind } from './fileKind';
+import { isAccessStorePath } from './importPath';
 import {
   DiffStatus,
   IFileChangeProposal,
@@ -258,6 +260,16 @@ export class FileProposalService {
     const row = await this.proposals.findById(id);
     if (!row) throw new NotFoundException('Proposal not found');
     if (row.status !== 'pending') throw new ProposalNotPendingError(row);
+    // The store of who is let in is not saved under a running agent
+    // (RANCH-126, FR-038). Thrown, not settled: the proposal stays pending
+    // and is applied once the agent is stopped. An import never holds it.
+    if (
+      row.kind === 'single' &&
+      isAccessStorePath(row.path ?? '') &&
+      agentWritesAccessStore(await this.agents.findById(row.agentId))
+    ) {
+      throw new AgentRunningRefusal();
+    }
 
     return row.kind === 'single'
       ? this.applySingle(row, input)

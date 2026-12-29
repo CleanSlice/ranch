@@ -9,27 +9,24 @@ export type IAgentChannel = {
      * everybody (CLEAN-275): no answer carries it or any part of it.
      */
     botTokenSet: boolean;
+    /** The bot's username as Telegram gave it at the last save. Read only. */
     botName?: string;
     adminIds?: string;
   };
-  // Live state reported by the runtime via the channels endpoint. null (or
-  // absent) = unknown — the agent hasn't reported status yet; distinct from
-  // false, which means the last start attempt failed (see statusReason).
-  connected?: boolean | null;
-  statusReason?: string | null;
-  statusUpdatedAt?: number | null;
 };
 
 /**
  * A channel as it is written. `botToken` omitted or empty keeps the stored
- * token (the form is never filled with it); a new one replaces it. A channel
- * with none stored needs one. The token cannot be cleared: remove the channel.
+ * token (the form is never filled with it); a new one replaces it, after the
+ * API has checked it with Telegram. A channel with none stored needs one. The
+ * token cannot be cleared: remove the channel. `adminIds` omitted keeps the
+ * stored ids, a string sets them, an empty string clears them. The bot's name
+ * is not written: the API takes it from Telegram (RANCH-126).
  */
 export type IAgentChannelInput = {
   type: 'telegram';
   config: {
     botToken?: string;
-    botName?: string;
     adminIds?: string;
   };
 };

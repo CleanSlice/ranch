@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
 import {
   FileProposalService,
   ProposalNeedsRemoveConfirmError,
@@ -158,11 +162,13 @@ function build(
     },
     sendToAgentClients: (_a: string, data: unknown) => broadcast.push(data),
   };
+  /** The agent's row as the service reads it; a test sets its status. */
+  const agent = { status: 'running' };
   const agents = {
     findById: async (id: string) => ({
       id,
       name: `agent-${id}`,
-      status: 'running',
+      status: agent.status,
     }),
   };
   const archive = {
@@ -186,6 +192,7 @@ function build(
     addressed,
     broadcast,
     archive,
+    agent,
   };
 }
 
@@ -452,6 +459,64 @@ describe('FileProposalService.apply', () => {
     await service.apply(row.id, { actor: 'u1', via: 'card' });
     const after = await service.get(sibling.id);
     expect(after.status).toBe('stale');
+  });
+});
+
+/**
+ * RANCH-126, FR-038: a proposal that saves `data/access.json`, the agent's
+ * store of who is let in, is not applied unless the agent is stopped,
+ * whoever presses Apply. It stays pending, so it is applied once the agent
+ * is stopped.
+ */
+describe('FileProposalService.apply and the store of who is let in (RANCH-126)', () => {
+  const STORED = '{"users":{}}';
+  const setup = async (status: string) => {
+    const ctx = build({ 'data/access.json': STORED });
+    const row = await ctx.service.propose({
+      agentId: 'a1',
+      chatAgentId: 'rancher',
+      path: 'data/access.json',
+      content: '{"users":{},"strategyOverride":{"name":"public"}}',
+      op: 'write',
+    });
+    ctx.agent.status = status;
+    return { ...ctx, row };
+  };
+
+  it.each(['pending', 'deploying', 'running', 'unreachable', 'failed'])(
+    'answers AGENT_RUNNING (409) while the agent is %s and writes nothing',
+    async (status) => {
+      const { service, row, objects, rows } = await setup(status);
+      const refusal: unknown = await service
+        .apply(row.id, { actor: 'u1', via: 'card' })
+        .catch((e: unknown) => e);
+      expect(refusal).toBeInstanceOf(HttpException);
+      expect((refusal as HttpException).getStatus()).toBe(409);
+      expect((refusal as HttpException).getResponse()).toEqual({
+        code: 'AGENT_RUNNING',
+        message:
+          'Stop the agent first: while it runs, it writes its own copy over this file.',
+      });
+      expect(objects.get('data/access.json')).toBe(STORED);
+      expect(rows.get(row.id)?.status).toBe('pending');
+    },
+  );
+
+  it('applies it while the agent is stopped', async () => {
+    const { service, row, objects } = await setup('stopped');
+    const applied = await service.apply(row.id, { actor: 'u1', via: 'card' });
+    expect(applied.status).toBe('applied');
+    expect(objects.get('data/access.json')).toContain('strategyOverride');
+  });
+
+  it('a proposal refused while the agent ran is applied once it is stopped', async () => {
+    const { service, row, agent } = await setup('running');
+    await expect(
+      service.apply(row.id, { actor: 'u1', via: 'card' }),
+    ).rejects.toBeInstanceOf(HttpException);
+    agent.status = 'stopped';
+    const applied = await service.apply(row.id, { actor: 'u1', via: 'card' });
+    expect(applied.status).toBe('applied');
   });
 });
 

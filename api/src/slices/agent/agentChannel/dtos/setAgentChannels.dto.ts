@@ -3,34 +3,34 @@ import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   IsArray,
-  IsBoolean,
   IsIn,
-  IsNumber,
   IsObject,
   IsOptional,
   IsString,
   ValidateNested,
 } from 'class-validator';
+import {
+  CHANNEL_REFUSAL_CODES,
+  type ChannelRefusalCodeTypes,
+} from '../domain/channelCheck.service';
 
+/**
+ * The bot's name is not part of a save (RANCH-126): it is the username
+ * Telegram gives when the token is checked. A `botName` an older client
+ * still sends is dropped by the validation pipe, not refused.
+ */
 export class TelegramChannelConfigDto {
   @ApiPropertyOptional({
     description:
-      'Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one.',
+      'Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one. A new token is checked with Telegram before it is saved.',
   })
   @IsOptional()
   @IsString()
   botToken?: string;
 
   @ApiPropertyOptional({
-    description: 'Public bot username without @ — shown on landing pages.',
-  })
-  @IsOptional()
-  @IsString()
-  botName?: string;
-
-  @ApiPropertyOptional({
     description:
-      'Comma-separated Telegram chat IDs treated as bot admins by the runtime.',
+      'Telegram chat ids the runtime treats as bot admins: digits, a minus, commas and spaces, stored with one comma between ids. Omitted keeps the stored ids, an empty string clears them. Set by an Owner or Admin only: from anybody else the field is dropped.',
   })
   @IsOptional()
   @IsString()
@@ -52,38 +52,6 @@ export class AgentChannelDto {
   @ValidateNested()
   @Type(() => TelegramChannelConfigDto)
   config: TelegramChannelConfigDto;
-
-  @ApiPropertyOptional({
-    type: Boolean,
-    nullable: true,
-    description:
-      'Live state reported by the runtime (data/channels/status.json). ' +
-      'true = polling/connected, false = last start attempt failed (see ' +
-      'statusReason), null = unknown (no status reported yet). Read-only — ' +
-      'ignored on PUT.',
-  })
-  @IsOptional()
-  @IsBoolean()
-  connected?: boolean | null;
-
-  @ApiPropertyOptional({
-    type: String,
-    nullable: true,
-    description:
-      'Failure reason when connected=false (e.g. an invalid token). Read-only.',
-  })
-  @IsOptional()
-  @IsString()
-  statusReason?: string | null;
-
-  @ApiPropertyOptional({
-    type: Number,
-    nullable: true,
-    description: 'Unix ms of the last status change. Read-only.',
-  })
-  @IsOptional()
-  @IsNumber()
-  statusUpdatedAt?: number | null;
 }
 
 /** The Telegram config as an answer carries it: never the token. */
@@ -95,13 +63,14 @@ export class TelegramChannelConfigViewDto {
   botTokenSet: boolean;
 
   @ApiPropertyOptional({
-    description: 'Public bot username without @ — shown on landing pages.',
+    description:
+      'The bot’s username without @, as Telegram gave it at the last save.',
   })
   botName?: string;
 
   @ApiPropertyOptional({
     description:
-      'Comma-separated Telegram chat IDs treated as bot admins by the runtime.',
+      'Comma-separated Telegram chat IDs treated as bot admins by the runtime. Present for an Owner or Admin only.',
   })
   adminIds?: string;
 }
@@ -113,15 +82,6 @@ export class AgentChannelViewDto {
 
   @ApiProperty({ type: TelegramChannelConfigViewDto })
   config: TelegramChannelConfigViewDto;
-
-  @ApiPropertyOptional({ type: Boolean, nullable: true })
-  connected?: boolean | null;
-
-  @ApiPropertyOptional({ type: String, nullable: true })
-  statusReason?: string | null;
-
-  @ApiPropertyOptional({ type: Number, nullable: true })
-  statusUpdatedAt?: number | null;
 }
 
 export class SetAgentChannelsDto {
@@ -135,4 +95,21 @@ export class SetAgentChannelsDto {
   @ValidateNested({ each: true })
   @Type(() => AgentChannelDto)
   channels: AgentChannelDto[];
+}
+
+/** Why a save was refused. Nothing was stored. */
+export class ChannelRefusalDto {
+  @ApiProperty({ enum: CHANNEL_REFUSAL_CODES })
+  code: ChannelRefusalCodeTypes;
+
+  @ApiProperty({
+    description: 'A plain sentence. It never contains the token.',
+  })
+  message: string;
+
+  @ApiPropertyOptional({
+    description:
+      'With RATE_LIMITED: whole seconds to wait, as in the Retry-After header.',
+  })
+  retryAfterSec?: number;
 }

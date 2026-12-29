@@ -4,7 +4,10 @@ import { etagChecksum } from './etagChecksum';
 import { IFileGateway } from './file.gateway';
 import { IMPORT_MAX_ENTRIES } from './file.limits';
 import { IArchiveEntry } from './import.types';
-import { WorkspaceArchiveService } from './workspaceArchive.service';
+import {
+  ACCESS_STORE_SKIP_REASON,
+  WorkspaceArchiveService,
+} from './workspaceArchive.service';
 import { WorkspaceFiles } from './workspaceFiles';
 
 /** The service over a stub gateway, through the facade production uses. */
@@ -509,5 +512,65 @@ describe('WorkspaceArchiveService and the secret stores (RANCH-8)', () => {
     expect(puts).toEqual(['other.md']);
     expect(deletes).toEqual(['notes.md']);
     expect(result.failed).toEqual([]);
+  });
+});
+
+// ── the store of who is let in (RANCH-126) ──────────────────────
+
+/**
+ * `data/access.json` holds who the agent answers and its rule. An agent's
+ * creator can import, so an import leaves the file out for everybody, both
+ * ways: a merge used to overwrite it and a replace used to remove it.
+ */
+describe('WorkspaceArchiveService and the store of who is let in (RANCH-126)', () => {
+  const STORED: Stored[] = [
+    { path: 'notes.md', size: 2, etag: etagChecksum('hi') },
+    { path: 'data/access.json', size: 9, etag: 'e1' },
+  ];
+  const OPEN_TO_ALL = '{"strategyOverride":{"name":"public"}}';
+
+  it.each(['merge', 'replace'] as const)(
+    'an import that holds the file leaves it out and says so (%s)',
+    async (mode) => {
+      const { gateway, puts, deletes } = fakeGateway(STORED);
+      const service = archiveOver(gateway);
+      const entries = [
+        entry('notes.md', 'changed'),
+        entry('Data/Access.json', OPEN_TO_ALL),
+      ];
+      const plan = await service.plan('a1', entries, {
+        mode,
+        includeSessions: true,
+      });
+      expect(plan.entries.find((e) => e.path === 'Data/Access.json')).toEqual({
+        path: 'Data/Access.json',
+        action: 'skip',
+        size: Buffer.byteLength(OPEN_TO_ALL),
+        reason: ACCESS_STORE_SKIP_REASON,
+      });
+      expect(plan.counts).toMatchObject({ change: 1, skip: 1, remove: 0 });
+
+      const result = await service.apply('a1', entries, plan);
+      expect(puts).toEqual(['notes.md']);
+      expect(deletes).toEqual([]);
+      expect(result.skipped).toBe(1);
+    },
+  );
+
+  it('a replace without the file keeps the stored one', async () => {
+    const { gateway, puts, deletes } = fakeGateway(STORED);
+    const service = archiveOver(gateway);
+    const entries = [entry('other.md', 'x')];
+    const plan = await service.plan('a1', entries, {
+      mode: 'replace',
+      includeSessions: true,
+    });
+    expect(
+      plan.entries.filter((e) => e.action === 'remove').map((e) => e.path),
+    ).toEqual(['notes.md']);
+
+    await service.apply('a1', entries, plan);
+    expect(puts).toEqual(['other.md']);
+    expect(deletes).toEqual(['notes.md']);
   });
 });

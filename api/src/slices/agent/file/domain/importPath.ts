@@ -49,6 +49,30 @@ export function mayHoldTranscripts(path: string): boolean {
 }
 
 /**
+ * The agent's store of who is let in: the people it answers and its rule of
+ * who it answers (RANCH-126). The agent's runtime keeps it; in Ranch it is
+ * an operator's file. Like a transcript it is closed to some callers and not
+ * to all, so the file tools ask here and then ask who the call is made for;
+ * an import leaves it out for everybody.
+ */
+export const ACCESS_STORE_PATH = 'data/access.json';
+
+/** Whether `path` is that file, however it is spelled. */
+export function isAccessStorePath(path: string): boolean {
+  return normaliseWorkspacePath(path) === ACCESS_STORE_PATH;
+}
+
+/**
+ * Whether a folder operation on `path` (a recursive delete) could reach the
+ * store: the path is the file, or a folder that holds it (`data`, the
+ * workspace root).
+ */
+export function mayHoldAccessStore(path: string): boolean {
+  const p = normaliseWorkspacePath(path);
+  return !p || p === ACCESS_STORE_PATH || ACCESS_STORE_PATH.startsWith(`${p}/`);
+}
+
+/**
  * Normalise separators and refuse anything that could leave the workspace.
  * `label` prefixes the refusal so the message says what was being checked
  * (`archive`, `targetFolder`, `target`).

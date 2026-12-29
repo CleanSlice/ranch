@@ -241,8 +241,17 @@ function scrubQuery(query: string): string {
     .join('&');
 }
 
-/** Filter sensitive query parameters, keep the rest of the address. */
-export function scrubUrl(url: string): string {
+// A Telegram bot token, wherever it stands. Telegram's address carries it in
+// the path after the word `bot` (`/bot<token>/getMe`), so there is no word
+// boundary on the left and no parameter name to go by. A bot's number has
+// eight to ten digits today; six leaves room below and still passes over a
+// clock time or a port. Sixteen is all a Telegram id can have (52 bits), and
+// an upper bound keeps a long run of digits from backtracking.
+const BOT_TOKEN = /\d{6,16}:[A-Za-z0-9_-]{30,}/g;
+
+/** Mask a bot token and sensitive query parameters, keep the rest. */
+export function scrubUrl(address: string): string {
+  const url = address.replace(BOT_TOKEN, FILTERED);
   const hashAt = url.indexOf('#');
   const hash = hashAt === -1 ? '' : url.slice(hashAt);
   const beforeHash = hashAt === -1 ? url : url.slice(0, hashAt);
@@ -306,7 +315,10 @@ export function scrubText(text: string): string {
     text.length > MAX_TEXT_LENGTH
       ? `${text.slice(0, MAX_TEXT_LENGTH)}${TRUNCATION_MARK}`
       : text;
+  // The bot token goes first: a later pattern can cut one in two and leave
+  // the half it does not know.
   return scrubTruncatedTail(bounded)
+    .replace(BOT_TOKEN, FILTERED)
     .replace(URL_IN_TEXT, (url) => scrubUrl(scrubUserInfo(url)))
     .replace(AUTH_SCHEME, `$1 ${FILTERED}`)
     .replace(KEY_VALUE, `$1$2${FILTERED}`)

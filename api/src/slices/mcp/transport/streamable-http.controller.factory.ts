@@ -29,7 +29,7 @@ import { McpExecutorService } from '../services/mcp-executor.service';
 import { McpRegistryService } from '../services/mcp-registry.service';
 import { buildMcpCapabilities } from '../utils/capabilities-builder';
 import { normalizeEndpoint } from '../utils/normalize-endpoint';
-import { redactActorToken } from '../utils/redact-actor';
+import { summarizeMcpRequest } from '../utils/summarize-request';
 
 /**
  * Creates a controller for handling Streamable HTTP connections and tool executions
@@ -121,8 +121,9 @@ export function createStreamableHttpController(
       @Body() body: unknown,
       @Param('teamId') _teamId: string,
     ) {
-      // Never the body as received: it carries the acting token (CLEAN-232).
-      this.logger.debug('Received MCP request:', redactActorToken(body));
+      // Never the body: it carries the acting token (CLEAN-232) and, in a
+      // tool call's arguments, whatever the caller typed (a bot token).
+      this.logger.debug(`Received MCP request: ${summarizeMcpRequest(body)}`);
 
       // Get the appropriate HTTP adapter for the request/response
       const adapter = HttpAdapterFactory.getAdapter(req, res);
@@ -159,9 +160,7 @@ export function createStreamableHttpController(
       body: unknown,
     ): Promise<void> {
       this.logger.debug(
-        `Handling stateless MCP request at ${req.url} with body: ${JSON.stringify(
-          redactActorToken(body),
-        )}`,
+        `Handling stateless MCP request at ${req.url}: ${summarizeMcpRequest(body)}`,
       );
 
       let server: McpServer | null = null;
@@ -200,9 +199,7 @@ export function createStreamableHttpController(
       body: unknown,
     ): Promise<void> {
       this.logger.debug(
-        `Handling stateful MCP request at ${req.url} with body: ${JSON.stringify(
-          redactActorToken(body),
-        )}`,
+        `Handling stateful MCP request at ${req.url}: ${summarizeMcpRequest(body)}`,
       );
       // Check for existing session ID
       const sessionId = req.headers['mcp-session-id'] as string | undefined;

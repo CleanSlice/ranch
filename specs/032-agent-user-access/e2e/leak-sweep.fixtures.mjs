@@ -10,10 +10,16 @@
 //
 // Nothing here writes a secret to disk. The one file it keeps
 // (`journal.json`, in the output folder) holds two ids and a limit row.
+//
+// The API must be started against the stand-in for Telegram
+// (specs/055-agent-connections/e2e/telegramStandIn.mjs, the variable
+// CHANNEL_CHECK_TELEGRAM_API): it asks Telegram about a bot token before it
+// stores one, and again at every read of a connection's state. `plant` stops
+// with that sentence when it was not.
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { ADMIN_USER, AGENTS, API, BUILT_FROM, OWNER, USER, apiEnv, requireFromApi } from './lib.mjs';
+import { ADMIN_USER, AGENTS, API, BUILT_FROM, OWNER, USER, apiEnv, botToken, needsStandIn, requireFromApi } from './lib.mjs';
 import { RULES, RUN, bigFigures, canary, figure, foreign, hintSuffix, jwtClaims, newAgentId, suffix } from './leak-sweep.lib.mjs';
 
 export const PREFIX = 'leak-sweep-';
@@ -560,8 +566,8 @@ export async function plant(out) {
   }
   {
     const c = canary('BOT', 'secret: agent secrets and channel tokens (reachable agent)', 'the Telegram bot token of the reachable agent (PUT /agents/:id/channels)', secretRule(MANAGE_R));
-    const token = `123456789:${c.marker}`;
-    const res = await call(`/agents/${R.id}/channels`, { method: 'PUT', body: { channels: [{ type: 'telegram', config: { botToken: token, botName: 'leak_sweep_bot' } }] } });
+    const res = await call(`/agents/${R.id}/channels`, { method: 'PUT', body: { channels: [{ type: 'telegram', config: { botToken: botToken(c.marker) } }] } });
+    needsStandIn(res.json?.code);
     attempt(c, res.status === 200, `PUT answered ${res.status}`);
   }
   const fileRule = { A: RULES.ownerOnly('AT:541 (files of the assistant: refused since CLEAN-263), AP:169-172'), H: hiddenRule() };

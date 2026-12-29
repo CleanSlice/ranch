@@ -147,6 +147,9 @@ Today a code is accepted from a bot administrator only. Added:
   to get from a phone to a computer and not long enough to lie about. After
   that the chat's next message gets a new one. No two waiting chats hold the
   same code.
+- A bot administrator's own chat is given no code and asked for none: a chat
+  listed in admin chat ids passes the door under every rule, as it does in
+  0.45.0. Nothing in this section changes that.
 - A bot administrator's acceptance stays as it is: a code anywhere in their
   message, any waiting chat. It notes the messenger and the time, and no
   account, so nobody's reach decides about the people an administrator let

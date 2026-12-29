@@ -8,7 +8,7 @@ A caller is never offered all of them. Who is calling decides: see
 [mcp.md](mcp.md), and [agent-tools.md](agent-tools.md) for what each
 word in the "For" column admits.
 
-211 tools.
+212 tools.
 
 ## Agents
 
@@ -60,6 +60,7 @@ word in the "For" column admits.
 | `regenerate_share_link` | Regenerate the share link | admin | write, asks to confirm |
 | `replace_agent_secrets` | Replace all secrets | manage-agent | write, asks to confirm |
 | `revoke_share_link` | Revoke the share link | admin | write, asks to confirm |
+| `set_agent_answer_rule` | Choose who the agent's bot answers | admin | write, asks to confirm |
 | `set_agent_channels` | Set delivery channels | manage-agent | write |
 | `set_agent_secret` | Set a secret | manage-agent | write |
 | `sync_agent_files` | Sync files from the pod | manage-agent | write |

@@ -49,6 +49,7 @@ import type { IAuthTokenPayload } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain';
 import { AgentController } from '#/agent/agent/agent.controller';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import { ANSWER_RULE_PATH } from '#/agent/agent/domain/answerRule';
 import { asPerson } from '#/mcp/testing';
 import { RancherTool } from '#/rancher/rancher.tool';
 import { AGENT_SCOPED_METADATA_KEY } from '#/user/agentAccess/guards/agentScoped.decorator';
@@ -1603,6 +1604,30 @@ describe('becoming the assistant on the routes: the Owner says yes to what the a
     ]);
     // Not the bare deploy the route used to call: the full restart path.
     expect(deploy.deploy).not.toHaveBeenCalled();
+  });
+
+  it('a choice of who it answers that waits does not follow the agent: its record is removed before the restart, or the flag goes back', async () => {
+    const files = () => world.state.workspaces.get(ALPHA)!;
+    // Recorded while it was an ordinary agent; the list does not show it.
+    files().set(ANSWER_RULE_PATH, '{"rule":"everyone"}');
+    const { fingerprint } = await promotion.builtFrom(ALPHA);
+
+    const removed = jest
+      .spyOn(world.workspaceFiles, 'delete')
+      .mockRejectedValueOnce(new Error('storage is down'));
+    await expect(
+      controller().promoteAdmin(ALPHA, { fingerprint }, owner()),
+    ).rejects.toThrow('storage is down');
+    expect(await assistantId()).toBe(RANCH);
+    expect(deploy.restartAgent).not.toHaveBeenCalled();
+
+    await controller().promoteAdmin(ALPHA, { fingerprint }, owner());
+    expect(await assistantId()).toBe(ALPHA);
+    expect(files().has(ANSWER_RULE_PATH)).toBe(false);
+    expect(removed.mock.invocationCallOrder[1]).toBeLessThan(
+      deploy.restartAgent.mock.invocationCallOrder[0],
+    );
+    removed.mockRestore();
   });
 
   it('the route and set_agent_admin leave the same state', async () => {

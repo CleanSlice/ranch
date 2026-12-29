@@ -1,5 +1,7 @@
 import 'reflect-metadata';
 import { HttpException, NotFoundException } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
 import type { Response } from 'express';
 import { ROLES_METADATA_KEY } from '#/user/auth/guards/roles.decorator';
 import { UserRoleTypes } from '#/user/user/domain';
@@ -10,9 +12,11 @@ import {
   channelRefusalToHttp,
 } from './agentChannel.controller';
 import type { IAgentChannelGateway } from './domain/agentChannel.gateway';
+import type { AnswerRuleService } from './domain/answerRule.service';
 import { ChannelRefusal } from './domain/channelCheck.service';
 import type { ChannelConnectService } from './domain/channelConnect.service';
 import type { ChannelStateService } from './domain/channelState.service';
+import { SetAgentAnswerRuleDto } from './dtos';
 
 /**
  * The routes are thin (RANCH-126): what they add to the services is who is
@@ -28,6 +32,13 @@ const channel = () => ({
   config: { botToken: TOKEN, botName: 'docs_helper_bot', adminIds: '42' },
 });
 
+// What the rule service answers after a choice: the rule now, and what waits.
+const WAITING = {
+  rule: 'let_in',
+  chosen: 'everyone',
+  alsoDecides: { shareLink: false, embed: false },
+};
+
 function harness() {
   const gateway = { getForAgent: jest.fn().mockResolvedValue([channel()]) };
   const connect = {
@@ -36,6 +47,7 @@ function harness() {
       .mockResolvedValue({ channels: [channel()], adminIdsLeftOut: false }),
   };
   const state = { read: jest.fn().mockResolvedValue({ channels: [] }) };
+  const answerRule = { choose: jest.fn().mockResolvedValue(WAITING) };
   const agent = { id: 'agent-a', status: 'running', lastDeployStartedAt: null };
   const agents = { findById: jest.fn().mockResolvedValue(agent) };
   const res = { setHeader: jest.fn() };
@@ -43,6 +55,7 @@ function harness() {
     gateway as unknown as IAgentChannelGateway,
     connect as unknown as ChannelConnectService,
     state as unknown as ChannelStateService,
+    answerRule as unknown as AnswerRuleService,
     agents as unknown as IAgentGateway,
   );
   return {
@@ -50,6 +63,7 @@ function harness() {
     gateway,
     connect,
     state,
+    answerRule,
     agents,
     agent,
     res,
@@ -216,7 +230,46 @@ describe('AgentChannelController', () => {
     expect(state.read).not.toHaveBeenCalled();
   });
 
-  it.each(['getChannels', 'setChannels', 'getChannelState'] as const)(
+  it('a choice of who the agent answers goes through the rule service, about the agent as it is now', async () => {
+    const { controller, answerRule, agent } = harness();
+
+    const answer = await controller.setAnswerRule('agent-a', {
+      rule: 'everyone',
+    });
+
+    expect(answerRule.choose.mock.calls).toEqual([[agent, 'everyone']]);
+    expect(answer).toEqual(WAITING);
+  });
+
+  it('a choice for an agent that is not there is not found, and nothing is recorded', async () => {
+    const { controller, agents, answerRule } = harness();
+    agents.findById.mockResolvedValue(null);
+
+    await expect(
+      controller.setAnswerRule('agent-x', { rule: 'everyone' }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(answerRule.choose).not.toHaveBeenCalled();
+  });
+
+  it('only everyone and let_in can be chosen: the body refuses anything else', async () => {
+    const refused = async (rule: unknown) =>
+      (await validate(plainToInstance(SetAgentAnswerRuleDto, { rule }))).length;
+
+    expect(await refused('everyone')).toBe(0);
+    expect(await refused('let_in')).toBe(0);
+    for (const rule of ['other', 'public', '', undefined, 7]) {
+      expect(await refused(rule)).toBeGreaterThan(0);
+    }
+  });
+
+  // The role guard refuses anybody below Admin: an agent's creator reads
+  // the rule in the state read and does not change it.
+  it.each([
+    'getChannels',
+    'setChannels',
+    'getChannelState',
+    'setAnswerRule',
+  ] as const)(
     '%s is an Owner’s and an Admin’s, stated on the route',
     (method) => {
       const handler = Object.getOwnPropertyDescriptor(

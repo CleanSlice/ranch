@@ -9,17 +9,28 @@ import {
   callerHoldsManageTools,
   callerIsOperator,
   callerPerson,
+  CONFIRM_SENTENCE,
+  confirmed,
   manageCaller,
   ok,
   operatorOnly,
+  requireOperator,
   type ToolResult,
 } from '#/mcp/tooling';
 import { IAgentGateway } from '#/agent/agent/domain';
 import { AgentPermissionService } from '#/agent/agent/domain/agentPermission.service';
+import {
+  ANSWER_RULE_CHOICES,
+  type AnswerRuleChoiceTypes,
+} from '#/agent/agent/domain/answerRule';
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { IAgentChannelGateway } from './domain/agentChannel.gateway';
-import type { IChannelCaller } from './domain/agentChannel.types';
+import type {
+  IAgentAnswers,
+  IChannelCaller,
+} from './domain/agentChannel.types';
 import { agentChannelAsRead } from './domain/agentChannelAsRead';
+import { AnswerRuleService } from './domain/answerRule.service';
 import { ChannelRefusal } from './domain/channelCheck.service';
 import { ChannelConnectService } from './domain/channelConnect.service';
 import { ChannelStateService } from './domain/channelState.service';
@@ -36,6 +47,44 @@ const WHO_IS_LET_IN =
 /** What the answer says when the call named admin chat ids for such a person. */
 const ADMIN_IDS_LEFT_OUT =
   'adminIds were left out: admin chat ids are set by an Owner or Admin, and the stored ones were kept.';
+
+const RULE_IN_WORDS: Record<AnswerRuleChoiceTypes, string> = {
+  everyone: 'everyone who writes',
+  let_in: 'only people let in',
+};
+
+/**
+ * What a choice of rule does, for the question the person is asked before
+ * it is recorded. The rule is the agent's, so the embed and the share link
+ * are named, each only when the agent has it. An embed's visitors are put
+ * to the rule. A share link's are never asked for a code (RANCH-148): the
+ * rule decides only whether they are guests with fewer tools.
+ */
+function whatTheRuleDoes(
+  agentName: string,
+  rule: AnswerRuleChoiceTypes,
+  { shareLink, embed }: IAgentAnswers['alsoDecides'],
+): string {
+  return rule === 'everyone'
+    ? `let anyone who finds the bot of «${agentName}» talk to the agent` +
+        (embed ? ', and its embed will answer everyone too' : '') +
+        (shareLink
+          ? '; visitors of its share link, answered as guests with fewer ' +
+            'tools until now, will be answered as everyone else is'
+          : '') +
+        ': nobody gets the tools reserved for its administrators, and ' +
+        'everything else the agent can do is theirs to ask for'
+    : `make «${agentName}» answer only people let in: a new person gets a ` +
+        'code, and so do people the bot answered until now, except those ' +
+        'let in by a code before' +
+        (embed
+          ? '; visitors of its embed will be asked for a code as well'
+          : '') +
+        (shareLink
+          ? '; visitors of its share link are still answered, as guests ' +
+            'with fewer tools: the link is what lets them in'
+          : '');
+}
 
 // No `botName`: the bot's name is the username Telegram gives when the token
 // is checked (RANCH-126). The dispatcher drops a key the schema does not
@@ -69,10 +118,10 @@ const agentIdParameter = z
 /**
  * The agent's delivery channels, from the chat (CLEAN-109). Mirrors
  * `AgentChannelController`: the same gateway for the list, the same
- * `ChannelConnectService` for a save and `ChannelStateService` for the
- * state, so a rule of the route is a rule of the tool (RANCH-126). A plain
- * agent edits its own channels through the runtime's `channel_*` tools, not
- * this one.
+ * `ChannelConnectService` for a save, `ChannelStateService` for the state
+ * and `AnswerRuleService` for who the agent answers, so a rule of the route
+ * is a rule of the tool (RANCH-126). A plain agent edits its own channels
+ * through the runtime's `channel_*` tools, not this one.
  *
  * The controller trusts its caller to send an id that exists, because the
  * console only ever sends ids it listed. A model may not, and the gateway
@@ -85,11 +134,13 @@ const agentIdParameter = z
  * names. One the caller may not manage is answered like one that is not
  * there.
  *
- * Every tool here refuses a person who manages the agent only through an
- * ability ticked in the assistant setting, the reads included (CLEAN-254,
- * RANCH-126): a channel is a bot somebody outside the Ranch controls. The
- * refusal is an `operatorOnly(` call written in each method, because the
- * spec that pins `CREATOR_OR_OPERATOR_TOOLS` reads this file's text.
+ * Every `manage-agent` tool here refuses a person who manages the agent
+ * only through an ability ticked in the assistant setting, the reads
+ * included (CLEAN-254, RANCH-126): a channel is a bot somebody outside the
+ * Ranch controls. The refusal is an `operatorOnly(` call written in each
+ * method, because the spec that pins `CREATOR_OR_OPERATOR_TOOLS` reads this
+ * file's text. `set_agent_answer_rule` is the one tool of another audience,
+ * `admin`: it has no such call and is not in that list.
  *
  * Whether the caller is an operator is the standing of the party the call
  * is made for, never of the assistant's own token: the agent's creator, a
@@ -106,6 +157,7 @@ export class AgentChannelTool implements IConditionallyListedTool {
     private readonly permission: AgentPermissionService,
     private readonly connect: ChannelConnectService,
     private readonly state: ChannelStateService,
+    private readonly answerRule: AnswerRuleService,
   ) {}
 
   async isListedForRequest(httpRequest: Request): Promise<boolean> {
@@ -171,8 +223,17 @@ export class AgentChannelTool implements IConditionallyListedTool {
       'often: try again in a minute, and do not call it broken). botName ' +
       'is the username Telegram gives now. A disconnected bot the agent has ' +
       'not let go of yet is listed as waiting, without a name. adminIds are ' +
-      'answered only when the call is made for an Owner or Admin. Never a ' +
-      'token. Takes the agent id — resolve a name with list_agents first.',
+      'answered only when the call is made for an Owner or Admin. answers ' +
+      'says who the agent answers: rule is everyone (everyone who writes), ' +
+      'let_in (only people let in) or other (a rule set from the ' +
+      "agent's chat, named in runtimeName); chosen is a choice that waits " +
+      "for the agent's next start; alsoDecides says whether the agent has " +
+      "a share link and an embed. An embed's visitors are put to the same " +
+      "rule. A share link's visitors are never asked for a code: under " +
+      'everyone they are answered as everyone else is, under any other ' +
+      'rule as guests with fewer tools. ' +
+      'Never a token. Takes the agent id — resolve a name with list_agents ' +
+      'first.',
     parameters: z.object({ agentId: agentIdParameter }),
   })
   async checkAgentChannels(
@@ -215,9 +276,11 @@ export class AgentChannelTool implements IConditionallyListedTool {
       'token is stored and never echoed back; leave it out to keep the ' +
       'stored one. Admin chat ids are set by an Owner or Admin: for ' +
       'anybody else they are left out, the stored ones are kept, and the ' +
-      'answer says so in `leftOut`. A running agent picks the change up on ' +
-      'its next restart (restart_agent). Takes the agent id — resolve a ' +
-      'name with list_agents first.',
+      'answer says so in `leftOut`. `answers.rule` says who the bot answers ' +
+      '(everyone, let_in or other): a save never changes that, an Owner or ' +
+      'Admin does. A running agent picks the change up on its next restart ' +
+      '(restart_agent). Takes the agent id — resolve a name with ' +
+      'list_agents first.',
     parameters: z.object({
       agentId: agentIdParameter,
       channels: z
@@ -249,6 +312,9 @@ export class AgentChannelTool implements IConditionallyListedTool {
     );
     if (refusal) return refusal;
     const caller = this.callerOf(httpRequest);
+    // Connecting a bot changes nothing about who it answers (FR-023), so the
+    // rule is read first: a read that fails then saves nothing.
+    const { rule } = await this.answerRule.read(agent);
     let saved: Awaited<ReturnType<ChannelConnectService['save']>>;
     try {
       saved = await this.connect.save(agentId, channels, caller);
@@ -280,6 +346,90 @@ export class AgentChannelTool implements IConditionallyListedTool {
         'A running agent keeps its old channel settings until it restarts — ' +
         `restart_agent with id=${agentId} when the person is ready.`,
       ...(caller.isOperator ? {} : { whoIsLetIn: WHO_IS_LET_IN }),
+      answers: { rule },
+    });
+  }
+
+  // Audience `admin`, narrower than its class: under "everyone" the agent
+  // talks to people nobody chose, so the choice is an Owner's or an Admin's,
+  // as on PUT /agents/:id/channels/answers. The agent's creator reads the
+  // rule with check_agent_channels and does not change it.
+  @ToolAudience('admin')
+  @Tool({
+    name: 'set_agent_answer_rule',
+    topic: ToolTopics.AgentWorkspace,
+    effect: 'write',
+    title: "Choose who the agent's bot answers",
+    template: "Let «name»'s bot answer everyone / only people let in",
+    destructive: true,
+    description:
+      'Choose who an agent answers when somebody writes to its messenger ' +
+      'bot: rule "everyone" (everyone who writes) or "let_in" (only people ' +
+      'let in; anybody else gets a code). Owner and Admins only. The rule ' +
+      "is the agent's, not the bot's: the visitors of its embed are put " +
+      "to it as well. The visitors of the agent's share link are never " +
+      'asked for a code: under "everyone" they are answered as everyone ' +
+      'else is, under "let_in" as guests with fewer tools. Either way the ' +
+      "tools reserved for the bot's administrators stay closed to everybody " +
+      'else. Nothing changes at once: the choice is recorded, and the agent ' +
+      'takes it at its next start (restart_agent). Until then `answers.rule` ' +
+      'is still the rule in force and `answers.chosen` the one that waits; ' +
+      'check_agent_channels answers both. Takes the agent id — resolve a ' +
+      'name with list_agents first. The question says what the choice opens ' +
+      'or closes: ' +
+      CONFIRM_SENTENCE,
+    parameters: z.object({
+      agentId: agentIdParameter,
+      rule: z
+        .enum(ANSWER_RULE_CHOICES)
+        .describe(
+          'everyone: the agent answers everyone who writes. let_in: only people let in.',
+        ),
+      confirm: z
+        .boolean()
+        .describe('Set true only after the person confirmed in the chat.'),
+    }),
+  })
+  async setAgentAnswerRule(
+    args: { agentId: string; rule: AnswerRuleChoiceTypes; confirm: boolean },
+    _context: unknown,
+    httpRequest: AuthedRequest,
+  ): Promise<ToolResult> {
+    requireOperator(httpRequest);
+    const agent = await this.permission.manageable(
+      manageCaller(httpRequest),
+      args.agentId,
+    );
+    // `change`: on an `admin` tool the default kind tells an Admin who named
+    // the Ranch assistant that there is no such agent (CLEAN-268).
+    if (!agent) return agentNotFound(httpRequest, args.agentId, 'change');
+    // The question names what else the rule decides, so that is read first.
+    const refusal =
+      args.confirm !== true &&
+      confirmed(
+        args,
+        whatTheRuleDoes(
+          agent.name,
+          args.rule,
+          (await this.answerRule.read(agent)).alsoDecides,
+        ),
+      );
+    if (refusal) return refusal;
+    // The same service the route calls.
+    const answers = await this.answerRule.choose(agent, args.rule);
+    this.logger.log(
+      `Answer rule chosen through MCP: agent=${agent.id} rule=${args.rule}`,
+    );
+    return ok({
+      agentId: agent.id,
+      agentName: agent.name,
+      message:
+        `«${agent.name}» will answer ${RULE_IN_WORDS[args.rule]} ` +
+        'once it has started again.',
+      answers,
+      note:
+        "The choice waits for the agent's next start — " +
+        `restart_agent with id=${agent.id} when the person is ready.`,
     });
   }
 

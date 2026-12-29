@@ -1,3 +1,4 @@
+import type { AnswerRuleChoiceTypes } from '#/agent/agent/domain/answerRule';
 import {
   IAgentChannel,
   IAgentChannelSave,
@@ -21,4 +22,24 @@ export abstract class IAgentChannelGateway {
     agentId: string,
     channels: IAgentChannelSave[],
   ): Promise<IAgentChannel[]>;
+  /**
+   * The rule of who the agent answers that an operator chose and no start
+   * has applied yet (RANCH-126); null when none waits. Writes nothing.
+   */
+  abstract getChosenRule(
+    agentId: string,
+  ): Promise<AnswerRuleChoiceTypes | null>;
+  /**
+   * Records the choice, in place of one that waited. The agent's next start
+   * writes it into the agent's store and removes the record.
+   */
+  abstract setChosenRule(
+    agentId: string,
+    rule: AnswerRuleChoiceTypes,
+  ): Promise<void>;
+  /**
+   * The text of the agent's own store of who is let in; null when it has
+   * none yet. It can be about 30 s behind a running agent. Writes nothing.
+   */
+  abstract getAccessStore(agentId: string): Promise<string | null>;
 }

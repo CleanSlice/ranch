@@ -38,6 +38,7 @@ import { sessionHarness } from '#/user/session/domain/__fixtures__/sessions';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { AgentAdminTool } from '#/agent/agent/agentAdmin.tool';
 import { AgentChannelTool } from '#/agent/agentChannel/agentChannel.tool';
+import { AnswerRuleService } from '#/agent/agentChannel/domain/answerRule.service';
 import { ChannelCheckService } from '#/agent/agentChannel/domain/channelCheck.service';
 import { ChannelConnectService } from '#/agent/agentChannel/domain/channelConnect.service';
 import { ChannelStateService } from '#/agent/agentChannel/domain/channelState.service';
@@ -645,14 +646,22 @@ function readCases(): ReadCase[] {
     getForAgent: jest.fn(async () => [telegram()]),
     setForAgent: jest.fn(async () => [telegram()]),
     getStored: jest.fn(async () => ({ telegram: telegram().config })),
+    // Who the agent answers is no row: no store yet, and no choice waits.
+    getAccessStore: jest.fn(async () => null),
+    getChosenRule: jest.fn(async () => null),
   });
   const channelCheck = new ChannelCheckService({ add: jest.fn() } as never);
+  const answerRule = new AnswerRuleService(
+    channelStore as never,
+    { getState: jest.fn(async () => ({ active: false })) } as never,
+  );
   const channels = new AgentChannelTool(
     channelStore as never,
     agents as never,
     permissionOver(agents),
     new ChannelConnectService(channelStore as never, channelCheck),
-    new ChannelStateService(channelStore as never, channelCheck),
+    new ChannelStateService(channelStore as never, channelCheck, answerRule),
+    answerRule,
   );
 
   const callWith =

@@ -66,3 +66,104 @@ token field empty, and are not rewritten.
 Applying a saved token to a running agent without a restart, and who an
 agent's bot answers: each has its own task and, where it outlives its pull
 request, its own record.
+
+---
+
+# Ranch writes the rule of who an agent answers into the agent's own store, and only once no instance of it is alive (ADR)
+
+**Date:** 2026-12-29
+**Ticket:** RANCH-126
+**Status:** accepted
+
+## Problem
+
+Whether an agent answers everyone who writes to its bot, or only people let
+in, was a command typed into the agent's chat by a bot administrator. No
+console showed the rule and no operator could set it from one.
+
+The rule lives in the runtime's own file, `data/access.json`, as
+`strategyOverride`. The runtime reads it on every check. A running instance
+also writes its copy of that file back to storage, about 30 s after anything
+in it changed and again when it shuts down, without looking at what storage
+holds. So a rule written into storage while the old instance lives is undone
+by the first stranger who writes to the bot. The deploy step that lets an
+agent's creator in writes there before the old pod is gone, and has this
+weakness.
+
+## Decision
+
+- **The agent's store is the truth, and Ranch reads it.** `public` and `open`
+  read as everyone, `approval` or no override as only people let in, and
+  anything else as "other", with the runtime's name for it: a rule set from
+  the agent's chat is shown and left alone until an operator chooses one of
+  the two. There is no second copy of the rule in the database. What is read
+  can be about 30 s behind a running agent.
+- **A choice is a record, not a write.** It is kept in
+  `data/channels/answer-rule.json`, in the folder the file surfaces already
+  leave out, which the runtime never writes. Until a start applies it, the
+  read answers it as `chosen` beside the rule in force. A record does not
+  follow an agent into being the Ranch assistant: the promotion removes it
+  before its restart, because the list the Owner accepts cannot show it, and
+  puts the flag back when it cannot be removed.
+- **A start applies it, in a fixed order.** With a record, the deploy stamps
+  the start, removes the agent's pod the way a stop does, asks a fresh pod
+  list until it shows none, 35 s at most (a pod's default 30 s to shut down,
+  and a margin), writes the store once, with the creator and the rule, and
+  removes the record. Then it submits. A rule is written once, and only with
+  the old pod seen gone. A pod that outlives the wait may still undo a write,
+  so nothing about the rule is written and the record is kept: the creator is
+  let in the way a start with no record lets them in, the start goes on, and
+  the choice still reads as `chosen` until the next start applies it. Written
+  now and kept for that start as well, the rule would be written a second
+  time, over one a bot administrator set from the agent's chat in between. A
+  pod list that could not be read is no evidence that the pod is gone, and
+  counts as a pod still there. The record is read again once the wait is
+  over, so a choice made during the wait is the one written. The agent's row
+  is read again before anything is written: an agent stopped or deleted
+  during the wait gets no write and no start, and a stopped agent's record
+  waits for its next start. The override is replaced whole; the people in
+  the store and everything else in it stay. A store that cannot be read as
+  JSON is left alone.
+- **A start with no record is what it was.** No pod is removed by the API and
+  nothing waits. Looking for the record is one read, and never stops a start.
+- **The pure part is the agent slice's, the record is this slice's.** The
+  deploy belongs to `agent/agent`, which this slice depends on and not the
+  other way round. So the path of the record and the functions that read and
+  write a store are in `agent/agent/domain/answerRule.ts`, beside
+  `creatorAccess.ts`; `AnswerRuleService` here reads the rule and records a
+  choice, for the route and for the assistant's tool alike.
+- **Choosing is an operator's.** Under "everyone" the agent talks to people
+  nobody chose, and the rule is the agent's, not the bot's: the visitors of
+  its embed are put to it too. The visitors of its share link are never
+  asked for a code (RANCH-148; an agent on a runtime older than 0.46.0 still
+  asks): under "everyone" they are answered as everyone else is, under any
+  other rule as guests with fewer tools. The route is an Owner's
+  and an Admin's, the tool has the audience `admin` inside a `manage-agent`
+  class and asks for a confirmation that names the share link and the embed
+  where the agent has them. An agent's creator reads the rule and does not
+  change it.
+
+## Consequences
+
+A restart or a start that carries a change of rule is answered up to 35 s
+later, and the agent is away for that time; a restart of every agent of a
+template runs five at a time, each with its own wait. Once the rule is
+applied the record is gone, so a rule set later from the agent's chat stays
+until an operator chooses again.
+
+The Ranch assistant and an agent with no creator get the rule too, where the
+creator's write returns early.
+
+A store over the file editor's limit (1 MB) is one Ranch neither reads nor
+writes, the limit the creator's write already has. For such an agent the
+state read and `set_agent_channels`, which reads the rule before it saves,
+answer with that limit's refusal, and a recorded choice goes on waiting.
+
+## Not decided here
+
+Applying a rule to a running agent without a restart. Sending the runtime's
+own access command to the agent would do it, and was turned down: it leaves a
+command in a conversation and reads a sentence as its result. What a
+conversation that is not a bot administrator's can reach inside an agent is
+the runtime's own question; until it is settled, opening a bot to everyone
+stays with the people who answer for the installation.

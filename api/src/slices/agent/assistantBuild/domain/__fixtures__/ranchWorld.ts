@@ -1039,6 +1039,10 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
           }),
         ),
       ),
+    delete: (agentId: string, path: string) => {
+      state.workspaces.get(agentId)?.delete(path);
+      return Promise.resolve();
+    },
   };
   Object.assign(workspaceFiles, {
     wasWrittenByRanch: (agentId: string, path: string) =>
@@ -1102,6 +1106,7 @@ export function ranchWorld(options: IRanchWorldOptions = {}) {
     state,
     reset,
     promotionWith,
+    workspaceFiles,
     agents,
     templates,
     templateFiles,

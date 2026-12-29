@@ -93,7 +93,9 @@ Asks Telegram about each stored token, once. Writes nothing.
 
 Records the choice; the agent takes it at its next start. Operators only,
 in every pull request: an agent's creator reads the rule in the state read
-and does not change it.
+and does not change it. A choice that still waits when the agent is made
+the Ranch assistant is removed by the promotion before its restart, and a
+record that cannot be removed fails the promotion.
 
 ### `GET /agents/:id/tool-state` (`getAgentToolState`, pull request 5)
 
@@ -138,7 +140,7 @@ the assistant's own token; the state read's `adminIds` follow that too.
 | `get_agent_channels` | read | changed in 1 | No admin chat ids for a non-operator |
 | `set_agent_channels` | write | changed in 1 | The token is checked; `botName` leaves the schema; a non-operator's admin chat ids are left out and the answer says so in `leftOut`; the answer keeps its note that a restart is needed. To a non-operator it says in one sentence who lets people in: an operator. From pull request 2 it also answers `answers.rule`; from 4, where the agent's runtime named `messenger_access`, the sentence says that a person who uses the agent in Ranch confirms their own chat by sending its code to the agent |
 | `check_agent_channels` | read | 1 | The state read. "Check the agent's connections" |
-| `set_agent_answer_rule` | write, `confirm` | 2 | Operators only. "Let «name»'s bot answer everyone / only people let in". Its sentence names the share link and the embed when the agent has them |
+| `set_agent_answer_rule` | write, `confirm` | 2 | Operators only. "Let «name»'s bot answer everyone / only people let in". Its sentence names the embed and the share link when the agent has them: an embed's visitors are put to the rule; a share link's are never asked for a code (RANCH-148), and are answered as guests with fewer tools under any rule but "everyone" |
 | `get_agent_env` | read | changed in 1 | `TELEGRAM_BOT_ADMIN_IDS` is withheld from a non-operator; operators read it as today |
 | the eight file tools | as today | changed in 1 | `data/access.json`, see below |
 | `get_agent_status` | read | changed in 5 | For a non-operator its tool servers hold no error text, through the reducer the route uses |
@@ -228,8 +230,10 @@ refused save. It is not reported to error tracking.
 
 **Pull request 2**: the rows and entries above for the rule's route and
 tool; `agentDeploy.service.spec.ts` (the order: stamp, pod gone, write,
-submit; a pod still there keeps the record; no record, no wait);
-`answerRule.spec.ts`; both SDKs.
+submit; a pod still there writes no rule and keeps the record; an agent
+stopped or deleted during the wait gets no write and no start; no record,
+no wait); `assistantBuildRoutes.spec.ts` (a promotion removes a waiting
+record); `answerRule.spec.ts`; both SDKs.
 
 **Pull request 3**: the page of a person's own tools, in `admin` and its
 twin in `app` in the same pull request (decision 14): the heading "Your
@@ -258,11 +262,20 @@ move: the route keeps its tool.
 
 With a rule recorded, a start does, in this order: stamp the start; remove
 the agent's pod; wait until the pod list, resynced, shows none, 35 s at
-most; write `data/access.json` once, with the creator and the rule; remove
-the record; submit. If the pod is still there after the wait, the store is
-written and the record kept. The rule is written for the Ranch assistant
-and for an agent with no creator as well. Looking for the record never
-stops a start. With no rule recorded, a start is what it is today.
+most; read the agent's row again; write `data/access.json` once, with the
+creator and the rule; remove the record; submit. A rule is written once,
+and only when the pod was seen gone. If the pod is still there after the
+wait, nothing about the rule is written and the record is kept: the creator
+is let in as a start with no rule lets them in, the start goes on, and the
+choice reads as `chosen` until the next start applies it. A pod list that
+could not be read counts as a pod still there. The rule written is the
+record as it reads once the wait is over, so a choice made during the wait
+is the one applied. An agent stopped during the wait stays stopped, and one
+deleted during it is not started: for either nothing is written and nothing
+is submitted, and a stopped agent's record waits for its next start. The
+rule is written for the Ranch assistant and for an agent with no creator as
+well. Looking for the record never stops a start. With no rule recorded, a
+start is what it is today.
 
 ## The hub (pull request 4)
 

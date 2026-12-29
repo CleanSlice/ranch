@@ -130,7 +130,7 @@ description: "Task list for Agent connections"
 ### Tests for User Story 4 (API)
 
 - [x] T040 [P] [US4] `api/src/slices/agent/agent/domain/answerRule.spec.ts`: the rule of a store (`public` and `open` read `everyone`, `approval` or none `let_in`, anything else `other` with its name), a store with a rule keeps `users` and the rest, a store that is not JSON is left alone
-- [x] T041 [P] [US4] `api/src/slices/agent/agent/domain/agentDeploy.service.spec.ts`: with a record, the order is stamp, pod gone, write, submit; a pod still there after 35 s keeps the record; no record, no wait and no pod removed; the Ranch assistant and an agent with no creator get the rule too
+- [x] T041 [P] [US4] `api/src/slices/agent/agent/domain/agentDeploy.service.spec.ts`: with a record, the order is stamp, pod gone, write, submit; a pod still there after 35 s writes no rule, lets the creator in and keeps the record; an agent stopped or deleted during the wait gets no write and no start; no record, no wait and no pod removed; the Ranch assistant and an agent with no creator get the rule too
 - [x] T042 [P] [US4] `api/src/slices/agent/agentChannel/domain/answerRule.service.spec.ts` and the tool's cases in `agentChannel.tool.spec.ts`: a choice is recorded in `data/channels/answer-rule.json`, the state read answers `rule`, `chosen` and `alsoDecides`, a non-operator is refused on the route and in the tool
 
 ### Implementation for User Story 4 (API)
@@ -169,7 +169,7 @@ description: "Task list for Agent connections"
 - [ ] T058 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Row.vue`: the mark and name, the handle, the state, who it answers and how a person gets in, Edit, Disconnect, Change
 - [ ] T059 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Provider.vue` rewritten: the tab bar with one tab, the list, the dialogs, the shared confirm dialog for a disconnect and a change of rule
 - [ ] T060 [US1] The section keeps its value and becomes Connections, and its count follows the store: `admin/slices/agent/agent/components/agent/workspace/sections.ts`, `Canvas.vue`, `admin/slices/agent/agent/composables/useAgentSectionCounts.ts`
-- [ ] T061 [US4] The change of rule on the row: the select, the confirmation with what "everyone" opens and what "only people let in" does to a share link and an embed, "Changes at the next restart", `markPendingRestart`
+- [ ] T061 [US4] The change of rule on the row: the select, the confirmation with what "everyone" opens and what either choice does to an embed's visitors (put to the rule) and to a share link's (never asked for a code; guests with fewer tools unless the rule is "everyone"), in the sentences of contracts/ui.md, "Changes at the next restart", `markPendingRestart`
 - [ ] T062 [P] [US1] A person's own tools are called clients in both consoles, in this one pull request: `admin/slices/user/mcpConnection/components/mcpConnection/Provider.vue`, `app/slices/user/mcpConnection/i18n/locales/en.json` and `bun run i18n:sync` (decision 14)
 - [ ] T063 [US1] Playwright at 390 and 1440 px with a Before and After pair; quickstart, pull request 3; gate and delivery as T038 and T039
 

@@ -101,19 +101,29 @@ weakness.
 - **A choice is a record, not a write.** It is kept in
   `data/channels/answer-rule.json`, in the folder the file surfaces already
   leave out, which the runtime never writes. Until a start applies it, the
-  read answers it as `chosen` beside the rule in force.
+  read answers it as `chosen` beside the rule in force. A record does not
+  follow an agent into being the Ranch assistant: the promotion removes it
+  before its restart, because the list the Owner accepts cannot show it, and
+  puts the flag back when it cannot be removed.
 - **A start applies it, in a fixed order.** With a record, the deploy stamps
   the start, removes the agent's pod the way a stop does, asks a fresh pod
   list until it shows none, 35 s at most (a pod's default 30 s to shut down,
   and a margin), writes the store once, with the creator and the rule, and
-  removes the record. Then it submits. A pod that outlives the wait may still
-  undo the write, so the store is written and the record kept: the next start
-  tries again. A pod list that could not be read is no evidence that the pod
-  is gone, and counts as a pod still there. The record is read again once the
-  wait is over, so a choice made during the wait is the one written. A stop
-  pressed during the wait holds: the start submits nothing. The override is
-  replaced whole; the people in the store and everything else in it stay. A
-  store that cannot be read as JSON is left alone.
+  removes the record. Then it submits. A rule is written once, and only with
+  the old pod seen gone. A pod that outlives the wait may still undo a write,
+  so nothing about the rule is written and the record is kept: the creator is
+  let in the way a start with no record lets them in, the start goes on, and
+  the choice still reads as `chosen` until the next start applies it. Written
+  now and kept for that start as well, the rule would be written a second
+  time, over one a bot administrator set from the agent's chat in between. A
+  pod list that could not be read is no evidence that the pod is gone, and
+  counts as a pod still there. The record is read again once the wait is
+  over, so a choice made during the wait is the one written. The agent's row
+  is read again before anything is written: an agent stopped or deleted
+  during the wait gets no write and no start, and a stopped agent's record
+  waits for its next start. The override is replaced whole; the people in
+  the store and everything else in it stay. A store that cannot be read as
+  JSON is left alone.
 - **A start with no record is what it was.** No pod is removed by the API and
   nothing waits. Looking for the record is one read, and never stops a start.
 - **The pure part is the agent slice's, the record is this slice's.** The
@@ -123,8 +133,11 @@ weakness.
   `creatorAccess.ts`; `AnswerRuleService` here reads the rule and records a
   choice, for the route and for the assistant's tool alike.
 - **Choosing is an operator's.** Under "everyone" the agent talks to people
-  nobody chose, and the rule is the agent's, not the bot's: it decides the
-  visitors of its share link and of its embed too. The route is an Owner's
+  nobody chose, and the rule is the agent's, not the bot's: the visitors of
+  its embed are put to it too. The visitors of its share link are never
+  asked for a code (RANCH-148; an agent on a runtime older than 0.46.0 still
+  asks): under "everyone" they are answered as everyone else is, under any
+  other rule as guests with fewer tools. The route is an Owner's
   and an Admin's, the tool has the audience `admin` inside a `manage-agent`
   class and asks for a confirmation that names the share link and the embed
   where the agent has them. An agent's creator reads the rule and does not

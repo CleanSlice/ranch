@@ -629,9 +629,40 @@ describe('AgentChannelTool — who the bot answers', () => {
       expect(embed).not.toContain('share link');
 
       const both = await asked({ shareLink: true, embed: true });
-      expect(both).toContain('its share link and its embed');
+      expect(both).toContain('its embed');
+      expect(both).toContain('its share link');
     },
   );
+
+  // A share link's visitor is never asked for a code (RANCH-148): the rule
+  // decides only whether they are guests. An embed's is put to the rule.
+  it('the question never says a share link’s visitors get a code: let_in still answers them as guests, everyone as anybody else', async () => {
+    const asked = async (rule: RuleArgs['rule']) => {
+      const h = harness();
+      h.answerRule.read.mockResolvedValue({
+        ...ANSWERS,
+        alsoDecides: { shareLink: true, embed: true },
+      });
+      return said(setRule(h, admin(), { rule, confirm: false }));
+    };
+    const aboutTheLink = (question: string) =>
+      question.split(';').find((clause) => clause.includes('share link'));
+
+    const letIn = await asked('let_in');
+    expect(aboutTheLink(letIn)).toContain(
+      'visitors of its share link are still answered, as guests with fewer tools',
+    );
+    expect(aboutTheLink(letIn)).not.toContain('code');
+    expect(letIn).toContain(
+      'visitors of its embed will be asked for a code as well',
+    );
+
+    const everyone = await asked('everyone');
+    expect(aboutTheLink(everyone)).toContain(
+      'will be answered as everyone else is',
+    );
+    expect(everyone).toContain('its embed will answer everyone too');
+  });
 
   it.each([
     ['the agent’s creator, a User', creator],

@@ -23,9 +23,12 @@ export type IAnswerRuleAgent = Pick<IAgentData, 'id' | 'isPublic'>;
  *   of the store back, so the write would be undone. It is recorded beside
  *   the channel files, and the agent's next start writes it once the old
  *   instance is gone (`AgentDeployService`). Until then it reads as `chosen`.
- * - The rule is the agent's, not the bot's: it decides the visitors of its
- *   share link and of its embed as well, and `alsoDecides` says which of
- *   the two the agent has.
+ * - The rule is the agent's, not the bot's, and `alsoDecides` says whether
+ *   the agent has an embed and a share link. An embed's visitors are put to
+ *   the rule. A share link's are never asked for a code (RANCH-148, a
+ *   runtime older than 0.46.0 still asks): under "everyone" they are
+ *   answered as everyone else is, under any other rule as guests with fewer
+ *   tools.
  */
 @Injectable()
 export class AnswerRuleService {

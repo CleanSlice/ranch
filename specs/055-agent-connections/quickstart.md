@@ -145,8 +145,9 @@ and network clean:
    link and the embed and warns about the tools a visitor can use; then
    "Changes at the next restart"; after the restart the row says Everyone
    who writes (User Story 4.1, 4.2). Choosing Only people let in on an agent
-   with a share link names the link (4.4), and the row then says that a
-   person gets in by a code sent to the agent in its chat (4.7).
+   with a share link says that the link's visitors are still answered, as
+   guests with fewer tools, and promises them no code (4.4); the row then
+   says that a person gets in by a code sent to the agent in its chat (4.7).
 8. Disconnect: a confirmation that says the chat ids are kept (1.6); the
    number beside Connections becomes 0.
 9. **Real bot.** On an agent with its default rule: write to the bot, take

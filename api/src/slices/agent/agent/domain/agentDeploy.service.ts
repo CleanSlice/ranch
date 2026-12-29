@@ -292,38 +292,44 @@ export class AgentDeployService {
   }
 
   /**
-   * Whether no pod of the agent is left, asked of a fresh pod list until it
-   * shows none or the wait is over. A list that could not be read shows
-   * nothing either way, so it never says the pod is gone.
+   * Removes the agent's pod the way a stop removes it, and says whether it
+   * was seen gone: a fresh pod list is asked until it shows none or the wait
+   * is over. A list that could not be read shows nothing either way, so it
+   * never says the pod is gone, and neither does a call that failed.
    */
   private async podGone(agentId: string): Promise<boolean> {
-    const deadline = Date.now() + POD_GONE_WAIT_MS;
-    for (;;) {
-      const read = await this.podGateway.resync();
-      const pods = await this.podGateway.list();
-      if (read && !pods.some((pod) => pod.agentId === agentId)) return true;
-      if (Date.now() >= deadline) return false;
-      await new Promise((resolve) => setTimeout(resolve, POD_GONE_POLL_MS));
+    try {
+      await this.podGateway.delete(agentId);
+      const deadline = Date.now() + POD_GONE_WAIT_MS;
+      for (;;) {
+        const read = await this.podGateway.resync();
+        const pods = await this.podGateway.list();
+        if (read && !pods.some((pod) => pod.agentId === agentId)) return true;
+        if (Date.now() >= deadline) return false;
+        await new Promise((resolve) => setTimeout(resolve, POD_GONE_POLL_MS));
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Old pod of agent ${agentId} not seen gone: ${(err as Error).message}`,
+      );
+      return false;
     }
   }
 
   /**
-   * Writes the waiting rule into the agent's own store, with its creator
-   * (RANCH-126). A running instance writes its copy of that store back
-   * about 30 s after a change and when it shuts down, without looking at
-   * storage, so a rule written under it is undone by the first stranger who
-   * writes to the bot. Hence the order: the old pod is removed the way a
-   * stop removes it, the store is written once it is gone, and only then is
-   * the record removed. A pod not seen gone within the wait (it outlived it,
-   * or the pod list could not be read) may still undo the write, so the
-   * record stays and the next start tries again. The Ranch assistant and an
-   * agent with no creator get the rule too. Best-effort, like the creator's
-   * write: the deploy runs whatever happens.
+   * Writes the waiting rule into the agent's own store, with its creator,
+   * and removes the record (RANCH-126). A running instance writes its copy
+   * of that store back about 30 s after a change and when it shuts down,
+   * without looking at storage, so a rule written under it is undone by the
+   * first stranger who writes to the bot. Hence the caller's order: the old
+   * pod is removed, and this runs only once it was seen gone. A rule is
+   * written once: kept and written again at the next start, it would undo
+   * what a bot administrator chose from the agent's chat in between. The
+   * Ranch assistant and an agent with no creator get the rule too.
+   * Best-effort, like the creator's write: the deploy runs whatever happens.
    */
   private async applyAnswerRule(agent: IAgentData): Promise<void> {
     try {
-      await this.podGateway.delete(agent.id);
-      const gone = await this.podGone(agent.id);
       // Read after the wait: a choice made during it is the one that holds,
       // and the record removed below is the one that was written.
       const rule = await this.waitingRule(agent.id);
@@ -341,11 +347,9 @@ export class AgentDeployService {
         return;
       }
       await this.fileGateway.saveRaw(agent.id, RUNTIME_ACCESS_PATH, next);
-      if (gone) await this.fileGateway.delete(agent.id, ANSWER_RULE_PATH);
+      await this.fileGateway.delete(agent.id, ANSWER_RULE_PATH);
       this.logger.log(
-        gone
-          ? `Agent ${agent.id}: answers by the rule "${rule}" from this start`
-          : `Agent ${agent.id}: its pod was not seen gone within the wait, so the rule "${rule}" is written and kept for the next start`,
+        `Agent ${agent.id}: answers by the rule "${rule}" from this start`,
       );
     } catch (err) {
       this.logger.warn(
@@ -407,14 +411,22 @@ export class AgentDeployService {
     // drift-detection grace window — and clears any stale statusReason.
     await this.agentGateway.markDeployStarted(agentId, launchContext);
     if (rule) {
-      await this.applyAnswerRule(agent);
-      // The wait is long enough for somebody to press Stop: it holds.
+      const gone = await this.podGone(agentId);
+      // The wait is long enough for somebody to press Stop or to delete the
+      // agent: either holds, and nothing is written for a start not made.
       const now = await this.agentGateway.findById(agentId);
-      if (now?.status === 'stopped') {
+      if (!now || now.status === 'stopped') {
         this.logger.log(
-          `Agent ${agentId}: stopped while its start waited for the old pod, so it is not started`,
+          `Agent ${agentId}: ${now ? 'stopped' : 'deleted'} while its start waited for the old pod, so it is not started`,
         );
         return;
+      }
+      if (gone) await this.applyAnswerRule(agent);
+      else {
+        this.logger.warn(
+          `Agent ${agentId}: its pod was not seen gone within the wait, so the rule that waits is not written and the next start applies it`,
+        );
+        await this.admitCreator(agent);
       }
     }
     // Deploy-time misconfiguration signal (non-blocking, best-effort): empty

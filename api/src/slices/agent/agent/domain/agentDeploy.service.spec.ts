@@ -209,6 +209,7 @@ describe('AgentDeployService: a rule that waits for the start', () => {
       checkBridleSettings: jest.fn().mockResolvedValue(null),
       cancelAgentWorkflow: jest.fn().mockResolvedValue(undefined),
     };
+    const auth = { issueAgentServiceToken: jest.fn().mockResolvedValue('tok') };
     const service = new AgentDeployService(
       agentGateway as never,
       {
@@ -217,7 +218,7 @@ describe('AgentDeployService: a rule that waits for the start', () => {
           .mockResolvedValue({ id: 't1', image: 'img', skillIds: [] }),
       } as never,
       workflowService as never,
-      { issueAgentServiceToken: jest.fn().mockResolvedValue('tok') } as never,
+      auth as never,
       fileGateway as never,
       { findByIds: jest.fn().mockResolvedValue([]) } as never,
       pods as never,
@@ -236,6 +237,8 @@ describe('AgentDeployService: a rule that waits for the start', () => {
       store,
       fileGateway,
       pods,
+      agentGateway,
+      auth,
       workflowService,
     };
   }
@@ -308,10 +311,10 @@ describe('AgentDeployService: a rule that waits for the start', () => {
     expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
   });
 
-  it('a stop during the wait holds: nothing is submitted', async () => {
+  it('a stop during the wait holds: nothing is written or submitted, and the record waits', async () => {
     const bed = ruleBed({
       files: { [ANSWER_RULE_PATH]: RECORD },
-      agent: { status: 'running' },
+      agent: { createdById: 'user-creator', status: 'running' },
       podSeen: 2,
     });
 
@@ -321,12 +324,35 @@ describe('AgentDeployService: a rule that waits for the start', () => {
     await jest.advanceTimersByTimeAsync(60_000);
     await run;
 
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+    expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
     expect(bed.workflowService.submitAgentWorkflow).not.toHaveBeenCalled();
     expect(bed.row.status).toBe('stopped');
   });
 
-  it('a pod list that cannot be read never says the pod is gone: the record is kept', async () => {
-    const bed = ruleBed({ files: { [ANSWER_RULE_PATH]: RECORD } });
+  it('an agent deleted during the wait is not started: no store written, no token, nothing submitted', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator', status: 'running' },
+      podSeen: 2,
+    });
+
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(1_000);
+    bed.agentGateway.findById.mockResolvedValue(null as never);
+    await jest.advanceTimersByTimeAsync(60_000);
+    await run;
+
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+    expect(bed.auth.issueAgentServiceToken).not.toHaveBeenCalled();
+    expect(bed.workflowService.submitAgentWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('a pod list that cannot be read never says the pod is gone: no rule is written, the creator is let in, the record is kept', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator' },
+    });
     bed.pods.resync.mockResolvedValue(false);
 
     const run = bed.service.deploy('a1');
@@ -336,15 +362,17 @@ describe('AgentDeployService: a rule that waits for the start', () => {
     await jest.advanceTimersByTimeAsync(2_000);
     await run;
 
-    expect(bed.store().strategyOverride).toEqual({ name: 'public' });
+    expect(bed.store().strategyOverride).toBeUndefined();
+    expect(bed.store().users['user-creator'].status).toBe('active');
     expect(bed.fileGateway.delete).not.toHaveBeenCalled();
     expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
     expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
   });
 
-  it('a pod still there after 35 s: the store is written, the record kept, and the start goes on', async () => {
+  it('a pod still there after 35 s: no rule is written, the creator is let in, the record kept, and the start goes on', async () => {
     const bed = ruleBed({
       files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator' },
       podSeen: Number.POSITIVE_INFINITY,
     });
 
@@ -356,7 +384,8 @@ describe('AgentDeployService: a rule that waits for the start', () => {
     await jest.advanceTimersByTimeAsync(2_000);
     await run;
 
-    expect(bed.store().strategyOverride).toEqual({ name: 'public' });
+    expect(bed.store().strategyOverride).toBeUndefined();
+    expect(bed.store().users['user-creator'].status).toBe('active');
     expect(bed.fileGateway.saveRaw).toHaveBeenCalledTimes(1);
     expect(bed.fileGateway.delete).not.toHaveBeenCalled();
     expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);

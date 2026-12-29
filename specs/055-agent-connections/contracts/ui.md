@@ -89,15 +89,19 @@ User console only, in the dialog before Connect:
 An operator's, in the admin console; the user console shows the rule and
 offers no change. A confirmation, always.
 
-- To "Everyone who writes": "Anyone who finds the bot can talk to the agent,
-  and its share link and its embed start answering everyone too. Nobody
-  gets the tools reserved for the agent's administrators; everything else
-  the agent can do is theirs to ask for. Open a bot only on an agent you
-  would put in front of strangers."
+- To "Everyone who writes": "Anyone who finds the bot can talk to the agent.
+  Nobody gets the tools reserved for the agent's administrators; everything
+  else the agent can do is theirs to ask for. Open a bot only on an agent
+  you would put in front of strangers." With `alsoDecides.embed`: "Its
+  embed starts answering everyone too." With `alsoDecides.shareLink`:
+  "Visitors of its share link, answered as guests with fewer tools until
+  now, are answered as everyone else is."
 - To "Only people let in": "A new person gets a code. People the bot
   answered until now get one too, except those let in by a code before."
-  With `alsoDecides.shareLink` or `alsoDecides.embed`: "Visitors of the
-  agent's share link and of its embed will be asked for a code as well."
+  With `alsoDecides.embed`: "Visitors of the agent's embed will be asked
+  for a code as well." With `alsoDecides.shareLink`: "Visitors of the
+  agent's share link are still answered, as guests with fewer tools: the
+  link is what lets them in."
 
 ## Disconnecting
 

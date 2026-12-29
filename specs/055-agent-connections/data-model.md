@@ -100,7 +100,7 @@ is in research R9. Inputs: Telegram's answer about the stored token,
 | `rule` | `everyone`, `let_in` or `other`: what the agent's store says now |
 | `runtimeName` | The name as the runtime has it, shown when `rule` is `other` |
 | `chosen` | `everyone` or `let_in` when a choice waits for the next start, else absent |
-| `alsoDecides` | `{ shareLink, embed }`: whether the agent has an active share link, and whether it is public |
+| `alsoDecides` | `{ shareLink, embed }`: whether the agent has an active share link, and whether it is public. An embed's visitors are put to the rule. A share link's are never asked for a code (RANCH-148): under `everyone` they are answered as everyone else is, under any other rule as guests with fewer tools |
 
 ## Validation
 

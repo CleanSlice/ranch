@@ -29,7 +29,7 @@ import { ChannelStateService } from './domain/channelState.service';
 // stand-in variable to, comes from a global module.
 //
 // ShareLinkModule (ShareLinkService, for whether the agent has an active
-// share link: the rule of who it answers decides those visitors too) is a
+// share link: the rule of who it answers decides what its visitors get) is a
 // forwardRef for the same cycle: it imports AgentModule, which reaches this
 // module through WorkflowModule.
 @Module({

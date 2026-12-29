@@ -94,7 +94,10 @@ tests, and probes of its real door code set up the way Ranch deploys an agent.
   default, and the User cannot change it. So a bot that a User connects
   answers nobody in the messenger, the User included, until an operator
   switches the agent or accepts the User's code. The rule is the agent's, not
-  the bot's: it decides share links and embeds as well.
+  the bot's: an embed's visitors are put to it as well. A share link's
+  visitors are never asked for a code (RANCH-148; an agent on a runtime
+  older than 0.46.0 still asks): under "everyone" they are answered as
+  everyone else is, under any other rule as guests with fewer tools.
 - **Letting people in.** A code is six characters and never expires. The
   notice "access granted" is sent over the channel the administrator wrote
   on, so it is lost when the code is accepted from a console chat; accepted
@@ -376,9 +379,10 @@ it gets a code.
    and the agent restarts, **Then** a person who was let in by a code before
    is still answered, and anyone else gets a code, including people the bot
    answered while it answered everyone.
-4. **Given** an agent that has a share link or is public, **When** the
+4. **Given** an agent that is public or has a share link, **When** the
    operator chooses "Only people let in", **Then** the screen says first that
-   its visitors will be asked for a code too.
+   its embed's visitors will be asked for a code too, and that its share
+   link's visitors are still answered, as guests with fewer tools.
 5. **Given** an agent whose rule was set from its chat to something else (a
    fixed list of people), **When** the operator opens Connections, **Then**
    the row says so and leaves it alone until the operator chooses one of the
@@ -757,10 +761,13 @@ the User reaches and did not create shows no block.
 - **FR-023**: Connecting a bot MUST NOT change who the agent answers, in
   either console, and the dialog MUST say who the bot will answer. Choosing
   "everyone" MUST ask for a confirmation that says what it opens.
-- **FR-024**: The rule is the agent's: it also decides visitors of the
-  agent's share link and of its embed. Where the agent has a share link or
-  is public, choosing "only people let in" MUST say so before it is
-  confirmed.
+- **FR-024**: The rule is the agent's, and reaches past the bot. An embed's
+  visitors are put to it. A share link's visitors are never asked for a
+  code (RANCH-148; an agent on a runtime older than 0.46.0 still asks):
+  under "everyone" they are answered as everyone else is, under any other
+  rule as guests with fewer tools. Where the agent is public or has a share
+  link, a change of rule MUST say what it does to those visitors before it
+  is confirmed, and MUST NOT say that a share link's visitors get a code.
 - **FR-025**: Whoever the bot answers, the tools reserved for a bot
   administrator MUST stay closed to everyone who is not one.
 - **FR-026**: Under "only people let in", a chat that is not let in MUST get

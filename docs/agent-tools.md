@@ -411,14 +411,18 @@ above says.
 Who an agent answers, everyone who writes or only people let in, is read by
 whoever manages the agent and chosen by an Owner or Admin
 (`set_agent_answer_rule`, `PUT /agents/:id/channels/answers`, both through
-`AnswerRuleService`). The rule is the agent's, not the bot's: it decides the
-visitors of its share link and of its embed too. A choice is recorded and
-changes nothing until the agent starts again: the start that finds it
-removes the old pod, waits until it is gone, and only then writes the rule
-into `data/access.json`, because a running agent writes its own copy over
-that file. Until then the read answers the rule in force as `answers.rule`
-and the choice as `answers.chosen`. Why: the second decision in
-`agentChannel/ADR.md`.
+`AnswerRuleService`). The rule is the agent's, not the bot's: the visitors
+of its embed are put to it too. The visitors of its share link are never
+asked for a code (an agent on a runtime older than 0.46.0 still asks):
+under `everyone` they are answered as everyone else is, under any other
+rule as guests with fewer tools (`docs/guides/share-links.md`). A choice is
+recorded and changes nothing until the agent starts again: the start that
+finds it removes the old pod, waits until it is gone, and only then writes
+the rule into `data/access.json`, because a running agent writes its own
+copy over that file. A start that does not see the pod gone writes no rule
+and leaves the choice waiting. Until then the read answers the rule in
+force as `answers.rule` and the choice as `answers.chosen`. Why: the second
+decision in `agentChannel/ADR.md`.
 
 `data/access.json` is the runtime's store of who an agent lets in. It stays
 an operator's file, in Files and through the file tools, with two limits

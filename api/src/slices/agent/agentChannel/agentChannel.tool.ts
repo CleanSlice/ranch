@@ -55,27 +55,35 @@ const RULE_IN_WORDS: Record<AnswerRuleChoiceTypes, string> = {
 
 /**
  * What a choice of rule does, for the question the person is asked before
- * it is recorded. The rule is the agent's, so the share link and the embed
- * are named, each only when the agent has it.
+ * it is recorded. The rule is the agent's, so the embed and the share link
+ * are named, each only when the agent has it. An embed's visitors are put
+ * to the rule. A share link's are never asked for a code (RANCH-148): the
+ * rule decides only whether they are guests with fewer tools.
  */
 function whatTheRuleDoes(
   agentName: string,
   rule: AnswerRuleChoiceTypes,
-  alsoDecides: IAgentAnswers['alsoDecides'],
+  { shareLink, embed }: IAgentAnswers['alsoDecides'],
 ): string {
-  const also = [
-    ...(alsoDecides.shareLink ? ['its share link'] : []),
-    ...(alsoDecides.embed ? ['its embed'] : []),
-  ].join(' and ');
   return rule === 'everyone'
     ? `let anyone who finds the bot of «${agentName}» talk to the agent` +
-        (also ? `, and ${also} will answer everyone too` : '') +
+        (embed ? ', and its embed will answer everyone too' : '') +
+        (shareLink
+          ? '; visitors of its share link, answered as guests with fewer ' +
+            'tools until now, will be answered as everyone else is'
+          : '') +
         ': nobody gets the tools reserved for its administrators, and ' +
         'everything else the agent can do is theirs to ask for'
     : `make «${agentName}» answer only people let in: a new person gets a ` +
         'code, and so do people the bot answered until now, except those ' +
         'let in by a code before' +
-        (also ? `; visitors of ${also} will be asked for a code as well` : '');
+        (embed
+          ? '; visitors of its embed will be asked for a code as well'
+          : '') +
+        (shareLink
+          ? '; visitors of its share link are still answered, as guests ' +
+            'with fewer tools: the link is what lets them in'
+          : '');
 }
 
 // No `botName`: the bot's name is the username Telegram gives when the token
@@ -220,7 +228,10 @@ export class AgentChannelTool implements IConditionallyListedTool {
       'let_in (only people let in) or other (a rule set from the ' +
       "agent's chat, named in runtimeName); chosen is a choice that waits " +
       "for the agent's next start; alsoDecides says whether the agent has " +
-      'a share link and an embed, whose visitors the same rule decides. ' +
+      "a share link and an embed. An embed's visitors are put to the same " +
+      "rule. A share link's visitors are never asked for a code: under " +
+      'everyone they are answered as everyone else is, under any other ' +
+      'rule as guests with fewer tools. ' +
       'Never a token. Takes the agent id — resolve a name with list_agents ' +
       'first.',
     parameters: z.object({ agentId: agentIdParameter }),
@@ -355,8 +366,10 @@ export class AgentChannelTool implements IConditionallyListedTool {
       'Choose who an agent answers when somebody writes to its messenger ' +
       'bot: rule "everyone" (everyone who writes) or "let_in" (only people ' +
       'let in; anybody else gets a code). Owner and Admins only. The rule ' +
-      "is the agent's, not the bot's: it decides the visitors of the " +
-      "agent's share link and of its embed as well. Under either rule the " +
+      "is the agent's, not the bot's: the visitors of its embed are put " +
+      "to it as well. The visitors of the agent's share link are never " +
+      'asked for a code: under "everyone" they are answered as everyone ' +
+      'else is, under "let_in" as guests with fewer tools. Either way the ' +
       "tools reserved for the bot's administrators stay closed to everybody " +
       'else. Nothing changes at once: the choice is recorded, and the agent ' +
       'takes it at its next start (restart_agent). Until then `answers.rule` ' +

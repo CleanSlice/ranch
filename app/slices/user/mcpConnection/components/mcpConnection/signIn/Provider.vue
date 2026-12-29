@@ -157,7 +157,26 @@ async function ask() {
   view.value = full.value ? 'limit' : 'consent';
 }
 
+/**
+ * Inside another page's frame the question is never asked. The server
+ * forbids framing this page's own document, but the console is one
+ * application: a frame that loaded another of its pages could be walked
+ * here without a new document, and a page drawn over the frame would get a
+ * person to press "Allow" unseen. A frame it cannot look into counts too.
+ */
+function framed(): boolean {
+  try {
+    return window.top !== window.self;
+  } catch {
+    return true;
+  }
+}
+
 async function start() {
+  if (framed()) {
+    view.value = 'expired';
+    return;
+  }
   try {
     if (!show(await store.inspectSignIn(request))) return;
     if (isAuthenticated.value) await ask();
@@ -168,7 +187,7 @@ async function start() {
 }
 
 async function answer(allow: boolean) {
-  if (busy.value) return;
+  if (busy.value || framed()) return;
   busy.value = true;
   failure.value = false;
   try {

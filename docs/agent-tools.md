@@ -388,6 +388,7 @@ on these tools "operator" is asked of the party the call is made for
 | `check_agent_channels` | each connection's state, without `adminIds` | with `adminIds`, also when no bot is connected |
 | `set_agent_channels` | connects, replaces and disconnects. `adminIds` in the call are left out and the stored ones kept, through a disconnect and the next connect too; the answer names them in `leftOut` and says in `whoIsLetIn` that an Owner or Admin decides who is let in | sets, keeps (left out) or clears (`""`) `adminIds` |
 | `get_agent_env` | `TELEGRAM_BOT_ADMIN_IDS` is withheld | shown, as before |
+| `get_agent_status` | `tools` lists every server with its state and `lastError: null`: the error text can hold a host or an address | with each server's last error, as before |
 | the file tools on `data/access.json` | the file is not listed, and reading, writing, creating, deleting it or confirming a proposal that touches it is refused; `sync_agent_files` counts it at risk (`accessListAtRisk`) without naming it, and an attachment imported by name is not matched to it | as before, see below |
 
 The three channel tools and the routes call the same services
@@ -397,6 +398,14 @@ by `ChannelCheckService`, which also caps how often Ranch asks; a refusal
 comes back as `error` with the route's `code` (`CHANNEL_TOKEN_SHAPE`,
 `CHANNEL_TOKEN_REFUSED`, `CHANNEL_BOT_IN_USE`, `CHANNEL_CHECK_UNREACHABLE`,
 `RATE_LIMITED`) and nothing is saved. Why: `agentChannel/ADR.md`.
+
+The state of an agent's tool servers is read by whoever manages the agent:
+`GET /agents/:id/tool-state` is open to its creator, and `get_agent_status`
+answers it as `tools`. Both go through one reducer, `detailAsRead` beside
+`detailOf` in `agent/agent/domain/toolState.ts`: an Owner or Admin reads the
+record whole, the creator the same servers without their last error. A
+person the setting let in reads no tool-server state at all, as the table
+above says.
 
 `data/access.json` is the runtime's store of who an agent lets in. It stays
 an operator's file, in Files and through the file tools, with two limits

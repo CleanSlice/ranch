@@ -26,12 +26,29 @@ A server is in one of three states:
   credentials (MCP servers, or the template's secret), then restart the
   agent.
 
-Owners and Admins see the server's name, its state and the attempt count: in
-the chat, on the agent's Overview, and from `GET /agents/:id/tool-state`,
-which also carries the last error. Users and share-link visitors are told
-only that part of the assistant's knowledge is unavailable for now: no server
-name reaches their browser. The Ranch agent answers the same question through
-`get_agent_status` (`tools`).
+Whoever manages the agent sees the server's name, its state and the attempt
+count: an Owner, an Admin, and the User who created the agent (RANCH-126).
+They see it in the chat, from `GET /agents/:id/tool-state`, on the agent's
+Overview in the admin console, and in the **Tool servers** block of the
+agent's configuration in the user console. The block lists every server the
+running agent reports, Ranch's own included, and counts those connected.
+While the agent is stopped, or has reported nothing, it says there is
+nothing to show.
+
+The last error is for Owners and Admins only. It is cleaned of credentials
+and can still hold a host or an address, so to the User who created the
+agent the route answers the same servers with `lastError: null`, and no
+error text is on their page. The Ranch agent answers the same question
+through `get_agent_status` (`tools`), by the same rule: who reads the error
+is decided by the person the question is asked for. The pod's log is not
+reduced by this: the agent's creator reads it through `get_agent_logs`, and
+a line the runtime wrote about a server it could not reach is there as
+written.
+
+Every other User, and a share-link visitor, is told only that part of the
+assistant's knowledge is unavailable for now: no server name reaches their
+browser. To a User who did not create the agent the route answers as for an
+agent that does not exist.
 
 A runtime older than 0.40 reports nothing: no line, no badge, and the status
 line of before. Nothing here needs it to be upgraded first.
@@ -60,11 +77,12 @@ copy of the API alive each counts for the agents connected to it.
 
 ## When it does not clear
 
-1. Agent → Overview: which server, `retrying` or `refused`.
+1. Agent → Overview, or the Tool servers block in the user console: which
+   server, `retrying` or `refused`.
 2. `retrying`: is the server up, and reachable from the agents' namespace?
-   The last error is in `GET /agents/:id/tool-state` and in the Ranch agent's
-   answer. Nothing has to be restarted once it is back: the next attempt
-   connects, at most `MCP_RETRY_MAX_MS` later.
+   For an Owner or Admin the last error is in `GET /agents/:id/tool-state`
+   and in the Ranch agent's answer. Nothing has to be restarted once it is
+   back: the next attempt connects, at most `MCP_RETRY_MAX_MS` later.
 3. `refused`: fix the credentials, restart the agent.
 4. A server that signs in through OAuth is not in this list yet: the runtime
    does not report on it.

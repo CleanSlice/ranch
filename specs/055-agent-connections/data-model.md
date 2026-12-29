@@ -124,7 +124,7 @@ characters of `0-9` and `A-F`. Ranch never sees one as a value.
 | The store of who is let in, as a file | yes, in Files and through the assistant | never, from pull request 1 | never |
 | Which chats were let in, and who confirmed them | in that file | not from Connections; an agent's creator can read the agent's conversations through the assistant, as today | never |
 | An agent's tool servers, by name and state | yes | from pull request 5 | no |
-| A tool server's last error | yes | through the assistant today; never, from pull request 5 | no |
+| A tool server's last error | yes | through the assistant today; not from the route or the assistant's status answer, from pull request 5; what the runtime wrote of it in the agent's log, through the assistant, as today | no |
 
 Admin chat ids also sit where the runtime puts them: the agent's memory
 file, its log, its own list of channels. Closing those is RANCH-131.

@@ -52,6 +52,7 @@ import {
 import { toStatusFrameMessage } from './domain/agentStatusFrame';
 import { AgentDeployService } from './domain/agentDeploy.service';
 import { AgentToolStateService } from './domain/agentToolState.service';
+import { detailAsRead } from './domain/toolState';
 import { detectMcpConfigDrift } from './domain/mcpConfigDrift';
 import {
   AgentBuiltFromDto,
@@ -121,8 +122,11 @@ function creatorOf(req: Request): string | null {
   return sub && !sub.startsWith('agent:') ? sub : null;
 }
 
-/** Owner and Admin are the readers an agent's creator is resolved for. */
-function readsCreator(req: Request | undefined): boolean {
+/**
+ * Owner and Admin: the readers an agent's creator is resolved for, and the
+ * ones who read the last error of a tool server (RANCH-126).
+ */
+function isOperator(req: Request | undefined): boolean {
   return rolesAdmit(
     [UserRoleTypes.Admin],
     heldRoles(
@@ -237,7 +241,7 @@ export class AgentController {
     req: Request | undefined,
   ): Promise<AgentDto[]> {
     const creators = new Map<string, AgentCreatorDto>();
-    if (readsCreator(req)) {
+    if (isOperator(req)) {
       const ids = [
         ...new Set(
           agents
@@ -472,7 +476,7 @@ export class AgentController {
   @ApiOperation({
     operationId: 'getAgentExampleQuestions',
     summary:
-      "Questions an empty chat with the agent offers as buttons, from its template (RANCH-108). Any signed-in account that reaches the agent, whether or not it sees the template. Empty when none are set.",
+      'Questions an empty chat with the agent offers as buttons, from its template (RANCH-108). Any signed-in account that reaches the agent, whether or not it sees the template. Empty when none are set.',
   })
   @ApiOkResponse({ type: String, isArray: true })
   async getExampleQuestions(@Param('id') id: string): Promise<string[]> {
@@ -500,20 +504,22 @@ export class AgentController {
   }
 
   @Get(':id/tool-state')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ManagesAgent('id')
   @ApiOperation({
     operationId: 'getAgentToolState',
     summary:
-      "What the agent's running runtime says about its tool servers: which are connected, which it keeps trying, which refused its credentials, since when, and the last error of each. Null while no runtime is on the hub, or when the runtime predates this report. Held in memory: an API restart empties it until the runtime reconnects.",
+      "What the agent's running runtime says about its tool servers: which are connected, which it keeps trying, which refused its credentials, since when, and the last error of each. An Owner or Admin reads that error; the agent's creator reads the same answer with every last error null. Null while no runtime is on the hub, or when the runtime predates this report. Held in memory: an API restart empties it until the runtime reconnects.",
   })
   @ApiOkResponse({ type: AgentToolStateDto })
   async getAgentToolState(
     @Param('id') id: string,
+    @Req() req?: Request,
   ): Promise<AgentToolStateDto | null> {
     const agent = await this.agentGateway.findById(id);
     if (!agent) throw new NotFoundException('Agent not found');
-    return this.toolState.detail(id);
+    // An agent's creator reads the servers without their last error (RANCH-126).
+    return detailAsRead(this.toolState.detail(id), isOperator(req));
   }
 
   @Get(':id/env')

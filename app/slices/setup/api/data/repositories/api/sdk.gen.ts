@@ -1725,7 +1725,7 @@ export class AgentsService {
   }
 
   /**
-   * What the agent's running runtime says about its tool servers: which are connected, which it keeps trying, which refused its credentials, since when, and the last error of each. Null while no runtime is on the hub, or when the runtime predates this report. Held in memory: an API restart empties it until the runtime reconnects.
+   * What the agent's running runtime says about its tool servers: which are connected, which it keeps trying, which refused its credentials, since when, and the last error of each. An Owner or Admin reads that error; the agent's creator reads the same answer with every last error null. Null while no runtime is on the hub, or when the runtime predates this report. Held in memory: an API restart empties it until the runtime reconnects.
    */
   public static getAgentToolState<ThrowOnError extends boolean = false>(
     options: Options<GetAgentToolStateData, ThrowOnError>,

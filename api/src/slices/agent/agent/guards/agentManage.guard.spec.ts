@@ -317,6 +317,8 @@ describe('the management routes of one agent', () => {
     // Its identity files, and nothing else of its workspace (RANCH-71).
     'GET /agents/:agentId/identity',
     'PUT /agents/:agentId/identity/:name',
+    // Its tool servers and their states, without error text (RANCH-126).
+    'GET /agents/:id/tool-state',
   ];
 
   it('none of them is open below Admin, but the creator’s few: the role comes first, then the agent', () => {

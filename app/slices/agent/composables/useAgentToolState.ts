@@ -15,7 +15,7 @@ const LIMITED_POLL_MS = 30_000;
  * chat the hub's `agent_status` patches it at once (the chat host does that).
  * The detail (which server, which attempt) is behind
  * `GET /agents/:id/tool-state`: asked for only while the word is set and only
- * for a manager — a User's page never makes the request.
+ * for a manager.
  */
 export function useAgentToolState(
   agent: MaybeRefOrGetter<IAgentData | null | undefined>,

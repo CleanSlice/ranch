@@ -532,9 +532,12 @@ const failedKey = computed(() => {
       <p v-else class="mt-3 text-xs text-muted-foreground">{{ $t('workspace.file_empty') }}</p>
     </section>
 
+    <!-- Its tool servers and their states (RANCH-126): for whoever manages it. -->
     <AgentWorkspaceToolServers
-      v-if="agent"
+      v-if="agent && canManage"
       :agent-id="agent.id"
+      :can-manage="canManage"
+      :running="agent.status === 'running'"
       class="border-b border-white/[0.06] p-4"
     />
 

@@ -128,3 +128,20 @@ export function detailOf(
     servers: state.servers.map((s) => ({ ...s })),
   };
 }
+
+/**
+ * The record as a route or a tool answers it (RANCH-126): whole to an
+ * operator; to anyone else who manages the agent, without the error text,
+ * which is cleaned of credentials and can still hold a host or an address.
+ * In a tool the reader is the party the call is made for.
+ */
+export function detailAsRead(
+  detail: IAgentToolStateDetail | null,
+  isOperator: boolean,
+): IAgentToolStateDetail | null {
+  if (!detail || isOperator) return detail;
+  return {
+    ...detail,
+    servers: detail.servers.map((s) => ({ ...s, lastError: null })),
+  };
+}

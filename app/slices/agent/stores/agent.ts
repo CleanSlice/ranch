@@ -47,10 +47,10 @@ export const useAgentStore = defineStore('agent', () => {
   // What an agent's empty chat offers to ask, by agent id (RANCH-108).
   // Beside the records for the same reason as the limits.
   const exampleQuestions = ref<Record<string, string[]>>({});
-  // Which tool servers an agent is missing, by agent id (CLEAN-245). Beside
-  // the records for the same reason as the limits: its own endpoint, asked
-  // only for a manager and only while the record's `toolState` says there is
-  // something to name.
+  // How an agent's tool servers stand, by agent id (CLEAN-245). Beside the
+  // records for the same reason as the limits: its own endpoint, asked only
+  // for a manager, by the chat's line while the record's `toolState` is set
+  // and by the Tool servers block whenever it is on screen (RANCH-126).
   const toolStates = ref<Record<string, IAgentToolState>>({});
   // An agent's SOUL.md, USER.md and HEARTBEAT.md as the person may see them
   // (RANCH-71), by agent id; the Personality editor renders from here.
@@ -177,22 +177,32 @@ export const useAgentStore = defineStore('agent', () => {
     }
   }
 
-  // Undefined until a manager's request has been answered.
+  // Undefined until a manager's request has been answered with a report.
   function toolStateFor(id: string): IAgentToolState | undefined {
     return toolStates.value[id];
   }
 
-  // No answer leaves what we have: a failed refresh must not swap a named
-  // server for the generic line on screen.
+  // "No report" is an answer (RANCH-126): what we held goes, so no server
+  // is listed after its agent's run. No answer leaves what we have: a failed
+  // refresh must not swap a named server for the generic line on screen.
   async function fetchToolState(id: string) {
     const generation = accountGeneration;
     try {
       const state = await getService().getToolState(id);
-      if (state && generation === accountGeneration) toolStates.value[id] = state;
+      if (generation === accountGeneration) {
+        if (state) toolStates.value[id] = state;
+        else delete toolStates.value[id];
+      }
     } catch {
       // Keep what we have.
     }
     return toolStates.value[id];
+  }
+
+  // For an agent that left its run: the API may still hold that run's
+  // report, so what we held goes without asking.
+  function dropToolState(id: string) {
+    delete toolStates.value[id];
   }
 
   function identityFor(id: string): IIdentityFile[] | undefined {
@@ -424,6 +434,7 @@ export const useAgentStore = defineStore('agent', () => {
     toolStates,
     toolStateFor,
     fetchToolState,
+    dropToolState,
     create,
     createMine,
     update,

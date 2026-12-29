@@ -216,11 +216,12 @@ export class AgentGateway extends BaseGateway implements IAgentGateway {
     });
   }
 
-  // Same reading as the limits: no answer is "not known", never "all fine".
+  // A refused or unreachable read is thrown (RANCH-126): null is the API's
+  // own "no report", and the store drops what it held on it.
   getToolState(id: string): Promise<IAgentToolState | null> {
     return this.execute(async () => {
       const res = await AgentsService.getAgentToolState({ path: { id } });
-      return this.mapper.toToolState(unwrapEnvelope(res.data));
+      return this.mapper.toToolState(unwrapOrThrow(res as IHeyApiResult));
     });
   }
 

@@ -68,6 +68,10 @@ const EXPECTED_USER_ROUTES = [
   // blocks; canManage admits, among Users, only the creator.
   'GET /agents/:agentId/identity',
   'PUT /agents/:agentId/identity/:name',
+  // The Tool servers block of an agent they created (RANCH-126): each
+  // server's name and state, never its last error; canManage admits, among
+  // Users, only the creator.
+  'GET /agents/:id/tool-state',
   // The chat's limit notice: one boolean, no numbers.
   'GET /agents/:agentId/limits/enabled',
   // Their own pins, on agents they reach (CLEAN-231). Called by the agent

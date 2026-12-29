@@ -213,8 +213,11 @@ draws rows from `utils/toolServers.ts`, which answers none today.
   servers to show yet." The store drops what it held when the API answers
   that there is no report, so no row outlives its agent's run.
 - It is read when the block is mounted and when the agent's id, its running
-  status or its tool-state word changes. No new poller: the word already
-  arrives with the agent's record. One exception: the first report of an
+  status or its tool-state word changes, while the agent runs. When it does
+  not, the block has the store drop what it held and asks nothing: the API
+  holds the report of a run until its runtime is gone, and would answer with
+  it. No new poller: the word already arrives with the agent's record. One
+  exception: the first report of an
   agent whose servers all answer changes nothing the block watches, so while
   the agent runs and the store holds no report, the block reads again after
   5 s, three times at most. An agent reports within seconds of connecting.

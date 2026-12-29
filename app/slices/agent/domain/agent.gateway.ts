@@ -45,8 +45,9 @@ export abstract class IAgentGateway {
    */
   abstract getExampleQuestions(id: string): Promise<string[] | null>;
   /**
-   * Which tool servers the agent is missing (CLEAN-245). The API answers a
-   * manager of the agent only; null when it gave no answer.
+   * How the agent's tool servers stand (CLEAN-245). The API answers a
+   * manager of the agent only; null is its "no report". Throws when it gave
+   * no answer: a refused or unreachable read is not "no report" (RANCH-126).
    */
   abstract getToolState(id: string): Promise<IAgentToolState | null>;
   /**

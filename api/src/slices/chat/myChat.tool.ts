@@ -4,8 +4,7 @@ import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   agentNotFound,
-  callerAgentId,
-  callerAgentIsAssistant,
+  callerKeptToAgent,
   callerParty,
   ok,
   requirePerson,
@@ -54,7 +53,7 @@ const NOT_FOUND = (id: string) =>
  * (CLEAN-231) is one that does not exist: the same words for all three.
  *
  * Through an agent that is not the Ranch assistant, only the person's
- * conversations with that agent are read (`onlyWith`): what a tool answers
+ * conversations with that agent are read (`callerKeptToAgent`): what a tool answers
  * stays in the asking agent's transcript, which that agent's managers read,
  * and a conversation with another agent is not theirs to see. The assistant
  * and the person's own client key read all of the person's conversations.
@@ -88,21 +87,13 @@ export class MyChatTool {
     };
   }
 
-  /** The one agent a plain agent's call is kept to: itself. Null for no limit. */
-  private onlyWith(httpRequest: Request): string | null {
-    const bearer = callerAgentId(httpRequest);
-    return bearer !== null && !callerAgentIsAssistant(httpRequest)
-      ? bearer
-      : null;
-  }
-
   /** The conversation, when it is this person's and with an agent they reach. */
   private async owned(
     httpRequest: Request,
     id: string,
   ): Promise<IChatSessionData | null> {
     const { externalUserId } = this.who(httpRequest);
-    const only = this.onlyWith(httpRequest);
+    const only = callerKeptToAgent(httpRequest);
     const session = await this.chats.findById(id);
     if (
       !session ||
@@ -213,7 +204,7 @@ export class MyChatTool {
     const page = args.page ?? 1;
     const perPage = Math.min(args.perPage ?? DEFAULT_PER_PAGE, MAX_PER_PAGE);
     const reach = await this.access.reachableIds(callerParty(httpRequest));
-    const only = this.onlyWith(httpRequest);
+    const only = callerKeptToAgent(httpRequest);
     if (args.agentId && only !== null && args.agentId !== only) {
       return agentNotFound(httpRequest, args.agentId);
     }

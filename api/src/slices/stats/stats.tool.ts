@@ -6,6 +6,7 @@ import { clientIdOfAccount } from '#/bridle/domain/chatIdentity';
 import {
   ACCESS_SCOPE_NOTE,
   accessScope,
+  callerKeptToAgent,
   callerParty,
   err,
   ok,
@@ -115,6 +116,11 @@ export class StatsTool {
       'names and times, and of what was written only their own main ' +
       'questions, as the summaries worded them. Agents the person cannot ' +
       'use are left out everywhere. ' +
+      'Asked through an agent that is not the Ranch assistant, every ' +
+      'figure is of the conversations with that agent only, and ' +
+      '`onlyWithAgent` in the result names it: say that these are the ' +
+      'statistics with this agent, never the person’s statistics as a ' +
+      'whole. ' +
       'Days are cut in `timeZone`, an IANA name such as Europe/Kyiv; pass ' +
       "the person's zone when you know it, otherwise days are UTC days, " +
       'and `timeZone` in the result says which was used. A `notes` entry ' +
@@ -140,6 +146,7 @@ export class StatsTool {
     httpRequest: Request,
   ): Promise<ToolResult> {
     const person = requirePerson(httpRequest);
+    const only = callerKeptToAgent(httpRequest);
 
     // The route has class-validator in front of it. A tool's arguments are
     // not checked against its schema before the call, so what the model
@@ -153,8 +160,8 @@ export class StatsTool {
       );
     }
 
-    return ok(
-      await this.personal.forPerson(
+    return ok({
+      ...(await this.personal.forPerson(
         {
           userId: person.userId,
           // What that person's own console token is in the chat: `admin`
@@ -162,10 +169,12 @@ export class StatsTool {
           // party was proven with, never from the agent's token.
           clientId: clientIdOfAccount({ id: person.userId, role: person.role }),
           caller: callerParty(httpRequest),
+          ...(only === null ? {} : { onlyAgentId: only }),
         },
         { period, timeZone: args.timeZone },
-      ),
-    );
+      )),
+      ...(only === null ? {} : { onlyWithAgent: only }),
+    });
   }
 
   @ToolAudience('admin')

@@ -229,6 +229,25 @@ export function callerAgentIsAssistant(httpRequest: Request): boolean {
 }
 
 /**
+ * The one agent a `person` tool's answer is kept to, when it tells what the
+ * person said to agents or asked of them (RANCH-133, RANCH-152): the asking
+ * agent itself, when it is not the Ranch assistant. Null for no limit.
+ *
+ * What a tool answers stays in the asking agent's transcript, which that
+ * agent's creator and managers read. A person's conversation with another
+ * agent, or a count of them, is not theirs to see because the person now
+ * talks to their agent too. The assistant keeps the whole answer: it is the
+ * installation's own, and its transcripts are the Owner's. So does a person
+ * on their own console token or client key, which names no agent.
+ */
+export function callerKeptToAgent(httpRequest: Request): string | null {
+  const bearer = callerAgentId(httpRequest);
+  return bearer !== null && !callerAgentIsAssistant(httpRequest)
+    ? bearer
+    : null;
+}
+
+/**
  * What the bearer may do at most: Owner 3, Admin 2, User 1, anything else 0.
  *
  * A person's console token: the role it carries. An agent's token: what the

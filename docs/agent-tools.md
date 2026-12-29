@@ -1036,7 +1036,7 @@ written once and no tool or route changes it.
 | `setting/githubToken.tool.ts` | `admin` | `settings/github/check`: no role stated |
 | `setup/startChecks/startReport.tool.ts` | `owner` | `GET /start-report`: Owner. What the start of the API found and did not stop on, by kind and name, never a value (RANCH-79) |
 | `skill/skill.tool.ts` | `admin` | `skills`: no role stated |
-| `stats/stats.tool.ts` | `person`; `admin` for `get_installation_stats` | `me/stats`: User. The person's own statistics; there is no argument that names a person. `stats/installation`: Owner, Admin. The class has no `isListedForRequest`: each tool is listed by its own audience, and a class-wide check for an operator would take `get_my_stats` away from every User |
+| `stats/stats.tool.ts` | `person`; `admin` for `get_installation_stats` | `me/stats`: User. The person's own statistics; there is no argument that names a person. Through an agent that is not the Ranch assistant, the figures are of the conversations with that agent only (`callerKeptToAgent`, RANCH-152), as for `chat/myChat.tool.ts`: a `person` tool that tells what the person said to agents keeps its answer to the agent that asks. `stats/installation`: Owner, Admin. The class has no `isListedForRequest`: each tool is listed by its own audience, and a class-wide check for an operator would take `get_my_stats` away from every User |
 | `upgrade/upgrade.tool.ts` | `admin` | `upgrade`: Owner, Admin |
 | `usage/usage.tool.ts` | `admin` | `usage/overview`: no role stated |
 | `user/agentAccess/agentAccess.tool.ts` | `admin` | `users/:id/agent-access`: Admin. Who may read and change whose access, and the ceiling, are the service's, the same for both |

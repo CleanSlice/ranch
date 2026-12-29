@@ -163,7 +163,13 @@ export class PersonalStatsService {
         ? calendarFrom
         : range.previousFrom;
 
-    const reach = await this.access.reachableIds(viewer.caller);
+    // Every read below is bounded by this reach, so keeping the answer to
+    // one agent is done here, once (RANCH-152).
+    const reachable = await this.access.reachableIds(viewer.caller);
+    const reach =
+      viewer.onlyAgentId === undefined
+        ? reachable
+        : reachable.only(viewer.onlyAgentId);
     const scope = reach.where();
 
     const [hours, everyAgent, ratings, cited, handovers, notes, summaries] =

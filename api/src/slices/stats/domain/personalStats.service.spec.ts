@@ -659,6 +659,39 @@ describe('PersonalStatsService: whose figures', () => {
     expect(reads.usage.findRange.calls[0][2]).toEqual(['a1']);
   });
 
+  it('kept to one agent, counts the conversations with it and nothing of any other (RANCH-152)', async () => {
+    const { service: access } = accessHarness(['a1', 'a3']);
+    const { service } = statsHarness(
+      {
+        agents: [ATLAS, CIPHER],
+        hours: [
+          hour('c1', 'a1', '2026-11-25T09:00:00Z', 2, 2, USER.id),
+          hour('c9', 'a3', '2026-11-25T11:00:00Z', 8, 8, USER.id),
+        ],
+      },
+      access,
+    );
+    const viewer = { userId: USER.id, clientId: USER.id, caller: person(USER) };
+
+    const one = await service.forPerson(
+      { ...viewer, onlyAgentId: 'a1' },
+      { period: 7 },
+      NOW,
+    );
+    expect(one.board.messages.value).toBe(2);
+    expect(one.agents.map((a) => a.agentId)).toEqual(['a1']);
+    expect(one.board.agents).toEqual({ value: 1, reachable: 1 });
+
+    // An agent the person does not reach is no way round the lists.
+    const none = await service.forPerson(
+      { ...viewer, onlyAgentId: 'a-unknown' },
+      { period: 7 },
+      NOW,
+    );
+    expect(none.board.messages.value).toBe(0);
+    expect(none.agents).toEqual([]);
+  });
+
   it('drops an hour of an agent outside reach even if a read hands one back', async () => {
     const { service: access, gateway: lists } = accessHarness(['a1', 'a3']);
     lists.seed(USER.id, false, [{ agentId: 'a3', list: 'denied' }]);

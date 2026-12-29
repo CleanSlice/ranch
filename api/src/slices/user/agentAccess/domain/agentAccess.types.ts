@@ -308,6 +308,27 @@ export class AgentReach {
   }
 
   /**
+   * This reach over one agent and no other, the assistant included: empty
+   * when it does not hold that agent. For an answer that is kept to the
+   * agent that asks (`callerKeptToAgent`, RANCH-152).
+   */
+  only(agentId: string): AgentReach {
+    return new AgentReach(
+      {
+        limited: true,
+        entries: this.has(agentId) ? [{ agentId, list: 'allowed' }] : [],
+        onRecord: true,
+      },
+      this.assistant
+        ? {
+            id: this.assistant.id,
+            enabled: this.assistant.enabled && this.assistant.id === agentId,
+          }
+        : null,
+    );
+  }
+
+  /**
    * This reach as it applies to the records ABOUT agents: usage figures,
    * evaluations and their scenarios, limit values and load (CLEAN-268). The
    * assistant is taken out, whatever its switch says. Having the assistant

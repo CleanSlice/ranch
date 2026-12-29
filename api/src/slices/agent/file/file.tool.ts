@@ -2,6 +2,7 @@ import {
   ForbiddenException,
   Inject,
   Injectable,
+  NotFoundException,
   forwardRef,
 } from '@nestjs/common';
 import { Request } from 'express';
@@ -11,6 +12,7 @@ import {
   CONFIRM_SENTENCE,
   agentNotFound,
   callerHoldsManageTools,
+  callerIsOperator,
   confirmed,
   manageCaller,
   managesByGrantOnly,
@@ -49,6 +51,13 @@ import {
   validateTargets,
 } from './domain';
 import type { IFileChangeProposal, IImportTarget } from './domain';
+import {
+  adminBlocksOf,
+  hasAdminMarker,
+  mayHoldAdminBlocks,
+  personView,
+} from './domain/identityFiles';
+import { normaliseWorkspacePath } from './domain/secretStorePaths';
 import { randomUUID } from 'crypto';
 import {
   OutsideAddressRefused,
@@ -152,6 +161,85 @@ export class FileTool implements IConditionallyListedTool {
     return this.permission.manageable(manageCaller(httpRequest), agentId);
   }
 
+  /**
+   * What an administrator wrote for administrators only (`<!-- admin-only
+   * -->` in a markdown file) is neither shown to nor lost by anybody below
+   * Admin (RANCH-136), as on the identity route: a creator and a person
+   * given a file ability get the file without it, and may not replace or
+   * remove a file that has one. Null for an operator and when none of
+   * `paths` carries such a block; the refusal otherwise.
+   *
+   * shortcut: reads the files one by one, enough for a workspace's few
+   * dozen markdown files; read them in parallel if a folder delete or an
+   * import gets slow.
+   */
+  private async keptForAdmins(
+    httpRequest: Request,
+    agentId: string,
+    paths: string[],
+    what: string,
+  ): Promise<ToolResult | null> {
+    if (callerIsOperator(httpRequest)) return null;
+    for (const path of paths.filter(mayHoldAdminBlocks)) {
+      let stored: string;
+      try {
+        stored = (await this.files.read(agentId, path)).content;
+      } catch (e) {
+        if (e instanceof NotFoundException) continue;
+        return err(this.messageOf(e, `Could not read ${path}`));
+      }
+      if (adminBlocksOf(stored).length > 0) {
+        return err(
+          `${what} «${path}» is for an Owner or Admin: a part of it is kept ` +
+            'for the agent’s administrators. Nothing was done. The person ' +
+            'can change their own part of SOUL.md, USER.md and HEARTBEAT.md ' +
+            'in the console, under the agent’s Personality.',
+        );
+      }
+    }
+    return null;
+  }
+
+  /**
+   * `keptForAdmins` for an import: a markdown entry may not bring a marker
+   * of its own nor land on a file that has a block, and a replace, which
+   * removes what the archive lacks, is judged by every file there is.
+   */
+  private async importKeptForAdmins(
+    httpRequest: Request,
+    agentId: string,
+    entries: Array<{ path: string; bytes: Buffer }>,
+    replace: boolean,
+  ): Promise<ToolResult | null> {
+    if (callerIsOperator(httpRequest)) return null;
+    for (const e of entries) {
+      const own = this.ownMarker(
+        httpRequest,
+        e.path,
+        e.bytes.toString('utf-8'),
+      );
+      if (own) return own;
+    }
+    return this.keptForAdmins(
+      httpRequest,
+      agentId,
+      [
+        ...entries.map((e) => e.path),
+        ...(replace ? (await this.files.list(agentId)).map((n) => n.path) : []),
+      ],
+      'Importing over',
+    );
+  }
+
+  /** The refusal for a text of the person's that carries a marker of its own. */
+  private ownMarker(httpRequest: Request, path: string, text: string) {
+    return !callerIsOperator(httpRequest) &&
+      mayHoldAdminBlocks(path) &&
+      hasAdminMarker(text)
+      ? err(`The text of «${path}» may not contain admin-only markers.`)
+      : null;
+  }
+
   // ── Read (CLEAN-112) ─────────────────────────────────────────────
 
   @Tool({
@@ -224,7 +312,10 @@ export class FileTool implements IConditionallyListedTool {
       'that holds stored secrets is refused for everybody: secrets are ' +
       'write-only, set them with the secret and channel tools. A ' +
       'conversation transcript (sessions/, data/sessions/) is read for an ' +
-      'Owner, an Admin and the agent’s creator only.',
+      'Owner, an Admin and the agent’s creator only. Below Admin, a ' +
+      'markdown file comes without the part kept for the agent’s ' +
+      'administrators (`note` says so), and such a file cannot be changed, ' +
+      'replaced by an import or deleted from the chat.',
     parameters: z.object({
       agentId: z.string(),
       path: z.string().describe('Relative path, e.g. agent.config.json'),
@@ -244,6 +335,29 @@ export class FileTool implements IConditionallyListedTool {
       : null;
     if (closed) return closed;
     try {
+      // Below Admin, a markdown file is read whole first (RANCH-136): a
+      // slice could end inside an administrators' block.
+      if (!callerIsOperator(httpRequest) && mayHoldAdminBlocks(args.path)) {
+        const whole = await this.files.read(args.agentId, args.path);
+        if (adminBlocksOf(whole.content).length > 0) {
+          const content = personView(whole.content);
+          const size = Buffer.byteLength(content, 'utf-8');
+          return ok({
+            agentId: args.agentId,
+            path: whole.path,
+            kind: whole.kind,
+            editable: false,
+            totalSize: size,
+            offset: 0,
+            size,
+            nextOffset: null,
+            hasMore: false,
+            updatedAt: whole.updatedAt.toISOString(),
+            content,
+            note: 'A part of this file is kept for the agent’s administrators and is not shown.',
+          });
+        }
+      }
       const chunk = await this.files.readRange(
         args.agentId,
         args.path,
@@ -394,6 +508,16 @@ export class FileTool implements IConditionallyListedTool {
     }
     const closed = isTranscriptPath(args.path) ? transcripts() : null;
     if (closed) return closed;
+    // Before a proposal is made: its card shows the file's present text.
+    const kept =
+      this.ownMarker(httpRequest, args.path, args.content) ??
+      (await this.keptForAdmins(
+        httpRequest,
+        args.agentId,
+        [args.path],
+        'Changing',
+      ));
+    if (kept) return kept;
     if (Buffer.byteLength(args.content, 'utf-8') > MAX_EDIT_BYTES) {
       return err(
         `${args.path} is too large to write from the chat (limit ${MAX_EDIT_BYTES} bytes) — ask the person to use the Files tab.`,
@@ -528,6 +652,8 @@ export class FileTool implements IConditionallyListedTool {
         args,
         chatAgentId,
         args.attachmentIds,
+        [],
+        httpRequest,
       );
     }
 
@@ -552,6 +678,7 @@ export class FileTool implements IConditionallyListedTool {
             chatAgentId,
             [args.attachmentId],
             [stored],
+            httpRequest,
           );
         }
         zip = stored.body;
@@ -572,6 +699,13 @@ export class FileTool implements IConditionallyListedTool {
     const includeSessions = args.includeSessions ?? false;
     try {
       const { entries, wrapperStripped } = await this.archive.validate(zip);
+      const kept = await this.importKeptForAdmins(
+        httpRequest,
+        args.agentId,
+        entries,
+        mode === 'replace',
+      );
+      if (kept) return kept;
       const importId = randomUUID();
       await this.files.putStage(args.agentId, importId, zip, {
         agentId: args.agentId,
@@ -627,7 +761,8 @@ export class FileTool implements IConditionallyListedTool {
     },
     chatAgentId: string,
     attachmentIds: string[],
-    prefetched: StoredAttachment[] = [],
+    prefetched: StoredAttachment[],
+    httpRequest: Request,
   ) {
     if (args.mode === 'replace') {
       return err(
@@ -695,6 +830,13 @@ export class FileTool implements IConditionallyListedTool {
         stored.map((s) => ({ name: s.name, bytes: s.body })),
         paths,
       );
+      const kept = await this.importKeptForAdmins(
+        httpRequest,
+        args.agentId,
+        entries,
+        false,
+      );
+      if (kept) return kept;
       const zip = await buildFilesZip(entries);
       const importId = randomUUID();
       await this.files.putStage(args.agentId, importId, zip, {
@@ -910,6 +1052,23 @@ export class FileTool implements IConditionallyListedTool {
         )
       : null;
     if (closed) return closed;
+
+    // A folder is judged by the markdown files it holds today (RANCH-136).
+    const folder = normaliseWorkspacePath(args.path);
+    const kept = await this.keptForAdmins(
+      httpRequest,
+      args.agentId,
+      args.recursive && !callerIsOperator(httpRequest)
+        ? (await this.files.list(args.agentId))
+            .map((n) => n.path)
+            .filter(
+              (p) =>
+                !folder || normaliseWorkspacePath(p).startsWith(`${folder}/`),
+            )
+        : [args.path],
+      'Deleting',
+    );
+    if (kept) return kept;
 
     const what = args.recursive
       ? `delete the folder «${args.path}» and everything under it from the agent «${agent.name}»`

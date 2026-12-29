@@ -1,3 +1,5 @@
+import { normaliseWorkspacePath } from './secretStorePaths';
+
 /**
  * The files a person may edit on an agent they manage from the user console
  * (RANCH-71): its character, what it knows about them, and its routine. Not
@@ -22,6 +24,21 @@ export function isIdentityFile(name: string): name is IdentityFileName {
 const ADMIN_BLOCK_RE =
   /<!--\s*admin-only\s*-->[\s\S]*?<!--\s*\/admin-only\s*-->/g;
 const ADMIN_MARKER_RE = /<!--\s*\/?\s*admin-only\s*-->/i;
+
+/**
+ * Whether administrators' blocks mean anything in the file at `path`: the
+ * runtime takes them out of the markdown it builds a turn from (SOUL.md,
+ * AGENTS.md, USER.md, MEMORY.md, HEARTBEAT.md, a skill), so the file tools
+ * keep them in any markdown file (RANCH-136).
+ */
+export function mayHoldAdminBlocks(path: string): boolean {
+  return normaliseWorkspacePath(path).endsWith('.md');
+}
+
+/** Whether `text` opens or closes an administrators' block of its own. */
+export function hasAdminMarker(text: string): boolean {
+  return ADMIN_MARKER_RE.test(text);
+}
 
 /** The file as the person may see it: without its administrators' blocks. */
 export function personView(stored: string): string {

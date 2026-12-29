@@ -137,7 +137,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onGlobalKeydown));
         :button-class="`console-nav__link text-primary ${collapsed ? 'justify-center' : ''}`"
       />
       <NuxtLinkLocale
-        :to="{ path: '/profile', query: { tab: 'account' }, hash: '#profile-clients' }"
+        to="/profile/connect"
         class="console-nav__link"
         :class="collapsed && 'justify-center'"
         :title="collapsed ? $t('console.connect_client') : undefined"

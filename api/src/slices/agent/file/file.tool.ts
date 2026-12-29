@@ -231,6 +231,35 @@ export class FileTool implements IConditionallyListedTool {
     );
   }
 
+  /** `keptForAdmins` for a pending proposal, by what it would write today. */
+  private async keptAtConfirm(
+    httpRequest: Request,
+    row: IFileChangeProposal,
+  ): Promise<ToolResult | null> {
+    if (callerIsOperator(httpRequest)) return null;
+    if (row.kind === 'single') {
+      return this.keptForAdmins(
+        httpRequest,
+        row.agentId,
+        [row.path ?? ''],
+        'Changing',
+      );
+    }
+    const stage = await this.files.getStage(row.agentId, row.importId ?? '');
+    // An expired stage is the apply's to refuse.
+    if (!stage) return null;
+    const selected = stage.meta.kind === 'files';
+    const { entries } = await this.archive.validate(stage.zip, {
+      stripWrapper: !selected,
+    });
+    return this.importKeptForAdmins(
+      httpRequest,
+      row.agentId,
+      entries,
+      !selected && row.mode === 'replace',
+    );
+  }
+
   /** The refusal for a text of the person's that carries a marker of its own. */
   private ownMarker(httpRequest: Request, path: string, text: string) {
     return !callerIsOperator(httpRequest) &&
@@ -504,10 +533,16 @@ export class FileTool implements IConditionallyListedTool {
         chatAgentId,
         undefined,
         transcripts,
+        httpRequest,
       );
     }
     const closed = isTranscriptPath(args.path) ? transcripts() : null;
     if (closed) return closed;
+    if (Buffer.byteLength(args.content, 'utf-8') > MAX_EDIT_BYTES) {
+      return err(
+        `${args.path} is too large to write from the chat (limit ${MAX_EDIT_BYTES} bytes) — ask the person to use the Files tab.`,
+      );
+    }
     // Before a proposal is made: its card shows the file's present text.
     const kept =
       this.ownMarker(httpRequest, args.path, args.content) ??
@@ -518,11 +553,6 @@ export class FileTool implements IConditionallyListedTool {
         'Changing',
       ));
     if (kept) return kept;
-    if (Buffer.byteLength(args.content, 'utf-8') > MAX_EDIT_BYTES) {
-      return err(
-        `${args.path} is too large to write from the chat (limit ${MAX_EDIT_BYTES} bytes) — ask the person to use the Files tab.`,
-      );
-    }
     try {
       const row = await this.proposals.propose({
         agentId: args.agentId,
@@ -639,6 +669,7 @@ export class FileTool implements IConditionallyListedTool {
         chatAgentId,
         args.confirmRemove,
         transcripts,
+        httpRequest,
       );
     }
     const closed = args.includeSessions ? transcripts() : null;
@@ -884,6 +915,7 @@ export class FileTool implements IConditionallyListedTool {
     chatAgentId: string,
     confirmRemove: boolean | undefined,
     transcripts: TranscriptGuard,
+    httpRequest: Request,
   ) {
     if (!proposalId) {
       return err(
@@ -907,6 +939,10 @@ export class FileTool implements IConditionallyListedTool {
       // The person may have pressed Apply on the card already — say so.
       return ok(this.finalResult(row));
     }
+    // Asked again at the yes (RANCH-136): an administrator may have written
+    // a part of their own since the proposal was made.
+    const kept = await this.keptAtConfirm(httpRequest, row);
+    if (kept) return kept;
     try {
       const done = await this.proposals.apply(proposalId, {
         actor: `agent:${chatAgentId}`,

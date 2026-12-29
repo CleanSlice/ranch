@@ -23,7 +23,8 @@ export function isIdentityFile(name: string): name is IdentityFileName {
  */
 const ADMIN_BLOCK_RE =
   /<!--\s*admin-only\s*-->[\s\S]*?<!--\s*\/admin-only\s*-->/g;
-const ADMIN_MARKER_RE = /<!--\s*\/?\s*admin-only\s*-->/i;
+// One way to read the spaces, so a long run of them is scanned once.
+const ADMIN_MARKER_RE = /<!--\s*(?:\/\s*)?admin-only\s*-->/i;
 
 /**
  * Whether administrators' blocks mean anything in the file at `path`: the

@@ -8,6 +8,7 @@ import { UserRoleTypes } from '#/user/user/domain';
 import { asPerson, asTrustedAgent } from '#/mcp/testing';
 import { setCalledTool, setCallerAssistantGrant } from '#/mcp/tooling';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
+import { hasAdminMarker } from './domain/identityFiles';
 
 /**
  * Two things matter more than the happy paths here: that a plain agent can
@@ -886,5 +887,30 @@ describe('administrators’ blocks and a person below Admin', () => {
     expect(textOf(result)).toContain('Importing over «SOUL.md»');
     expect(h.files.putStage).not.toHaveBeenCalled();
     expect(h.proposals.proposeImport).not.toHaveBeenCalled();
+  });
+
+  it('a yes is refused too when the file got such a part after the proposal was made', async () => {
+    const h = withBlocks();
+    h.proposals.get.mockResolvedValue(pendingRow({ path: 'SOUL.md' }));
+    const result = await h.tool.writeAgentFile(
+      {
+        agentId: 'agent-a',
+        path: 'SOUL.md',
+        content: '',
+        confirm: true,
+        proposalId: 'prop-1',
+      },
+      null,
+      creator('write_agent_file'),
+    );
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toContain(KEPT);
+    expect(h.proposals.apply).not.toHaveBeenCalled();
+  });
+
+  it('a long run of spaces inside a comment is read once, not once per space', () => {
+    const started = Date.now();
+    expect(hasAdminMarker(`<!--${' '.repeat(200_000)}x`)).toBe(false);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 });

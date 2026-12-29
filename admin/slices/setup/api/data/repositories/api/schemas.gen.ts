@@ -5675,12 +5675,13 @@ export const TelegramChannelConfigViewDtoSchema = {
     },
     botName: {
       type: "string",
-      description: "Public bot username without @ — shown on landing pages.",
+      description:
+        "The bot’s username without @, as Telegram gave it at the last save.",
     },
     adminIds: {
       type: "string",
       description:
-        "Comma-separated Telegram chat IDs treated as bot admins by the runtime.",
+        "Comma-separated Telegram chat IDs treated as bot admins by the runtime. Present for an Owner or Admin only.",
     },
   },
   required: ["botTokenSet"],
@@ -5696,18 +5697,6 @@ export const AgentChannelViewDtoSchema = {
     config: {
       $ref: "#/components/schemas/TelegramChannelConfigViewDto",
     },
-    connected: {
-      type: "boolean",
-      nullable: true,
-    },
-    statusReason: {
-      type: "string",
-      nullable: true,
-    },
-    statusUpdatedAt: {
-      type: "number",
-      nullable: true,
-    },
   },
   required: ["type", "config"],
 } as const;
@@ -5718,16 +5707,12 @@ export const TelegramChannelConfigDtoSchema = {
     botToken: {
       type: "string",
       description:
-        "Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one.",
-    },
-    botName: {
-      type: "string",
-      description: "Public bot username without @ — shown on landing pages.",
+        "Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one. A new token is checked with Telegram before it is saved.",
     },
     adminIds: {
       type: "string",
       description:
-        "Comma-separated Telegram chat IDs treated as bot admins by the runtime.",
+        "Telegram chat ids the runtime treats as bot admins: digits, a minus, commas and spaces, stored with one comma between ids. Omitted keeps the stored ids, an empty string clears them. Set by an Owner or Admin only: from anybody else the field is dropped.",
     },
   },
 } as const;
@@ -5744,23 +5729,6 @@ export const AgentChannelDtoSchema = {
     config: {
       $ref: "#/components/schemas/TelegramChannelConfigDto",
     },
-    connected: {
-      type: "boolean",
-      nullable: true,
-      description:
-        "Live state reported by the runtime (data/channels/status.json). true = polling/connected, false = last start attempt failed (see statusReason), null = unknown (no status reported yet). Read-only — ignored on PUT.",
-    },
-    statusReason: {
-      type: "string",
-      nullable: true,
-      description:
-        "Failure reason when connected=false (e.g. an invalid token). Read-only.",
-    },
-    statusUpdatedAt: {
-      type: "number",
-      nullable: true,
-      description: "Unix ms of the last status change. Read-only.",
-    },
   },
   required: ["type", "config"],
 } as const;
@@ -5775,6 +5743,72 @@ export const SetAgentChannelsDtoSchema = {
       items: {
         $ref: "#/components/schemas/AgentChannelDto",
       },
+    },
+  },
+  required: ["channels"],
+} as const;
+
+export const ChannelRefusalDtoSchema = {
+  type: "object",
+  properties: {
+    code: {
+      type: "string",
+      enum: [
+        "CHANNEL_TOKEN_SHAPE",
+        "CHANNEL_TOKEN_REFUSED",
+        "CHANNEL_BOT_IN_USE",
+        "CHANNEL_CHECK_UNREACHABLE",
+        "RATE_LIMITED",
+      ],
+    },
+    message: {
+      type: "string",
+      description: "A plain sentence. It never contains the token.",
+    },
+    retryAfterSec: {
+      type: "number",
+      description:
+        "With RATE_LIMITED: whole seconds to wait, as in the Retry-After header.",
+    },
+  },
+  required: ["code", "message"],
+} as const;
+
+export const AgentChannelStateItemDtoSchema = {
+  type: "object",
+  properties: {
+    type: {
+      type: "string",
+      enum: ["telegram"],
+    },
+    state: {
+      type: "string",
+      enum: ["connected", "waiting", "stopped", "refused", "unchecked"],
+      description:
+        "First match wins: refused (Telegram refuses the stored token), stopped (the agent is stopped or failed), waiting (the agent is starting, or the save or the disconnect is later than its last start), unchecked (Telegram could not be asked, or too many checks), connected.",
+    },
+    botName: {
+      type: "string",
+      description:
+        "The bot’s username as Telegram gives it now. Absent when Telegram was not asked or did not answer, and for a disconnected bot.",
+    },
+  },
+  required: ["type", "state"],
+} as const;
+
+export const AgentChannelStateDtoSchema = {
+  type: "object",
+  properties: {
+    channels: {
+      type: "array",
+      items: {
+        $ref: "#/components/schemas/AgentChannelStateItemDto",
+      },
+    },
+    adminIds: {
+      type: "string",
+      description:
+        "Comma-separated Telegram chat IDs treated as bot admins. Present for an Owner or Admin only, and with no bot connected too: the ids of the next connect.",
     },
   },
   required: ["channels"],

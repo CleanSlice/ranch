@@ -301,6 +301,9 @@ import type {
   GetAgentChannelsResponse,
   SetAgentChannelsData,
   SetAgentChannelsResponse,
+  SetAgentChannelsError,
+  GetAgentChannelStateData,
+  GetAgentChannelStateResponse,
   TemplateFileControllerListData,
   TemplateFileControllerReadData,
   TemplateFileControllerSaveData,
@@ -1918,7 +1921,7 @@ export class AgentsService {
   }
 
   /**
-   * List the agent's configured channels with live status. Config comes from agents/{id}/data/channels/<type>.json in S3 — the runtime's per-channel layout, mutated by its channel_* tools (falls back read-only to the pre-split data/channels.json for agents configured before the convergence). Status (connected/statusReason) comes from data/channels/status.json, written by the runtime; null = unknown. Returns [] when nothing is configured. Always fresh, no caching.
+   * List the agent's connected channels: for each, whether a bot token is stored, the bot's username as Telegram gave it when the token was last saved and, for an Owner or Admin, the admin chat ids. Calls nobody and writes nothing; what a connection is right now is GET /agents/{id}/channels/state. Config comes from agents/{id}/data/channels/<type>.json in S3 — the runtime's per-channel layout, mutated by its channel_* tools (falls back read-only to the pre-split data/channels.json for agents configured before the convergence). Returns [] when nothing is connected. Always fresh, no caching.
    */
   public static getAgentChannels<ThrowOnError extends boolean = false>(
     options: Options<GetAgentChannelsData, ThrowOnError>,
@@ -1934,14 +1937,14 @@ export class AgentsService {
   }
 
   /**
-   * Replace the agent's channels. A channel's botToken omitted or empty keeps the stored token; the answer says botTokenSet, never the token (CLEAN-275). Writes agents/{id}/data/channels/<type>.json (read-modify-write — the runtime-owned group registry in the same file is preserved). Body is the exhaustive list — anything omitted is tombstoned (removed: true), never deleted, so a restart can't resurrect it from stale pod env vars. Pass [] to clear. Panel-side changes reach a running agent on its next restart (env re-injection at pod submit); agent-side (chat tool) changes apply immediately.
+   * Replace the agent's channels. A new botToken is checked with Telegram before it is saved, and the bot's username is taken from that check; a refusal answers { code, message } and changes nothing. A channel's botToken omitted or empty keeps the stored token; the answer says botTokenSet, never the token (CLEAN-275). adminIds omitted keeps the stored ids, an empty string clears them. Writes agents/{id}/data/channels/<type>.json (read-modify-write — the runtime-owned group registry in the same file is preserved). Body is the exhaustive list — anything omitted is tombstoned (removed: true, its admin chat ids kept), never deleted, so a restart can't resurrect it from stale pod env vars. Pass [] to clear. Panel-side changes reach a running agent on its next restart (env re-injection at pod submit); agent-side (chat tool) changes apply immediately.
    */
   public static setAgentChannels<ThrowOnError extends boolean = false>(
     options: Options<SetAgentChannelsData, ThrowOnError>,
   ) {
     return (options.client ?? _heyApiClient).put<
       SetAgentChannelsResponse,
-      unknown,
+      SetAgentChannelsError,
       ThrowOnError
     >({
       url: "/agents/{id}/channels",
@@ -1950,6 +1953,22 @@ export class AgentsService {
         "Content-Type": "application/json",
         ...options?.headers,
       },
+    });
+  }
+
+  /**
+   * What each of the agent's connections is right now. Asks Telegram about each stored bot token, once, and compares the time of the last save with the agent's last start; writes nothing. Over the cap a channel reads unchecked: this route does not answer 429. A bot that was disconnected and whose removal the agent has not taken yet is listed as waiting, without a name. adminIds are for an Owner or Admin, and are answered with no bot connected too.
+   */
+  public static getAgentChannelState<ThrowOnError extends boolean = false>(
+    options: Options<GetAgentChannelStateData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).get<
+      GetAgentChannelStateResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{id}/channels/state",
+      ...options,
     });
   }
 

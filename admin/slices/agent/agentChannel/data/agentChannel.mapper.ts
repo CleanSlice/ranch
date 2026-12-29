@@ -18,7 +18,10 @@ export class AgentChannelMapper {
       .filter((c): c is IAgentChannel => c !== null);
   }
 
-  /** An empty token is sent as none: the stored one is kept. */
+  /**
+   * An empty token is sent as none: the stored one is kept. Admin chat ids
+   * go as they are: none keeps the stored ids, an empty string clears them.
+   */
   toDtoList(channels: IAgentChannelInput[]): AgentChannelDto[] {
     return channels.map((c) => {
       const botToken = c.config.botToken?.trim();
@@ -26,7 +29,6 @@ export class AgentChannelMapper {
         type: c.type,
         config: {
           ...(botToken ? { botToken } : {}),
-          botName: c.config.botName,
           adminIds: c.config.adminIds,
         },
       };
@@ -43,7 +45,6 @@ export class AgentChannelMapper {
       type: c.type,
       config: {
         botTokenSet: true,
-        botName: c.config.botName,
         adminIds: c.config.adminIds,
       },
     }));
@@ -64,11 +65,6 @@ export class AgentChannelMapper {
         botName: typeof config.botName === 'string' ? config.botName : undefined,
         adminIds: typeof config.adminIds === 'string' ? config.adminIds : undefined,
       },
-      // Status is read-only wire data — toDtoList deliberately drops it.
-      connected: typeof o.connected === 'boolean' ? o.connected : null,
-      statusReason: typeof o.statusReason === 'string' ? o.statusReason : null,
-      statusUpdatedAt:
-        typeof o.statusUpdatedAt === 'number' ? o.statusUpdatedAt : null,
     };
   }
 }

@@ -8,7 +8,7 @@ A caller is never offered all of them. Who is calling decides: see
 [mcp.md](mcp.md), and [agent-tools.md](agent-tools.md) for what each
 word in the "For" column admits.
 
-204 tools.
+207 tools.
 
 ## Agents
 
@@ -245,14 +245,17 @@ word in the "For" column admits.
 |---|---|---|---|
 | `agent_usage` | Usage of an agent | admin | read |
 | `export_chat` | Export a chat | admin | read |
+| `export_my_chat` | Download one of your conversations | person | read |
 | `get_chat` | Show a chat | admin | read |
 | `get_chat_messages` | Read chat messages | admin | read |
 | `get_growth` | Growth figures | admin | read |
 | `get_installation_stats` | Installation statistics | admin | read |
+| `get_my_chat` | Read one of your conversations | person | read |
 | `get_my_stats` | Your statistics | person | read |
 | `get_usage_overview` | Usage across all agents | admin | read |
 | `list_chat_topics` | List chat topics | admin | read |
 | `list_chats` | List chats | admin | read |
+| `list_my_chats` | Your conversations | person | read |
 | `log_growth_activity` | Log a growth activity | admin | write |
 | `merge_chat_topics` | Merge two chat topics | admin | write, asks to confirm |
 | `summarize_chat` | Summarize a chat | admin | write |

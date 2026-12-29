@@ -381,25 +381,15 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'POST /chats/:id/summarize': { tools: ['summarize_chat'] },
 
   // Chats: a person's own
-  'GET /me/chats': {
-    gap: 'RANCH-133: a person tool that lists their own conversations (list_chats is for operators)',
-  },
+  'GET /me/chats': { tools: ['list_my_chats'] },
   'POST /me/chats/seen': {
     consoleOnly:
       'Marks that the person has the conversation on their screen now; only their browser knows that.',
   },
-  'POST /me/chats/sync': {
-    gap: 'RANCH-133: a person’s own-chat tools bring their list up to date themselves (sync_chats is for operators)',
-  },
-  'GET /me/chats/:id': {
-    gap: 'RANCH-133: a person tool that shows one of their own conversations (get_chat is for operators)',
-  },
-  'GET /me/chats/:id/export': {
-    gap: 'RANCH-133: a person tool that points to the download of their own conversation (export_chat is for operators)',
-  },
-  'GET /me/chats/:id/feedback': {
-    gap: 'RANCH-133: a person tool that reads their own conversation with the ratings they gave (get_chat_messages is for operators)',
-  },
+  'POST /me/chats/sync': { tools: ['list_my_chats'] },
+  'GET /me/chats/:id': { tools: ['get_my_chat'] },
+  'GET /me/chats/:id/export': { tools: ['export_my_chat'] },
+  'GET /me/chats/:id/feedback': { tools: ['get_my_chat'] },
   'POST /me/chats/:id/feedback': {
     consoleOnly:
       'A rating is the person’s own judgment of an answer, given on the message itself; the agent that answered does not rate its own answers.',
@@ -408,9 +398,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
     consoleOnly:
       'Takes back the person’s own rating of an answer; the agent that answered does not touch the ratings of its own answers.',
   },
-  'GET /me/chats/:id/messages': {
-    gap: 'RANCH-133: a person tool that reads the messages of their own conversation (get_chat_messages is for operators)',
-  },
+  'GET /me/chats/:id/messages': { tools: ['get_my_chat'] },
 
   // Statistics and growth
   'GET /me/stats': { tools: ['get_my_stats'] },

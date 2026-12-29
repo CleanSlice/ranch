@@ -959,7 +959,11 @@ const NOT_A_LIST: Record<string, string> = {
   delete_llm:
     'a sentence, not rows: it names the agents the caller reaches and counts the rest as "N you cannot see"',
   export_chat: 'names one chat',
+  export_my_chat: 'names one chat, the person’s own',
   get_chat: 'names one chat',
+  get_my_chat: 'names one chat, the person’s own',
+  list_my_chats:
+    'the person’s own conversations, with the agents they still reach; the description says the others are left out',
   get_chat_messages: 'names one chat',
   get_my_assistant_access:
     'the person’s own: the agents they created and still reach',

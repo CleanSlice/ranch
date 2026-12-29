@@ -5,6 +5,7 @@ import { LlmModule } from '#/llm/llm.module';
 import { ChatController } from './chat.controller';
 import { MyChatController } from './myChat.controller';
 import { ChatTool } from './chat.tool';
+import { MyChatTool } from './myChat.tool';
 import { IChatGateway, ChatSyncService, ChatInsightService } from './domain';
 import { ChatGateway } from './data/chat.gateway';
 import { ChatMapper } from './data/chat.mapper';
@@ -43,6 +44,7 @@ import { TemplateModule } from '#/agent/template/template.module';
     ChatSyncService,
     ChatInsightService,
     ChatTool,
+    MyChatTool,
     ChatSourceService,
     ChatParticipantService,
     // Activity by the hour (CLEAN-261): the settle pass and the daily prune.

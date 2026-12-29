@@ -2,7 +2,7 @@ import type { Request } from 'express';
 import { UserRoleTypes } from '#/user/user/domain';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
 import { AgentReach } from '#/user/agentAccess/domain/agentAccess.types';
-import { DECORATORS } from '@nestjs/swagger/dist/constants';
+import { DECORATORS } from '@nestjs/swagger';
 import { ChatController } from './chat.controller';
 import { ChatSessionDto } from './dtos';
 

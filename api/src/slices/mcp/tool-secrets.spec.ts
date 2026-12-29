@@ -38,6 +38,9 @@ import { sessionHarness } from '#/user/session/domain/__fixtures__/sessions';
 import type { IAgentPinGateway } from '#/agent/pin/domain/agentPin.gateway';
 import { AgentAdminTool } from '#/agent/agent/agentAdmin.tool';
 import { AgentChannelTool } from '#/agent/agentChannel/agentChannel.tool';
+import { ChannelCheckService } from '#/agent/agentChannel/domain/channelCheck.service';
+import { ChannelConnectService } from '#/agent/agentChannel/domain/channelConnect.service';
+import { ChannelStateService } from '#/agent/agentChannel/domain/channelState.service';
 import { SettingTool } from '#/setting/setting.tool';
 import { GithubTokenTool } from '#/setting/githubToken.tool';
 import { GithubTokenCheckService } from '#/setting/domain/githubTokenCheck.service';
@@ -46,6 +49,13 @@ import { TemplateGateway } from '#/agent/template/data/template.gateway';
 import { TemplateMapper } from '#/agent/template/data/template.mapper';
 
 const SENTINEL = 'SENTINEL-SECRET-7f3a';
+
+/**
+ * A bot token of the shape Telegram issues (RANCH-126: a save checks it),
+ * with the sentinel inside it, so the search for the sentinel finds the
+ * token wherever it comes out.
+ */
+const BOT_TOKEN = `123456789:${SENTINEL}-AAAAAAAAAAAAAA`;
 
 const row = () => ({
   id: 'row-1',
@@ -257,7 +267,7 @@ function cases(): Case[] {
   const eventRow = () => ({
     ...row(),
     webhookUrl: SENTINEL,
-    botToken: SENTINEL,
+    botToken: BOT_TOKEN,
   });
   const agentEvent = new AgentEventTool(
     leakyGateway({
@@ -519,7 +529,7 @@ const ENV = [
   { name: 'BRIDLE_API_KEY', value: SENTINEL },
   { name: 'AWS_ACCESS_KEY_ID', value: SENTINEL },
   { name: 'AWS_SECRET_ACCESS_KEY', value: SENTINEL },
-  { name: 'TELEGRAM_BOT_TOKEN', value: SENTINEL },
+  { name: 'TELEGRAM_BOT_TOKEN', value: BOT_TOKEN },
   { name: 'RANCH_API_TOKEN', value: SENTINEL },
   // A name added tomorrow and filed nowhere: withheld by default.
   { name: 'SOMETHING_NEW', value: SENTINEL },
@@ -541,11 +551,20 @@ const ENV = [
 
 const telegram = () => ({
   type: 'telegram' as const,
-  config: { botToken: SENTINEL, botName: 'support_bot', adminIds: '42' },
-  connected: true,
-  statusReason: null,
-  statusUpdatedAt: 1758000000000,
+  config: { botToken: BOT_TOKEN, botName: 'docs_helper_bot', adminIds: '42' },
 });
+
+/** What Telegram answers about a bot token, as fetch would hand it over. */
+const TELEGRAM_API = 'https://api.telegram.org/';
+const telegramApi = (status: number, body: object) =>
+  new Response(JSON.stringify(body), { status });
+const telegramAccepts = (address: string) =>
+  telegramApi(200, {
+    ok: true,
+    result: address.endsWith('/getMe')
+      ? { id: 123456789, is_bot: true, username: 'docs_helper_bot' }
+      : { url: '' },
+  });
 
 /** What GitHub answers, as fetch would hand it over. */
 const github = (status: number, body: object) =>
@@ -620,13 +639,20 @@ function readCases(): ReadCase[] {
     noPins(),
     { detail: () => null } as never,
   );
+  // The real services over a store that leaks (RANCH-126): the token goes
+  // to Telegram in an address, and must come back in no answer.
+  const channelStore = leakyGateway({
+    getForAgent: jest.fn(async () => [telegram()]),
+    setForAgent: jest.fn(async () => [telegram()]),
+    getStored: jest.fn(async () => ({ telegram: telegram().config })),
+  });
+  const channelCheck = new ChannelCheckService({ add: jest.fn() } as never);
   const channels = new AgentChannelTool(
-    leakyGateway({
-      getForAgent: jest.fn(async () => [telegram()]),
-      setForAgent: jest.fn(async () => [telegram()]),
-    }) as never,
+    channelStore as never,
     agents as never,
     permissionOver(agents),
+    new ChannelConnectService(channelStore as never, channelCheck),
+    new ChannelStateService(channelStore as never, channelCheck),
   );
 
   const callWith =
@@ -650,11 +676,16 @@ function readCases(): ReadCase[] {
       run: callWith(channels.getAgentChannels.bind(channels)),
     },
     {
+      name: 'check_agent_channels',
+      answers: '"state": "connected"',
+      run: callWith(channels.checkAgentChannels.bind(channels)),
+    },
+    {
       name: 'set_agent_channels',
       answers: '"botTokenSet": true',
       run: callWith(channels.setAgentChannels.bind(channels), {
         channels: [
-          { type: 'telegram', config: { botToken: SENTINEL, botName: 'b' } },
+          { type: 'telegram', config: { botToken: BOT_TOKEN, adminIds: '42' } },
         ],
       }),
     },
@@ -733,9 +764,12 @@ describe('the read tools never return a stored secret, to anybody (CLEAN-275)', 
   beforeEach(() => {
     fetchSpy = jest
       .spyOn(global, 'fetch')
-      .mockImplementation(() =>
+      // Both checks call fetch with the address as text.
+      .mockImplementation((input) =>
         Promise.resolve(
-          github(200, { login: 'octo', name: 'Octo', type: 'User' }),
+          (input as string).startsWith(TELEGRAM_API)
+            ? telegramAccepts(input as string)
+            : github(200, { login: 'octo', name: 'Octo', type: 'User' }),
         ),
       );
   });
@@ -846,6 +880,45 @@ describe('the read tools never return a stored secret, to anybody (CLEAN-275)', 
     expect(failed).toContain('socket closed');
     expect(leakPaths(failed)).toEqual([]);
   });
+
+  it('the channel tools ask Telegram with the token in the address, and answer without it whatever comes back (RANCH-126)', async () => {
+    const cases = readCases();
+    const save = cases.find((c) => c.name === 'set_agent_channels')!;
+    const check = cases.find((c) => c.name === 'check_agent_channels')!;
+    const address = `${TELEGRAM_API}bot${BOT_TOKEN}/getMe`;
+
+    await save.run(operator());
+    expect(fetchSpy.mock.calls.map((call) => String(call[0]))).toContain(
+      address,
+    );
+
+    // A refusal that repeats the token it was asked about.
+    fetchSpy.mockImplementationOnce(() =>
+      Promise.resolve(
+        telegramApi(401, {
+          ok: false,
+          error_code: 401,
+          description: `Unauthorized: bot${BOT_TOKEN}`,
+        }),
+      ),
+    );
+    const refused = textOf(await save.run(operator()));
+    expect(refused).toContain('"code": "CHANNEL_TOKEN_REFUSED"');
+    expect(leakPaths(refused)).toEqual([]);
+
+    // A call that failed: the error names the address, and so the token.
+    const failure = () =>
+      Promise.reject(new TypeError(`fetch failed: ${address}`));
+    fetchSpy.mockImplementationOnce(failure);
+    const unreachable = textOf(await save.run(operator()));
+    expect(unreachable).toContain('"code": "CHANNEL_CHECK_UNREACHABLE"');
+    expect(leakPaths(unreachable)).toEqual([]);
+
+    fetchSpy.mockImplementationOnce(failure);
+    const unchecked = textOf(await check.run(operator()));
+    expect(unchecked).toContain('"state": "unchecked"');
+    expect(leakPaths(unchecked)).toEqual([]);
+  });
 });
 
 /**
@@ -868,6 +941,9 @@ function templateTools() {
     paddockConfig: {},
     defaultKnowledgeIds: [],
     exampleQuestions: [],
+    useCase: null,
+    longDescription: '',
+    needs: [],
     sourceUrl: `https://deploy:${SENTINEL}@git.example.com/templates/docs-helper.git`,
     sourceType: 'git',
     manifestJson: {

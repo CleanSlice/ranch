@@ -102,20 +102,25 @@ Three templates in the scratch installation: everything filled in, a name and on
 
 In chat: the assistant changes the use case for a person who may, and refuses one who may not.
 
-The use case on the cover and every text of the card have a contrast of at least 4.5:1 in both consoles, for all seven use cases. The install guide's first-agent step describes a template that has to be made first, and its picture shows the new form (FR-036).
+The use case on the cover and every text of the card have a contrast of at least 4.5:1 in both consoles, for every use case. The install guide's first-agent step describes a template that has to be made first, and its picture shows the new form (FR-036).
 
 By eye, before the cards are built on the cover: the drawn covers beside the approved mockup at 1440 and 390 px, confirmed by the owner. A performance trace of a list with 30 cards.
 
-## 6. Uploaded picture (Story 2)
+## 6. Ten covers to pick from (Story 2)
 
-- A real phone photo with a place in it, a PNG and a WebP: uploaded, shown in the live card before saving and on every card after; the stored object opened in a metadata reader shows no place, device or author; the phone photo is not on its side.
-- A text file named `.png`, a file of 1 MiB plus one byte, one 5000 px wide, an animated WebP: refused with the reason, the present picture stays.
-- A new version of the template's files, a restart of its agents, an upgrade: the picture stays. An agent made from it has no such file.
-- Replaced: the old address answers 404 and the old object is gone. Removed, by the form and by the assistant, which asks first: the drawn cover is back.
-- Duplicated: the copy has the same picture under an address of its own, and keeps it when the original is deleted.
-- An almost white and an almost black picture: the use case on the card still has 4.5:1 in both consoles. The "Official" mark is measured over the same two in part 7.
-- Deleted template, by the console and by the assistant: the address answers 404 and the object is gone. The same once with storage reached through a cloud role, or in a test that has no static keys.
-- Storage not set up: no field, a link to the settings, the drawn cover works.
+`node specs/052-first-impression/e2e/templates.mjs` again, now with ten use cases, both consoles, 390 and 1440 px:
+
+- the form for a new template shows ten covers with their names and none picked; the card beside them has the neutral cover and no label; saved like that, the template has no use case;
+- a cover picked by mouse or with the arrow keys is on the card at once, and after saving on every card in both consoles;
+- the Edit form has the template's present use case picked, and that tile is the same picture as the card; after picking another one and saving, nothing else in the template has changed;
+- two covers in a row on a phone, five where there is room, no cut-off name, no sideways scrolling;
+- Commerce, Website and Testing are on the app's cards in English and in Russian; every label has a contrast of at least 4.5:1.
+
+By eye: the three new covers beside the seven approved ones, at 1440 and 390 px.
+
+In chat: the assistant gives a template one of the three new use cases and takes it away again.
+
+After the release, in the operator's console of the public site with the Owner's account: every template there except the Ranch assistant's own gets the use case closest to what it really does, and its texts. Nothing else in it changes. Then look at the cards.
 
 ## 7. Catalogue (Story 3)
 
@@ -127,9 +132,9 @@ By eye, before the cards are built on the cover: the drawn covers beside the app
 | guest, page, sign-up, New agent, on a test installation with the first four templates imported from their exported files | the template is chosen without choosing again; the agent is made (SC-003, under 3 minutes by hand) |
 | the sign-in link of a template opened by someone who is signed in already | New agent with this template, not `/agents` |
 | the same with an existing account through sign-in, and in Russian | the same, the language is kept |
-| the template is taken back | gone from the list at the next load; its page and picture answer 404 as a made-up id does |
+| the template is taken back | gone from the list at the next load; its page answers 404 as a made-up id does |
 | closed registration, guest | a neutral loading shape, then sign-in; the page source names no template |
-| closed registration, signed in | the catalogue with pictures |
+| closed registration, signed in | the catalogue with its covers |
 | new Users may own no agents | no button, the sentence about an administrator |
 | limit reached; no agents allowed; taken away from the person; deleted while New agent is open; nothing offered at all | the matching one of three reasons, nothing chosen, a link back |
 | signed in, hard load, registration open | the catalogue at once, no flash of the loading shape, no hydration warning |
@@ -139,6 +144,8 @@ By eye, before the cards are built on the cover: the drawn covers beside the app
 | the assistant is asked to create a template for Users, to offer an existing one to them, to install one from Git for them | it asks first, and nothing is written before the yes |
 | Owner opens registration in Settings and through the assistant | both name the templates that become visible |
 
+The use case, the "Official" mark and the texts of a card have a contrast of at least 4.5:1 with each of the ten covers.
+
 Statistics, with a stand-in for the analytics host and a new browser profile: open a template's page as the very first page, allow statistics, search, sign up. No event and no property of the person (`$set`, `$set_once`, the first page included) holds the template's name, id, title or the typed words.
 
 Site map: the page of an offered template is in it in both languages, leaves when it is taken back, and none is there when registration is closed.
@@ -147,11 +154,11 @@ Before the release of this part: on a stand, the app's server reaches the API by
 
 ## 8. The first four templates (after the release of part 6, before the release of part 7)
 
-Made in the operator's console of the public site with the Owner's account, at the owner's word, and closed to Users at first. Default exists already: it gets a use case, both descriptions, example questions and what it needs, and nothing else in it changes. For each of the four:
+Made in the operator's console of the public site with the Owner's account, at the owner's word, and closed to Users at first. Default exists already and has its use case and texts since part 6. For each of the four:
 
 1. It is added for one User only, the team's existing test account (which has Default already), which must own no agent at that moment. An agent made from it with that account answers its example questions as the page promises. Then the agent is deleted and the exception removed; exceptions the account had before stay as they were.
 2. What a User cannot set up is on the template already or named under "What it needs" ([research.md](./research.md), F10).
-3. The texts name no client, partner or product made for one, and the picture is ours to publish.
+3. The texts name no client, partner or product made for one.
 4. The owner has read the card (SC-002).
 
 All four are offered to Users right before part 7 is released. From that moment a person who registers can create an agent; today they are offered nothing. After that release, look at `/templates` as a guest: four templates, never an empty page.

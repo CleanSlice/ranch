@@ -1,3 +1,5 @@
+import blogEn from '../../../blog/i18n/locales/en.json';
+import blogRu from '../../../blog/i18n/locales/ru.json';
 import commonEn from '../../../common/i18n/locales/en.json';
 import commonRu from '../../../common/i18n/locales/ru.json';
 import seoEn from '../../i18n/locales/en.json';
@@ -10,8 +12,8 @@ import type { SeoTranslate } from '../../domain/seo.types';
 // One translator per shipped language: the address names the language
 // (`/ru/install` is Russian, RANCH-46), and what a crawler reads is in it.
 const TRANSLATORS: Record<LanguageCode, SeoTranslate> = {
-  en: createTranslator({ ...commonEn, ...seoEn }),
-  ru: createTranslator({ ...commonRu, ...seoRu }),
+  en: createTranslator({ ...commonEn, ...blogEn, ...seoEn }),
+  ru: createTranslator({ ...commonRu, ...blogRu, ...seoRu }),
 };
 
 /**

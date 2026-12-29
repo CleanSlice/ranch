@@ -39,10 +39,16 @@ export const useAgentChannelStore = defineStore('agentChannel', () => {
     return updated;
   }
 
+  // Not kept here: the Add form reads them afresh each time it opens.
+  function fetchAdminIds(agentId: string): Promise<string | undefined> {
+    return getService().fetchAdminIds(agentId);
+  }
+
   return {
     channelsByAgent,
     getCached,
     fetchForAgent,
     setForAgent,
+    fetchAdminIds,
   };
 });

@@ -1,3 +1,4 @@
+import { RANCHER_TEMPLATE_ID } from '#/rancher/domain/rancher.types';
 import { UserRoleTypes } from '#/user/user/domain/user.types';
 import { TemplateVisibilityService } from './domain/templateVisibility.service';
 import type { ITemplateData } from './domain/template.types';
@@ -21,6 +22,8 @@ const row = (
 const templates = [
   row('a-private', 'private', 'anna'),
   row('a-admins', 'admins', 'anna'),
+  row('a-users', 'users', 'anna'),
+  row(RANCHER_TEMPLATE_ID, 'users', null),
 ];
 const visibility = new TemplateVisibilityService(
   {
@@ -86,6 +89,23 @@ describe('templateForTool (RANCH-61)', () => {
       as('boris', UserRoleTypes.Admin),
       () => Promise.resolve(templates),
     );
-    expect(listed.map((t) => t.id)).toEqual(['a-admins']);
+    expect(listed.map((t) => t.id)).toEqual([
+      'a-admins',
+      'a-users',
+      RANCHER_TEMPLATE_ID,
+    ]);
+  });
+
+  it('says which are offered to Users and which is the assistant’s own', async () => {
+    const listed = await templatesForTool(
+      visibility,
+      as('boris', UserRoleTypes.Admin),
+      () => Promise.resolve(templates),
+    );
+    expect(listed).toMatchObject([
+      { id: 'a-admins', official: false, assistantOwn: false },
+      { id: 'a-users', official: true, assistantOwn: false },
+      { id: RANCHER_TEMPLATE_ID, official: false, assistantOwn: true },
+    ]);
   });
 });

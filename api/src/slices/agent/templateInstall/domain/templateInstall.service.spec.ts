@@ -83,7 +83,10 @@ function build() {
   return { service, templates, templateFiles, scenarios, uploads };
 }
 
-const manifestYaml = (files: Record<string, unknown>): string =>
+const manifestYaml = (
+  files: Record<string, unknown>,
+  texts: Record<string, unknown> = {},
+): string =>
   YAML.stringify({
     apiVersion: 'ranch/v1',
     kind: 'AgentTemplate',
@@ -92,6 +95,7 @@ const manifestYaml = (files: Record<string, unknown>): string =>
       name: 'Docs Helper',
       version: '1.0.0',
       description: 'Answers from the documentation.',
+      ...texts,
     },
     files,
   });
@@ -618,4 +622,134 @@ describe('TemplateInstallService: what is kept of a manifest that spells a crede
       await fs.rm(root, { recursive: true, force: true });
     }
   });
+});
+
+/** RANCH-117: what people choosing a template read travels in its file. */
+describe('TemplateInstallService: the texts of a template', () => {
+  const TEXTS = {
+    useCase: 'documents',
+    longDescription: 'Reads your documents.\nAnswers with the page.',
+    needs: ['A knowledge base with your documents.'],
+    exampleQuestions: ['How do I install it?'],
+  };
+  const TEXT_KEYS = Object.keys(TEXTS);
+  const installed = (version: string) => ({
+    id: 'docs-helper',
+    name: 'Docs Helper',
+    version,
+    skillIds: [],
+    mcpServerIds: [],
+  });
+
+  const zipWith = (texts: Record<string, unknown>): Promise<Buffer> =>
+    zipOf({
+      'agent.yaml': manifestYaml({ agent: '.agent' }, texts),
+      '.agent/SOUL.md': 'shipped',
+    });
+
+  it('a new template gets the texts of the file', async () => {
+    const h = build();
+
+    const result = await h.service.install(await zipWith(TEXTS), {});
+
+    expect(h.templates.createWithId).toHaveBeenCalledWith(
+      expect.objectContaining(TEXTS),
+    );
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('a file without them installs, and names none', async () => {
+    const h = build();
+
+    const result = await h.service.install(await zipWith({}), {});
+
+    const row = h.templates.createWithId.mock.calls[0][0] as object;
+    expect(Object.keys(row).filter((k) => TEXT_KEYS.includes(k))).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('an upgrade writes only the keys the file has, the empty ones too', async () => {
+    const h = build();
+    h.templates.findById.mockResolvedValue(installed('0.9.0'));
+
+    await h.service.install(
+      await zipWith({ description: '', useCase: null, needs: [] }),
+      {},
+    );
+
+    const change = h.templates.update.mock.calls[0][1] as object;
+    expect(change).toMatchObject({ description: '', useCase: null, needs: [] });
+    expect(change).not.toHaveProperty('longDescription');
+    expect(change).not.toHaveProperty('exampleQuestions');
+  });
+
+  it('the stored manifest holds none of them, taken or left out', async () => {
+    const texts = { ...TEXTS, longDescription: 'x'.repeat(2001) };
+    const created = build();
+    await created.service.install(await zipWith(texts), {});
+    const upgraded = build();
+    upgraded.templates.findById.mockResolvedValue(installed('0.9.0'));
+    await upgraded.service.install(await zipWith(texts), {});
+
+    for (const row of [
+      created.templates.createWithId.mock.calls[0][0],
+      upgraded.templates.update.mock.calls[0][1],
+    ] as { manifestJson: { metadata: object } }[]) {
+      expect(row.manifestJson.metadata).toEqual({
+        id: 'docs-helper',
+        name: 'Docs Helper',
+        version: '1.0.0',
+        description: 'Answers from the documentation.',
+      });
+    }
+  });
+
+  it('the same version again writes nothing', async () => {
+    const h = build();
+    h.templates.findById.mockResolvedValue(installed('1.0.0'));
+
+    await h.service.install(await zipWith(TEXTS), {});
+
+    expect(h.templates.update).not.toHaveBeenCalled();
+    expect(h.templates.createWithId).not.toHaveBeenCalled();
+  });
+
+  it.each(['zip', 'git'])(
+    'a value no template can hold is a warning in the preview and the install, from a %s',
+    async (source) => {
+      const h = build();
+      const texts = { ...TEXTS, useCase: 'marker-sales' };
+      const root = await fs.mkdtemp(path.join(os.tmpdir(), 'ranch-install-'));
+      try {
+        await fs.writeFile(
+          path.join(root, 'agent.yaml'),
+          manifestYaml({ agent: '.agent' }, texts),
+        );
+        await fs.mkdir(path.join(root, '.agent'));
+        const zip = await zipWith(texts);
+
+        const [preview, result] =
+          source === 'zip'
+            ? [
+                await h.service.preview(zip, {}),
+                await h.service.install(zip, {}),
+              ]
+            : [
+                await h.service.previewFromGit(root, undefined, {}),
+                await h.service.installFromGit(root, undefined, {}),
+              ];
+
+        for (const { warnings } of [preview, result]) {
+          expect(warnings).toHaveLength(1);
+          expect(warnings[0]).toContain('metadata.useCase');
+          expect(warnings[0]).not.toContain('marker');
+        }
+        const row = h.templates.createWithId.mock.calls[0][0] as object;
+        expect(row).not.toHaveProperty('useCase');
+        expect(row).toMatchObject({ needs: TEXTS.needs });
+      } finally {
+        await fs.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
 });

@@ -12,7 +12,6 @@ import type { IPaddockScenario } from '#paddock/stores/paddockScenario';
 import { agentsLabel } from '#template/utils/templateFormat';
 import { draftDiff, sameSet } from '#template/utils/templateList';
 import { templateTabFromQuery, type TemplateTabId } from '#template/utils/templateTabs';
-import TemplateTile from '../Tile.vue';
 import TemplateItemOverview from './Overview.vue';
 import TemplateItemUnsavedBar from './UnsavedBar.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
@@ -29,7 +28,7 @@ import { BUILT_FROM_SCENARIOS_TEXT } from '#agent/utils/agentAccess';
 import { partState } from '#common/utils/partState';
 
 /**
- * A template's page (CLEAN-130): header with the tile and the actions, a tab
+ * A template's page (CLEAN-130): header with the cover and the actions, a tab
  * bar with counts, and one tab body. Skills and MCP servers are edited as a
  * draft here and written by the sticky bar, so a change on one tab and a
  * change on the other go in one "Save changes".
@@ -345,24 +344,14 @@ async function onDuplicate() {
   if (!t) return;
   const ok = await confirmStore.ask({
     title: 'Duplicate template',
-    description: `Create a copy of “${t.name}” with the same image, resources, knowledge bases, example questions, skills and MCP servers? Uploaded files and evaluation scenarios are not copied.`,
+    description: `Create a copy of “${t.name}” with the same card texts, example questions, image, resources, model, knowledge bases, skills, MCP servers and tool limit? Uploaded files and evaluation scenarios are not copied. The copy starts private.`,
     confirmLabel: 'Duplicate',
   });
   if (!ok) return;
   busy.value = 'duplicate';
   actionError.value = null;
   try {
-    const copy = await templateStore.create({
-      name: `${t.name} copy`,
-      description: t.description,
-      image: t.image,
-      defaultConfig: t.defaultConfig,
-      defaultResources: { ...t.defaultResources },
-      defaultKnowledgeIds: [...t.defaultKnowledgeIds],
-      exampleQuestions: [...t.exampleQuestions],
-    });
-    if (t.skillIds.length) await templateStore.setSkills(copy.id, t.skillIds);
-    if (t.mcpServerIds.length) await templateStore.setMcps(copy.id, t.mcpServerIds);
+    const copy = await templateStore.duplicate(t);
     await navigateTo(`/templates/${copy.id}`);
   } catch (err) {
     actionError.value = err instanceof Error ? err.message : 'Failed to duplicate template.';
@@ -437,8 +426,8 @@ async function onRemove() {
 
     <template v-else-if="template">
       <div class="flex flex-wrap items-start gap-4">
-        <span class="relative shrink-0" style="--owner-mark-shift: -5px">
-          <TemplateTile :id="template.id" :name="template.name" size="lg" />
+        <span class="relative w-26.5 shrink-0" style="--owner-mark-shift: -5px">
+          <TemplateCover :id="template.id" :use-case="template.useCase" class="rounded-[10px]" />
           <AgentOwnerMark :mark="mark" />
         </span>
         <div class="flex min-w-[280px] flex-1 flex-col gap-2">
@@ -468,7 +457,7 @@ async function onRemove() {
               Edit
             </NuxtLink>
           </Button>
-          <Button as-child>
+          <Button v-if="!template.assistantOwn" as-child>
             <NuxtLink :to="{ path: '/agents/create', query: { templateId: template.id } }" class="inline-flex items-center gap-1.5">
               <IconPlayerPlay class="size-3.5" />
               Spawn agent

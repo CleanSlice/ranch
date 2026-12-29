@@ -1,37 +1,11 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
+import { TemplateCardDto } from '#/agent/template/dtos/templateCard.dto';
 import {
   AGENT_NAME_MAX,
   type AgentOfferReasonTypes,
 } from '../domain/userAgent.types';
-
-/** One template a person may build an agent from: what the card shows. */
-export class AgentOfferTemplateDto {
-  @ApiProperty()
-  id: string;
-
-  @ApiProperty()
-  name: string;
-
-  @ApiProperty()
-  description: string;
-
-  @ApiProperty({ example: '1000m' })
-  cpu: string;
-
-  @ApiProperty({ example: '2Gi' })
-  memory: string;
-
-  @ApiProperty({ description: 'How many skills the template brings' })
-  skills: number;
-
-  @ApiProperty({ description: 'How many tool servers the template brings' })
-  mcpServers: number;
-
-  @ApiProperty({ description: 'How many knowledge bases the template binds' })
-  knowledgeBases: number;
-}
 
 export class AgentOfferQuotaDto {
   @ApiProperty({ description: 'How many agents the account may own' })
@@ -61,8 +35,8 @@ export class AgentOfferDto {
   })
   quota: AgentOfferQuotaDto | null;
 
-  @ApiProperty({ type: AgentOfferTemplateDto, isArray: true })
-  templates: AgentOfferTemplateDto[];
+  @ApiProperty({ type: TemplateCardDto, isArray: true })
+  templates: TemplateCardDto[];
 }
 
 /** A person's own agent: a template and a name, nothing else (FR-002). */

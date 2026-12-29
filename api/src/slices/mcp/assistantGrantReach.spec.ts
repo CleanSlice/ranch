@@ -304,7 +304,13 @@ const instances = new Map<unknown, object>([
   ],
   [
     AgentChannelTool,
-    new AgentChannelTool(never('channels'), agents, permission),
+    new AgentChannelTool(
+      never('channels'),
+      agents,
+      permission,
+      never('channelConnect'),
+      never('channelState'),
+    ),
   ],
   [
     FileTool,
@@ -1065,6 +1071,10 @@ describe('a tool the setting gave is not an operator’s power', () => {
     ['get_agent_env', { id: A }],
     ['list_agent_mcps', { id: A }],
     ['get_agent_logs', { agentId: A }],
+    // The channel tools, the two reads included (RANCH-126): which bot an
+    // agent answers through, and its admin chat ids, are an operator's.
+    ['get_agent_channels', { agentId: A }],
+    ['check_agent_channels', { agentId: A }],
     ['set_agent_channels', { agentId: A, channels: [] }],
     ['set_agent_visibility', { agent: A, isPublic: true, confirm: true }],
     ['import_external_agent', { agentId: A, url: 'https://other.example' }],

@@ -17,12 +17,20 @@ import {
   IImportResult,
   ImportMode,
 } from './import.types';
-import { isRuntimeOwned, safeEntryPath } from './importPath';
+import { isAccessStorePath, isRuntimeOwned, safeEntryPath } from './importPath';
 import { isSecretStorePath } from './secretStorePaths';
 
 /** Why an archive entry under a secret store is not written (RANCH-8). */
 export const SECRET_STORE_SKIP_REASON =
   'stored secrets are write-only: set them in the Secrets or Channels settings';
+
+/**
+ * Why the agent's store of who is let in is neither written nor removed by
+ * an import, for anybody (RANCH-126): an agent's creator can import, a merge
+ * overwrote the file and a replace removed it.
+ */
+export const ACCESS_STORE_SKIP_REASON =
+  'the list of who the agent lets in is not imported: an Owner or Admin edits it as one file';
 
 // The runtime-owned list moved to importPath.ts (CLEAN-192) so the
 // selected-files resolver shares it; re-exported for existing importers.
@@ -222,6 +230,16 @@ export class WorkspaceArchiveService {
         });
         continue;
       }
+      if (isAccessStorePath(entry.path)) {
+        counts.skip += 1;
+        rows.push({
+          path: entry.path,
+          action: 'skip',
+          size: entry.size,
+          reason: ACCESS_STORE_SKIP_REASON,
+        });
+        continue;
+      }
       if (!opts.includeSessions && this.isRuntimeOwned(entry.path)) {
         counts.skip += 1;
         rows.push({
@@ -264,6 +282,7 @@ export class WorkspaceArchiveService {
     if (opts.mode === 'replace') {
       for (const current of existing) {
         if (inArchive.has(current.path)) continue;
+        if (isAccessStorePath(current.path)) continue;
         if (!opts.includeSessions && this.isRuntimeOwned(current.path))
           continue;
         counts.remove += 1;
@@ -390,7 +409,7 @@ export class WorkspaceArchiveService {
     const inArchive = new Set(entries.map((e) => e.path));
     const out = new Map<string, IImportPlanEntry['action']>();
     for (const entry of entries) {
-      if (isSecretStorePath(entry.path)) {
+      if (isSecretStorePath(entry.path) || isAccessStorePath(entry.path)) {
         out.set(entry.path, 'skip');
         continue;
       }
@@ -410,6 +429,7 @@ export class WorkspaceArchiveService {
     if (opts.mode === 'replace') {
       for (const current of existing) {
         if (inArchive.has(current.path)) continue;
+        if (isAccessStorePath(current.path)) continue;
         if (!opts.includeSessions && this.isRuntimeOwned(current.path))
           continue;
         out.set(current.path, 'remove');

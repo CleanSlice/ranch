@@ -9,6 +9,8 @@ import { cpuCores, memoryGb } from '#common/utils/podResources';
 const props = defineProps<{
   /** Null while no template is picked. */
   templateName: string | null;
+  /** For the hint over the name. */
+  templateId?: string;
   resources: { cpu: string; memory: string } | null;
   isPublic?: boolean;
 }>();
@@ -21,7 +23,11 @@ const gb = computed(() => memoryGb(props.resources?.memory));
 <template>
   <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-2 text-[13px]" data-create-summary>
     <dt class="text-muted-foreground">{{ $t('create.summary_template') }}</dt>
-    <dd class="m-0 truncate text-right font-medium" :class="!templateName && 'text-muted-foreground'">
+    <dd
+      class="m-0 truncate text-right font-medium"
+      :class="!templateName && 'text-muted-foreground'"
+      :title="templateId"
+    >
       {{ templateName ?? $t('create.summary_none') }}
     </dd>
 

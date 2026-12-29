@@ -21,6 +21,9 @@ export class ManifestGateway extends IManifestGateway {
     let raw: unknown;
     try {
       raw = YAML.parse(yamlSource);
+      // An alias can make a value hold itself; the row and every answer are
+      // JSON and cannot keep one, so it is refused here.
+      JSON.stringify(raw);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       throw new BadRequestException(`template.yaml: invalid YAML — ${msg}`);
@@ -114,10 +117,13 @@ export class ManifestGateway extends IManifestGateway {
     if (!meta || typeof meta !== 'object') {
       errors.push('metadata: missing');
     } else {
-      for (const k of ['id', 'name', 'version', 'description'] as const) {
+      for (const k of ['id', 'name', 'version'] as const) {
         if (typeof meta[k] !== 'string' || meta[k] === '') {
           errors.push(`metadata.${k}: required, must be non-empty string`);
         }
+      }
+      if (typeof meta.description !== 'string') {
+        errors.push('metadata.description: required, must be a string');
       }
       // The id names where the template's files are kept: one path segment
       // (RANCH-79). Refused on its own, with its code, whatever else is

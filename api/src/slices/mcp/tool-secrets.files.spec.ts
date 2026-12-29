@@ -25,13 +25,20 @@ import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermissio
 
 const SENTINEL = 'SENTINEL-SECRET-files-9c1e';
 
+/**
+ * A bot token of the shape Telegram issues, with the sentinel inside it: a
+ * stored token has that shape since a save checks it (RANCH-126), and the
+ * search for the sentinel still finds it.
+ */
+const BOT_TOKEN = `123456789:${SENTINEL}-AAAAAAAA`;
+
 const STORED: Record<string, string> = {
   'notes.md': 'ordinary notes',
   'data/usage.json': '{"turns":3}',
   'data/secrets/agent-a.json': `{"API_KEY":"${SENTINEL}"}`,
   'data/secrets/user-1.json': `{"PERSONAL":"${SENTINEL}"}`,
-  'data/channels/telegram.json': `{"botToken":"${SENTINEL}"}`,
-  'data/channels.json': `{"telegram":{"botToken":"${SENTINEL}"}}`,
+  'data/channels/telegram.json': `{"botToken":"${BOT_TOKEN}","botName":"docs_helper_bot","adminIds":"42","savedAt":"2026-12-01T10:00:00.000Z"}`,
+  'data/channels.json': `{"telegram":{"botToken":"${BOT_TOKEN}"}}`,
   'browser-state/admin/default.json': `{"cookies":[{"value":"${SENTINEL}"}]}`,
 };
 

@@ -48,8 +48,14 @@ const SHOTS = resolve(process.env.SHOTS_DIR || resolve(tmpdir(), 'ranch-257-shot
 mkdirSync(SHOTS, { recursive: true });
 const only = arg('only');
 const HEIGHTS = { 390: 844, 1440: 900 };
-/** The seven tools that refuse a person who did not create the agent. */
+/**
+ * The tools that refuse a person who did not create the agent: a copy of
+ * `CREATOR_OR_OPERATOR_TOOLS` (api/src/slices/mcp/tooling.ts). Nine since
+ * the two channel reads joined it (RANCH-126).
+ */
 const CREATOR_ONLY = [
+  'check_agent_channels',
+  'get_agent_channels',
   'get_agent_env',
   'get_agent_logs',
   'import_agent_from_card',
@@ -394,7 +400,7 @@ function judgePanel(panel, { marked }) {
   if (marked) {
     check(
       JSON.stringify(named) === JSON.stringify([...CREATOR_ONLY].sort()),
-      `the seven, and only they, carry the pill (${named.length}: ${named.join(', ')})`,
+      `the ${CREATOR_ONLY.length}, and only they, carry the pill (${named.length}: ${named.join(', ')})`,
     );
     check(
       panel.abilities.filter((a) => a.pill).every((a) => a.pill === 'Only on agents they created'),

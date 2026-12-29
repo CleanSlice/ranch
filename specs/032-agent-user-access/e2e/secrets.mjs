@@ -34,7 +34,11 @@
 // per page, role and width. Prints no secret of this stack; the canaries are
 // made up here.
 //
-// Needs: API :3333 (after seed.mjs), admin :3001.
+// Needs: API :3333 (after seed.mjs), admin :3001. Where the stack has a
+// store, the API must be started against the stand-in for Telegram
+// (specs/055-agent-connections/e2e/telegramStandIn.mjs, the variable
+// CHANNEL_CHECK_TELEGRAM_API): it asks Telegram about a bot token before it
+// stores one. The set-up stops with that sentence when it was not.
 import { randomBytes } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -48,10 +52,12 @@ import {
   api,
   apiEnv,
   arg,
+  botToken,
   check,
   done,
   launch,
   loginAs,
+  needsStandIn,
   requireFromApi,
   section,
   sleep,
@@ -628,7 +634,8 @@ try {
     const channels = await asOwner(`/agents/${id}/channels`);
     store.channels = { status: channels.status, why: why(channels), before: channels.status === 200 ? channels.body : null };
     if (channels.status === 200) {
-      await asOwner(`/agents/${id}/channels`, { method: 'PUT', body: { channels: [{ type: 'telegram', config: { botToken: `123456789:${mint('bot')}`, botName: 'secrets_275_bot' } }] } });
+      const planted = await asOwner(`/agents/${id}/channels`, { method: 'PUT', body: { channels: [{ type: 'telegram', config: { botToken: botToken(mint('bot')) } }] } });
+      needsStandIn(planted.raw?.code);
     }
   }
 

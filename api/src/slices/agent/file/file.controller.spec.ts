@@ -1,4 +1,4 @@
-import { ForbiddenException } from '@nestjs/common';
+import { ForbiddenException, HttpException } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Readable, Writable } from 'stream';
 import type { Response } from 'express';
@@ -31,12 +31,13 @@ const STORED: Record<string, string> = {
   'browser-state/admin/default.json': MARK,
 };
 
-function make() {
+/** `status` is the agent's; `stored` is what its workspace holds. */
+function make(status?: string, stored: Record<string, string> = STORED) {
   const at = new Date('2026-12-01T10:00:00Z');
   const touched: string[] = [];
   const raw = {
     list: jest.fn(async () =>
-      Object.keys(STORED).map((path) => ({
+      Object.keys(stored).map((path) => ({
         path,
         size: 1,
         updatedAt: at,
@@ -45,15 +46,18 @@ function make() {
       })),
     ),
     listWithEtags: jest.fn(async () =>
-      Object.keys(STORED).map((path) => ({ path, size: 1, etag: 'e' })),
+      Object.keys(stored).map((path) => ({ path, size: 1, etag: 'e' })),
+    ),
+    headEtag: jest.fn(async (_a: string, path: string) =>
+      path in stored ? 'e' : null,
     ),
     readRange: jest.fn(async (_a: string, path: string) => {
       touched.push(`readRange ${path}`);
-      return { path, content: STORED[path], updatedAt: at };
+      return { path, content: stored[path], updatedAt: at };
     }),
     read: jest.fn(async (_a: string, path: string) => ({
       path,
-      content: STORED[path],
+      content: stored[path],
       updatedAt: at,
     })),
     save: jest.fn(async (_a: string, path: string) => {
@@ -69,7 +73,7 @@ function make() {
     streamRaw: jest.fn(async (_a: string, path: string) => {
       touched.push(`streamRaw ${path}`);
       return {
-        body: Readable.from([Buffer.from(STORED[path] ?? '')]),
+        body: Readable.from([Buffer.from(stored[path] ?? '')]),
         size: 1,
         contentType: 'text/plain',
         kind: 'text' as const,
@@ -79,7 +83,9 @@ function make() {
   const jwt = new JwtService({ secret: 'test' });
   const openLinks = new OpenLinkService(jwt);
   const controller = new FileController(
-    { findById: async (id: string) => ({ id }) } as unknown as IAgentGateway,
+    {
+      findById: async (id: string) => ({ id, status }),
+    } as unknown as IAgentGateway,
     new WorkspaceFiles(raw as unknown as IFileGateway),
     {} as IBridleGateway,
     {} as SyncGuardService,
@@ -227,5 +233,133 @@ describe('Files routes and the secret stores (RANCH-8)', () => {
     const { controller, touched } = make();
     await controller.read('agent-1', { path: 'notes.md' } as never);
     expect(touched).toEqual(['readRange notes.md']);
+  });
+});
+
+/**
+ * RANCH-126, FR-038: `data/access.json` is the agent's store of who is let
+ * in. A running agent writes its own copy over it, so an operator's save or
+ * delete is refused unless the agent is stopped: a failed one may still have
+ * a pod alive. Everything else about the file stays an operator's as it was.
+ */
+describe('Files routes and the store of who is let in (RANCH-126)', () => {
+  const STORE = 'data/access.json';
+  const WITH_STORE = { 'notes.md': 'ordinary', [STORE]: '{"users":{}}' };
+  const AGENT_RUNNING = {
+    status: 409,
+    body: {
+      code: 'AGENT_RUNNING',
+      message:
+        'Stop the agent first: while it runs, it writes its own copy over this file.',
+    },
+  };
+  const answerOf = async (run: Promise<unknown>) => {
+    const err = await run.catch((e: unknown) => e);
+    return err instanceof HttpException
+      ? { status: err.getStatus(), body: err.getResponse() }
+      : 'not refused';
+  };
+  const save = { content: '{"users":{}}' } as never;
+
+  describe.each(['pending', 'deploying', 'running', 'unreachable', 'failed'])(
+    'while the agent is %s',
+    (status) => {
+      it('a save and a delete answer AGENT_RUNNING (409), however the path is spelled', async () => {
+        const { controller, touched } = make(status, WITH_STORE);
+        for (const path of [STORE, './Data//Access.json']) {
+          expect(
+            await answerOf(controller.save('agent-1', path, save, req)),
+          ).toEqual(AGENT_RUNNING);
+          expect(
+            await answerOf(
+              controller.delete('agent-1', { path } as never, req),
+            ),
+          ).toEqual(AGENT_RUNNING);
+        }
+        expect(touched).toEqual([]);
+      });
+
+      it('so does the delete of a folder or of a selection that holds it, and nothing of either goes', async () => {
+        const { controller, touched } = make(status, WITH_STORE);
+        expect(
+          await answerOf(
+            controller.delete(
+              'agent-1',
+              { path: 'data', recursive: true } as never,
+              req,
+            ),
+          ),
+        ).toEqual(AGENT_RUNNING);
+        for (const paths of [[STORE], ['notes.md', 'data']]) {
+          expect(
+            await answerOf(
+              controller.deleteSelection(
+                'agent-1',
+                { paths, confirm: true } as never,
+                req,
+              ),
+            ),
+          ).toEqual(AGENT_RUNNING);
+        }
+        expect(touched).toEqual([]);
+      });
+    },
+  );
+
+  it.each(['stopped'])(
+    'while the agent is %s the file is saved and deleted',
+    async (status) => {
+      const { controller, touched } = make(status, WITH_STORE);
+      await controller.save('agent-1', STORE, save, req);
+      await controller.delete('agent-1', { path: STORE } as never, req);
+      await controller.delete(
+        'agent-1',
+        { path: 'data', recursive: true } as never,
+        req,
+      );
+      await controller.deleteSelection(
+        'agent-1',
+        { paths: [STORE] } as never,
+        req,
+      );
+      expect(touched).toEqual([
+        `save ${STORE}`,
+        `delete ${STORE}`,
+        'delete data/access.json',
+        `delete ${STORE}`,
+      ]);
+    },
+  );
+
+  it('a running agent keeps every other save and delete, and a folder that does not hold the file', async () => {
+    const { controller, touched } = make('running');
+    await controller.save('agent-1', 'notes.md', save, req);
+    await controller.delete('agent-1', { path: 'notes.md' } as never, req);
+    await controller.delete(
+      'agent-1',
+      { path: 'data', recursive: true } as never,
+      req,
+    );
+    await controller.deleteSelection(
+      'agent-1',
+      { paths: ['data'] } as never,
+      req,
+    );
+    expect(touched).toEqual([
+      'save notes.md',
+      'delete notes.md',
+      'delete data/usage.json',
+      'delete data/usage.json',
+    ]);
+  });
+
+  it('an operator lists and reads it while the agent runs', async () => {
+    const { controller, touched } = make('running', WITH_STORE);
+    expect((await controller.list('agent-1')).map((n) => n.path)).toEqual([
+      'notes.md',
+      STORE,
+    ]);
+    await controller.read('agent-1', { path: STORE } as never);
+    expect(touched).toEqual([`readRange ${STORE}`]);
   });
 });

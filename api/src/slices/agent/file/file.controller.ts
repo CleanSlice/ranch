@@ -28,13 +28,18 @@ import { refuseAgentWrite } from './domain/agentTokenGuard';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
 import { IAgentGateway } from '#/agent/agent/domain';
+import type { IAgentData } from '#/agent/agent/domain/agent.types';
 import { ManagesAgent } from '#/agent/agent/guards';
 import { IBridleGateway } from '#/bridle/domain';
 import { Public } from '#/user/auth/guards';
 import {
+  AgentRunningRefusal,
   OpenLinkService,
   SyncGuardService,
   WorkspaceFiles,
+  agentWritesAccessStore,
+  deleteRemovesAccessStore,
+  isAccessStorePath,
   isSecretStorePath,
 } from './domain';
 import { RANGE_BYTES, fileLimits } from './domain/file.limits';
@@ -142,7 +147,11 @@ export class FileController {
     @Req() req: AuthedRequest,
   ): Promise<FileContentDto> {
     refuseAgentWrite(req);
-    await this.assertAgent(agentId);
+    const agent = await this.assertAgent(agentId);
+    // The agent's store of who is let in (RANCH-126, FR-038).
+    if (isAccessStorePath(path) && agentWritesAccessStore(agent)) {
+      throw new AgentRunningRefusal();
+    }
     await this.fileGateway.save(agentId, path, dto.content, {
       createOnly: dto.createOnly,
       ifUnmodifiedSince: dto.ifUnmodifiedSince
@@ -165,7 +174,18 @@ export class FileController {
     @Req() req: AuthedRequest,
   ): Promise<DeleteFilesDto> {
     refuseAgentWrite(req);
-    await this.assertAgent(agentId);
+    const agent = await this.assertAgent(agentId);
+    if (
+      agentWritesAccessStore(agent) &&
+      (await deleteRemovesAccessStore(
+        this.fileGateway,
+        agentId,
+        query.path,
+        query.recursive,
+      ))
+    ) {
+      throw new AgentRunningRefusal();
+    }
     if (query.recursive) {
       const deleted = await this.fileGateway.deletePrefix(agentId, query.path);
       return { deleted };
@@ -189,13 +209,21 @@ export class FileController {
     @Req() req: AuthedRequest,
   ): Promise<DeleteFilesDto> {
     refuseAgentWrite(req);
-    await this.assertAgent(agentId);
+    const agent = await this.assertAgent(agentId);
     const all = await this.fileGateway.list(agentId);
     const wanted = body.paths;
     const covered = (p: string): boolean =>
       wanted.some(
         (w) => p === w || p.startsWith(w.endsWith('/') ? w : w + '/'),
       );
+    // Refused whole, before the question below: a yes is not asked for
+    // what will be refused (RANCH-126, FR-038).
+    if (
+      agentWritesAccessStore(agent) &&
+      all.some((n) => isAccessStorePath(n.path) && covered(n.path))
+    ) {
+      throw new AgentRunningRefusal();
+    }
     const wouldRemove = all.filter((n) => covered(n.path)).length;
     if (wouldRemove > 0 && wouldRemove >= all.length && !body.confirm) {
       throw new HttpException(
@@ -406,8 +434,9 @@ export class FileController {
     });
   }
 
-  private async assertAgent(agentId: string): Promise<void> {
+  private async assertAgent(agentId: string): Promise<IAgentData> {
     const agent = await this.agentGateway.findById(agentId);
     if (!agent) throw new NotFoundException('Agent not found');
+    return agent;
   }
 }

@@ -12,6 +12,12 @@ export interface IManifestMetadata {
   name: string;
   version: string;
   description: string;
+  // What people choosing a template read (RANCH-117). Unchecked: a file can
+  // hold anything here, and `textsFromManifest` reads it.
+  useCase?: unknown;
+  longDescription?: unknown;
+  needs?: unknown;
+  exampleQuestions?: unknown;
   author?: string;
   homepage?: string;
   license?: string;

@@ -41,6 +41,10 @@ const METADATA_ORDER = [
   'name',
   'version',
   'description',
+  'useCase',
+  'longDescription',
+  'needs',
+  'exampleQuestions',
   'author',
   'homepage',
   'license',
@@ -57,6 +61,13 @@ const PADDOCK_ORDER = [
   'requiredFor',
 ];
 const PERMISSIONS_ORDER = ['network', 'adminTools'];
+
+// No string is folded over several lines: a folded text that is indented, or
+// ends in spaces, is read back as a different one.
+const UNFOLDED = {
+  lineWidth: 0,
+  doubleQuotedMinMultiLineLength: Infinity,
+};
 
 function reorder(
   obj: Record<string, unknown>,
@@ -200,19 +211,24 @@ export class TemplateExportService {
     // synthesized. Rewrite skills[] and mcp[] from current DB state so
     // attachments added or removed via the admin UI after install are
     // reflected in the export (manifestJson is a frozen install-time
-    // snapshot, not authoritative for current attachments). Then
-    // normalise field order so emitted YAML reads top-to-bottom
-    // independent of how Postgres serialised the JSON column.
+    // snapshot, not authoritative for current attachments). The texts
+    // people edit on the template are written from the row for the same
+    // reason, empty ones too (RANCH-117). Then normalise field order so
+    // emitted YAML reads top-to-bottom independent of how Postgres
+    // serialised the JSON column.
     const baseManifest =
       template.manifestJson ?? this.synthesizeManifest(template);
     const mcps = await this.loadMcps(template.mcpServerIds);
     const manifest = reorderManifest(
       this.applyAttachedMcps(
-        this.applyBundledSkills(baseManifest, skills),
+        this.applyBundledSkills(
+          this.applyPresentTexts(baseManifest, template),
+          skills,
+        ),
         mcps,
       ),
     );
-    archive.append(yamlStringify(manifest), { name: 'agent.yaml' });
+    archive.append(yamlStringify(manifest, UNFOLDED), { name: 'agent.yaml' });
 
     // 4. .paddock/config.json — only if non-empty.
     if (
@@ -244,21 +260,38 @@ export class TemplateExportService {
   // For legacy templates without a manifestJson: produce a minimal v1
   // manifest from the columns we do have. Round-trip is lossy (UI hints,
   // params, secrets are not recoverable) but install will still accept it.
-  // Skills are filled in by `applyBundledSkills` after this returns.
+  // Texts and skills are filled in by `applyPresentTexts` and
+  // `applyBundledSkills` after this returns.
   private synthesizeManifest(template: ITemplateData): Record<string, unknown> {
     return {
       apiVersion: 'ranch/v1',
       kind: 'AgentTemplate',
       metadata: {
         id: template.id,
-        name: template.name,
         version: template.version ?? '0.0.0',
-        description: template.description,
       },
       files: { agent: './.agent', paddock: './.paddock' },
       skills: [],
       mcp: template.mcpServerIds.map((mcpId) => ({ id: mcpId })),
       paddock: { seedScenarios: true },
+    };
+  }
+
+  private applyPresentTexts(
+    manifest: Record<string, unknown>,
+    template: ITemplateData,
+  ): Record<string, unknown> {
+    return {
+      ...manifest,
+      metadata: {
+        ...(manifest.metadata as Record<string, unknown> | undefined),
+        name: template.name,
+        description: template.description,
+        useCase: template.useCase,
+        longDescription: template.longDescription,
+        needs: template.needs,
+        exampleQuestions: template.exampleQuestions,
+      },
     };
   }
 

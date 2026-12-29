@@ -8,15 +8,15 @@
 
 Eight stories in seven pull requests, each released on its own. The app gets one direct way into the console (a redirect before anything is painted, one header geometry), one pair of button looks on the landing, a closing section that hands over the install prompt, a static scheme of what an agent is connected to, and links in the row of technologies. The command line prints a banner made of facts it can read from files.
 
-Templates gain a use case, a longer description, a list of needs and an uploaded picture, shown on one card in both consoles; a template without a picture gets the approved drawn cover, computed from its id. Templates offered to Users form a public catalogue, rendered on the server, open to guests while registration is open. "Official" is one rule on the server, guests receive a hand-written list of fields, and every address that is not open answers the same 404.
+Templates gain a use case, a longer description and a list of needs, shown on one card in both consoles. The use case gives the card its cover: there are ten drawn ones, an operator picks one of them in the form, and the template's id gives it its light and pattern. Templates offered to Users form a public catalogue, rendered on the server, open to guests while registration is open. "Official" is one rule on the server, guests receive a hand-written list of fields, and every address that is not open answers the same 404.
 
 ## Technical Context
 
 **Language/Version**: TypeScript 5 (api: NestJS 11; app and admin: Nuxt 4, Vue 3; cli: Bun build for Node 18+)
 
-**Primary Dependencies**: Prisma, zod (tool input), Pinia and the hey-api SDK in both consoles, `@nuxtjs/i18n` in app, citty and consola in the CLI. **No new dependency**: pictures are cleaned by our own code (research E2), four brand marks are copied as paths with a notice (B3)
+**Primary Dependencies**: Prisma, zod (tool input), Pinia and the hey-api SDK in both consoles, `@nuxtjs/i18n` in app, citty and consola in the CLI. **No new dependency**: the covers are drawn with CSS and inline SVG (research D7), four brand marks are copied as paths with a notice (B3)
 
-**Storage**: PostgreSQL, four new columns on `Template` in two additive migrations; uploaded pictures in the installation's private bucket under `template-pictures/`
+**Storage**: PostgreSQL, three new columns on `Template` in one additive migration. No file is stored
 
 **Testing**: jest in `api`; `bun test` in app, admin, `scripts/` and `cli`; browser scripts in `specs/052-first-impression/e2e/`
 
@@ -26,7 +26,7 @@ Templates gain a use case, a longer description, a list of needs and an uploaded
 
 **Performance Goals**: the landing's largest element at most 5 % later than on v0.3.209 (SC-010); the banner under 0.1 s (SC-009); a public list costs three small reads
 
-**Constraints**: the API runs as one process with 768 MiB, so it never decodes a picture; the app's server does not see the session; statistics never receive a template's name, id or title; the repository is public, so no real names
+**Constraints**: the app's server does not see the session; statistics never receive a template's name, id or title; the repository is public, so no real names
 
 **Scale/Scope**: tens of templates, a catalogue of up to about 30 before it needs a route per item; about 60 files in `api`, 50 in `app`, 25 in `admin`, 8 in `cli`
 
@@ -38,11 +38,11 @@ Templates gain a use case, a longer description, a list of needs and an uploaded
 |---|---|
 | I. The slice is the unit | Texts, picture, card and the rule of "official" live in `api/src/slices/agent/template`. The catalogue is a leaf slice of its own that calls exported services of `template`, `setting` and `agentQuota`. "Registration is open" moves into `setting`, and sign-up asks it there. |
 | II. Twin consoles | `agent`, `common`, `setup`, `user` are twins. The card, details and cover change in both consoles; the cover is byte-identical and held by a test. App only, with the reason in the PR: the landing, the way into the console (admin has one layout, nothing jumps), `safeRedirect` (copied **from** admin, closing a gap). |
-| III. Secrets stay behind `api/` | No key reaches a console. The picture's address carries a token for one picture, refused as a session and never put into a tool's result. Guests get a named list of fields; names of skills, tool servers and knowledge bases never leave. Hidden data of an uploaded picture is removed before it is stored. |
-| IV. One entity, one store | Templates live once in the admin store, once in the app's catalogue store; the offer stays in `agentOffer`. Picture writes upsert the returned record. Loading state only in `useAsyncData`. |
-| V. The console is a window, the chat is the hands | `create_template` and `update_template` gain the texts, `remove_template_picture` is new, four tools say what becomes public before doing it. Uploading a file has no tool, by the rule for files from a person's machine. |
+| III. Secrets stay behind `api/` | No key reaches a console. Guests get a named list of fields; names of skills, tool servers and knowledge bases never leave. |
+| IV. One entity, one store | Templates live once in the admin store, once in the app's catalogue store; the offer stays in `agentOffer`. Loading state only in `useAsyncData`. |
+| V. The console is a window, the chat is the hands | `create_template` and `update_template` gain the texts and take the same ten use cases as the form; four tools say what becomes public before doing it. |
 | VI. English is the source | New texts in `en.json` of `common`, `template` and `agent`; `ru` by `i18n:sync`, two labels shortened by hand afterwards. Admin and CLI stay English. Texts of a template are shown as written. |
-| VII. A rule stays a rule | Official, open to guests, what a guest may do, the drawn cover, the picture's checks: comparisons, a hash and a table. No model call. |
+| VII. A rule stays a rule | Official, open to guests, what a guest may do, the drawn cover: comparisons, a hash and a table. No model call. |
 
 Gate: **pass**.
 
@@ -57,17 +57,17 @@ Each pull request comes from fresh `main`, bumps the version and is released bef
 | 3 | What an agent is connected to | 5 | FR-013–015 | app, README |
 | 4 | The banner | 6 | FR-037–039 | cli, published to npm by the merge |
 | 5 | Templates say what they do | 2 | FR-017–024, 036, and the assistant's own template of FR-030 | api, admin, app |
-| 6 | A picture of one's own | 2 | FR-025 | api, admin, app |
-| — | Templates on the public site: three made and checked after 6, Default given its texts, all four offered to Users right before 7 is released (no code) | 3 | FR-029, 034 | operator's console |
+| 6 | Ten covers to pick from | 2 | FR-020, 022: three more use cases and the choice by cover | api, admin, app |
+| — | Templates on the public site: after 6 the present ones, Default among them, get their use case and texts, and three new ones are made and checked; all four of FR-029 are offered to Users right before 7 is released (no code) | 3 | FR-029, 034 | operator's console |
 | 7 | The catalogue | 3 | FR-026–028, 030–033, 035 | api, app, admin |
 
-Four requirements belong to several of them: FR-040 (both languages) to 1, 2, 3, 5 and 7; FR-041 (four widths) to 2, 3 and 7; FR-042 (contrast) to 2, 3, 5, 6 and 7; FR-043 (licences) to every one that adds a picture or a mark, the pictures of the three templates included.
+Four requirements belong to several of them: FR-040 (both languages) to 1, 2, 3, 5, 6 and 7; FR-041 (four widths) to 2, 3 and 7; FR-042 (contrast) to 2, 3, 5, 6 and 7; FR-043 (licences) to every one that adds a picture or a mark. FR-025 is withdrawn.
 
 **Order inside a pull request that must not be broken**
 
 - 1: the change of account (research G4) ships together with the redirect.
 - 5: the owner compares the drawn covers with the mockup before the cards are built on them. The picture of the New agent form in the install guide is taken again once the form is final.
-- 6: the picture's route answers only with a token. It opens to guests in 7, together with the catalogue's rule.
+- 6: the API's list of use cases and both copies of the cover change together; a test compares them.
 - 7: the statistics filter (F7) and the empty `templateId` for guests (F8) come before the pages.
 - 7 is released only after the app's server was seen reaching the API on a stand (quickstart, part 7), and after the first four templates are offered to Users, so that nobody meets an empty catalogue.
 
@@ -94,28 +94,23 @@ specs/052-first-impression/
 
 ```text
 api/prisma/migrations/
-├── 20261229100000_template_texts/            # PR 5
-└── 20261229110000_template_picture/          # PR 6
+└── 20261229100000_template_texts/            # PR 5
 api/src/slices/agent/template/
 ├── domain/
 │   ├── officialTemplate.ts                   # isAssistantOwnTemplate, isOfficialTemplate, the sentence for tools
 │   ├── templateCard.ts                       # the one card shape for the offer and the catalogue
 │   ├── templateTexts.ts                      # zod shapes shared by two tools and the import
-│   ├── cleanPicture.ts                       # kind, size limit, allow list; no dependency
-│   ├── templatePicture.service.ts            # set, remove, address with a token, the one check behind the read
-│   └── template.types.ts, templateId.ts, templateVisibility.service.ts   # extended
-├── data/template.{gateway,mapper}.ts         # emptying a field, setPicture
-├── template.controller.ts                    # PUT, DELETE, public GET :id/picture; delete with the picture
-├── templateAdmin.tool.ts                     # texts, confirm for "users", remove_template_picture; delete with the picture
-└── ADR.md                                    # PR 7: official = offered to Users, open to guests with registration, one 404, the address with a token
+│   └── template.types.ts, templateVisibility.service.ts   # extended; the list of use cases, ten from PR 6 on
+├── data/template.{gateway,mapper}.ts         # emptying a field
+├── templateAdmin.tool.ts                     # texts, confirm for "users"
+└── ADR.md                                    # PR 7: official = offered to Users, open to guests with registration, one 404
 api/src/slices/agent/templateCatalogue/       # new leaf slice: two list routes, one service
 api/src/slices/agent/templateInstall/         # manifestTexts.ts; export of present values, lenient import; confirm for "users"
 api/src/slices/agent/agent/                   # offer in the card shape, without the assistant's own; empty templateId for guests
 api/src/slices/setting/domain/registration.ts # one reading of "registration is open"
 api/src/slices/user/{templateAccess,agentQuota}/   # the rule of "official"; usersMayCreate()
 api/src/slices/rancher/rancher.tool.ts        # update_template texts; confirm when registration opens
-api/src/slices/setup/browserContent/          # optional etag
-rancher/.agent/skills/ranch/SKILL.md          # recipe 4 with the texts (PR 5), the picture's tool (PR 6), what "users" means (PR 7)
+rancher/.agent/skills/ranch/SKILL.md          # recipe 4 with the texts (PR 5), the ten use cases (PR 6), what "users" means (PR 7)
 
 app/slices/agent/
 ├── middleware/agentLanding.ts, utils/agentLanding.ts      # the way in
@@ -134,7 +129,7 @@ app/slices/user/auth/                         # useAccountEntry, safeRedirect, u
 app/public/landing/install/admin-new-agent.en.webp   # taken again in PR 5
 app/slices/{seo,analytics,setup/i18n}/        # head per request, site map, scrub, route manifest
 
-admin/slices/agent/template/                  # Cover (twin), Card, Details, OfficialBadge, form fields, picture, duplicate
+admin/slices/agent/template/                  # Cover (twin), CoverChoice, Card, Details, OfficialBadge, form fields, duplicate
 admin/slices/agent/agent/                     # both New agent forms use the cards
 admin/slices/setting/                         # useRegistrationOpen, the text when registration opens
 admin/slices/user/templateAccess/             # the assistant's own template is not an exception to give
@@ -157,10 +152,9 @@ The research changed the spec where a requirement could not hold as written or l
 
 ## Constitution Check (after design)
 
-Re-checked against the contracts: **pass**. Two points the design added and the first check did not name:
+Re-checked against the contracts: **pass**, and once more on 2026-12-29 after uploads were withdrawn (research E1). One point the design added and the first check did not name:
 
-- **III**: an address with a token given to a signed-in person opens one picture for up to two hours, whoever holds it. It is the same trade as links to agent files, it is refused as a session, and FR-031 now says so.
-- **V**: duplicating a template stays a console action without a tool of its own. In chat it is `get_template` and `create_template`, as recipe 4 of the Ranch skill describes, and that recipe gains the new texts. Such a copy has no uploaded picture, because it is a new template.
+- **V**: duplicating a template stays a console action without a tool of its own. In chat it is `get_template` and `create_template`, as recipe 4 of the Ranch skill describes, and that recipe gains the new texts.
 
 ## Complexity Tracking
 

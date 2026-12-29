@@ -3,6 +3,10 @@
 //   node specs/032-agent-user-access/e2e/leak-sweep.mjs [--only browser|api|tools|hub]
 //        [--role <name>] [--keep] [--fast] [--out <dir>]
 //
+// The API must be started with CHANNEL_CHECK_TELEGRAM_API pointed at the
+// stand-in (specs/055-agent-connections/e2e/telegramStandIn.mjs): the sweep
+// plants a bot token, and the API checks every token with Telegram.
+//
 // Method: canaries. As the Owner (through the API, or in the database where no
 // route exists) it plants a set of fixtures whose every sensitive field holds
 // a string nobody else has, `LEAK-<CLASS>-<random>`, then acts as each role

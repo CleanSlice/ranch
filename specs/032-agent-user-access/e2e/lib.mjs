@@ -131,6 +131,29 @@ export function rolelessToken(sub = 'user-nobody') {
   return jwt.sign({ sub, email: 'nobody@ranch.test', roles: [] }, apiEnv.JWT_SECRET, { expiresIn: '10m' });
 }
 
+// ------------------------------------------- bot tokens, the stand-in
+
+/**
+ * A made-up Telegram bot token with `marker` readable inside it, in the shape
+ * Telegram gives: a number, a colon, 35 characters. The API refuses another
+ * shape (specs/055-agent-connections).
+ */
+export const botToken = (marker) => `123456789:${marker.padEnd(35, 'A')}`;
+
+/**
+ * The API asks Telegram about a bot token before it stores one, so a script
+ * that plants a made-up token needs an API that asks the stand-in instead
+ * (specs/055-agent-connections/e2e/telegramStandIn.mjs). Takes the `code` of
+ * the answer to that save and stops the script when the stand-in was not the
+ * one asked: without it the made-up token went to Telegram itself.
+ */
+export function needsStandIn(code) {
+  if (code !== 'CHANNEL_CHECK_UNREACHABLE' && code !== 'CHANNEL_TOKEN_REFUSED') return;
+  throw new Error(
+    `the API did not take a made-up bot token (${code}). Run "node specs/055-agent-connections/e2e/telegramStandIn.mjs", start the API with CHANNEL_CHECK_TELEGRAM_API set to the address it prints, and see that the stand-in is not refusing every token (POST /__accept)`,
+  );
+}
+
 // ------------------------------------------------------------ fake runtime
 
 export const fake = {

@@ -4,6 +4,8 @@ import type {
   IAgentChannel,
   IAgentChannelInput,
 } from '#agentChannel/stores/agentChannel';
+import { adminIdsToSend } from '#agentChannel/utils/adminIdsToSend';
+import { isChannelTokenShape } from '#agentChannel/utils/channelTokenShape';
 import {
   Card,
   CardContent,
@@ -71,8 +73,10 @@ const formOpen = ref(false);
 const editingIndex = ref<number | null>(null);
 const formType = ref<ChannelType>('telegram');
 const formBotToken = ref('');
-const formBotName = ref('');
 const formAdminIds = ref('');
+// What the Admin chat IDs field held when the form opened: a save sends the
+// field only when it differs from this (`adminIdsToSend`).
+const loadedAdminIds = ref('');
 const submitting = ref(false);
 const saveError = ref<string | null>(null);
 
@@ -85,11 +89,18 @@ const editingTokenSet = computed(() =>
     : false,
 );
 
+// Typed text that is not shaped like a bot token is not sent: the API would
+// refuse it (RANCH-126). An empty field is no mistake, see `buildChannel`.
+const tokenMisshaped = computed(() => {
+  const token = formBotToken.value.trim();
+  return token !== '' && !isChannelTokenShape(token);
+});
+
 /** A channel written back as it is: its token is kept by leaving it out. */
 function asWritten(c: IAgentChannel): IAgentChannelInput {
   return {
     type: c.type,
-    config: { botName: c.config.botName, adminIds: c.config.adminIds },
+    config: { adminIds: c.config.adminIds },
   };
 }
 
@@ -102,13 +113,16 @@ const availableTypes = computed(() =>
   ),
 );
 
-function openAddForm() {
-  if (availableTypes.value.length === 0) return;
+async function openAddForm() {
+  // A removed bot's admin chat ids are kept for the next one. Read before the
+  // form is shown, so what is applied is what is shown (RANCH-126).
+  const kept = (await agentChannelStore.fetchAdminIds(props.agentId)) ?? '';
+  if (formOpen.value || availableTypes.value.length === 0) return;
   editingIndex.value = null;
   formType.value = availableTypes.value[0].value;
   formBotToken.value = '';
-  formBotName.value = '';
-  formAdminIds.value = '';
+  formAdminIds.value = kept;
+  loadedAdminIds.value = kept;
   saveError.value = null;
   formOpen.value = true;
 }
@@ -119,8 +133,8 @@ function openEditForm(index: number) {
   editingIndex.value = index;
   formType.value = ch.type;
   formBotToken.value = '';
-  formBotName.value = ch.config.botName ?? '';
   formAdminIds.value = ch.config.adminIds ?? '';
+  loadedAdminIds.value = formAdminIds.value;
   saveError.value = null;
   formOpen.value = true;
 }
@@ -141,8 +155,9 @@ function buildChannel(): IAgentChannelInput | null {
       type: 'telegram',
       config: {
         botToken: token || undefined,
-        botName: formBotName.value.trim() || undefined,
-        adminIds: formAdminIds.value.trim() || undefined,
+        // Left out unless the field differs from what the form opened with;
+        // emptied, it is sent as empty, which clears the stored ids.
+        adminIds: adminIdsToSend(formAdminIds.value, loadedAdminIds.value),
       },
     };
   }
@@ -201,8 +216,7 @@ const typeLabel = (t: ChannelType) =>
           <code>data/channels/&lt;type&gt;.json</code> in S3 — the same files
           the runtime edits via its channel_* tools, so bots configured from
           agent chat show up here too. Changes made here take effect on the
-          next agent restart; chat-side changes apply immediately. The badge
-          shows the runtime's live status.
+          next agent restart; chat-side changes apply immediately.
         </CardDescription>
       </div>
       <Button
@@ -255,26 +269,6 @@ const typeLabel = (t: ChannelType) =>
               >
                 @{{ channel.config.botName }}
               </span>
-              <span
-                v-if="channel.connected === true"
-                class="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400"
-              >
-                <span class="size-1.5 rounded-full bg-emerald-500" />
-                Connected
-              </span>
-              <span
-                v-else-if="channel.connected === false"
-                class="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 px-2 py-0.5 text-[11px] font-medium text-destructive"
-              >
-                <span class="size-1.5 rounded-full bg-destructive" />
-                Disconnected
-              </span>
-              <span
-                v-else
-                class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
-              >
-                Status unknown
-              </span>
             </div>
             <div class="flex gap-1">
               <Button
@@ -309,11 +303,6 @@ const typeLabel = (t: ChannelType) =>
             <template v-if="channel.config.adminIds">
               <dt class="text-muted-foreground">Admin IDs</dt>
               <dd class="font-mono break-all">{{ channel.config.adminIds }}</dd>
-              <dd />
-            </template>
-            <template v-if="channel.connected === false && channel.statusReason">
-              <dt class="text-destructive">Last error</dt>
-              <dd class="break-all text-destructive">{{ channel.statusReason }}</dd>
               <dd />
             </template>
           </dl>
@@ -381,20 +370,17 @@ const typeLabel = (t: ChannelType) =>
                       : 'Not set'
                 "
                 :disabled="submitting"
+                :aria-invalid="tokenMisshaped"
+                :aria-describedby="tokenMisshaped ? 'telegram-token-error' : undefined"
                 class="font-mono text-xs"
               />
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-              <Label for="telegram-name" class="text-xs">
-                Bot name <span class="text-muted-foreground">(optional)</span>
-              </Label>
-              <Input
-                id="telegram-name"
-                v-model="formBotName"
-                placeholder="mycoolbot"
-                :disabled="submitting"
-              />
+              <p
+                v-if="tokenMisshaped"
+                id="telegram-token-error"
+                class="text-xs text-destructive"
+              >
+                This does not look like a bot token
+              </p>
             </div>
 
             <div class="flex flex-col gap-1.5">
@@ -412,7 +398,7 @@ const typeLabel = (t: ChannelType) =>
             </div>
           </template>
 
-          <p v-if="saveError" class="text-xs text-destructive">{{ saveError }}</p>
+          <p v-if="saveError" data-submit-error class="text-xs text-destructive">{{ saveError }}</p>
 
           <div class="flex justify-end gap-2">
             <Button
@@ -422,13 +408,16 @@ const typeLabel = (t: ChannelType) =>
             >
               Cancel
             </Button>
-            <Button :disabled="submitting" @click="onSave">
+            <Button :disabled="submitting || tokenMisshaped" @click="onSave">
               {{
                 submitting ? 'Saving…' : editingIndex !== null ? 'Save' : 'Add'
               }}
             </Button>
           </div>
         </div>
+
+        <!-- A refused remove has no form to say it in. -->
+        <p v-if="saveError && !formOpen" data-submit-error class="text-xs text-destructive">{{ saveError }}</p>
       </template>
     </CardContent>
   </Card>

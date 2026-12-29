@@ -279,7 +279,13 @@ const agentAdmin = new AgentAdminTool(
   never('pins'),
   never('toolState'),
 );
-const channels = new AgentChannelTool(never('channels'), agents, permission);
+const channels = new AgentChannelTool(
+  never('channels'),
+  agents,
+  permission,
+  never('channelConnect'),
+  never('channelState'),
+);
 const eventTool = new AgentEventTool(
   events,
   never('destinations'),
@@ -572,6 +578,8 @@ const BY_AGENT_ID: Record<string, ToolCall> = {
   // agentChannel.tool.ts
   get_agent_channels: (agentId, req) =>
     channels.getAgentChannels({ agentId }, null, req),
+  check_agent_channels: (agentId, req) =>
+    channels.checkAgentChannels({ agentId }, null, req),
   set_agent_channels: (agentId, req) =>
     channels.setAgentChannels({ agentId, channels: [] }, null, req),
   // agentEvent.tool.ts

@@ -263,6 +263,16 @@ had set it to `true` is told in the start report, and may lose pod status,
 logs and knowledge instances until the authority is supplied. The Owner
 removes the row with `delete_setting`, which also ends the line.
 
+#### A messenger bot's token
+
+A bot token is checked with Telegram (`https://api.telegram.org`) before it
+is saved, so the API needs a way out to that host: without one a save answers
+`CHANNEL_CHECK_UNREACHABLE` and stores nothing. `CHANNEL_CHECK_TELEGRAM_API`
+puts a stand-in in Telegram's place for local checks. It is honoured only by
+a run from source and only for an address on the same machine (`localhost`,
+`127.0.0.0/8`, `::1`), and the start report names it when it is in force. A
+released image does not honour it and says so in its start report.
+
 #### A runtime's own token
 
 Every agent pod holds two credentials: the hub key, which is one value for

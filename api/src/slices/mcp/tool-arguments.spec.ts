@@ -578,6 +578,7 @@ describe('every @Tool receives only what its schema declares (RANCH-79)', () => 
     const cleared: Array<[string, string]> = [
       ['update_paddock_scenario', 'setup'],
       ['update_mcp_server', 'description'],
+      ['update_template', 'useCase'],
     ];
     for (const [name, key] of cleared) {
       const tool = tools.find((t) => t.name === name);

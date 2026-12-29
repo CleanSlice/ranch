@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import blogMessages from '../../blog/i18n/locales/en.json';
+import blogMessagesRu from '../../blog/i18n/locales/ru.json';
+import { BLOG_ARTICLES } from '../../blog/domain/articles';
 import commonMessages from '../../common/i18n/locales/en.json';
 import commonMessagesRu from '../../common/i18n/locales/ru.json';
 import seoMessages from '../i18n/locales/en.json';
@@ -12,11 +15,11 @@ import {
   normalizeVerificationCode,
   renderSeoHead,
 } from './seoHead';
-import { SEO_PAGES, findSeoPage, normalizePath } from './seoPages';
+import { SEO_PAGES, findSeoPage, normalizePath, seoText } from './seoPages';
 import type { ISeoHead } from './seo.types';
 
-const t = createTranslator({ ...commonMessages, ...seoMessages });
-const tRu = createTranslator({ ...commonMessagesRu, ...seoMessagesRu });
+const t = createTranslator({ ...commonMessages, ...blogMessages, ...seoMessages });
+const tRu = createTranslator({ ...commonMessagesRu, ...blogMessagesRu, ...seoMessagesRu });
 const SITE = 'https://ranch.example.com';
 
 /** The language links every public page carries: contracts/head.md. */
@@ -43,17 +46,16 @@ describe('seoPages', () => {
   });
 
   test('only the listed pages are public', () => {
-    for (const path of ['/login', '/register', '/share', '/agents', '/agents/1', '/installer']) {
+    for (const path of ['/login', '/register', '/share', '/agents', '/agents/1', '/installer', '/blog/nope']) {
       expect(findSeoPage(path)).toBe(null);
     }
   });
 
   test('every public page has its strings in en.json, within the lengths a result shows', () => {
     for (const page of SEO_PAGES) {
-      const title = t(page.titleKey);
-      const description = t(page.descriptionKey);
-      expect(title === page.titleKey).toBe(false);
-      expect(description === page.descriptionKey).toBe(false);
+      const { title, description } = seoText(page, 'en', t);
+      expect(title.startsWith('seo.')).toBe(false);
+      expect(description.startsWith('seo.')).toBe(false);
       expect(title.length >= 30 && title.length <= 60).toBe(true);
       expect(description.length >= 120 && description.length <= 160).toBe(true);
     }
@@ -193,6 +195,31 @@ describe('buildSeoHead in Russian (RANCH-46)', () => {
   });
 });
 
+describe('a blog article (RANCH-140)', () => {
+  const article = BLOG_ARTICLES[0]!;
+
+  test('has its own title, address and date, in the language of the address', () => {
+    const head = buildSeoHead({ path: `/ru/blog/${article.slug}`, siteUrl: SITE, t: tRu });
+    expect(head.title).toBe(article.title.ru);
+    expect(metaContent(head, 'description')).toBe(article.summary.ru);
+    expect(metaContent(head, 'og:type')).toBe('article');
+    expect(metaContent(head, 'article:published_time')).toBe(article.publishedAt);
+    expect(head.link).toEqual([
+      { rel: 'canonical', href: `${SITE}/ru/blog/${article.slug}` },
+      ...alternates(`/blog/${article.slug}`, `/ru/blog/${article.slug}`),
+    ]);
+  });
+
+  test('is a post under the blog in the structured data', () => {
+    const head = buildSeoHead({ path: `/blog/${article.slug}`, siteUrl: SITE, t });
+    const crumbs = (head.jsonLd[0] as { itemListElement: { name: string }[] }).itemListElement;
+    expect(crumbs.map((c) => c.name)).toEqual(['Ranch', 'Blog', article.title.en]);
+    const post = head.jsonLd[1] as Record<string, unknown>;
+    expect(post['@type']).toBe('BlogPosting');
+    expect(post.headline).toBe(article.title.en);
+  });
+});
+
 describe('Search Console ownership code', () => {
   const CODE = 'Abc123_def-456GHIjkl789';
   const KEY = 'google-site-verification';
@@ -278,14 +305,19 @@ describe('robots.txt and sitemap.xml', () => {
   test('the sitemap lists exactly the public pages, in every language', () => {
     const xml = buildSitemapXml(SITE)!;
     const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1]);
-    expect(locs).toEqual([`${SITE}/`, `${SITE}/ru`, `${SITE}/install`, `${SITE}/ru/install`]);
+    const paths = ['/install', '/blog', ...BLOG_ARTICLES.map((a) => `/blog/${a.slug}`)];
+    expect(locs).toEqual([
+      `${SITE}/`,
+      `${SITE}/ru`,
+      ...paths.flatMap((path) => [`${SITE}${path}`, `${SITE}/ru${path}`]),
+    ]);
   });
 
   test('every sitemap entry names its language versions', () => {
     const xml = buildSitemapXml(SITE)!;
     expect(xml.includes('xmlns:xhtml="http://www.w3.org/1999/xhtml"')).toBe(true);
     const entries = xml.split('<url>').slice(1);
-    expect(entries.length).toBe(4);
+    expect(entries.length).toBe(SEO_PAGES.length * 2);
     for (const entry of entries) {
       expect(entry.split('<xhtml:link').length - 1).toBe(3);
       expect(entry.includes('hreflang="x-default"')).toBe(true);

@@ -202,6 +202,22 @@ export type LlmHealthCheckResultDto = {
   error?: string;
 };
 
+/**
+ * What the template is for (RANCH-117); null when not set.
+ */
+export enum TemplateUseCase {
+  SUPPORT = "support",
+  RESEARCH = "research",
+  DOCUMENTS = "documents",
+  DATA = "data",
+  MARKETING = "marketing",
+  COMMERCE = "commerce",
+  WEBSITE = "website",
+  DEVELOPMENT = "development",
+  TESTING = "testing",
+  GENERAL = "general",
+}
+
 export type TemplateCreatorDto = {
   id: string;
   name: string | null;
@@ -224,6 +240,18 @@ export type TemplateDto = {
    * Questions an empty chat with one of its agents offers as buttons (RANCH-108).
    */
   exampleQuestions: Array<string>;
+  /**
+   * What the template is for (RANCH-117); null when not set.
+   */
+  useCase: TemplateUseCase | null;
+  /**
+   * What people choosing a template read about it (RANCH-117): plain text with its line breaks, empty when not set.
+   */
+  longDescription: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each (RANCH-117).
+   */
+  needs: Array<string>;
   /**
    * IDs of skills attached to this template.
    */
@@ -264,6 +292,14 @@ export type TemplateDto = {
    * True when the reader may change it: its creator or the Owner (RANCH-61).
    */
   canManage: boolean;
+  /**
+   * True when the template is offered to Users and is not the Ranch assistant’s own (RANCH-117).
+   */
+  official: boolean;
+  /**
+   * True for the template the Ranch assistant itself is made from: never a choice for an ordinary agent (RANCH-117).
+   */
+  assistantOwn: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -289,6 +325,18 @@ export type CreateTemplateDto = {
    * Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.
    */
   exampleQuestions?: Array<string>;
+  /**
+   * What the template is for, shown on its card (RANCH-117); null clears it.
+   */
+  useCase?: TemplateUseCase | null;
+  /**
+   * What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.
+   */
+  longDescription?: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.
+   */
+  needs?: Array<string>;
   /**
    * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
    */
@@ -320,6 +368,18 @@ export type UpdateTemplateDto = {
    * Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.
    */
   exampleQuestions?: Array<string>;
+  /**
+   * What the template is for, shown on its card (RANCH-117); null clears it.
+   */
+  useCase?: TemplateUseCase | null;
+  /**
+   * What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.
+   */
+  longDescription?: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.
+   */
+  needs?: Array<string>;
   /**
    * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
    */
@@ -2585,11 +2645,11 @@ export type TelegramChannelConfigViewDto = {
    */
   botTokenSet: boolean;
   /**
-   * Public bot username without @ — shown on landing pages.
+   * The bot’s username without @, as Telegram gave it at the last save.
    */
   botName?: string;
   /**
-   * Comma-separated Telegram chat IDs treated as bot admins by the runtime.
+   * Comma-separated Telegram chat IDs treated as bot admins by the runtime. Present for an Owner or Admin only.
    */
   adminIds?: string;
 };
@@ -2597,22 +2657,15 @@ export type TelegramChannelConfigViewDto = {
 export type AgentChannelViewDto = {
   type: "telegram";
   config: TelegramChannelConfigViewDto;
-  connected?: boolean | null;
-  statusReason?: string | null;
-  statusUpdatedAt?: number | null;
 };
 
 export type TelegramChannelConfigDto = {
   /**
-   * Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one.
+   * Telegram bot HTTP API token (issued by @BotFather). Write-only (CLEAN-275): omitted or empty keeps the stored token; a channel with none stored needs one. A new token is checked with Telegram before it is saved.
    */
   botToken?: string;
   /**
-   * Public bot username without @ — shown on landing pages.
-   */
-  botName?: string;
-  /**
-   * Comma-separated Telegram chat IDs treated as bot admins by the runtime.
+   * Telegram chat ids the runtime treats as bot admins: digits, a minus, commas and spaces, stored with one comma between ids. Omitted keeps the stored ids, an empty string clears them. Set by an Owner or Admin only: from anybody else the field is dropped.
    */
   adminIds?: string;
 };
@@ -2623,18 +2676,6 @@ export type AgentChannelDto = {
    */
   type: "telegram";
   config: TelegramChannelConfigDto;
-  /**
-   * Live state reported by the runtime (data/channels/status.json). true = polling/connected, false = last start attempt failed (see statusReason), null = unknown (no status reported yet). Read-only — ignored on PUT.
-   */
-  connected?: boolean | null;
-  /**
-   * Failure reason when connected=false (e.g. an invalid token). Read-only.
-   */
-  statusReason?: string | null;
-  /**
-   * Unix ms of the last status change. Read-only.
-   */
-  statusUpdatedAt?: number | null;
 };
 
 export type SetAgentChannelsDto = {
@@ -2642,6 +2683,43 @@ export type SetAgentChannelsDto = {
    * Replace the full set of channels. Pass [] to clear all channels.
    */
   channels: Array<AgentChannelDto>;
+};
+
+export type ChannelRefusalDto = {
+  code:
+    | "CHANNEL_TOKEN_SHAPE"
+    | "CHANNEL_TOKEN_REFUSED"
+    | "CHANNEL_BOT_IN_USE"
+    | "CHANNEL_CHECK_UNREACHABLE"
+    | "RATE_LIMITED";
+  /**
+   * A plain sentence. It never contains the token.
+   */
+  message: string;
+  /**
+   * With RATE_LIMITED: whole seconds to wait, as in the Retry-After header.
+   */
+  retryAfterSec?: number;
+};
+
+export type AgentChannelStateItemDto = {
+  type: "telegram";
+  /**
+   * First match wins: refused (Telegram refuses the stored token), stopped (the agent is stopped or failed), waiting (the agent is starting, or the save or the disconnect is later than its last start), unchecked (Telegram could not be asked, or too many checks), connected.
+   */
+  state: "connected" | "waiting" | "stopped" | "refused" | "unchecked";
+  /**
+   * The bot’s username as Telegram gives it now. Absent when Telegram was not asked or did not answer, and for a disconnected bot.
+   */
+  botName?: string;
+};
+
+export type AgentChannelStateDto = {
+  channels: Array<AgentChannelStateItemDto>;
+  /**
+   * Comma-separated Telegram chat IDs treated as bot admins. Present for an Owner or Admin only, and with no bot connected too: the ids of the next connect.
+   */
+  adminIds?: string;
 };
 
 export type SaveTemplateFileDto = {
@@ -3035,7 +3113,7 @@ export type RoleOfferDto = {
   quota: number;
   version: string | null;
   /**
-   * How many templates have the Users audience.
+   * How many templates the User role gives.
    */
   templatesForUsers: number;
   /**
@@ -3055,12 +3133,26 @@ export type AgentOfferQuotaDto = {
   owned: number;
 };
 
-export type AgentOfferTemplateDto = {
+export type TemplateCardDto = {
   id: string;
   name: string;
   description: string;
-  cpu: string;
-  memory: string;
+  /**
+   * What the template is for; null when not set.
+   */
+  useCase: TemplateUseCase | null;
+  /**
+   * Plain text with its line breaks, empty when not set.
+   */
+  longDescription: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each.
+   */
+  needs: Array<string>;
+  /**
+   * Questions an empty chat with an agent made from it offers.
+   */
+  exampleQuestions: Array<string>;
   /**
    * How many skills the template brings
    */
@@ -3073,6 +3165,12 @@ export type AgentOfferTemplateDto = {
    * How many knowledge bases the template binds
    */
   knowledgeBases: number;
+  cpu: string;
+  memory: string;
+  /**
+   * True when the template is offered to Users and is not the Ranch assistant’s own.
+   */
+  official: boolean;
 };
 
 export type AgentOfferDto = {
@@ -3085,7 +3183,7 @@ export type AgentOfferDto = {
    * Null for an Owner or Admin: their agents are not counted.
    */
   quota: AgentOfferQuotaDto | null;
-  templates: Array<AgentOfferTemplateDto>;
+  templates: Array<TemplateCardDto>;
 };
 
 export type CreateMyAgentDto = {
@@ -8638,12 +8736,50 @@ export type SetAgentChannelsData = {
   url: "/agents/{id}/channels";
 };
 
+export type SetAgentChannelsErrors = {
+  /**
+   * CHANNEL_TOKEN_SHAPE or CHANNEL_TOKEN_REFUSED
+   */
+  400: ChannelRefusalDto;
+  /**
+   * CHANNEL_BOT_IN_USE
+   */
+  409: ChannelRefusalDto;
+  /**
+   * CHANNEL_CHECK_UNREACHABLE
+   */
+  424: ChannelRefusalDto;
+  /**
+   * RATE_LIMITED, with Retry-After
+   */
+  429: ChannelRefusalDto;
+};
+
+export type SetAgentChannelsError =
+  SetAgentChannelsErrors[keyof SetAgentChannelsErrors];
+
 export type SetAgentChannelsResponses = {
   200: Array<AgentChannelViewDto>;
 };
 
 export type SetAgentChannelsResponse =
   SetAgentChannelsResponses[keyof SetAgentChannelsResponses];
+
+export type GetAgentChannelStateData = {
+  body?: never;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/agents/{id}/channels/state";
+};
+
+export type GetAgentChannelStateResponses = {
+  200: AgentChannelStateDto;
+};
+
+export type GetAgentChannelStateResponse =
+  GetAgentChannelStateResponses[keyof GetAgentChannelStateResponses];
 
 export type TemplateFileControllerListData = {
   body?: never;

@@ -3,13 +3,14 @@ import type {
   CreateMyAgentDto,
   UpdateAgentDto,
 } from '#api/data/repositories/api/types.gen';
+import { toTemplateCard } from '#template/data/templateCard.mapper';
+import type { ITemplateCard } from '#template/domain/templateCard.types';
 import type {
   IAgentCreateInput,
   IAgentCreateMineInput,
   IAgentCreator,
   IAgentData,
   IAgentOffer,
-  IAgentOfferTemplate,
   IAgentLinkData,
   IAgentToolServer,
   IAgentToolState,
@@ -145,21 +146,9 @@ export class AgentMapper {
       q && typeof q.quota === 'number' && typeof q.owned === 'number'
         ? { quota: q.quota, owned: q.owned }
         : null;
-    const templates: IAgentOfferTemplate[] = [];
-    for (const item of o.templates) {
-      const t = item as Record<string, unknown> | null;
-      if (!t || typeof t.id !== 'string' || typeof t.name !== 'string') continue;
-      templates.push({
-        id: t.id,
-        name: t.name,
-        description: typeof t.description === 'string' ? t.description : '',
-        cpu: typeof t.cpu === 'string' ? t.cpu : '',
-        memory: typeof t.memory === 'string' ? t.memory : '',
-        skills: typeof t.skills === 'number' ? t.skills : 0,
-        mcpServers: typeof t.mcpServers === 'number' ? t.mcpServers : 0,
-        knowledgeBases: typeof t.knowledgeBases === 'number' ? t.knowledgeBases : 0,
-      });
-    }
+    const templates = o.templates
+      .map((item) => toTemplateCard(item))
+      .filter((t): t is ITemplateCard => t !== null);
     return { canCreate: o.canCreate, reason, quota, templates };
   }
 

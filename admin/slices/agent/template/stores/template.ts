@@ -6,6 +6,7 @@ import type {
   TemplateAudienceTypes,
   TemplateService,
 } from '#template/domain';
+import { templateInput } from '#template/utils/templateForm';
 
 // Re-export the domain types so consumers importing them from
 // `#template/stores/template` (template Form, templateList/Create/Edit
@@ -76,6 +77,29 @@ export const useTemplateStore = defineStore('template', () => {
     return upsert(await getService().setTools(id, toolNames));
   }
 
+  /**
+   * A private copy, whole or none (RANCH-117): a leftover would keep the name
+   * the next try needs, and without its tool limit it has every tool. The
+   * limit goes first, for a leftover that cannot be removed either.
+   */
+  async function duplicate(source: ITemplateData) {
+    const copy = await create({ ...templateInput(source), name: `${source.name} copy` });
+    try {
+      if (source.toolAllowlist !== null) await setTools(copy.id, source.toolAllowlist);
+      if (source.skillIds.length) await setSkills(copy.id, source.skillIds);
+      if (source.mcpServerIds.length) await setMcps(copy.id, source.mcpServerIds);
+    } catch (err) {
+      await remove(copy.id).catch(() => {
+        const reason = err instanceof Error ? err.message : '';
+        throw new Error(
+          `“${copy.name}” is unfinished and could not be removed. Delete it: it may have more tools than the original. ${reason}`,
+        );
+      });
+      throw err;
+    }
+    return copy;
+  }
+
   // Restart every agent using this template. The endpoint lives on the agent
   // controller (to avoid TemplateModule ↔ AgentModule circular deps) — the
   // service wraps it so UI components don't need to import AgentsService.
@@ -107,6 +131,7 @@ export const useTemplateStore = defineStore('template', () => {
     setSkills,
     setMcps,
     setTools,
+    duplicate,
     restartAgents,
     setAudience,
   };

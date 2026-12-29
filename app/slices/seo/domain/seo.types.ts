@@ -1,5 +1,7 @@
-/** A page that search engines and link previews are meant to see. */
-export interface ISeoPage {
+import type { IBlogArticle } from '../../blog/domain/articles';
+
+/** A page whose words are in the locale files. */
+export interface ISeoKeyPage {
   path: string;
   titleKey: string;
   descriptionKey: string;
@@ -8,6 +10,16 @@ export interface ISeoPage {
   /** The page's name in a breadcrumb trail; absent on the home page. */
   crumbKey?: string;
 }
+
+/** A blog article: it carries its own title and summary (RANCH-140). */
+export interface ISeoArticlePage {
+  path: string;
+  schema: 'article';
+  article: IBlogArticle;
+}
+
+/** A page that search engines and link previews are meant to see. */
+export type ISeoPage = ISeoKeyPage | ISeoArticlePage;
 
 export type SeoAttrs = Record<string, string>;
 

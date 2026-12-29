@@ -63,6 +63,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'POST /agents/:id/stop': { tools: ['stop_agent'] },
   'GET /agents/:id/channels': { tools: ['get_agent_channels'] },
   'PUT /agents/:id/channels': { tools: ['set_agent_channels'] },
+  'GET /agents/:id/channels/state': { tools: ['check_agent_channels'] },
 
   // Agents: a person's own
   'GET /me/agent-offer': {

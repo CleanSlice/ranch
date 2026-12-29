@@ -225,9 +225,11 @@ const EXPECTED: Record<string, 'id' | 'agentId'> = {
   'GET /agents/:id/metrics': 'id',
   'GET /agents/:id/tool-state': 'id',
   'GET /agents/:id/mcp-status': 'id',
-  // Channels: who it answers, with which bot tokens. Read and write.
+  // Channels: who it answers, with which bot tokens. Read and write, and
+  // the state read, which asks Telegram with the stored token (RANCH-126).
   'GET /agents/:id/channels': 'id',
   'PUT /agents/:id/channels': 'id',
+  'GET /agents/:id/channels/state': 'id',
   // Workspace files. Reads too: they are its instructions and its memory.
   'GET /agents/:agentId/files': 'agentId',
   'GET /agents/:agentId/identity': 'agentId',

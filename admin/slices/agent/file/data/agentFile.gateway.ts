@@ -27,7 +27,7 @@ import {
 import { AgentFileMapper } from './agentFile.mapper';
 
 type SdkFailure = {
-  error?: { message?: string | string[] } | undefined;
+  error?: { message?: string | string[]; code?: unknown } | undefined;
   response?: { status?: number };
 };
 
@@ -41,6 +41,19 @@ function errorMessage(res: unknown, fallback: string): string {
 function statusOf(res: unknown): number | undefined {
   const r = res as SdkFailure;
   return r.error !== undefined ? r.response?.status : undefined;
+}
+
+/**
+ * The store of who is let in (`data/access.json`) is not saved or deleted
+ * while the agent runs (RANCH-126): the API answers 409 `AGENT_RUNNING` with
+ * a sentence that says what to do. Thrown as a plain error, so the screen
+ * shows that sentence where it shows any failed save or delete, and the 409
+ * is not read as "already exists" or as "would empty the workspace".
+ */
+function throwIfAgentRunning(res: unknown): void {
+  if (statusOf(res) === 409 && (res as SdkFailure).error?.code === 'AGENT_RUNNING') {
+    throw new Error(errorMessage(res, 'Stop the agent first'));
+  }
 }
 
 export class AgentFileGateway extends BaseGateway implements IAgentFileGateway {
@@ -99,6 +112,7 @@ export class AgentFileGateway extends BaseGateway implements IAgentFileGateway {
           ifUnmodifiedSince: options.ifUnmodifiedSince,
         },
       });
+      throwIfAgentRunning(res);
       const status = statusOf(res);
       if (status === 409) {
         throw new SaveRefusedError('exists', errorMessage(res, `${path} already exists`));
@@ -124,6 +138,7 @@ export class AgentFileGateway extends BaseGateway implements IAgentFileGateway {
         path: { agentId },
         query: { path, recursive },
       });
+      throwIfAgentRunning(res);
       const payload = unwrapEnvelope<{ deleted?: number }>(res.data);
       return typeof payload?.deleted === 'number' ? payload.deleted : 0;
     });
@@ -135,6 +150,7 @@ export class AgentFileGateway extends BaseGateway implements IAgentFileGateway {
         path: { agentId },
         body: { paths, confirm },
       });
+      throwIfAgentRunning(res);
       if (statusOf(res) === 409) {
         const c = (res as SdkFailure).error as { wouldRemove?: number; total?: number };
         return {

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 168" font-family="Geist Mono,ui-monospace,Menlo,Consolas,monospace">
+  <rect x="150" y="16" width="136" height="136" rx="16" fill="none" stroke="#c9a1e4" stroke-opacity=".4" stroke-dasharray="2 5"/>
+  <path d="M100 84H124M124 84C146 84 138 47 168 47M124 84H168M124 84C146 84 138 121 168 121" fill="none" stroke="#f5a16b" stroke-width="1.6" stroke-dasharray="5 5"/>
+  <rect x="16" y="50" width="84" height="68" rx="12" fill="#130e19" stroke="#f5a16b" stroke-width="1.4"/>
+  <text x="58" y="72" text-anchor="middle" fill="#f8f5fa" font-size="11">Workflow</text>
+  <path d="M30 88l3 3 6-6M30 104l3 3 6-6" fill="none" stroke="#f5a16b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M46 89h38M46 105h28" stroke="#c9c0d0" stroke-width="2.2" stroke-linecap="round"/>
+  <g fill="#2b2032" stroke="#c9a1e4" stroke-width="1.6">
+    <rect x="168" y="32" width="102" height="30" rx="10"/>
+    <rect x="168" y="69" width="102" height="30" rx="10"/>
+    <rect x="168" y="106" width="102" height="30" rx="10"/>
+  </g>
+  <g fill="#f8f5fa" font-size="11">
+    <text x="192" y="51">agent-1</text>
+    <text x="192" y="88">agent-2</text>
+    <text x="192" y="125">agent-3</text>
+  </g>
+  <g fill="#f5a16b"><circle cx="181" cy="47" r="3.5"/><circle cx="181" cy="84" r="3.5"/><circle cx="181" cy="121" r="3.5"/></g>
+</svg>

@@ -6,16 +6,24 @@ export type IAgentChannel = {
   type: 'telegram';
   config: {
     botToken: string;
+    // The bot's username as Telegram gave it at the last save (RANCH-126).
     botName?: string;
     adminIds?: string;
   };
-  // Live state merged from the runtime-written status file. null = unknown
-  // (agent predates status reporting or never attempted a start) — distinct
-  // from false (a start attempt failed, see statusReason). Absent on PUT
-  // input; ignored if supplied.
-  connected?: boolean | null;
-  statusReason?: string | null;
-  statusUpdatedAt?: number | null;
+};
+
+/**
+ * A channel as a save names it. What is left out stays as it is stored: the
+ * token (nobody can read it back to resend it), the name and the admin chat
+ * ids. An empty `adminIds` clears them.
+ */
+export type IAgentChannelSave = {
+  type: 'telegram';
+  config: {
+    botToken?: string;
+    botName?: string;
+    adminIds?: string;
+  };
 };
 
 // In-memory aggregate of the agent's channel configs, keyed by type. The
@@ -31,22 +39,49 @@ export interface ITelegramFileEntry {
   botToken?: string;
   botName?: string;
   adminIds?: string;
+  // When the token or the admin chat ids last changed, or the bot was
+  // disconnected: ISO time. Compared with the agent's last deploy start to
+  // say whether the running agent has taken the change (RANCH-126).
+  savedAt?: string;
   // Tombstone: channel explicitly removed. Blocks the legacy fallback here
   // and the env fallback in the runtime (the pod env keeps the old token
-  // until the next redeploy). Mutually exclusive with credentials.
+  // until the next redeploy). Holds no credentials; the admin chat ids stay
+  // beside it, for the next connect.
   removed?: boolean;
   // Runtime-owned group registry — the API must preserve it verbatim when
   // rewriting config fields (read-modify-write, never clobber).
   groups?: Record<string, unknown>;
 }
 
-// data/channels/status.json — runtime-written report of live channel state.
-// The API only reads it; absence of the file or of a key means "unknown",
-// never "disconnected".
-export interface IChannelStatusEntry {
-  connected: boolean;
-  error?: string;
-  updatedAt: number;
+/**
+ * Who a save or a read is made for. `accountKey` is what the caps count by:
+ * the person, or the calling agent when the assistant acts for itself.
+ * `isOperator` is an Owner or Admin: in a tool, the standing of the party
+ * the call is made for, never of the assistant's own token.
+ */
+export interface IChannelCaller {
+  accountKey: string;
+  isOperator: boolean;
 }
 
-export type IChannelStatusFile = Record<string, IChannelStatusEntry>;
+/** The states a connection can be in; ChannelStateService decides which. */
+export const CHANNEL_STATES = [
+  'connected',
+  'waiting',
+  'stopped',
+  'refused',
+  'unchecked',
+] as const;
+
+export type ChannelStateTypes = (typeof CHANNEL_STATES)[number];
+
+export interface IAgentChannelState {
+  channels: {
+    type: 'telegram';
+    state: ChannelStateTypes;
+    /** The username Telegram gives now; absent when it was not asked or did not say. */
+    botName?: string;
+  }[];
+  /** For an operator only, and with no bot connected too. */
+  adminIds?: string;
+}

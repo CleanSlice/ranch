@@ -18,6 +18,39 @@ export function isTemplateAudience(v: unknown): v is TemplateAudienceTypes {
 export const EXAMPLE_QUESTIONS_MAX = 4;
 export const EXAMPLE_QUESTION_LENGTH_MAX = 200;
 
+/**
+ * What a template is for (RANCH-117). The DTOs validate against this tuple
+ * and Swagger publishes it as the enum.
+ */
+export const TEMPLATE_USE_CASES = [
+  'support',
+  'research',
+  'documents',
+  'data',
+  'marketing',
+  'commerce',
+  'website',
+  'development',
+  'testing',
+  'general',
+] as const;
+
+export type TemplateUseCaseTypes = (typeof TEMPLATE_USE_CASES)[number];
+
+export function isTemplateUseCase(v: unknown): v is TemplateUseCaseTypes {
+  return (
+    typeof v === 'string' &&
+    (TEMPLATE_USE_CASES as readonly string[]).includes(v)
+  );
+}
+
+/** About 300 words, and about 500 tokens for each template a tool lists. */
+export const LONG_DESCRIPTION_MAX = 2000;
+/** A knowledge base, a key, a tool server, a website permission, plus two. */
+export const NEEDS_MAX = 6;
+/** One sentence, as long as an example question may be. */
+export const NEED_LENGTH_MAX = 200;
+
 export interface ITemplateData {
   id: string;
   name: string;
@@ -29,6 +62,10 @@ export interface ITemplateData {
   defaultKnowledgeIds: string[];
   /** What an empty chat with one of its agents offers to ask (RANCH-108). */
   exampleQuestions: string[];
+  /** What people choosing a template read (RANCH-117); a null use case is "not set". */
+  useCase: TemplateUseCaseTypes | null;
+  longDescription: string;
+  needs: string[];
   sourceUrl: string | null;
   sourceType: string | null;
   manifestJson: Record<string, unknown> | null;
@@ -55,6 +92,9 @@ export interface ICreateTemplateData {
   paddockConfig?: Record<string, unknown>;
   defaultKnowledgeIds?: string[];
   exampleQuestions?: string[];
+  useCase?: TemplateUseCaseTypes | null;
+  longDescription?: string | null;
+  needs?: string[] | null;
   sourceUrl?: string;
   sourceType?: string;
   manifestJson?: Record<string, unknown>;
@@ -69,13 +109,17 @@ export interface ICreateTemplateData {
 
 export interface IUpdateTemplateData {
   name?: string;
-  description?: string;
+  /** null and '' clear it, as null, '' and [] clear the texts below (RANCH-117). */
+  description?: string | null;
   image?: string;
   defaultConfig?: Record<string, unknown>;
   defaultResources?: { cpu: string; memory: string };
   paddockConfig?: Record<string, unknown>;
   defaultKnowledgeIds?: string[];
-  exampleQuestions?: string[];
+  exampleQuestions?: string[] | null;
+  useCase?: TemplateUseCaseTypes | null;
+  longDescription?: string | null;
+  needs?: string[] | null;
   sourceUrl?: string | null;
   sourceType?: string | null;
   manifestJson?: Record<string, unknown> | null;

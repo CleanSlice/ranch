@@ -36,6 +36,9 @@ const entity = (statusCode: number, over: Record<string, unknown> = {}) =>
 
 const watchTimeout = () => new DOMException('timed out', 'TimeoutError');
 
+/** Made up, in the shape Telegram gives: a number, a colon, 35 characters. */
+const BOT_TOKEN = `123456789:${'A'.repeat(35)}`;
+
 describe('resolveDsn', () => {
   it.each([
     [undefined, undefined],
@@ -302,6 +305,16 @@ describe('scrubEvent on what Ranch actually carries', () => {
     );
     expect(scrubUrl('/agents/a1')).toBe('/agents/a1');
   });
+
+  it('a call to Telegram keeps its address and loses the bot token', () => {
+    // The token is in the path, after the word `bot`: no parameter names it.
+    const address = `https://api.telegram.org/bot${BOT_TOKEN}/getMe`;
+    const masked = 'https://api.telegram.org/bot[Filtered]/getMe';
+    expect(scrubUrl(address)).toBe(masked);
+    expect(scrubText(`request to ${address} failed`)).toBe(
+      `request to ${masked} failed`,
+    );
+  });
 });
 
 describe('scrubText', () => {
@@ -335,6 +348,11 @@ describe('scrubText', () => {
       'a provider key on its own',
       'provider rejected sk-ant-api03-AbCdEf123456',
       'provider rejected [Filtered]',
+    ],
+    [
+      'a bot token on its own',
+      `bot ${BOT_TOKEN} was refused`,
+      'bot [Filtered] was refused',
     ],
     [
       'an email',
@@ -381,6 +399,8 @@ describe('scrubText', () => {
     'Workflow submit failed for agent a-42: 503 Service Unavailable',
     'GET https://api.ranch.test/agents/a-42 failed with 500',
     'The agent stopped answering and the deploy was rolled back...',
+    // An image digest: a colon and a long run, but three digits before it.
+    `pulled registry.example.com/ranch/api@sha256:${'0123456789abcdef'.repeat(4)}`,
   ])('leaves an ordinary message alone: %s', (message) => {
     expect(scrubText(message)).toBe(message);
   });
@@ -398,6 +418,12 @@ describe('scrubText stays cheap on hostile input', () => {
     const out = scrubText(input);
     expect(Date.now() - started).toBeLessThan(500);
     expect(out.length).toBeLessThanOrEqual(2048 + 3);
+  });
+
+  it('an address is not cut first: a long run of digits in one', () => {
+    const started = Date.now();
+    scrubUrl(`https://ranch.test/${'1'.repeat(200_000)}`);
+    expect(Date.now() - started).toBeLessThan(500);
   });
 
   it('cuts an over-long text and masks the tail it cut', () => {

@@ -266,9 +266,14 @@ this name); storing the changed name from the state read (above).
   removes the pod the way a stop does, waits until it is gone, then writes
   the store once, with the creator and the rule, and removes the record. The
   wait is a poll of the pod list after a resync, capped at 35 s: a pod's
-  default 30 s to shut down, and a margin. If the pod is still there, the
-  store is written anyway and the record kept, so the next start tries
-  again. The rule is written for the Ranch assistant and for an agent with
+  default 30 s to shut down, and a margin. If the pod is still there,
+  nothing about the rule is written and the record is kept: the creator is
+  let in as at a start with no choice, the start goes on, and the next start
+  applies the choice. Written anyway and kept as well, the rule would be
+  written twice, the second time over one a bot administrator set from the
+  agent's chat in between. The agent's row is read again after the wait: an
+  agent stopped or deleted during it gets no write and no start. The rule is
+  written for the Ranch assistant and for an agent with
   no creator too, where today's step returns early. Looking for the record
   is one more read at every start; like the creator's write, it never stops
   a start. With no choice recorded, a start does what it does today.

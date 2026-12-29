@@ -149,6 +149,10 @@ const METHOD_AUDIENCE: Record<string, ToolAudienceTypes> = {
   // `admin` in a `person` class (CLEAN-265): `GET stats/installation` is
   // `@Roles(Owner, Admin)`, beside `GET me/stats`, which is every account's.
   get_installation_stats: 'admin',
+  // `admin` in a `manage-agent` class (RANCH-126): who an agent answers is
+  // an Owner's or an Admin's to choose, as `PUT /agents/:id/channels/answers`
+  // is, and never its creator's.
+  set_agent_answer_rule: 'admin',
   // agent/agent/agentAdmin.tool.ts
   stop_agent: 'manage-agent',
   start_agent: 'manage-agent',

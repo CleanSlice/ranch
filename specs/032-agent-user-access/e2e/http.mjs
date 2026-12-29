@@ -101,6 +101,7 @@ try {
     ['GET', '/agents/{id}/channels'],
     ['GET', '/agents/{id}/channels/state'],
     ['PUT', '/agents/{id}/channels', { channels: [] }],
+    ['PUT', '/agents/{id}/channels/answers', { rule: 'let_in' }],
     ['PUT', '/agents/{id}', { name: 'renamed-by-http-mjs' }],
     ['DELETE', '/agents/{id}'],
     ['POST', '/agents/{id}/restart'],

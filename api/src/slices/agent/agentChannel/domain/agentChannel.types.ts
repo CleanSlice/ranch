@@ -1,3 +1,8 @@
+import type {
+  AnswerRuleChoiceTypes,
+  IStoreRule,
+} from '#/agent/agent/domain/answerRule';
+
 // Discriminated union — extend with `| { type: 'slack'; config: … }` etc.
 // when adding new channel types. The runtime reads channel-specific env
 // vars (TELEGRAM_BOT_TOKEN, SLACK_BOT_TOKEN, …) — workflow gateway
@@ -75,6 +80,17 @@ export const CHANNEL_STATES = [
 
 export type ChannelStateTypes = (typeof CHANNEL_STATES)[number];
 
+/**
+ * Who the agent answers (RANCH-126): `rule` is what its own store says now,
+ * with `runtimeName` when that is neither of the two an operator chooses.
+ */
+export interface IAgentAnswers extends IStoreRule {
+  /** The choice that waits for the agent's next start; absent when none does. */
+  chosen?: AnswerRuleChoiceTypes;
+  /** The rule is the agent's: it decides these visitors too, where it has them. */
+  alsoDecides: { shareLink: boolean; embed: boolean };
+}
+
 export interface IAgentChannelState {
   channels: {
     type: 'telegram';
@@ -84,4 +100,6 @@ export interface IAgentChannelState {
   }[];
   /** For an operator only, and with no bot connected too. */
   adminIds?: string;
+  /** For whoever manages the agent, and with no bot connected too. */
+  answers: IAgentAnswers;
 }

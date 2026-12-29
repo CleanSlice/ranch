@@ -124,7 +124,7 @@ export class KubePodGateway
     return this.events.asObservable();
   }
 
-  async resync(): Promise<void> {
+  async resync(): Promise<boolean> {
     let res;
     try {
       res = await this.coreApi.listNamespacedPod({
@@ -135,7 +135,7 @@ export class KubePodGateway
       this.logger.warn(
         `Pod resync failed: ${this.extractKubeError(err)} — cache stays as-is`,
       );
-      return;
+      return false;
     }
 
     const fresh = new Map<string, IAgentPodStatus>();
@@ -183,6 +183,7 @@ export class KubePodGateway
         `Pod resync (${this.namespace}): ${fresh.size} pods — ${added} added, ${modified} modified, ${deleted} deleted`,
       );
     }
+    return true;
   }
 
   private statusChanged(prev: IAgentPodStatus, next: IAgentPodStatus): boolean {

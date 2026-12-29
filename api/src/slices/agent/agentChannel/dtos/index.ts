@@ -10,3 +10,8 @@ export {
   AgentChannelStateDto,
   AgentChannelStateItemDto,
 } from './agentChannelState.dto';
+export {
+  AgentAnswersAlsoDecidesDto,
+  AgentAnswersDto,
+  SetAgentAnswerRuleDto,
+} from './agentAnswers.dto';

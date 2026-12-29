@@ -3,6 +3,7 @@ import {
   CHANNEL_STATES,
   type ChannelStateTypes,
 } from '../domain/agentChannel.types';
+import { AgentAnswersDto } from './agentAnswers.dto';
 
 export class AgentChannelStateItemDto {
   @ApiProperty({ enum: ['telegram'] })
@@ -32,4 +33,11 @@ export class AgentChannelStateDto {
       'Comma-separated Telegram chat IDs treated as bot admins. Present for an Owner or Admin only, and with no bot connected too: the ids of the next connect.',
   })
   adminIds?: string;
+
+  @ApiProperty({
+    type: AgentAnswersDto,
+    description:
+      'Who the agent answers. For whoever manages the agent, and with no bot connected too.',
+  })
+  answers: AgentAnswersDto;
 }

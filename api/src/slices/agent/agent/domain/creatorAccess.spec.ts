@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { AgentDeployService } from './agentDeploy.service';
+import { ANSWER_RULE_PATH } from './answerRule';
 import { RUNTIME_ACCESS_PATH, storeWithCreatorActive } from './creatorAccess';
 
 /**
@@ -154,7 +155,9 @@ describe('AgentDeployService admits the creator before the pod starts', () => {
     ]) {
       const b = bed(agent, null);
       await b.service.deploy('a1');
-      expect(b.fileGateway.read).not.toHaveBeenCalled();
+      // The one read of every start: the look for a rule that waits
+      // (RANCH-126). The store itself is not read.
+      expect(b.fileGateway.read.mock.calls).toEqual([['a1', ANSWER_RULE_PATH]]);
       expect(b.fileGateway.saveRaw).not.toHaveBeenCalled();
       expect(b.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
     }

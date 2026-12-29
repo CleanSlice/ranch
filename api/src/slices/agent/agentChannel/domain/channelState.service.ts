@@ -6,12 +6,13 @@ import type {
   IAgentChannelState,
   IChannelCaller,
 } from './agentChannel.types';
+import { AnswerRuleService } from './answerRule.service';
 import { ChannelCheckService } from './channelCheck.service';
 
-/** As much of the agent as a connection's state depends on. */
+/** As much of the agent as the state read depends on. */
 export type IChannelStateAgent = Pick<
   IAgentData,
-  'id' | 'status' | 'lastDeployStartedAt'
+  'id' | 'status' | 'lastDeployStartedAt' | 'isPublic'
 >;
 
 /**
@@ -36,12 +37,16 @@ export type IChannelStateAgent = Pick<
  *
  * A disconnected bot goes on answering until the agent restarts: while that
  * removal is not taken it is listed as `waiting`, without a name.
+ *
+ * Who the agent answers is read with it, by `AnswerRuleService`, for whoever
+ * manages the agent and with no bot connected too.
  */
 @Injectable()
 export class ChannelStateService {
   constructor(
     private readonly channels: IAgentChannelGateway,
     private readonly check: ChannelCheckService,
+    private readonly answerRule: AnswerRuleService,
   ) {}
 
   async read(
@@ -49,7 +54,10 @@ export class ChannelStateService {
     caller: IChannelCaller,
   ): Promise<IAgentChannelState> {
     const telegram = (await this.channels.getStored(agent.id)).telegram;
-    const answer: IAgentChannelState = { channels: [] };
+    const answer: IAgentChannelState = {
+      channels: [],
+      answers: await this.answerRule.read(agent),
+    };
     const down = agent.status === 'stopped' || agent.status === 'failed';
     // A row with no start on record has not started since the save either:
     // every deploy since the column exists stamps one.

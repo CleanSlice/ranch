@@ -14,6 +14,7 @@ import type {
   ICreateAgentData,
 } from '#/agent/agent/domain/agent.types';
 import { AgentDeployService } from '#/agent/agent/domain/agentDeploy.service';
+import { ANSWER_RULE_PATH } from '#/agent/agent/domain/answerRule';
 import { IAgentChannelGateway } from '#/agent/agentChannel/domain';
 import { IPeerGateway } from '#/agent/peer/domain/peer.gateway';
 import { IFileGateway } from '#/agent/file/domain/file.gateway';
@@ -358,6 +359,9 @@ export class AssistantPromotionService {
       if (!asAccepted(now)) {
         throw new AssistantBuildRefusal(ASSISTANT_BUILD_CHANGED_CODE, now.list);
       }
+      // A choice of who it answers that still waits would be applied by the
+      // restart below, and the list the Owner accepted cannot show it.
+      await this.lookup(IFileGateway).delete(candidate.id, ANSWER_RULE_PATH);
     } catch (err) {
       // Back where it was, with the moment that row had: its pod is running
       // on a token issued since then, and must not lose its standing.

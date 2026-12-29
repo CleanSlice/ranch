@@ -1,7 +1,10 @@
+import { NotFoundException } from '@nestjs/common';
 import { AgentDeployService, submitFailureReason } from './agentDeploy.service';
 import { WorkflowService } from '#/workflow/domain/workflow.service';
 import { IAgentGateway } from './agent.gateway';
 import { IAgentData } from './agent.types';
+import { ANSWER_RULE_PATH } from './answerRule';
+import { RUNTIME_ACCESS_PATH } from './creatorAccess';
 import { IFileGateway } from '#/agent/file/domain';
 
 function makeAgent(overrides: Record<string, unknown> = {}) {
@@ -41,7 +44,12 @@ function createDeployBed(bridleWarning: string | null) {
     } as never,
     workflowService as never,
     { issueAgentServiceToken: jest.fn().mockResolvedValue('tok') } as never,
-    { resyncFromTemplate: jest.fn(), syncSkills: jest.fn() } as never,
+    {
+      resyncFromTemplate: jest.fn(),
+      syncSkills: jest.fn(),
+      // No rule waits for these starts (RANCH-126).
+      read: jest.fn().mockRejectedValue(new NotFoundException()),
+    } as never,
     { findByIds: jest.fn().mockResolvedValue([]) } as never,
     { delete: jest.fn() } as never,
     { mark: jest.fn(), clear: jest.fn(), isStale: jest.fn() } as never,
@@ -110,6 +118,345 @@ describe('AgentDeployService launch context', () => {
       await expect(launchContextFor({ status })).resolves.toBe('restart');
     },
   );
+});
+
+// Who the agent answers (RANCH-126). A running instance writes its own copy
+// of the store back about 30 s after a change and when it shuts down, so a
+// rule written while the old pod lives is undone by it.
+describe('AgentDeployService: a rule that waits for the start', () => {
+  const RECORD = JSON.stringify({
+    rule: 'everyone',
+    chosenAt: '2026-12-29T10:00:00.000Z',
+  });
+  const LATER_RECORD = JSON.stringify({
+    rule: 'let_in',
+    chosenAt: '2026-12-29T10:00:05.000Z',
+  });
+  const PEOPLE = { 'user-1': { userId: 'user-1', status: 'active' } };
+  const LATECOMER = {
+    'user-late': {
+      userId: 'user-late',
+      status: 'pending',
+      accessCode: 'AAAAAA',
+    },
+  };
+  const POD = { agentId: 'a1', podName: 'agent-a1' };
+
+  function ruleBed(
+    opts: {
+      files?: Record<string, string>;
+      agent?: Record<string, unknown>;
+      /** How many reads of the pod list still show the old pod. */
+      podSeen?: number;
+      /** The store the old instance writes back as it shuts down. */
+      shutdownStore?: string;
+    } = {},
+  ) {
+    const order: string[] = [];
+    const files: Record<string, string> = { ...opts.files };
+    // The row as the database holds it: a start and a stop both move it.
+    const row = makeAgent(opts.agent);
+    let podSeen = opts.podSeen ?? 0;
+    const fileGateway = {
+      read: jest.fn(async (_agentId: string, path: string) => {
+        if (files[path] === undefined) throw new NotFoundException(path);
+        return { path, content: files[path] };
+      }),
+      saveRaw: jest.fn(async (_agentId: string, path: string, text: string) => {
+        order.push(`written ${path}`);
+        files[path] = text;
+      }),
+      delete: jest.fn(async (_agentId: string, path: string) => {
+        order.push(`removed ${path}`);
+        delete files[path];
+      }),
+    };
+    const pods = {
+      delete: jest.fn(async () => {
+        order.push('pod removed');
+      }),
+      resync: jest.fn(async () => {
+        order.push('resync');
+        return true;
+      }),
+      list: jest.fn(async () => {
+        order.push('pod list');
+        if (podSeen-- > 0) return [POD];
+        if (opts.shutdownStore !== undefined) {
+          files[RUNTIME_ACCESS_PATH] = opts.shutdownStore;
+        }
+        return [];
+      }),
+    };
+    const agentGateway = {
+      findById: jest.fn(async () => ({ ...row })),
+      updateStatus: jest.fn(async (_agentId: string, status: string) => {
+        row.status = status;
+      }),
+      markDeployStarted: jest.fn(async () => {
+        order.push('stamp');
+        row.status = 'deploying';
+      }),
+      setWorkflowId: jest.fn().mockResolvedValue(undefined),
+      setFirstDeployedAt: jest.fn().mockResolvedValue(undefined),
+      setStatusReason: jest.fn().mockResolvedValue(undefined),
+    };
+    const workflowService = {
+      submitAgentWorkflow: jest.fn(async () => {
+        order.push('submit');
+        return 'wf-new';
+      }),
+      checkBridleSettings: jest.fn().mockResolvedValue(null),
+      cancelAgentWorkflow: jest.fn().mockResolvedValue(undefined),
+    };
+    const auth = { issueAgentServiceToken: jest.fn().mockResolvedValue('tok') };
+    const service = new AgentDeployService(
+      agentGateway as never,
+      {
+        findById: jest
+          .fn()
+          .mockResolvedValue({ id: 't1', image: 'img', skillIds: [] }),
+      } as never,
+      workflowService as never,
+      auth as never,
+      fileGateway as never,
+      { findByIds: jest.fn().mockResolvedValue([]) } as never,
+      pods as never,
+      { mark: jest.fn(), clear: jest.fn(), isStale: jest.fn() } as never,
+    );
+    const store = () =>
+      JSON.parse(files[RUNTIME_ACCESS_PATH]) as {
+        users: Record<string, { status: string }>;
+        strategyOverride?: { name: string };
+      };
+    return {
+      service,
+      order,
+      files,
+      row,
+      store,
+      fileGateway,
+      pods,
+      agentGateway,
+      auth,
+      workflowService,
+    };
+  }
+
+  /** A deploy run to its end, however long its wait is. */
+  async function deployed(bed: ReturnType<typeof ruleBed>) {
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(60_000);
+    await run;
+  }
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.clearAllMocks();
+  });
+
+  it('with a record: stamp, pod gone, one write with the creator and the rule, record removed, submit', async () => {
+    const bed = ruleBed({
+      files: {
+        [ANSWER_RULE_PATH]: RECORD,
+        [RUNTIME_ACCESS_PATH]: JSON.stringify({ users: PEOPLE }),
+      },
+      agent: { createdById: 'user-creator', status: 'running' },
+      podSeen: 2,
+      // Somebody got a code in the old instance's last seconds.
+      shutdownStore: JSON.stringify({ users: { ...PEOPLE, ...LATECOMER } }),
+    });
+
+    await deployed(bed);
+
+    expect(bed.order).toEqual([
+      'stamp',
+      'pod removed',
+      'resync',
+      'pod list',
+      'resync',
+      'pod list',
+      'resync',
+      'pod list',
+      `written ${RUNTIME_ACCESS_PATH}`,
+      `removed ${ANSWER_RULE_PATH}`,
+      'submit',
+    ]);
+    expect(bed.pods.delete).toHaveBeenCalledWith('a1');
+    expect(bed.store().strategyOverride).toEqual({ name: 'public' });
+    expect(bed.store().users['user-1']).toEqual(PEOPLE['user-1']);
+    expect(bed.store().users['user-creator'].status).toBe('active');
+    // The store is read once the pod is gone: what it wrote back is kept.
+    expect(bed.store().users['user-late']).toEqual(LATECOMER['user-late']);
+    expect(bed.files[ANSWER_RULE_PATH]).toBeUndefined();
+  });
+
+  it('a choice made during the wait is the one written, and its record the one removed', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { status: 'running' },
+      podSeen: 2,
+    });
+
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(1_000);
+    bed.files[ANSWER_RULE_PATH] = LATER_RECORD;
+    await jest.advanceTimersByTimeAsync(60_000);
+    await run;
+
+    expect(bed.store().strategyOverride).toEqual({ name: 'approval' });
+    expect(bed.fileGateway.saveRaw).toHaveBeenCalledTimes(1);
+    expect(bed.files[ANSWER_RULE_PATH]).toBeUndefined();
+    expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stop during the wait holds: nothing is written or submitted, and the record waits', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator', status: 'running' },
+      podSeen: 2,
+    });
+
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(1_000);
+    await bed.service.stopAgent('a1');
+    await jest.advanceTimersByTimeAsync(60_000);
+    await run;
+
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+    expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
+    expect(bed.workflowService.submitAgentWorkflow).not.toHaveBeenCalled();
+    expect(bed.row.status).toBe('stopped');
+  });
+
+  it('an agent deleted during the wait is not started: no store written, no token, nothing submitted', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator', status: 'running' },
+      podSeen: 2,
+    });
+
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(1_000);
+    bed.agentGateway.findById.mockResolvedValue(null as never);
+    await jest.advanceTimersByTimeAsync(60_000);
+    await run;
+
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+    expect(bed.auth.issueAgentServiceToken).not.toHaveBeenCalled();
+    expect(bed.workflowService.submitAgentWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('a pod list that cannot be read never says the pod is gone: no rule is written, the creator is let in, the record is kept', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator' },
+    });
+    bed.pods.resync.mockResolvedValue(false);
+
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(34_000);
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(2_000);
+    await run;
+
+    expect(bed.store().strategyOverride).toBeUndefined();
+    expect(bed.store().users['user-creator'].status).toBe('active');
+    expect(bed.fileGateway.delete).not.toHaveBeenCalled();
+    expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
+    expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('a pod still there after 35 s: no rule is written, the creator is let in, the record kept, and the start goes on', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD },
+      agent: { createdById: 'user-creator' },
+      podSeen: Number.POSITIVE_INFINITY,
+    });
+
+    const run = bed.service.deploy('a1');
+    await jest.advanceTimersByTimeAsync(34_000);
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+    expect(bed.workflowService.submitAgentWorkflow).not.toHaveBeenCalled();
+
+    await jest.advanceTimersByTimeAsync(2_000);
+    await run;
+
+    expect(bed.store().strategyOverride).toBeUndefined();
+    expect(bed.store().users['user-creator'].status).toBe('active');
+    expect(bed.fileGateway.saveRaw).toHaveBeenCalledTimes(1);
+    expect(bed.fileGateway.delete).not.toHaveBeenCalled();
+    expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
+    expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('no record: no wait, no pod removed, and the creator is written before the stamp, as before', async () => {
+    jest.useRealTimers();
+    const bed = ruleBed({ agent: { createdById: 'user-creator' } });
+
+    await bed.service.deploy('a1');
+
+    expect(bed.order).toEqual([
+      `written ${RUNTIME_ACCESS_PATH}`,
+      'stamp',
+      'submit',
+    ]);
+    expect(bed.pods.delete).not.toHaveBeenCalled();
+    expect(bed.pods.resync).not.toHaveBeenCalled();
+    expect(bed.pods.list).not.toHaveBeenCalled();
+    expect(bed.store().strategyOverride).toBeUndefined();
+  });
+
+  it.each([
+    ['the Ranch assistant', { isAdmin: true, createdById: 'user-owner' }],
+    ['an agent with no creator', { createdById: null }],
+  ])('%s gets the rule too, and nobody is let in', async (_who, agent) => {
+    const bed = ruleBed({ files: { [ANSWER_RULE_PATH]: RECORD }, agent });
+
+    await deployed(bed);
+
+    expect(bed.store()).toEqual({
+      users: {},
+      strategyOverride: { name: 'public' },
+    });
+    expect(bed.files[ANSWER_RULE_PATH]).toBeUndefined();
+  });
+
+  it('a store that is not JSON is left alone, and the record waits for the next start', async () => {
+    const bed = ruleBed({
+      files: { [ANSWER_RULE_PATH]: RECORD, [RUNTIME_ACCESS_PATH]: 'not json' },
+    });
+
+    await deployed(bed);
+
+    expect(bed.fileGateway.saveRaw).not.toHaveBeenCalled();
+    expect(bed.files[RUNTIME_ACCESS_PATH]).toBe('not json');
+    expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
+    expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('looking for the record never stops a start', async () => {
+    jest.useRealTimers();
+    const bed = ruleBed();
+    bed.fileGateway.read.mockRejectedValue(new Error('s3 is down'));
+
+    await bed.service.deploy('a1');
+
+    expect(bed.pods.delete).not.toHaveBeenCalled();
+    expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
+  });
+
+  it('a write that fails never stops a start either, and the record is kept', async () => {
+    const bed = ruleBed({ files: { [ANSWER_RULE_PATH]: RECORD } });
+    bed.fileGateway.saveRaw.mockRejectedValue(new Error('s3 is down'));
+
+    await deployed(bed);
+
+    expect(bed.files[ANSWER_RULE_PATH]).toBe(RECORD);
+    expect(bed.workflowService.submitAgentWorkflow).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('WorkflowService.checkBridleSettings', () => {

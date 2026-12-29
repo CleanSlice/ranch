@@ -5810,6 +5810,53 @@ export const AgentChannelStateItemDtoSchema = {
   required: ["type", "state"],
 } as const;
 
+export const AgentAnswersAlsoDecidesDtoSchema = {
+  type: "object",
+  properties: {
+    shareLink: {
+      type: "boolean",
+      description: "The agent has an active share link.",
+    },
+    embed: {
+      type: "boolean",
+      description: "The agent is public, so a site may embed it.",
+    },
+  },
+  required: ["shareLink", "embed"],
+} as const;
+
+export const AgentAnswersDtoSchema = {
+  type: "object",
+  properties: {
+    rule: {
+      type: "string",
+      enum: ["everyone", "let_in", "other"],
+      description:
+        "What the agent’s own store says now: everyone (everyone who writes), let_in (only people let in), or other (a rule set from the agent’s chat that is neither). It can be about 30 s behind a running agent.",
+    },
+    runtimeName: {
+      type: "string",
+      description: "The rule’s name as the runtime has it, when rule is other.",
+    },
+    chosen: {
+      type: "string",
+      enum: ["everyone", "let_in"],
+      description:
+        "The choice that waits for the agent’s next start. Absent when none does.",
+    },
+    alsoDecides: {
+      description:
+        "The rule is the agent’s, not the bot’s, so it reaches further where the agent has an embed or a share link. An embed’s visitors are put to the rule. A share link’s visitors are never asked for a code: under everyone they are answered as everyone else is, under any other rule as guests with fewer tools.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAnswersAlsoDecidesDto",
+        },
+      ],
+    },
+  },
+  required: ["rule", "alsoDecides"],
+} as const;
+
 export const AgentChannelStateDtoSchema = {
   type: "object",
   properties: {
@@ -5824,8 +5871,30 @@ export const AgentChannelStateDtoSchema = {
       description:
         "Comma-separated Telegram chat IDs treated as bot admins. Present for an Owner or Admin only, and with no bot connected too: the ids of the next connect.",
     },
+    answers: {
+      description:
+        "Who the agent answers. For whoever manages the agent, and with no bot connected too.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/AgentAnswersDto",
+        },
+      ],
+    },
   },
-  required: ["channels"],
+  required: ["channels", "answers"],
+} as const;
+
+export const SetAgentAnswerRuleDtoSchema = {
+  type: "object",
+  properties: {
+    rule: {
+      type: "string",
+      enum: ["everyone", "let_in"],
+      description:
+        "everyone: the agent answers everyone who writes. let_in: only people let in.",
+    },
+  },
+  required: ["rule"],
 } as const;
 
 export const SaveTemplateFileDtoSchema = {

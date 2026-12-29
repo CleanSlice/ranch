@@ -1393,7 +1393,7 @@
       "connect.done": "11a6767d5674",
       "connect.empty": "79629ea881c4",
       "connect.expired": "424a2551d356",
-      "connect.failed": "c8302bc76abe",
+      "connect.failed": "87f51dfb73f3",
       "connect.intro": "52276b2de59c",
       "connect.key": "99a52df3ff3d",
       "connect.key_body": "ab675967b678",
@@ -1406,7 +1406,7 @@
       "connect.label_placeholder": "4d5222a26d14",
       "connect.lasts": "e8d07dfabcb4",
       "connect.lasts_hint": "40fe7975514e",
-      "connect.loading": "e5ec9710f3bd",
+      "connect.loading": "9865402f8799",
       "connect.never_used": "6300ef800bb8",
       "connect.new": "c0f296171238",
       "connect.refresh_failed": "4b0528de9695",
@@ -1423,7 +1423,7 @@
       "connect.steps_terminal": "5bb56eb1dd87",
       "connect.steps_title": "3a2a74d6e217",
       "connect.title": "c0f296171238",
-      "connect.yours": "ea11b7bc5fdc"
+      "connect.yours": "8cd5664aa9fd"
     }
   }
 }

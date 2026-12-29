@@ -145,7 +145,7 @@ async function onRemove() {
 
     <LoadingFailed
       v-else-if="part.state === 'failed'"
-      what="Your connections"
+      what="Your clients"
       @retry="refresh()"
     />
 
@@ -171,7 +171,7 @@ async function onRemove() {
       </div>
 
       <section class="flex flex-col gap-3" :data-load-state="part.state">
-        <h2 class="text-lg font-semibold">Your connections</h2>
+        <h2 class="text-lg font-semibold">Your clients</h2>
         <p v-if="removeError" class="text-xs text-destructive" role="alert" data-remove-error>
           {{ removeError }}
         </p>
@@ -190,7 +190,7 @@ async function onRemove() {
 
     <section v-if="isOwner" class="flex flex-col gap-3" data-everyone>
       <div>
-        <h2 class="text-lg font-semibold">Everybody’s connections</h2>
+        <h2 class="text-lg font-semibold">Everybody’s clients</h2>
         <p class="text-sm text-muted-foreground">
           Every account’s clients, yours included. Only the Owner sees this list.
         </p>
@@ -211,7 +211,7 @@ async function onRemove() {
 
       <LoadingFailed
         v-else-if="everyonePart.state === 'failed'"
-        what="Everybody’s connections"
+        what="Everybody’s clients"
         @retry="refreshEveryone()"
       />
 

@@ -51,9 +51,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'GET /agents/:id/mcp-status': { tools: ['list_agent_mcps'] },
   'GET /agents/:id/metrics': { tools: ['get_agent_status'] },
   'GET /agents/:id/tool-state': { tools: ['get_agent_status'] },
-  'GET /agents/:id/tools': {
-    gap: 'RANCH-132: a tool that lists the tools an agent is given, as the Tools panel of its chat shows them',
-  },
+  'GET /agents/:id/tools': { tools: ['list_agent_tools'] },
   'PUT /agents/:id/pin': { tools: ['pin_agent'] },
   'DELETE /agents/:id/pin': { tools: ['pin_agent'] },
   'POST /agents/:id/promote-admin': { tools: ['set_agent_admin'] },
@@ -66,15 +64,9 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'GET /agents/:id/channels/state': { tools: ['check_agent_channels'] },
 
   // Agents: a person's own
-  'GET /me/agent-offer': {
-    gap: 'RANCH-132: a person tool that says whether they can create an agent of their own, from which templates and with how much quota left',
-  },
-  'POST /me/agents': {
-    gap: 'RANCH-132: a person tool that creates an agent of their own within their quota (create_agent is for operators)',
-  },
-  'GET /me/activity': {
-    gap: 'RANCH-132: what each agent is doing in the person’s conversation (working, unseen reply, unfinished turn), in list_agents or a tool of its own',
-  },
+  'GET /me/agent-offer': { tools: ['get_my_agent_offer'] },
+  'POST /me/agents': { tools: ['create_my_agent'] },
+  'GET /me/activity': { tools: ['get_my_activity'] },
 
   // Agents: request limits
   'GET /agent-limits': { tools: ['list_agent_limits'] },

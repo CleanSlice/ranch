@@ -1021,6 +1021,9 @@ written once and no tool or route changes it.
 | `agent/template/templateAdmin.tool.ts`, `agent/templateInstall/templateInstall.tool.ts` | `admin` | `templates`: no role stated |
 | `bridle/attachment.tool.ts` | `everyone` | none: reads an attachment of the calling agent |
 | `browser/browser.tool.ts` | `person` | `browser/sessions`: the caller's own sessions |
+| `agent/agent/myAgent.tool.ts` | `person` | `me/agent-offer`, `me/agents`: User. What the person may create and creating one, within their quota and from the templates offered to them; there is no argument that names a person (RANCH-132) |
+| `agent/toolCatalog/toolCatalog.tool.ts` | `admin` | `agents/:id/tools`: Owner, Admin. The Tools panel of an agent the caller reaches: names and titles, never the descriptions (RANCH-132) |
+| `bridle/activity/activity.tool.ts` | `person` | `me/activity`: User. What each agent is doing in the person's own conversation; kept to the asking agent as the chat tools are. The open questions between agents stay with the console's feed (RANCH-132) |
 | `chat/chat.tool.ts` | `admin` | `chats`: Owner, Admin |
 | `chat/myChat.tool.ts` | `person` | `me/chats`: User. The person's own conversations; there is no argument that names a person, and a conversation that is not theirs is not found. Through an agent that is not the Ranch assistant, only the person's conversations with that agent: the answer stays in that agent's transcript, which its managers read. Read-only: rating an answer stays in the console (RANCH-133) |
 | `integration/integration.tool.ts` | `person` | `integrations`: the caller's own accounts. Connecting one is refused below Admin in the service, by the account as it is now: its credential is read for every agent of the installation (RANCH-79) |

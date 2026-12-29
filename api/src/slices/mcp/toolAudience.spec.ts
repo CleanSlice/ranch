@@ -86,6 +86,12 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   // GET /start-report: @Roles(Owner) (RANCH-79).
   'setup/startChecks/startReport.tool.ts': 'owner',
   'skill/skill.tool.ts': 'admin',
+  // `me/agent-offer` and `me/agents` are `@Roles(User)` (RANCH-132).
+  'agent/agent/myAgent.tool.ts': 'person',
+  // `agents/:id/tools`: Owner, Admin (RANCH-132).
+  'agent/toolCatalog/toolCatalog.tool.ts': 'admin',
+  // `me/activity` is `@Roles(User)` (RANCH-132).
+  'bridle/activity/activity.tool.ts': 'person',
   // `me/chats` is `@Roles(User)`: a person's own conversations (RANCH-133).
   'chat/myChat.tool.ts': 'person',
   // `GET me/stats` is `@Roles(User)`: a person's own statistics (CLEAN-258).

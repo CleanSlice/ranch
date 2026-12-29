@@ -8,13 +8,14 @@ A caller is never offered all of them. Who is calling decides: see
 [mcp.md](mcp.md), and [agent-tools.md](agent-tools.md) for what each
 word in the "For" column admits.
 
-207 tools.
+211 tools.
 
 ## Agents
 
 | Tool | What it does | For | Effect |
 |---|---|---|---|
 | `create_agent` | Create an agent | admin | write |
+| `create_my_agent` | Create an agent of your own | person | write |
 | `delete_agent` | Delete an agent | manage-agent | write, asks to confirm |
 | `get_agent` | Show an agent | reader | read |
 | `get_agent_built_from` | See what an agent is built from | owner | read |
@@ -23,10 +24,12 @@ word in the "For" column admits.
 | `get_agent_logs` | Read pod logs | manage-agent | read |
 | `get_agent_status` | Show live status and metrics | manage-agent | read |
 | `get_cluster_capacity` | Show cluster capacity | admin | read |
+| `get_my_agent_offer` | What you can create | person | read |
 | `list_agent_events` | List agent events | admin | read |
 | `list_agent_incidents` | List agent incidents | admin | read |
 | `list_agent_limits` | List request limits of all agents | admin | read |
 | `list_agent_mcps` | Show the agent's MCP servers | manage-agent | read |
+| `list_agent_tools` | List the tools an agent is given | admin | read |
 | `list_agents` | List agents | reader | read |
 | `pin_agent` | Pin or unpin an agent | person | write |
 | `restart_agent` | Restart an agent | manage-agent | write |
@@ -250,6 +253,7 @@ word in the "For" column admits.
 | `get_chat_messages` | Read chat messages | admin | read |
 | `get_growth` | Growth figures | admin | read |
 | `get_installation_stats` | Installation statistics | admin | read |
+| `get_my_activity` | What your agents are doing | person | read |
 | `get_my_chat` | Read one of your conversations | person | read |
 | `get_my_stats` | Your statistics | person | read |
 | `get_usage_overview` | Usage across all agents | admin | read |

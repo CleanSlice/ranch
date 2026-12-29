@@ -22,6 +22,7 @@ import { IManifestGateway } from './manifest.gateway';
 import { IArchiveGateway } from './archive.gateway';
 import { IGitGateway } from './git.gateway';
 import { outsideArchiveRefusal } from './archivePath';
+import { metadataWithoutTexts, textsFromManifest } from './manifestTexts';
 import { OUTSIDE_ADDRESS_REFUSED } from '#/setup/outsideAddress/outsideAddress';
 import {
   IManifest,
@@ -191,6 +192,7 @@ export class TemplateInstallService {
 
     const existing = await this.templateGateway.findById(manifest.metadata.id);
     const warnings = await this.collectWarnings(manifest, existing);
+    warnings.push(...textsFromManifest(manifest.metadata).warnings);
 
     // Counted as an install would upload them: without the files it leaves
     // out, which the preview names as the install will (RANCH-79).
@@ -262,6 +264,10 @@ export class TemplateInstallService {
       });
     }
     const warnings = await this.collectWarnings(manifest, existing);
+    const { texts, warnings: textWarnings } = textsFromManifest(
+      manifest.metadata,
+    );
+    warnings.push(...textWarnings);
 
     // Same version + already installed → no-op (idempotent).
     if (existing && this.sameVersion(existing, manifest)) {
@@ -294,7 +300,10 @@ export class TemplateInstallService {
     // it: a credential a manifest spells out goes to the tool server it is
     // for (`bootstrapMcpServer`, from the parsed manifest) and nowhere else,
     // and the address is kept without what it was cloned with (RANCH-79).
-    const manifestJson = manifestAsRead(manifest);
+    const manifestJson = manifestAsRead({
+      ...manifest,
+      metadata: metadataWithoutTexts(manifest.metadata),
+    });
     const sourceUrl = sourceUrlAsRead(provenance.sourceUrl);
     const paddockConfig = scenariosDir
       ? await this.readPaddockConfig(scenariosDir)
@@ -304,6 +313,7 @@ export class TemplateInstallService {
         id: manifest.metadata.id,
         name: manifest.metadata.name,
         description: manifest.metadata.description,
+        ...texts,
         image: DEFAULT_IMAGE,
         defaultResources: DEFAULT_RESOURCES,
         sourceType: provenance.sourceType,
@@ -319,6 +329,8 @@ export class TemplateInstallService {
       await this.templateGateway.update(existing.id, {
         name: manifest.metadata.name,
         description: manifest.metadata.description,
+        // Only the keys the file has: the rest stays as the operator left it.
+        ...texts,
         version: manifest.metadata.version,
         sourceType: provenance.sourceType,
         sourceUrl,

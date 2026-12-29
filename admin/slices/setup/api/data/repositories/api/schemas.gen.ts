@@ -474,6 +474,20 @@ export const LlmHealthCheckResultDtoSchema = {
   required: ["ok", "latencyMs", "provider", "model"],
 } as const;
 
+export const TemplateUseCaseSchema = {
+  type: "string",
+  enum: [
+    "support",
+    "research",
+    "documents",
+    "data",
+    "marketing",
+    "development",
+    "general",
+  ],
+  description: "What the template is for (RANCH-117); null when not set.",
+} as const;
+
 export const TemplateCreatorDtoSchema = {
   type: "object",
   properties: {
@@ -522,6 +536,28 @@ export const TemplateDtoSchema = {
     exampleQuestions: {
       description:
         "Questions an empty chat with one of its agents offers as buttons (RANCH-108).",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    useCase: {
+      nullable: true,
+      description: "What the template is for (RANCH-117); null when not set.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/TemplateUseCase",
+        },
+      ],
+    },
+    longDescription: {
+      type: "string",
+      description:
+        "What people choosing a template read about it (RANCH-117): plain text with its line breaks, empty when not set.",
+    },
+    needs: {
+      description:
+        "What must be prepared before an agent made from it is useful, one sentence each (RANCH-117).",
       type: "array",
       items: {
         type: "string",
@@ -590,6 +626,16 @@ export const TemplateDtoSchema = {
       description:
         "True when the reader may change it: its creator or the Owner (RANCH-61).",
     },
+    official: {
+      type: "boolean",
+      description:
+        "True when the template is offered to Users and is not the Ranch assistant’s own (RANCH-117).",
+    },
+    assistantOwn: {
+      type: "boolean",
+      description:
+        "True for the template the Ranch assistant itself is made from: never a choice for an ordinary agent (RANCH-117).",
+    },
     createdAt: {
       format: "date-time",
       type: "string",
@@ -608,6 +654,9 @@ export const TemplateDtoSchema = {
     "defaultResources",
     "defaultKnowledgeIds",
     "exampleQuestions",
+    "useCase",
+    "longDescription",
+    "needs",
     "skillIds",
     "toolAllowlist",
     "mcpServerIds",
@@ -618,6 +667,8 @@ export const TemplateDtoSchema = {
     "createdByMe",
     "createdByOwner",
     "canManage",
+    "official",
+    "assistantOwn",
     "createdAt",
     "updatedAt",
   ],
@@ -657,6 +708,31 @@ export const CreateTemplateDtoSchema = {
       maxItems: 4,
       description:
         "Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    useCase: {
+      nullable: true,
+      description:
+        "What the template is for, shown on its card (RANCH-117); null clears it.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/TemplateUseCase",
+        },
+      ],
+    },
+    longDescription: {
+      type: "string",
+      maxLength: 2000,
+      description:
+        "What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.",
+    },
+    needs: {
+      maxItems: 6,
+      description:
+        "What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.",
       type: "array",
       items: {
         type: "string",
@@ -712,6 +788,31 @@ export const UpdateTemplateDtoSchema = {
       maxItems: 4,
       description:
         "Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    useCase: {
+      nullable: true,
+      description:
+        "What the template is for, shown on its card (RANCH-117); null clears it.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/TemplateUseCase",
+        },
+      ],
+    },
+    longDescription: {
+      type: "string",
+      maxLength: 2000,
+      description:
+        "What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.",
+    },
+    needs: {
+      maxItems: 6,
+      description:
+        "What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.",
       type: "array",
       items: {
         type: "string",
@@ -6548,7 +6649,7 @@ export const RoleOfferDtoSchema = {
     },
     templatesForUsers: {
       type: "number",
-      description: "How many templates have the Users audience.",
+      description: "How many templates the User role gives.",
     },
     differing: {
       description: "Every user whose quota or templates differ from the role.",
@@ -6576,7 +6677,7 @@ export const AgentOfferQuotaDtoSchema = {
   required: ["quota", "owned"],
 } as const;
 
-export const AgentOfferTemplateDtoSchema = {
+export const TemplateCardDtoSchema = {
   type: "object",
   properties: {
     id: {
@@ -6588,13 +6689,33 @@ export const AgentOfferTemplateDtoSchema = {
     description: {
       type: "string",
     },
-    cpu: {
-      type: "string",
-      example: "1000m",
+    useCase: {
+      nullable: true,
+      description: "What the template is for; null when not set.",
+      allOf: [
+        {
+          $ref: "#/components/schemas/TemplateUseCase",
+        },
+      ],
     },
-    memory: {
+    longDescription: {
       type: "string",
-      example: "2Gi",
+      description: "Plain text with its line breaks, empty when not set.",
+    },
+    needs: {
+      description:
+        "What must be prepared before an agent made from it is useful, one sentence each.",
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
+    exampleQuestions: {
+      description: "Questions an empty chat with an agent made from it offers.",
+      type: "array",
+      items: {
+        type: "string",
+      },
     },
     skills: {
       type: "number",
@@ -6608,16 +6729,41 @@ export const AgentOfferTemplateDtoSchema = {
       type: "number",
       description: "How many knowledge bases the template binds",
     },
+    cpu: {
+      type: "string",
+      example: "1000m",
+    },
+    memory: {
+      type: "string",
+      example: "2Gi",
+    },
+    pictureUrl: {
+      type: "string",
+      nullable: true,
+      description:
+        "Path of the uploaded picture on this API; null means the drawn one.",
+    },
+    official: {
+      type: "boolean",
+      description:
+        "True when the template is offered to Users and is not the Ranch assistant’s own.",
+    },
   },
   required: [
     "id",
     "name",
     "description",
-    "cpu",
-    "memory",
+    "useCase",
+    "longDescription",
+    "needs",
+    "exampleQuestions",
     "skills",
     "mcpServers",
     "knowledgeBases",
+    "cpu",
+    "memory",
+    "pictureUrl",
+    "official",
   ],
 } as const;
 
@@ -6645,7 +6791,7 @@ export const AgentOfferDtoSchema = {
     templates: {
       type: "array",
       items: {
-        $ref: "#/components/schemas/AgentOfferTemplateDto",
+        $ref: "#/components/schemas/TemplateCardDto",
       },
     },
   },

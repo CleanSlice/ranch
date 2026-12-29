@@ -1,5 +1,9 @@
 import { forwardRef, Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import {
+  isAssistantOwnTemplate,
+  isOfficialTemplate,
+} from '#/agent/template/domain/officialTemplate';
 import { ITemplateGateway } from '#/agent/template/domain/template.gateway';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
@@ -57,7 +61,9 @@ export class TemplateAccessService implements OnModuleInit {
       this.templates.findAll(),
       this.gateway.load(userId),
     ]);
-    const live = new Set(all.map((t) => t.id));
+    const live = new Set(
+      all.filter((t) => !isAssistantOwnTemplate(t)).map((t) => t.id),
+    );
     const got = offeredIds(roleIds(all), state.entries);
     return new Set([...got].filter((id) => live.has(id)));
   }
@@ -186,8 +192,10 @@ export class TemplateAccessService implements OnModuleInit {
     }
   }
 
+  /** Not the assistant's own: it is nobody's choice, so no exception names it (RANCH-117). */
   private async visibleTo(editor: IAccessEditor): Promise<ITemplateData[]> {
-    return this.visibility.listFor(callerOf(editor));
+    const visible = await this.visibility.listFor(callerOf(editor));
+    return visible.filter((t) => !isAssistantOwnTemplate(t));
   }
 
   private async ownedBuiltFrom(
@@ -210,7 +218,7 @@ export class TemplateAccessService implements OnModuleInit {
 }
 
 function roleIds(all: ITemplateData[]): string[] {
-  return all.filter((t) => t.audience === 'users').map((t) => t.id);
+  return all.filter(isOfficialTemplate).map((t) => t.id);
 }
 
 function uniq(ids: readonly string[] | undefined): string[] {
@@ -246,7 +254,7 @@ function toView(
       .filter((e) => e.list === list)
       .map((e) => {
         const t = byId.get(e.templateId)!;
-        return { ...row(t), needed: entryNeeded(e, t.audience === 'users') };
+        return { ...row(t), needed: entryNeeded(e, isOfficialTemplate(t)) };
       });
   return {
     followsRole: entries.length === 0,
@@ -255,7 +263,7 @@ function toView(
       .map((t) => ({
         ...row(t),
         source:
-          addedIds.has(t.id) && t.audience !== 'users'
+          addedIds.has(t.id) && !isOfficialTemplate(t)
             ? ('added' as const)
             : ('role' as const),
       })),

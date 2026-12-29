@@ -18,6 +18,7 @@ const props = withDefaults(
     name: string;
     titleKey: string;
     templateName: string | null;
+    templateId?: string;
     resources: { cpu: string; memory: string } | null;
     isPublic?: boolean;
     stale?: boolean;
@@ -104,6 +105,7 @@ const stepKey = (step: LaunchStep) =>
     <div class="rounded-2xl border bg-card/60 p-4">
       <AgentCreateSummary
         :template-name="templateName"
+        :template-id="templateId"
         :resources="resources"
         :is-public="isPublic"
       />

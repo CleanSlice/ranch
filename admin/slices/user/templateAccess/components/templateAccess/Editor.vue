@@ -73,11 +73,12 @@ const rows = computed(() =>
 const dirty = computed(() => (access.value ? isTemplateDraftDirty(access.value, draft.value) : false));
 
 // What can still be given: every template the viewer sees that the account
-// would not get, taken-away ones included (adding one gives it back).
+// would not get, taken-away ones included (adding one gives it back). The
+// assistant's own is nobody else's to build from (RANCH-117).
 const options = computed(() => {
   const gets = new Set(rows.value.gets.map((r) => r.id));
   return templateStore.templates
-    .filter((t) => !gets.has(t.id))
+    .filter((t) => !t.assistantOwn && !gets.has(t.id))
     .slice()
     .sort((a, b) => compareText(a.name, b.name));
 });

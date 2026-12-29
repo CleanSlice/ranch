@@ -58,5 +58,15 @@ export const useAgentOfferStore = defineStore('agentOffer', () => {
     return offer.value ? Promise.resolve(offer.value) : refresh();
   }
 
-  return { offer, failed, refresh, ensure, resetForAccount };
+  /**
+   * For naming an agent's template (RANCH-117): asked again when the offer
+   * held does not have it, because the template may be newer than the offer.
+   */
+  function ensureFor(agent: { templateId: string; isAdmin: boolean }): Promise<IAgentOffer | null> {
+    // The Ranch assistant's own is offered to nobody.
+    const known = agent.isAdmin || offer.value?.templates.some((t) => t.id === agent.templateId);
+    return known ? ensure() : refresh();
+  }
+
+  return { offer, failed, refresh, ensure, ensureFor, resetForAccount };
 });

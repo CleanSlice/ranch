@@ -1,28 +1,50 @@
 import type { Request } from 'express';
-import { z } from 'zod';
 import { callerParty, err, ok, type ToolResult } from '#/mcp/tooling';
-import {
-  EXAMPLE_QUESTION_LENGTH_MAX,
-  EXAMPLE_QUESTIONS_MAX,
-  type ITemplateData,
-} from './domain/template.types';
+import type { ITemplateData } from './domain/template.types';
+import { templateTextShapes } from './domain/templateTexts';
 import {
   notYoursMessage,
   type TemplateNeedTypes,
   type TemplateVisibilityService,
 } from './domain/templateVisibility.service';
 
-/** `exampleQuestions` of create_template and update_template (RANCH-108). */
-export const exampleQuestionsParam = z
-  .array(z.string().trim().min(1).max(EXAMPLE_QUESTION_LENGTH_MAX))
-  .max(EXAMPLE_QUESTIONS_MAX)
-  .optional()
-  .describe(
-    'FULL list of questions an empty chat with its agents offers as buttons ' +
-      '(replaces, not appends; [] removes them). At most 4, short, in the ' +
-      'language of the people who write to the agent. Share visitors see them, ' +
-      'and a change shows at once, without a restart.',
-  );
+/**
+ * The texts of create_template and update_template that people read before
+ * they create an agent or write to one (RANCH-108, RANCH-117).
+ */
+export const templateTextParams = {
+  useCase: templateTextShapes.useCase
+    .optional()
+    .describe(
+      'What the template is for, on its card where people choose a template ' +
+        'for a new agent; null clears it. A change shows at once, without a restart.',
+    ),
+  longDescription: templateTextShapes.longDescription
+    .optional()
+    .describe(
+      'What its agents do, in more words than description, for people ' +
+        'choosing a template for a new agent. Plain text with line breaks, no ' +
+        'Markdown, at most 2000 characters; "" clears it. A change shows at ' +
+        'once, without a restart.',
+    ),
+  needs: templateTextShapes.needs
+    .optional()
+    .describe(
+      'FULL list of what has to be prepared before such an agent works, one ' +
+        'sentence each, for people choosing a template for a new agent ' +
+        '(replaces, not appends; [] clears it). At most 6 of 200 characters. ' +
+        'A change shows at once, without a restart.',
+    ),
+  exampleQuestions: templateTextShapes.exampleQuestions
+    .optional()
+    .describe(
+      'FULL list of questions an empty chat with its agents offers as buttons ' +
+        '(replaces, not appends; [] removes them). At most 4, short, in the ' +
+        'language of the people who write to the agent. People choosing a ' +
+        'template and share visitors see them, and a change shows at once, ' +
+        'without a restart.',
+    ),
+};
 
 /**
  * The template visibility rule (RANCH-61) for the assistant's template

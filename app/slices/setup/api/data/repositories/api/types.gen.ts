@@ -202,6 +202,19 @@ export type LlmHealthCheckResultDto = {
   error?: string;
 };
 
+/**
+ * What the template is for (RANCH-117); null when not set.
+ */
+export enum TemplateUseCase {
+  SUPPORT = "support",
+  RESEARCH = "research",
+  DOCUMENTS = "documents",
+  DATA = "data",
+  MARKETING = "marketing",
+  DEVELOPMENT = "development",
+  GENERAL = "general",
+}
+
 export type TemplateCreatorDto = {
   id: string;
   name: string | null;
@@ -224,6 +237,18 @@ export type TemplateDto = {
    * Questions an empty chat with one of its agents offers as buttons (RANCH-108).
    */
   exampleQuestions: Array<string>;
+  /**
+   * What the template is for (RANCH-117); null when not set.
+   */
+  useCase: TemplateUseCase | null;
+  /**
+   * What people choosing a template read about it (RANCH-117): plain text with its line breaks, empty when not set.
+   */
+  longDescription: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each (RANCH-117).
+   */
+  needs: Array<string>;
   /**
    * IDs of skills attached to this template.
    */
@@ -264,6 +289,14 @@ export type TemplateDto = {
    * True when the reader may change it: its creator or the Owner (RANCH-61).
    */
   canManage: boolean;
+  /**
+   * True when the template is offered to Users and is not the Ranch assistant’s own (RANCH-117).
+   */
+  official: boolean;
+  /**
+   * True for the template the Ranch assistant itself is made from: never a choice for an ordinary agent (RANCH-117).
+   */
+  assistantOwn: boolean;
   createdAt: string;
   updatedAt: string;
 };
@@ -289,6 +322,18 @@ export type CreateTemplateDto = {
    * Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.
    */
   exampleQuestions?: Array<string>;
+  /**
+   * What the template is for, shown on its card (RANCH-117); null clears it.
+   */
+  useCase?: TemplateUseCase | null;
+  /**
+   * What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.
+   */
+  longDescription?: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.
+   */
+  needs?: Array<string>;
   /**
    * Who sees the template (RANCH-61): private (its creator and the Owner, the default), admins (every Administrator), users (also what the User role gets).
    */
@@ -320,6 +365,18 @@ export type UpdateTemplateDto = {
    * Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.
    */
   exampleQuestions?: Array<string>;
+  /**
+   * What the template is for, shown on its card (RANCH-117); null clears it.
+   */
+  useCase?: TemplateUseCase | null;
+  /**
+   * What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.
+   */
+  longDescription?: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.
+   */
+  needs?: Array<string>;
   /**
    * The LLM credential agents created from it run on (RANCH-64). It must name an existing credential that can chat (400 otherwise); null or omitted leaves the choice to the creation: the Rancher’s model, else the earliest active one.
    */
@@ -3035,7 +3092,7 @@ export type RoleOfferDto = {
   quota: number;
   version: string | null;
   /**
-   * How many templates have the Users audience.
+   * How many templates the User role gives.
    */
   templatesForUsers: number;
   /**
@@ -3055,12 +3112,26 @@ export type AgentOfferQuotaDto = {
   owned: number;
 };
 
-export type AgentOfferTemplateDto = {
+export type TemplateCardDto = {
   id: string;
   name: string;
   description: string;
-  cpu: string;
-  memory: string;
+  /**
+   * What the template is for; null when not set.
+   */
+  useCase: TemplateUseCase | null;
+  /**
+   * Plain text with its line breaks, empty when not set.
+   */
+  longDescription: string;
+  /**
+   * What must be prepared before an agent made from it is useful, one sentence each.
+   */
+  needs: Array<string>;
+  /**
+   * Questions an empty chat with an agent made from it offers.
+   */
+  exampleQuestions: Array<string>;
   /**
    * How many skills the template brings
    */
@@ -3073,6 +3144,16 @@ export type AgentOfferTemplateDto = {
    * How many knowledge bases the template binds
    */
   knowledgeBases: number;
+  cpu: string;
+  memory: string;
+  /**
+   * Path of the uploaded picture on this API; null means the drawn one.
+   */
+  pictureUrl: string | null;
+  /**
+   * True when the template is offered to Users and is not the Ranch assistant’s own.
+   */
+  official: boolean;
 };
 
 export type AgentOfferDto = {
@@ -3085,7 +3166,7 @@ export type AgentOfferDto = {
    * Null for an Owner or Admin: their agents are not counted.
    */
   quota: AgentOfferQuotaDto | null;
-  templates: Array<AgentOfferTemplateDto>;
+  templates: Array<TemplateCardDto>;
 };
 
 export type CreateMyAgentDto = {

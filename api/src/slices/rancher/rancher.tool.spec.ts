@@ -1,9 +1,11 @@
 import { ForbiddenException } from '@nestjs/common';
 import type { Request } from 'express';
 import { permissionOver } from '#/agent/agent/domain/__fixtures__/agentPermission';
+import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { MCP_TOOL_METADATA_KEY, toolAudienceOf } from '#/mcp/decorators';
 import type { ToolMetadata } from '#/mcp/decorators';
 import { asGuest, asPerson, asTrustedAgent } from '#/mcp/testing';
+import { parseToolArguments } from '#/mcp/tool-arguments';
 import { audienceAllows, setCallerManagesAgents } from '#/mcp/tooling';
 import { UserRoleTypes } from '#/user/user/domain';
 import type { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
@@ -585,7 +587,7 @@ describe('list_agents and get_agent — the agents the caller reaches (CLEAN-231
 });
 
 describe('update_template — the model agents run on (RANCH-64)', () => {
-  function build() {
+  function build(visibility?: TemplateVisibilityService) {
     const templates = {
       findById: jest.fn(() =>
         Promise.resolve({ id: 'tpl-1', name: 'Support' }),
@@ -619,6 +621,7 @@ describe('update_template — the model agents run on (RANCH-64)', () => {
       stub,
       stub,
       stub,
+      visibility,
     );
     return { tool, templates };
   }
@@ -654,6 +657,66 @@ describe('update_template — the model agents run on (RANCH-64)', () => {
       ['tpl-1', { exampleQuestions: ['Where is my order?'] }],
       ['tpl-1', { exampleQuestions: [] }],
     ]);
+  });
+
+  /** The arguments as the MCP handler hands them over: parsed by the tool's schema. */
+  const parsed = (patch: object) =>
+    parseToolArguments(
+      Reflect.getMetadata(
+        MCP_TOOL_METADATA_KEY,
+        methodOf('updateTemplate') as object,
+      ) as ToolMetadata,
+      { id: 'tpl-1', ...patch },
+    );
+
+  it('hands the texts people read over, clearing values included (RANCH-117)', async () => {
+    const { tool, templates } = build();
+    const patches = [
+      {
+        useCase: 'documents',
+        longDescription: 'Answers from your documents.\nNames the page.',
+        needs: ['A knowledge base with your documents.'],
+      },
+      { description: '', useCase: null, longDescription: '', needs: [] },
+    ];
+    for (const patch of patches) {
+      const call = parsed(patch);
+      if (!call.ok) throw new Error(call.text);
+      await tool.updateTemplate(call.args as { id: string }, null, forOwner());
+    }
+    expect(templates.update.mock.calls).toEqual(
+      patches.map((patch) => ['tpl-1', patch]),
+    );
+  });
+
+  it.each([
+    ['an unknown use case', 'useCase', 'cooking'],
+    ['2001 characters', 'longDescription', 'x'.repeat(2001)],
+    ['7 needs', 'needs', Array(7).fill('A key.')],
+  ])('refuses %s', (_what, key, value) => {
+    expect(parsed({ [key]: value })).toMatchObject({ ok: false, named: [key] });
+  });
+
+  it('refuses the texts from an Administrator who did not create the template, and writes nothing', async () => {
+    const template = {
+      id: 'tpl-1',
+      name: 'Docs Helper',
+      audience: 'admins',
+      createdById: 'user-z',
+    };
+    const { tool, templates } = build(
+      new TemplateVisibilityService(
+        { findById: () => Promise.resolve(template) } as never,
+        { findById: () => Promise.resolve({ name: 'Anna Kovacs' }) } as never,
+      ),
+    );
+    const result = await tool.updateTemplate(
+      { id: 'tpl-1', useCase: 'documents' },
+      null,
+      forAdmin(),
+    );
+    expect(textOf(result)).toContain('belongs to Anna Kovacs');
+    expect(templates.update).not.toHaveBeenCalled();
   });
 
   it('refuses one that does not exist or cannot chat, and changes nothing', async () => {

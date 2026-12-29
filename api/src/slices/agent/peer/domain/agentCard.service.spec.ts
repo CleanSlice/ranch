@@ -273,6 +273,28 @@ describe('AgentCardService.build', () => {
     ).resolves.toBe('Ranch agent «Support Bot».');
   });
 
+  it('leaves out the texts written for people choosing a template (RANCH-117)', async () => {
+    const { service } = makeHarness({
+      template: {
+        id: 'tpl-1',
+        description: 'A template for support agents.',
+        version: '1',
+        skillIds: [],
+        defaultKnowledgeIds: [],
+        useCase: 'documents',
+        longDescription: 'NOT-FOR-OUTSIDERS',
+        needs: ['NOT-FOR-OUTSIDERS'],
+      },
+    });
+
+    const card = await service.build('agent-1');
+
+    expect(card.description).toBe('A template for support agents.');
+    const json = JSON.stringify(card);
+    expect(json).not.toContain('NOT-FOR-OUTSIDERS');
+    expect(json).not.toContain('useCase');
+  });
+
   it('never mentions the agent own peers', async () => {
     const { service } = makeHarness({
       template: {

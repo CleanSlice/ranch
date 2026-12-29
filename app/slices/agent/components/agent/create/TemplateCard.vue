@@ -1,76 +1,54 @@
 <script setup lang="ts">
-import type { IAgentOfferTemplate } from '#agent/domain';
-import { cpuCores, memoryGb } from '#common/utils/podResources';
+// Imported by hand: this file is called TemplateCard too, and by name it would draw itself.
+import TemplateCard from '#template/components/template/Card.vue';
+import type { ITemplateCard } from '#template/domain/templateCard.types';
 
 /**
- * One offered template (RANCH-64): a button that works like a radio, so the
- * pick is `aria-pressed` and the keyboard reaches it like any button. The
- * name and the description are the operator's words, shown as received; a
- * template with no description shows its name and what it brings.
+ * One offered template (RANCH-64, RANCH-117): a button that works like a
+ * radio, so the pick is `aria-pressed` and the keyboard reaches it like any
+ * button. Details stands beside it, over the room the card keeps for it at
+ * the bottom: a button inside a button is not valid.
  */
-const props = defineProps<{
-  template: IAgentOfferTemplate;
+defineProps<{
+  template: ITemplateCard;
   picked: boolean;
 }>();
 
 defineEmits<{ pick: [] }>();
-
-const format = useFormat();
-
-// "1 CPU · 2 GB", not the stored "1000m · 2Gi" (RANCH-15); a quantity this
-// cannot read is shown as stored.
-const cores = computed(() => cpuCores(props.template.cpu));
-const gb = computed(() => memoryGb(props.template.memory));
 </script>
 
 <template>
-  <button
-    type="button"
-    class="agent-create-card group relative flex h-full w-full flex-col gap-2 rounded-2xl border bg-card p-4 pr-10 text-left transition hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40"
-    :class="picked && 'agent-create-card--picked border-primary/70'"
-    :aria-pressed="picked"
-    :data-template-id="template.id"
-    @click="$emit('pick')"
-  >
-    <!-- The check dot: an empty ring, filled when this card is the pick. -->
-    <span
-      class="absolute right-4 top-4 flex h-4 w-4 items-center justify-center rounded-full border transition"
-      :class="picked ? 'border-primary bg-primary' : 'border-muted-foreground/40'"
-      aria-hidden="true"
+  <div class="relative">
+    <button
+      type="button"
+      class="group block h-full w-full rounded-2xl text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+      :aria-pressed="picked"
+      :data-template-id="template.id"
+      @click="$emit('pick')"
     >
-      <span v-if="picked" class="h-1.5 w-1.5 rounded-full bg-primary-foreground" />
-    </span>
-
-    <span class="text-sm font-semibold leading-snug">{{ template.name }}</span>
-    <span
-      v-if="template.description"
-      class="line-clamp-3 text-[13px] leading-relaxed text-muted-foreground"
-    >
-      {{ template.description }}
-    </span>
-
-    <span class="mt-auto flex flex-col gap-1 pt-1 font-mono text-[11px] text-muted-foreground">
-      <span data-template-resources>
-        <template v-if="cores !== null && gb !== null">
-          {{ $t('stage.resources', { cpu: format.number(cores), memory: format.number(gb) }) }}
-        </template>
-        <template v-else>{{ template.cpu }} · {{ template.memory }}</template>
+      <TemplateCard
+        :template="template"
+        class="pb-9 transition"
+        :class="picked ? 'agent-create-card--picked border-primary' : 'group-hover:border-primary/40'"
+      />
+      <!-- The check dot: an empty ring, filled when this card is the pick. On
+           a dark disc, so that it is seen on any cover. -->
+      <span
+        class="absolute right-3 top-3 flex h-6 w-6 items-center justify-center rounded-full bg-[#140e18]"
+        aria-hidden="true"
+      >
+        <span
+          class="flex h-4 w-4 items-center justify-center rounded-full border transition"
+          :class="picked ? 'border-primary bg-primary' : 'border-[#f6f1f5]/60'"
+        >
+          <span v-if="picked" class="h-1.5 w-1.5 rounded-full bg-primary-foreground" />
+        </span>
       </span>
-      <span>
-        {{ $t('create.skills', { count: format.number(template.skills) }, template.skills) }}
-        ·
-        {{ $t('create.tool_servers', { count: format.number(template.mcpServers) }, template.mcpServers) }}
-        ·
-        {{
-          $t(
-            'create.knowledge_bases',
-            { count: format.number(template.knowledgeBases) },
-            template.knowledgeBases,
-          )
-        }}
-      </span>
-    </span>
-  </button>
+    </button>
+    <div class="absolute bottom-1.5 left-[9px]">
+      <AgentCreateTemplateSheet :template="template" @use="$emit('pick')" />
+    </div>
+  </div>
 </template>
 
 <style scoped>

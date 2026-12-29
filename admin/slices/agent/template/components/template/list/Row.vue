@@ -7,7 +7,6 @@ import {
   memoryLabel,
 } from '#template/utils/templateFormat';
 import { formatDate } from '#common/utils/format';
-import TemplateTile from '../Tile.vue';
 import TemplateListActions from './Actions.vue';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
 import { templateMark } from '#template/utils/templateAudience';
@@ -47,8 +46,8 @@ const capabilities = computed(() =>
   <TableRow class="cursor-pointer" @click="navigateTo(`/templates/${template.id}`)">
     <TableCell class="max-w-md whitespace-normal">
       <div class="flex min-w-0 items-center gap-3">
-        <span class="relative shrink-0" style="--owner-mark-shift: -5px">
-          <TemplateTile :id="template.id" :name="template.name" size="sm" />
+        <span class="relative w-18 shrink-0" style="--owner-mark-shift: -5px">
+          <TemplateCover :id="template.id" :use-case="template.useCase" class="rounded-md" />
           <AgentOwnerMark :mark="mark" />
         </span>
         <div class="flex min-w-0 flex-col gap-0.5">

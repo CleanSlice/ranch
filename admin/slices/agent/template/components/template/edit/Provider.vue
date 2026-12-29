@@ -2,6 +2,7 @@
 import type { ICreateTemplateData } from '#template/stores/template';
 import { useBuiltFrom } from '#agent/composables/useBuiltFrom';
 import { partState } from '#common/utils/partState';
+import { templateInput } from '#template/utils/templateForm';
 
 const props = defineProps<{ id: string }>();
 
@@ -76,16 +77,8 @@ function onCancel(): void {
         :knowledges="knowledges ?? []"
         :llms="llmStore.items"
         :knowledge-service-enabled="knowledgeStore.enabled"
-        :initial-values="{
-          name: template.name,
-          description: template.description,
-          image: template.image,
-          defaultConfig: template.defaultConfig,
-          defaultResources: template.defaultResources,
-          defaultKnowledgeIds: template.defaultKnowledgeIds,
-          exampleQuestions: template.exampleQuestions,
-          llmCredentialId: template.llmCredentialId,
-        }"
+        :template-id="template.id"
+        :initial-values="templateInput(template)"
         :submitting="submitting"
         submit-label="Save changes"
         @submit="onSubmit"

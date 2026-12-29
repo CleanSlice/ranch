@@ -1,6 +1,7 @@
 import { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
 import { canSeeTemplate } from '#/agent/template/domain/templateVisibility';
+import { RANCHER_TEMPLATE_ID } from '#/rancher/domain/rancher.types';
 import type { ICreateAgentData, IAgentData } from './agent.types';
 import {
   UserAgentService,
@@ -11,6 +12,7 @@ import { UserAgentError, UserAgentErrorCodes } from './userAgent.types';
 
 const ulla = { userId: 'ulla', role: UserRoleTypes.User };
 const anna = { userId: 'anna', role: UserRoleTypes.Admin };
+const olga = { userId: 'olga', role: UserRoleTypes.Owner };
 
 function template(
   id: string,
@@ -25,7 +27,10 @@ function template(
     defaultResources: { cpu: '2000m', memory: '2Gi' },
     paddockConfig: {},
     defaultKnowledgeIds: ['kb-1'],
-    exampleQuestions: [],
+    exampleQuestions: [`What can ${id} do?`],
+    useCase: 'support',
+    longDescription: `More about ${id}`,
+    needs: [`A key for ${id}`],
     sourceUrl: null,
     sourceType: null,
     manifestJson: null,
@@ -49,9 +54,10 @@ function world(
     free?: number | null;
     /** The model the offered template names (RANCH-64). */
     templateLlm?: string | null;
+    templates?: ITemplateData[];
   } = {},
 ) {
-  const templates = [
+  const templates = opts.templates ?? [
     template('t-offered', { llmCredentialId: opts.templateLlm ?? null }),
     template('t-hidden', { audience: 'private', createdById: 'other' }),
   ];
@@ -348,11 +354,17 @@ describe('UserAgentService.offer (RANCH-64)', () => {
           id: 't-offered',
           name: 'Template t-offered',
           description: 'About t-offered',
-          cpu: '2000m',
-          memory: '2Gi',
+          useCase: 'support',
+          longDescription: 'More about t-offered',
+          needs: ['A key for t-offered'],
+          exampleQuestions: ['What can t-offered do?'],
           skills: 3,
           mcpServers: 1,
           knowledgeBases: 1,
+          cpu: '2000m',
+          memory: '2Gi',
+          pictureUrl: null,
+          official: true,
         },
       ],
     });
@@ -386,7 +398,6 @@ describe('UserAgentService.offer (RANCH-64)', () => {
   });
 
   it('the Owner is answered as an Admin is: what they see, uncounted, and may build from it', async () => {
-    const olga = { userId: 'olga', role: UserRoleTypes.Owner };
     const w = world({ quota: 0 });
     const offer = await w.service.offer(olga);
     expect(offer.quota).toBeNull();
@@ -394,6 +405,53 @@ describe('UserAgentService.offer (RANCH-64)', () => {
     await expect(
       w.service.create(olga, { templateId: 't-hidden', name: 'Mine' }),
     ).resolves.toBeTruthy();
+  });
+});
+
+describe('the Ranch assistant’s own template is nobody’s choice (RANCH-117)', () => {
+  const own = (audience: ITemplateData['audience']) =>
+    template(RANCHER_TEMPLATE_ID, { audience });
+
+  it.each([
+    ['an Administrator', anna],
+    ['the Owner', olga],
+  ])('alone, it leaves %s nothing to choose', async (_who, caller) => {
+    const w = world({ templates: [own('admins')] });
+    expect(await w.service.offer(caller)).toEqual({
+      canCreate: false,
+      reason: 'no_templates',
+      quota: null,
+      templates: [],
+    });
+  });
+
+  it('a User never gets it, also with audience users', async () => {
+    const w = world({ templates: [own('users')] });
+    w.offered.add(RANCHER_TEMPLATE_ID);
+    expect(await w.service.offer(ulla)).toMatchObject({
+      canCreate: false,
+      reason: 'no_templates',
+      templates: [],
+    });
+  });
+
+  it.each([
+    ['a User', ulla],
+    ['an Administrator', anna],
+    ['the Owner', olga],
+  ])('%s cannot create from it', async (_who, caller) => {
+    const w = world({ templates: [own('users')] });
+    w.offered.add(RANCHER_TEMPLATE_ID);
+    await expect(
+      w.service.create(caller, {
+        templateId: RANCHER_TEMPLATE_ID,
+        name: 'Mine',
+      }),
+    ).rejects.toMatchObject({
+      code: UserAgentErrorCodes.TemplateNotFound,
+      message: 'Template not found',
+    });
+    expect(w.created).toEqual([]);
   });
 });
 

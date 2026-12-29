@@ -1,21 +1,16 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsString, IsOptional, IsObject, IsArray, IsIn } from 'class-validator';
 import {
-  ArrayMaxSize,
-  IsString,
-  IsOptional,
-  IsObject,
-  IsArray,
-  IsIn,
-  Matches,
-  MaxLength,
-} from 'class-validator';
-import {
-  EXAMPLE_QUESTION_LENGTH_MAX,
   EXAMPLE_QUESTIONS_MAX,
+  LONG_DESCRIPTION_MAX,
+  NEEDS_MAX,
   TEMPLATE_AUDIENCES,
+  TEMPLATE_USE_CASES,
   type TemplateAudienceTypes,
+  type TemplateUseCaseTypes,
 } from '../domain/template.types';
 import { IsAgentResources } from '#/agent/agent/dtos/agentResources.validator';
+import { IsTemplateText } from './templateText.validator';
 
 export class CreateTemplateDto {
   @ApiProperty()
@@ -62,15 +57,38 @@ export class CreateTemplateDto {
       'Questions an empty chat with an agent made from it offers as buttons (RANCH-108). Share visitors see them too. At most 4, each up to 200 characters.',
   })
   @IsOptional()
-  @IsArray()
-  @ArrayMaxSize(EXAMPLE_QUESTIONS_MAX)
-  @IsString({ each: true })
-  @Matches(/\S/, {
-    each: true,
-    message: 'each value in exampleQuestions must not be blank',
-  })
-  @MaxLength(EXAMPLE_QUESTION_LENGTH_MAX, { each: true })
+  @IsTemplateText()
   exampleQuestions?: string[];
+
+  @ApiPropertyOptional({
+    enum: TEMPLATE_USE_CASES,
+    enumName: 'TemplateUseCase',
+    nullable: true,
+    description:
+      'What the template is for, shown on its card (RANCH-117); null clears it.',
+  })
+  @IsOptional()
+  @IsIn(TEMPLATE_USE_CASES)
+  useCase?: TemplateUseCaseTypes | null;
+
+  @ApiPropertyOptional({
+    maxLength: LONG_DESCRIPTION_MAX,
+    description:
+      'What people choosing a template read about it (RANCH-117): plain text with its line breaks, up to 2000 characters. An empty string clears it.',
+  })
+  @IsOptional()
+  @IsTemplateText()
+  longDescription?: string;
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: NEEDS_MAX,
+    description:
+      'What must be prepared before an agent made from it is useful, one sentence each (RANCH-117). At most 6, each up to 200 characters. An empty list clears them.',
+  })
+  @IsOptional()
+  @IsTemplateText()
+  needs?: string[];
 
   @ApiPropertyOptional({
     enum: TEMPLATE_AUDIENCES,

@@ -868,6 +868,9 @@ function templateTools() {
     paddockConfig: {},
     defaultKnowledgeIds: [],
     exampleQuestions: [],
+    useCase: null,
+    longDescription: '',
+    needs: [],
     sourceUrl: `https://deploy:${SENTINEL}@git.example.com/templates/docs-helper.git`,
     sourceType: 'git',
     manifestJson: {

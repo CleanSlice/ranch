@@ -3,6 +3,7 @@ import { IconChevronDown } from '@tabler/icons-vue';
 import type { ICreateAgentData } from '#agent/stores/agent';
 import type { ICreateNotice } from '#agent/utils/createNotices';
 import { cpuProblem, memoryProblem } from '#agent/utils/agentResourceFloor';
+import { focusFirstInvalid } from '#common/utils/focusInvalid';
 import type { ITemplateData } from '#template/stores/template';
 import type { IKnowledge } from '#reins/stores/knowledge';
 
@@ -12,9 +13,9 @@ import type { IKnowledge } from '#reins/stores/knowledge';
 //
 // Two layouts over one set of values and one submit (RANCH-31):
 //   - `full`, the page at /agents/create: every section open, as it was;
-//   - `first`, what an empty Agents page shows: a name, the template as
-//     cards, the model, and the rest folded into rows that print what they
-//     hold, so a first agent is a name and one button.
+//   - `first`, what an empty Agents page shows: a name, the template, the
+//     model, and the rest folded into rows that print what they hold, so a
+//     first agent is a name and one button.
 const props = withDefaults(
   defineProps<{
     templates: ITemplateData[];
@@ -106,10 +107,11 @@ watch(
   },
 );
 
+const chosen = computed(() => props.templates.find((t) => t.id === form.templateId));
 watch(
   () => form.templateId,
-  (id) => {
-    const template = props.templates.find((t) => t.id === id);
+  () => {
+    const template = chosen.value;
     if (!template) return;
     form.resources.cpu = template.defaultResources.cpu;
     form.resources.memory = template.defaultResources.memory;
@@ -146,8 +148,8 @@ function validate() {
   return !errors.name && !errors.templateId && !errors.cpu && !errors.memory;
 }
 
-function onSubmit() {
-  if (!validate()) return;
+function onSubmit(event: Event) {
+  if (!validate()) return void focusFirstInvalid(event);
   const description = form.description.trim();
   const prevConfig =
     props.initialValues?.config && typeof props.initialValues.config === 'object'
@@ -204,14 +206,14 @@ function onSubmit() {
           link), and template.
         </CardDescription>
       </CardHeader>
-      <CardContent class="grid gap-4" :class="first ? 'pt-6' : 'max-w-xl'">
+      <CardContent class="grid gap-4" :class="{ 'pt-6': first }">
         <div class="grid max-w-xl gap-2">
           <Label for="name">Name</Label>
           <Input id="name" v-model="form.name" placeholder="Research bot #1" :aria-invalid="!!errors.name" />
           <p v-if="errors.name" class="text-xs text-destructive">{{ errors.name }}</p>
         </div>
 
-        <div v-if="!first" class="grid gap-2">
+        <div v-if="!first" class="grid max-w-xl gap-2">
           <Label for="description">Description</Label>
           <Textarea
             id="description"
@@ -227,47 +229,13 @@ function onSubmit() {
           </p>
         </div>
 
-        <!-- First agent: the template is a choice between cards that say
-             what each one is, not a name in a list. -->
-        <div v-if="first" class="grid gap-2">
-          <span class="text-sm font-medium leading-none">Template</span>
-          <div class="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Template">
-            <button
-              v-for="template in templates"
-              :key="template.id"
-              type="button"
-              role="radio"
-              :aria-checked="form.templateId === template.id"
-              class="rounded-lg border p-3 text-left transition-colors"
-              :class="form.templateId === template.id ? 'border-primary bg-primary/5' : 'hover:bg-muted'"
-              data-template-card
-              :data-template-id="template.id"
-              @click="form.templateId = template.id"
-            >
-              <span class="block text-sm font-medium [overflow-wrap:anywhere]">{{ template.name }}</span>
-              <span class="mt-0.5 line-clamp-3 block text-xs text-muted-foreground">
-                {{ template.description || 'No description.' }}
-              </span>
-            </button>
-          </div>
-          <p v-if="errors.templateId" class="text-xs text-destructive">{{ errors.templateId }}</p>
-          <p class="text-xs text-muted-foreground">
-            The template can't be changed after creation.
+        <div class="grid gap-2">
+          <!-- The name too: the chosen card can be far below the first screen. -->
+          <p class="text-sm leading-snug wrap-anywhere">
+            <span class="font-medium">Template</span>
+            <span v-if="chosen" class="text-muted-foreground" data-template-chosen> · {{ chosen.name }}</span>
           </p>
-        </div>
-
-        <div v-else class="grid gap-2">
-          <Label for="template">Template</Label>
-          <Select v-model="form.templateId">
-            <SelectTrigger id="template">
-              <SelectValue placeholder="Choose a template" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem v-for="t in templates" :key="t.id" :value="t.id">
-                {{ t.name }}
-              </SelectItem>
-            </SelectContent>
-          </Select>
+          <AgentItemTemplateChoice v-model="form.templateId" :templates="templates" />
           <p v-if="errors.templateId" class="text-xs text-destructive">{{ errors.templateId }}</p>
           <p class="text-xs text-muted-foreground">
             The template can't be changed after creation.

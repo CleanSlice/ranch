@@ -9,6 +9,7 @@ import { ManifestGateway } from './manifest.gateway';
 const manifest = (over: {
   id?: unknown;
   files?: Record<string, unknown>;
+  metadata?: Record<string, unknown>;
 }): string =>
   YAML.stringify({
     apiVersion: 'ranch/v1',
@@ -18,6 +19,7 @@ const manifest = (over: {
       name: 'Docs Helper',
       version: '1.0.0',
       description: 'Answers from the documentation.',
+      ...over.metadata,
     },
     files: over.files ?? { agent: '.agent' },
   });
@@ -79,6 +81,41 @@ describe('ManifestGateway: metadata.id is one path segment', () => {
   it('still says a missing id is required, with the other faults', () => {
     const err = refusal(manifest({ id: '' }));
     expect(messageOf(err)).toContain('metadata.id: required');
+  });
+});
+
+describe('ManifestGateway: the texts in metadata (RANCH-117)', () => {
+  const parse = (metadata: Record<string, unknown>) =>
+    new ManifestGateway().parse(manifest({ metadata })).metadata;
+
+  it('accepts an empty description', () => {
+    expect(parse({ description: '' }).description).toBe('');
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['empty in YAML', null],
+    ['a number', 7],
+  ])('refuses a description that is %s', (_what, description) => {
+    const err = refusal(manifest({ metadata: { description } }));
+    expect(messageOf(err)).toContain('metadata.description');
+  });
+
+  it.each(['name', 'version'])('still refuses an empty %s', (key) => {
+    const err = refusal(manifest({ metadata: { [key]: '' } }));
+    expect(messageOf(err)).toContain(`metadata.${key}: required`);
+  });
+
+  it('is not refused for a use case no template can have', () => {
+    expect(parse({ useCase: 'sales' }).useCase).toBe('sales');
+  });
+
+  it('refuses a value that holds itself, which no row or answer can keep', () => {
+    const source = manifest({}).replace(
+      'metadata:',
+      'metadata:\n  needs: &all [*all]',
+    );
+    expect(refusal(source).getStatus()).toBe(400);
   });
 });
 

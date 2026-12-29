@@ -2,9 +2,8 @@
 import { templateHue, templateInitials } from '#template/utils/templateFormat';
 
 /**
- * The initials tile that stands in for a template everywhere it is listed
- * (CLEAN-130): the same id always gets the same hue, so a template is
- * recognisable across the list, its own page and the rows that name it.
+ * An initials tile (CLEAN-130): the same id always gets the same hue. The
+ * MCP servers tab draws servers with it; a template has its cover (RANCH-117).
  */
 const props = withDefaults(
   defineProps<{

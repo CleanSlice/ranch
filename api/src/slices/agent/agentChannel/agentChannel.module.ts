@@ -7,6 +7,9 @@ import { AgentChannelTool } from './agentChannel.tool';
 import { IAgentChannelGateway } from './domain/agentChannel.gateway';
 import { AgentChannelGateway } from './data/agentChannel.gateway';
 import { AgentChannelMapper } from './data/agentChannel.mapper';
+import { ChannelCheckService } from './domain/channelCheck.service';
+import { ChannelConnectService } from './domain/channelConnect.service';
+import { ChannelStateService } from './domain/channelState.service';
 
 // FileModule is forwardRef'd because the file slice already participates
 // in the AgentModule ↔ FileModule cycle; importing it directly here is
@@ -17,6 +20,11 @@ import { AgentChannelMapper } from './data/agentChannel.mapper';
 // AgentModule (IAgentGateway, for the chat tool's existence check) must be a
 // forwardRef: AgentModule → WorkflowModule → AgentChannelModule already
 // exists, so a plain import here would close the cycle.
+//
+// The three services are what a save and a state read are made of
+// (RANCH-126): the check asks Telegram, and the route and the tool both go
+// through the other two. `StartReportService`, which the check names its
+// stand-in variable to, comes from a global module.
 @Module({
   imports: [
     forwardRef(() => FileModule),
@@ -27,6 +35,9 @@ import { AgentChannelMapper } from './data/agentChannel.mapper';
   providers: [
     AgentChannelMapper,
     AgentChannelTool,
+    ChannelCheckService,
+    ChannelConnectService,
+    ChannelStateService,
     {
       provide: IAgentChannelGateway,
       useClass: AgentChannelGateway,

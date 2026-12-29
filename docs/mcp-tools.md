@@ -8,7 +8,7 @@ A caller is never offered all of them. Who is calling decides: see
 [mcp.md](mcp.md), and [agent-tools.md](agent-tools.md) for what each
 word in the "For" column admits.
 
-203 tools.
+204 tools.
 
 ## Agents
 
@@ -42,6 +42,7 @@ word in the "For" column admits.
 
 | Tool | What it does | For | Effect |
 |---|---|---|---|
+| `check_agent_channels` | Check the agent's connections | manage-agent | read |
 | `create_agent_file` | Create a workspace file | manage-agent | write, asks to confirm |
 | `create_share_link` | Create a share link | admin | write |
 | `delete_agent_file` | Delete a workspace file | manage-agent | write, asks to confirm |

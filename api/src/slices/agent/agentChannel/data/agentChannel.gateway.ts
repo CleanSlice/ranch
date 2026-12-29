@@ -7,8 +7,8 @@ import { isSecretSet } from '#/setup/writeOnly';
 import { IAgentChannelGateway } from '../domain/agentChannel.gateway';
 import {
   IAgentChannel,
+  IAgentChannelSave,
   IChannelsFile,
-  IChannelStatusFile,
   ITelegramFileEntry,
 } from '../domain/agentChannel.types';
 import { AgentChannelMapper } from './agentChannel.mapper';
@@ -19,8 +19,6 @@ import { IFileGateway } from '#/agent/file/domain';
 // neither writer clobbers the other's fields). Keep the paths in sync with
 // runtime/src/slices/setup/channel/data/channelFiles.ts.
 const TELEGRAM_PATH = 'data/channels/telegram.json';
-// Runtime-written live state (connected/error per type). Read-only here.
-const STATUS_PATH = 'data/channels/status.json';
 // Pre-split flat layout — frozen: read-only fallback for agents configured
 // before the per-channel convergence. Never written, never deleted.
 const LEGACY_CHANNELS_PATH = 'data/channels.json';
@@ -35,52 +33,66 @@ export class AgentChannelGateway extends IAgentChannelGateway {
   }
 
   async getForAgent(agentId: string): Promise<IAgentChannel[]> {
-    const [aggregate, status] = await Promise.all([
-      this.readAggregate(agentId),
-      // Status is advisory — a broken/missing file must not take GET down.
-      this.readJson<IChannelStatusFile>(agentId, STATUS_PATH).catch(() => null),
-    ]);
-    return this.mapper.fileToArray(aggregate, status ?? undefined);
+    return this.mapper.fileToArray(await this.readAggregate(agentId));
+  }
+
+  async getStored(agentId: string): Promise<IChannelsFile> {
+    return this.readAggregate(agentId);
   }
 
   async setForAgent(
     agentId: string,
-    channels: IAgentChannel[],
+    channels: IAgentChannelSave[],
   ): Promise<IAgentChannel[]> {
-    const desired = this.mapper.arrayToFile(channels);
+    const desired = this.mapper.arrayToFile(channels).telegram;
+    // What is stored is the effective channel: for an agent configured long
+    // ago it comes from the legacy file, and a save carries it over.
+    const effective = (await this.readAggregate(agentId)).telegram;
+    const connected = effective?.removed ? undefined : effective;
+    const savedAt = new Date().toISOString();
 
-    if (desired.telegram) {
-      // RMW: keep runtime-owned fields (groups) intact, credentials clear a
-      // prior tombstone.
-      const current =
-        (await this.readJson<ITelegramFileEntry>(agentId, TELEGRAM_PATH)) ?? {};
-      const next: ITelegramFileEntry = { ...current, ...desired.telegram };
-      delete next.removed;
+    if (desired) {
       // The token is write-only (CLEAN-275): nobody can read it back to
       // resend it, so an empty one keeps what is stored.
-      if (!isSecretSet(desired.telegram.botToken)) {
-        const effective = (await this.readAggregate(agentId)).telegram;
-        const stored = effective?.removed ? undefined : effective?.botToken;
-        if (!stored) {
-          throw new BadRequestException(
-            'A Telegram channel needs a bot token: none is stored for this agent yet.',
-          );
-        }
-        next.botToken = stored;
-      }
-      await this.files.save(agentId, TELEGRAM_PATH, toJson(next));
-    } else {
-      // Channel omitted from the exhaustive PUT list — tombstone it (a
-      // deleted file would let the runtime's env fallback resurrect it on
-      // restart), but only when something is actually configured.
-      const aggregate = await this.readAggregate(agentId);
-      if (aggregate.telegram?.botToken && !aggregate.telegram.removed) {
-        await this.files.save(
-          agentId,
-          TELEGRAM_PATH,
-          toJson({ removed: true }),
+      const botToken = isSecretSet(desired.botToken)
+        ? desired.botToken
+        : connected?.botToken;
+      if (!botToken) {
+        throw new BadRequestException(
+          'A Telegram channel needs a bot token: none is stored for this agent yet.',
         );
       }
+      // Left out keeps, a string sets, an empty string clears. The admin
+      // chat ids of a disconnected bot are kept for this connect.
+      const adminIds = desired.adminIds ?? effective?.adminIds;
+      const botName = desired.botName ?? connected?.botName;
+      // RMW: keep runtime-owned fields (groups) and keys this version does
+      // not know; credentials clear a prior tombstone.
+      const current =
+        (await this.readJson<ITelegramFileEntry>(agentId, TELEGRAM_PATH)) ?? {};
+      const next: ITelegramFileEntry = { ...current, botToken };
+      delete next.removed;
+      if (botName) next.botName = botName;
+      else delete next.botName;
+      if (adminIds) next.adminIds = adminIds;
+      else delete next.adminIds;
+      // The time moves only with what a running agent has to take.
+      if (
+        botToken !== connected?.botToken ||
+        (adminIds || '') !== (effective?.adminIds || '')
+      ) {
+        next.savedAt = savedAt;
+      }
+      await this.files.save(agentId, TELEGRAM_PATH, toJson(next));
+    } else if (connected?.botToken) {
+      // Channel omitted from the exhaustive PUT list — tombstone it (a
+      // deleted file would let the runtime's env fallback resurrect it on
+      // restart), but only when something is actually configured. The admin
+      // chat ids stay for the next connect; the token, the name and the
+      // runtime's groups go.
+      const tombstone: ITelegramFileEntry = { removed: true, savedAt };
+      if (connected.adminIds) tombstone.adminIds = connected.adminIds;
+      await this.files.save(agentId, TELEGRAM_PATH, toJson(tombstone));
     }
 
     // Re-derive so the response mirrors what the next GET will return.

@@ -174,6 +174,7 @@ const MANAGE_AGENT_TOOLS = [
   'list_agent_mcps',
   // channels
   'get_agent_channels',
+  'check_agent_channels',
   'set_agent_channels',
   // workspace files
   'list_agent_files',

@@ -18,4 +18,8 @@ export class AgentChannelService {
   ): Promise<IAgentChannel[]> {
     return this.gateway.setForAgent(agentId, channels);
   }
+
+  fetchAdminIds(agentId: string): Promise<string | undefined> {
+    return this.gateway.fetchAdminIds(agentId);
+  }
 }

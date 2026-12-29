@@ -99,6 +99,7 @@ try {
     ['GET', '/agents/{id}/mcp-status'],
     ['GET', '/agents/{id}/tools'],
     ['GET', '/agents/{id}/channels'],
+    ['GET', '/agents/{id}/channels/state'],
     ['PUT', '/agents/{id}/channels', { channels: [] }],
     ['PUT', '/agents/{id}', { name: 'renamed-by-http-mjs' }],
     ['DELETE', '/agents/{id}'],

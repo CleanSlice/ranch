@@ -670,6 +670,8 @@ export function operatorOnly(
  * change.
  */
 export const CREATOR_OR_OPERATOR_TOOLS: ReadonlySet<string> = new Set([
+  'check_agent_channels',
+  'get_agent_channels',
   'get_agent_env',
   'get_agent_logs',
   'import_agent_from_card',

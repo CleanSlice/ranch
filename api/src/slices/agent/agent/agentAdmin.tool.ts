@@ -5,6 +5,7 @@ import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   agentNotFound,
   OWNER_MANAGED_NOTE,
+  callerIsOperator,
   callerManagesAgents,
   callerParty,
   callerPerson,
@@ -433,6 +434,8 @@ export class AgentAdminTool implements IConditionallyListedTool {
       'the same code as the real pod manifest, as the console shows it: a ' +
       'credential is never returned, to anybody (withheld: true, value ' +
       'null), and MCP_SERVERS_B64 comes without the servers’ credentials. ' +
+      'The admin chat ids of the agent’s bot (TELEGRAM_BOT_ADMIN_IDS) are ' +
+      'withheld the same way from anybody but an Owner or Admin. ' +
       'Takes the agent id — resolve a name with list_agents first.',
     parameters: z.object({
       id: z.string().describe('Agent id — pick from list_agents'),
@@ -456,7 +459,18 @@ export class AgentAdminTool implements IConditionallyListedTool {
     // The same reading as the console's (CLEAN-275): default-deny, a
     // value only for a name filed as shown, the servers without their
     // credentials. The Owner is no exception.
-    return ok(agentEnvAsRead(await this.workflows.previewAgentEnv(agent)));
+    const env = agentEnvAsRead(await this.workflows.previewAgentEnv(agent));
+    // Who administers the agent's bot is an operator's to read (RANCH-126,
+    // FR-015): withheld from the agent's creator the way a credential is.
+    return ok(
+      callerIsOperator(httpRequest)
+        ? env
+        : env.map((entry) =>
+            entry.name === 'TELEGRAM_BOT_ADMIN_IDS'
+              ? { name: entry.name, value: null, withheld: true }
+              : entry,
+          ),
+    );
   }
 
   @ToolAudience('manage-agent')

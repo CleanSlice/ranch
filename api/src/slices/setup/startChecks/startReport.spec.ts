@@ -123,6 +123,30 @@ describe('StartReportService', () => {
     expect(report.read().lines).toHaveLength(1);
   });
 
+  it('has two kinds for the stand-in of the bot token check: in force, and set but not honoured (RANCH-126)', () => {
+    const report = new StartReportService();
+    report.add('channel_check_stand_in_in_force', 'CHANNEL_CHECK_TELEGRAM_API');
+    report.add(
+      'channel_check_stand_in_not_honoured',
+      'CHANNEL_CHECK_TELEGRAM_API',
+    );
+
+    const lines = report.read().lines;
+    expect(lines.map((line) => [line.kind, line.name])).toEqual([
+      ['channel_check_stand_in_in_force', 'CHANNEL_CHECK_TELEGRAM_API'],
+      ['channel_check_stand_in_not_honoured', 'CHANNEL_CHECK_TELEGRAM_API'],
+    ]);
+    for (const line of lines) {
+      // By name: the sentence says which variable, and holds no address.
+      expect(line.text).toContain('CHANNEL_CHECK_TELEGRAM_API');
+      expect(line.text).not.toMatch(/https?:\/\//);
+    }
+    // The two are told apart: only one of them says the check is replaced.
+    expect(lines[0].text).toContain('stand-in');
+    expect(lines[1].text).toContain('not honoured');
+    expect(lines[1].text).toContain('Telegram itself');
+  });
+
   it('says when this start was', () => {
     const before = Date.now();
     const report = new StartReportService();

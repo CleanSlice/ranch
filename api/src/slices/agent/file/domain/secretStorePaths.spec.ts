@@ -5,8 +5,11 @@ import {
   normaliseWorkspacePath,
 } from './secretStorePaths';
 import {
+  ACCESS_STORE_PATH,
   RUNTIME_OWNED_PREFIXES,
+  isAccessStorePath,
   isTranscriptPath,
+  mayHoldAccessStore,
   mayHoldTranscripts,
 } from './importPath';
 
@@ -160,6 +163,56 @@ describe('mayHoldTranscripts', () => {
     'one on «%s» could not',
     (path) => {
       expect(mayHoldTranscripts(path)).toBe(false);
+    },
+  );
+});
+
+/**
+ * RANCH-126: the agent's store of who is let in is one file, matched the
+ * way the secret stores are.
+ */
+describe('isAccessStorePath', () => {
+  it.each([
+    'data/access.json',
+    './Data//Access.JSON',
+    'data\\access.json',
+    'data%2Faccess.json',
+    'data/access.json/',
+  ])('«%s» is the store of who is let in', (path) => {
+    expect(isAccessStorePath(path)).toBe(true);
+  });
+
+  it.each([
+    '',
+    'data',
+    'access.json',
+    'data/access.json.bak',
+    'data/access.jsonl',
+    'data/access',
+    'data/access.json/x',
+    'workspace/data/access.json',
+    'data/sessions/access.json',
+  ])('«%s» is not', (path) => {
+    expect(isAccessStorePath(path)).toBe(false);
+  });
+
+  it('is the path the runtime keeps it at', () => {
+    expect(ACCESS_STORE_PATH).toBe('data/access.json');
+  });
+});
+
+describe('mayHoldAccessStore', () => {
+  it.each(['', '/', 'data', 'Data/', 'data/access.json'])(
+    'a folder operation on «%s» could reach the store',
+    (path) => {
+      expect(mayHoldAccessStore(path)).toBe(true);
+    },
+  );
+
+  it.each(['skills', 'data/sessions', 'data/notes', 'dat', 'data/access'])(
+    'one on «%s» could not',
+    (path) => {
+      expect(mayHoldAccessStore(path)).toBe(false);
     },
   );
 });

@@ -356,7 +356,7 @@ person; `operatorOnly(httpRequest, agent, what)` is the refusal):
 | `stop_agent`, `start_agent` | allowed. Reply: reader view |
 | `get_agent_status` | `status` and the pod's `phase`, `ready`, `restartCount`, `containerWaitingReason`: what `GET agents/status` gives every account. No reason, deploy time, metrics or tool-server state |
 | `get_agent_env`, `list_agent_mcps`, `get_agent_logs` | refused: the inside of the pod, and the names of servers only an operator can list |
-| `set_agent_channels` | refused: a bot token decides who talks to the agent from outside |
+| `get_agent_channels`, `check_agent_channels`, `set_agent_channels` | refused, the two reads included (RANCH-126): a bot token decides who talks to the agent from outside, and which bot that is, with its admin chat ids, is not theirs to read |
 | `set_agent_visibility` | refused: public or private, and for which sites, is access |
 | `import_external_agent`, `import_agent_from_card` | refused: an outside peer added by a manager serves everybody who talks to the agent. Their own is `import_my_peer_by_address` |
 | `connect_agent_peer`, `refresh_agent_peer`, `remove_agent_peer`, `set_agent_peer_visitors` | allowed for a peer they reach; the Ranch admin agent at the other end is not found |
@@ -368,21 +368,51 @@ person; `operatorOnly(httpRequest, agent, what)` is the refusal):
 
 The refused tools stay listed for a person whose setting holds them, and
 answer with the refusal. An operator, and the person who created the agent,
-are not affected by any of this: so the seven stay within a User's role
+are not refused by any of this: so the nine stay within a User's role
 (`minRole` is still User, they are tickable and counted), and the editor
 writes "Only on agents they created" beside each when the pick is for a
-User (CLEAN-257). The seven are named once, in `CREATOR_OR_OPERATOR_TOOLS`
+User (CLEAN-257). The nine are named once, in `CREATOR_OR_OPERATOR_TOOLS`
 (`#/mcp/tooling`); the catalogue answers `ownAgentsOnly: true` for them. A
 tool that starts refusing whole with `operatorOnly` is added to that list in
 the same change, and `creatorOrOperatorTools.spec.ts` fails until it is.
 
-The person is told the same (CLEAN-257). For a User the seven are never
+**The agent's creator is not an operator either (RANCH-126).** A User who
+created an agent calls the three channel tools, and gets less from them than
+an Owner or Admin does. Who is let in to a bot is an operator's to decide, so
+on these tools "operator" is asked of the party the call is made for
+(`callerIsOperator`), never of the assistant's own token:
+
+| Tool | For the agent's creator, a User | For an Owner or Admin |
+|---|---|---|
+| `get_agent_channels` | the bot, without `adminIds` | with `adminIds` |
+| `check_agent_channels` | each connection's state, without `adminIds` | with `adminIds`, also when no bot is connected |
+| `set_agent_channels` | connects, replaces and disconnects. `adminIds` in the call are left out and the stored ones kept, through a disconnect and the next connect too; the answer names them in `leftOut` and says in `whoIsLetIn` that an Owner or Admin decides who is let in | sets, keeps (left out) or clears (`""`) `adminIds` |
+| `get_agent_env` | `TELEGRAM_BOT_ADMIN_IDS` is withheld | shown, as before |
+| the file tools on `data/access.json` | the file is not listed, and reading, writing, creating, deleting it or confirming a proposal that touches it is refused; `sync_agent_files` counts it at risk (`accessListAtRisk`) without naming it, and an attachment imported by name is not matched to it | as before, see below |
+
+The three channel tools and the routes call the same services
+(`ChannelConnectService`, `ChannelStateService`), so a rule of one is a rule
+of the other. A new bot token is checked with Telegram before it is saved,
+by `ChannelCheckService`, which also caps how often Ranch asks; a refusal
+comes back as `error` with the route's `code` (`CHANNEL_TOKEN_SHAPE`,
+`CHANNEL_TOKEN_REFUSED`, `CHANNEL_BOT_IN_USE`, `CHANNEL_CHECK_UNREACHABLE`,
+`RATE_LIMITED`) and nothing is saved. Why: `agentChannel/ADR.md`.
+
+`data/access.json` is the runtime's store of who an agent lets in. It stays
+an operator's file, in Files and through the file tools, with two limits
+that hold for everybody: an import neither writes nor removes it, and saving
+or deleting it is refused with `AGENT_RUNNING` unless the agent is stopped,
+because a running agent writes its own copy over the file, and a failed one
+may still have a pod alive. Stop the agent first, a failed one too: an edit
+is read at the agent's next start.
+
+The person is told the same (CLEAN-257). For a User the nine are never
 "included", on a built-in level or ticked: the card
 (`GET /me/assistant-access`) gives them the state `own_agents_only` and
 leaves them out of the count, and `get_my_assistant_access` names them in
 `neverOnOtherAgents`, apart from `onlyOnAgentsYouCreated`. The two lists
 have two answers. What a level holds for a User's own agents can be opened
-for other agents by a tick, and the assistant says so; the seven cannot,
+for other agents by a tick, and the assistant says so; the nine cannot,
 and for those it says that an Owner or Admin does it. So the editor's
 "N of M" for a User counts ticks, and the person's card counts what they
 can ask for about any agent they are shown: the two differ by exactly the
@@ -962,7 +992,7 @@ The `manage-agent` tools:
 |---|---|
 | `agent/agent/agentAdmin.tool.ts` | `stop_agent`, `start_agent`, `delete_agent`, `get_agent_status`, `get_agent_env`, `list_agent_mcps` (`get_cluster_capacity` stays `admin`; `pin_agent` is `person`) |
 | `rancher/rancher.tool.ts` | `restart_agent`, `update_agent` (`create_agent` and the rest stay `admin`; `list_agents` and `get_agent` are `reader`; `set_agent_admin` is `owner`) |
-| `agent/agentChannel/agentChannel.tool.ts` | `get_agent_channels`, `set_agent_channels` |
+| `agent/agentChannel/agentChannel.tool.ts` | `get_agent_channels`, `check_agent_channels`, `set_agent_channels` |
 | `agent/file/file.tool.ts` | `list_agent_files`, `read_agent_file`, `write_agent_file`, `create_agent_file`, `import_agent_files`, `delete_agent_file`, `sync_agent_files`, `export_agent_files` |
 | `agent/secret/secret.tool.ts` | `list_agent_secrets`, `set_agent_secret`, `delete_agent_secret`, `replace_agent_secrets` |
 | `agent/limit/agentLimit.tool.ts` | `get_agent_limits`, `set_agent_limits`, `set_agent_visibility` (`list_agent_limits` and `set_landing_agent` stay `admin`) |
@@ -979,7 +1009,7 @@ written once and no tool or route changes it.
 |---|---|---|
 | `agent/agent/agentAdmin.tool.ts` | `admin`; `manage-agent` for the six tools that name one agent; `person` for `pin_agent` (`PUT`/`DELETE agents/:id/pin`: User) | `agents`: Owner, Admin; `PUT`/`DELETE agents/:id`, restart, stop, start: `@ManagesAgent` |
 | `agent/assistantBuild/assistantSetting.tool.ts` | `owner` | `GET /rancher/settings`, `POST /rancher/settings/apply`: Owner |
-| `agent/agentChannel/agentChannel.tool.ts` | `manage-agent` | `agents/:id/channels`: Owner, Admin, `@ManagesAgent` |
+| `agent/agentChannel/agentChannel.tool.ts` | `manage-agent`. Wider than the routes until they open to an agent's creator: the creator calls the tools, without admin chat ids (RANCH-126) | `agents/:id/channels`, `agents/:id/channels/state`: Owner, Admin, `@ManagesAgent` |
 | `agent/event/agentEvent.tool.ts` | `admin`; `owner` for `set_notification_destination`, `send_test_notification`, `remove_notification_destination` | `agent-events`, `agent-incidents`, reading the destination: Admin. Setting, testing, removing it: Owner |
 | `agent/file/file.tool.ts` | `manage-agent` | `agents/:agentId/files`: Admin by default, `@ManagesAgent` |
 | `agent/limit/agentLimit.tool.ts` | `admin`; `manage-agent` for `get_agent_limits`, `set_agent_limits`, `set_agent_visibility` | `agent-limits`, `agents/:agentId/limits`: Owner, Admin; the write is `@ManagesAgent` |

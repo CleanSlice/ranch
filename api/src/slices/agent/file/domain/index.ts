@@ -5,6 +5,7 @@ export * from './fileKind';
 export * from './fileProposal.types';
 export * from './import.types';
 export * from './importPath';
+export * from './accessStore';
 export * from './selectedFiles';
 export * from './jsonCheck';
 export * from './workspaceArchive.service';

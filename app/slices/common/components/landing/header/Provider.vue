@@ -141,14 +141,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- No entrance here (`land-enter`): it is marked as played by a class added from
+       outside, and any change of classes, a hover or a new page, would replay it. -->
   <header class="land-header" :class="{ 'is-scrolled': scrolled }">
     <div class="land-header__row land-wrap">
       <!-- Brand -->
       <NuxtLinkLocale
         to="/"
-        class="land-header__brand land-glass land-enter land-enter--down"
+        class="land-header__brand land-glass"
         :aria-label="$t('app_name')"
-        style="--enter-dur: 650ms"
       >
         <LandingBrandLogo variant="mark" :size="32" :label="null" />
         <span class="land-header__brand-word">
@@ -158,8 +159,7 @@ onBeforeUnmount(() => {
 
       <!-- Desktop: the pill of links and its menus -->
       <LandingHeaderNav
-        class="land-header__nav land-enter land-enter--down"
-        style="--enter-dur: 650ms; --enter-delay: 40ms"
+        class="land-header__nav"
         :sections="sections"
         :active-section="activeSection"
         :section-href="sectionHref"
@@ -169,8 +169,7 @@ onBeforeUnmount(() => {
 
       <!-- Desktop: actions -->
       <div
-        class="land-header__actions land-enter land-enter--down"
-        style="--enter-dur: 650ms; --enter-delay: 80ms"
+        class="land-header__actions"
       >
         <div
           class="land-header__locale land-glass"
@@ -211,11 +210,10 @@ onBeforeUnmount(() => {
       <!-- Mobile: menu button -->
       <button
         type="button"
-        class="land-header__burger land-glass land-enter land-enter--down"
+        class="land-header__burger land-glass"
         :aria-expanded="menuOpen"
         aria-controls="land-mobile-menu"
         :aria-label="menuOpen ? $t('landing_nav.close_menu') : $t('landing_nav.open_menu')"
-        style="--enter-dur: 650ms"
         @click="menuOpen = !menuOpen"
       >
         <Icon :name="menuOpen ? 'x' : 'menu'" :size="18" />

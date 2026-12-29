@@ -576,6 +576,61 @@ describe('AgentAdminTool — get_agent_status', () => {
     expect(text).toContain('"lastError": "HTTP 503"');
   });
 
+  // RANCH-126, FR-034: the route's reducer, by the party the call is made for.
+  it('gives the agent’s creator its tool servers with no error text, and an operator the error', async () => {
+    const { tool, agents, toolState } = harness();
+    agents.findById.mockResolvedValue(agent({ createdById: 'user-1' }));
+    const documents = {
+      id: 'mcp-documents',
+      name: 'Documents',
+      state: 'retrying',
+      since: '2026-11-20T09:09:53.000Z',
+      attempts: 7,
+      lastError: 'HTTP 503 from mcp.example.com',
+    };
+    toolState.detail.mockReturnValue({
+      phase: 'limited',
+      since: '2026-11-20T09:10:52.000Z',
+      servers: [documents],
+    });
+    const toolsFor = async (req: Request) =>
+      (
+        JSON.parse(
+          textOf(await tool.getAgentStatus({ id: 'agent-a' }, null, req)),
+        ) as { tools: { phase: string; servers: unknown[] } }
+      ).tools;
+
+    // The assistant's own token carries Owner; the person it acts for decides.
+    const creator = asPerson(
+      request([UserRoleTypes.Owner]),
+      UserRoleTypes.User,
+      'user-1',
+    );
+    setCallerManagesAgents(creator, true);
+    expect(await toolsFor(creator)).toEqual({
+      phase: 'limited',
+      since: '2026-11-20T09:10:52.000Z',
+      servers: [{ ...documents, lastError: null }],
+    });
+    expect(
+      textOf(await tool.getAgentStatus({ id: 'agent-a' }, null, creator)),
+    ).not.toContain('HTTP 503');
+
+    expect((await toolsFor(operator())).servers).toEqual([documents]);
+    // An Admin in person through the assistant is an operator too.
+    expect(
+      (
+        await toolsFor(
+          asPerson(
+            request([UserRoleTypes.Owner]),
+            UserRoleTypes.Admin,
+            'user-2',
+          ),
+        )
+      ).servers,
+    ).toEqual([documents]);
+  });
+
   it('tools is null while no runtime has reported', async () => {
     const { tool } = harness();
     const text = textOf(

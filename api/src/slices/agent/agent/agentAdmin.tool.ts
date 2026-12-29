@@ -29,6 +29,7 @@ import { toGrantedView } from './domain/agentReaderView';
 import { AgentDeployService } from './domain/agentDeploy.service';
 import { AgentStatusService } from './domain/agentStatus.service';
 import { AgentToolStateService } from './domain/agentToolState.service';
+import { detailAsRead } from './domain/toolState';
 import { detectMcpConfigDrift } from './domain/mcpConfigDrift';
 import { WorkflowService } from '#/workflow/domain/workflow.service';
 import { agentEnvAsRead } from '#/workflow/domain/agentEnvAsRead';
@@ -361,7 +362,8 @@ export class AgentAdminTool implements IConditionallyListedTool {
       'has just started and is still reaching some of them, "limited" that ' +
       'it runs without some; a server in state "retrying" is being tried ' +
       'again on its own, one in state "refused" was turned down for its ' +
-      'credentials and needs them fixed, not a wait. Takes the agent id — ' +
+      'credentials and needs them fixed, not a wait. A server’s lastError ' +
+      'is null for anybody but an Owner or Admin. Takes the agent id — ' +
       'resolve a name with list_agents.',
     parameters: z.object({
       id: z.string().describe('Agent id — pick from list_agents'),
@@ -418,7 +420,11 @@ export class AgentAdminTool implements IConditionallyListedTool {
           }
         : null,
       metrics,
-      tools: this.toolState.detail(id),
+      // The route's reducer (RANCH-126): no error text for the agent's creator.
+      tools: detailAsRead(
+        this.toolState.detail(id),
+        callerIsOperator(httpRequest),
+      ),
     });
   }
 

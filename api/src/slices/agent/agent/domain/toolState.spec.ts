@@ -1,4 +1,5 @@
 import {
+  detailAsRead,
   detailOf,
   MAX_TOOL_SERVERS,
   parseReport,
@@ -171,5 +172,78 @@ describe('detailOf', () => {
     expect(Object.keys(detail ?? {})).toEqual(['phase', 'since', 'servers']);
     expect(detail?.servers).toHaveLength(1);
     expect(detailOf(null)).toBeNull();
+  });
+});
+
+describe('detailAsRead (RANCH-126)', () => {
+  const detail = detailOf(
+    parseReport(
+      report({
+        servers: [
+          server(),
+          server({
+            id: 'mcp-ranch',
+            name: 'Ranch',
+            state: 'refused',
+            lastError: 'HTTP 401 from mcp.example.com',
+          }),
+          server({
+            id: undefined,
+            name: 'Web',
+            state: 'connected',
+            attempts: 0,
+          }),
+        ],
+      }),
+    ),
+  );
+
+  it('an operator reads the record whole', () => {
+    expect(detailAsRead(detail, true)).toEqual(detail);
+    expect(detailAsRead(detail, true)?.servers.map((s) => s.lastError)).toEqual(
+      ['HTTP 503', 'HTTP 401 from mcp.example.com', null],
+    );
+  });
+
+  it('anyone else reads the same shape with no error text on any server', () => {
+    const read = detailAsRead(detail, false);
+    expect(read).toEqual({
+      phase: 'limited',
+      since: AT,
+      servers: [
+        {
+          id: 'mcp-documents',
+          name: 'Documents',
+          state: 'retrying',
+          since: AT,
+          attempts: 14,
+          lastError: null,
+        },
+        {
+          id: 'mcp-ranch',
+          name: 'Ranch',
+          state: 'refused',
+          since: AT,
+          attempts: 14,
+          lastError: null,
+        },
+        {
+          id: null,
+          name: 'Web',
+          state: 'connected',
+          since: AT,
+          attempts: 0,
+          lastError: null,
+        },
+      ],
+    });
+    expect(JSON.stringify(read)).not.toContain('HTTP');
+    // The record that is kept is not the one that was emptied.
+    expect(detail?.servers[0].lastError).toBe('HTTP 503');
+  });
+
+  it('no report stays no report', () => {
+    expect(detailAsRead(null, true)).toBeNull();
+    expect(detailAsRead(null, false)).toBeNull();
   });
 });

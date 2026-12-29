@@ -185,16 +185,16 @@ description: "Task list for Agent connections"
 
 ### Tests for User Story 8
 
-- [ ] T064 [P] [US8] The reducer's cases in the spec beside `api/src/slices/agent/agent/domain/toolState.ts`: an operator reads the record whole, anyone else with `lastError` null on every server, no report stays no report
-- [ ] T065 [P] [US8] The route opens to an agent's creator: `OPEN_TO_ITS_CREATOR` in `api/src/slices/agent/agent/guards/agentManage.guard.spec.ts`, `EXPECTED_USER_ROUTES` in `api/src/slices/user/auth/guards/userRoutes.spec.ts`, the roles pinned in `api/src/slices/agent/agent/agent.controller.spec.ts`; `get_agent_status` for a non-operator in `api/src/slices/agent/agent/agentAdmin.tool.spec.ts`
-- [ ] T066 [P] [US8] `app/slices/agent/utils/toolServers.test.ts`: a state maps to `{ name, state }` rows, none without a state
+- [x] T064 [P] [US8] The reducer's cases in the spec beside `api/src/slices/agent/agent/domain/toolState.ts`: an operator reads the record whole, anyone else with `lastError` null on every server, no report stays no report
+- [x] T065 [P] [US8] The route opens to an agent's creator: `OPEN_TO_ITS_CREATOR` in `api/src/slices/agent/agent/guards/agentManage.guard.spec.ts`, `EXPECTED_USER_ROUTES` in `api/src/slices/user/auth/guards/userRoutes.spec.ts`, the roles pinned in `api/src/slices/agent/agent/agent.controller.spec.ts`; `get_agent_status` for a non-operator in `api/src/slices/agent/agent/agentAdmin.tool.spec.ts`
+- [x] T066 [P] [US8] `app/slices/agent/utils/toolServers.test.ts`: a state maps to `{ name, state }` rows, none without a state
 
 ### Implementation for User Story 8
 
-- [ ] T067 [US8] The reducer in `api/src/slices/agent/agent/domain/toolState.ts`; the route's roles and the reducer in `api/src/slices/agent/agent/agent.controller.ts`; the same reducer in `get_agent_status`, `api/src/slices/agent/agent/agentAdmin.tool.ts` (R18)
-- [ ] T068 [US8] `app/slices/agent/utils/toolServers.ts` takes the state and stays free of imports; `app/slices/agent/stores/agent.ts` drops an agent's state when the API answers that there is no report
-- [ ] T069 [US8] `app/slices/agent/components/agent/workspace/ToolServers.vue` renders from the store, reads on mount and when the agent's id, running status or tool-state word changes, and again after 5 s, three times at most, while the agent runs and nothing is held; `Sheet.vue` draws it only for whoever manages the agent
-- [ ] T070 [US8] `docs/operations/agent-tools-state.md`, `docs/agent-tools.md`; Playwright at 390 and 1440 px with a Before and After pair; gate and delivery as T038 and T039, with the twin-console line saying the admin console has no such block
+- [x] T067 [US8] The reducer in `api/src/slices/agent/agent/domain/toolState.ts`; the route's roles and the reducer in `api/src/slices/agent/agent/agent.controller.ts`; the same reducer in `get_agent_status`, `api/src/slices/agent/agent/agentAdmin.tool.ts` (R18)
+- [x] T068 [US8] `app/slices/agent/utils/toolServers.ts` takes the state and stays free of imports; `app/slices/agent/stores/agent.ts` drops an agent's state when the API answers that there is no report
+- [x] T069 [US8] `app/slices/agent/components/agent/workspace/ToolServers.vue` renders from the store, reads on mount and when the agent's id, running status or tool-state word changes, and again after 5 s, three times at most, while the agent runs and nothing is held; `Sheet.vue` draws it only for whoever manages the agent
+- [x] T070 [US8] `docs/operations/agent-tools-state.md`, `docs/agent-tools.md`; Playwright at 390 and 1440 px with a Before and After pair; gate and delivery as T038 and T039, with the twin-console line saying the admin console has no such block
 
 **Checkpoint**: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/agent/agent/domain src/slices/agent/agent/agent.controller.spec.ts src/slices/agent/agent/agentAdmin.tool.spec.ts src/slices/agent/agent/guards/agentManage.guard.spec.ts src/slices/user/auth/guards/userRoutes.spec.ts`; `cd app && bun test slices/agent`
 

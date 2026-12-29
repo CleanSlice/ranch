@@ -682,29 +682,58 @@ describe('AgentController.getAgentToolState (CLEAN-245)', () => {
     ],
   };
 
-  it('returns what the runtime reported', async () => {
+  const as = (sub: string, role: string) =>
+    ({ user: { sub, roles: [role] } }) as unknown as Request;
+
+  it.each([
+    ['an Owner', as('user-o', 'Owner')],
+    ['an Admin', as('user-a', 'Admin')],
+  ])('returns what the runtime reported, whole, to %s', async (_who, req) => {
     const { controller, toolState } = build();
     toolState.detail.mockReturnValue(detail);
 
-    await expect(controller.getAgentToolState('ag-1')).resolves.toEqual(detail);
+    await expect(controller.getAgentToolState('ag-1', req)).resolves.toEqual(
+      detail,
+    );
     expect(toolState.detail).toHaveBeenCalledWith('ag-1');
   });
 
-  it('null while nothing was reported', async () => {
+  // RANCH-126, FR-034: the error text is an operator's.
+  it.each([
+    ['the User who created the agent', as('user-u', 'User')],
+    // An agent's token is an Agent on a route, whatever roles it carries.
+    ['a bearer that is not a person', as('agent:ag-1', 'Owner')],
+    ['nobody', undefined],
+  ])('returns the same servers with no error text to %s', async (_who, req) => {
+    const { controller, toolState } = build();
+    toolState.detail.mockReturnValue(detail);
+
+    await expect(controller.getAgentToolState('ag-1', req)).resolves.toEqual({
+      ...detail,
+      servers: [{ ...detail.servers[0], lastError: null }],
+    });
+  });
+
+  it('null while nothing was reported, whoever asks', async () => {
     const { controller } = build();
-    await expect(controller.getAgentToolState('ag-1')).resolves.toBeNull();
+    await expect(
+      controller.getAgentToolState('ag-1', asOwner),
+    ).resolves.toBeNull();
+    await expect(
+      controller.getAgentToolState('ag-1', as('user-u', 'User')),
+    ).resolves.toBeNull();
   });
 
   it('404 for an agent that does not exist', async () => {
     const { controller, toolState } = build({ agent: null });
 
-    await expect(controller.getAgentToolState('nope')).rejects.toBeInstanceOf(
-      NotFoundException,
-    );
+    await expect(
+      controller.getAgentToolState('nope', asOwner),
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(toolState.detail).not.toHaveBeenCalled();
   });
 
-  it('is behind the manage rule: a User, or an Admin the agent is hidden from, gets the guard’s 404', () => {
+  it('is behind the manage rule: among Users only the agent’s creator passes; anybody else, and an Admin the agent is hidden from, gets the guard’s 404', () => {
     const handler = Object.getOwnPropertyDescriptor(
       AgentController.prototype,
       'getAgentToolState',
@@ -713,6 +742,7 @@ describe('AgentController.getAgentToolState (CLEAN-245)', () => {
     expect(Reflect.getMetadata(ROLES_METADATA_KEY, handler)).toEqual([
       UserRoleTypes.Owner,
       UserRoleTypes.Admin,
+      UserRoleTypes.User,
     ]);
   });
 });

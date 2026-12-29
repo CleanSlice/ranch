@@ -304,6 +304,8 @@ import type {
   SetAgentChannelsError,
   GetAgentChannelStateData,
   GetAgentChannelStateResponse,
+  SetAgentAnswerRuleData,
+  SetAgentAnswerRuleResponse,
   TemplateFileControllerListData,
   TemplateFileControllerReadData,
   TemplateFileControllerSaveData,
@@ -1969,6 +1971,26 @@ export class AgentsService {
     >({
       url: "/agents/{id}/channels/state",
       ...options,
+    });
+  }
+
+  /**
+   * Choose who the agent answers: everyone who writes, or only people let in. The rule is the agent's, so it decides the visitors of its share link and of its embed as well. The choice is recorded, not applied: the agent takes it at its next start, once its previous instance is gone, and until then the answer and GET /agents/{id}/channels/state carry it as chosen. Answers the answers object of that read.
+   */
+  public static setAgentAnswerRule<ThrowOnError extends boolean = false>(
+    options: Options<SetAgentAnswerRuleData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).put<
+      SetAgentAnswerRuleResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/agents/{id}/channels/answers",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 

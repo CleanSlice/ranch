@@ -2714,12 +2714,53 @@ export type AgentChannelStateItemDto = {
   botName?: string;
 };
 
+export type AgentAnswersAlsoDecidesDto = {
+  /**
+   * The agent has an active share link.
+   */
+  shareLink: boolean;
+  /**
+   * The agent is public, so a site may embed it.
+   */
+  embed: boolean;
+};
+
+export type AgentAnswersDto = {
+  /**
+   * What the agent’s own store says now: everyone (everyone who writes), let_in (only people let in), or other (a rule set from the agent’s chat that is neither). It can be about 30 s behind a running agent.
+   */
+  rule: "everyone" | "let_in" | "other";
+  /**
+   * The rule’s name as the runtime has it, when rule is other.
+   */
+  runtimeName?: string;
+  /**
+   * The choice that waits for the agent’s next start. Absent when none does.
+   */
+  chosen?: "everyone" | "let_in";
+  /**
+   * The rule is the agent’s, not the bot’s: it decides the visitors of its share link and of its embed too, where the agent has them.
+   */
+  alsoDecides: AgentAnswersAlsoDecidesDto;
+};
+
 export type AgentChannelStateDto = {
   channels: Array<AgentChannelStateItemDto>;
   /**
    * Comma-separated Telegram chat IDs treated as bot admins. Present for an Owner or Admin only, and with no bot connected too: the ids of the next connect.
    */
   adminIds?: string;
+  /**
+   * Who the agent answers. For whoever manages the agent, and with no bot connected too.
+   */
+  answers: AgentAnswersDto;
+};
+
+export type SetAgentAnswerRuleDto = {
+  /**
+   * everyone: the agent answers everyone who writes. let_in: only people let in.
+   */
+  rule: "everyone" | "let_in";
 };
 
 export type SaveTemplateFileDto = {
@@ -8780,6 +8821,22 @@ export type GetAgentChannelStateResponses = {
 
 export type GetAgentChannelStateResponse =
   GetAgentChannelStateResponses[keyof GetAgentChannelStateResponses];
+
+export type SetAgentAnswerRuleData = {
+  body: SetAgentAnswerRuleDto;
+  path: {
+    id: string;
+  };
+  query?: never;
+  url: "/agents/{id}/channels/answers";
+};
+
+export type SetAgentAnswerRuleResponses = {
+  200: AgentAnswersDto;
+};
+
+export type SetAgentAnswerRuleResponse =
+  SetAgentAnswerRuleResponses[keyof SetAgentAnswerRuleResponses];
 
 export type TemplateFileControllerListData = {
   body?: never;

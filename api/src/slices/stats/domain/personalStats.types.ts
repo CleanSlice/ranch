@@ -44,6 +44,12 @@ export interface IStatsViewer {
   clientId: string;
   /** Who to ask the access lists as: the agents this person reaches now. */
   caller: IAccessCaller;
+  /**
+   * Keep every figure to the conversations with this one agent, among the
+   * agents the person reaches: the asking agent, when it is not the Ranch
+   * assistant (RANCH-152). Absent on the route and for the assistant.
+   */
+  onlyAgentId?: string;
 }
 
 export interface IStatsQuestion {

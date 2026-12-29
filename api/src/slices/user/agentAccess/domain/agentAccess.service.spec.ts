@@ -753,6 +753,26 @@ describe('AgentReach.without', () => {
     expect(withoutAnother.where()).toEqual({ in: ['A', 'R'] });
   });
 
+  // RANCH-152: an answer kept to the agent that asks.
+  it('`only` keeps one agent of the reach and no other, the assistant included', () => {
+    const reach = new AgentReach(
+      { limited: false, entries: entries('denied', 'B') },
+      { id: 'R', enabled: true },
+    );
+
+    const one = reach.only('A');
+    expect(one.where()).toEqual({ in: ['A'] });
+    expect(one.has('A')).toBe(true);
+    expect(one.has('R')).toBe(false);
+    expect(one.has('Z')).toBe(false);
+
+    // An agent the reach does not hold stays out: an empty reach.
+    expect(reach.only('B').where()).toEqual({ in: [] });
+    // The assistant itself, when asked for by name.
+    expect(reach.only('R').where()).toEqual({ in: ['R'] });
+    expect(AgentReach.ALL.only('A').where()).toEqual({ in: ['A'] });
+  });
+
   it('is the same reach when nothing is taken out', () => {
     const reach = new AgentReach({ limited: false, entries: [] });
     expect(reach.without([])).toBe(reach);

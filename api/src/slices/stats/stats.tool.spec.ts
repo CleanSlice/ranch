@@ -232,6 +232,41 @@ describe('get_my_stats: whose statistics', () => {
     ]);
   });
 
+  it('through an agent that is not the Ranch assistant, asks for that agent alone and says so (RANCH-152)', async () => {
+    const { tool, forPerson } = recording();
+    // What the tool answers stays in this agent's transcript, which its
+    // managers read: the person's figures with other agents are not theirs.
+    const through = asPerson(
+      { user: { sub: 'agent:a2', email: '', roles: [] } } as unknown as Request,
+      UserRoleTypes.User,
+      'user-7',
+    );
+
+    const result = await tool.getMyStats({}, undefined, through);
+
+    expect(forPerson.mock.calls[0][0]).toEqual({
+      userId: 'user-7',
+      clientId: 'user-7',
+      caller: { kind: 'person', userId: 'user-7', role: UserRoleTypes.User },
+      onlyAgentId: 'a2',
+    });
+    expect(
+      (JSON.parse(textOf(result as never)) as { onlyWithAgent?: string })
+        .onlyWithAgent,
+    ).toBe('a2');
+  });
+
+  it('through the Ranch assistant the answer is whole and names no agent', async () => {
+    const { tool, forPerson } = recording();
+    const result = await tool.getMyStats(
+      {},
+      undefined,
+      answering(UserRoleTypes.User, 'user-7'),
+    );
+    expect(forPerson.mock.calls[0][0]).not.toHaveProperty('onlyAgentId');
+    expect(textOf(result as never)).not.toContain('onlyWithAgent');
+  });
+
   it('answers a person on their own console token as that person', async () => {
     const { tool, forPerson } = recording();
     const own = {

@@ -66,8 +66,10 @@ By hand, against the stand-in, as the Owner on `Docs Helper`:
    `data/access.json`: the first names no admin chat ids; the second is
    refused, so are changing and deleting it, and the list of files does not
    name it. As the Owner, in the admin console: the file is in the agent's
-   Files, opens and saves as before, and the environment still names the
-   admin chat ids. Import an archive that replaces everything and holds no
+   Files and opens as before, and the environment still names the admin chat
+   ids. Save it while `Bakery` runs: refused, with a sentence that says to
+   stop the agent first. Stop `Bakery` and save: saved; start it: the agent
+   has the edit. Import an archive that replaces everything and holds no
    such file: the stored one is still there.
 8. **The old form does not lie.** In the admin console, in the Channels
    section as it is, save the refused token: the form shows the server's

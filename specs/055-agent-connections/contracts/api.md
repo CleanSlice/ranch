@@ -163,8 +163,15 @@ transcripts from a grant-only caller, and asks `callerIsOperator`:
 | `delete_agent_file` | refused, for the file and for a folder that holds it | as today |
 | `import_agent_files`, and the import routes | the file is left out, both ways: never written, never removed by a replace | the same |
 
-The last row is the one thing that changes for operators: an import no
-longer overwrites or removes the store. They edit it as one file.
+Two things change for operators. An import no longer overwrites or removes
+the store; they edit it as one file. And saving or deleting that file is
+refused while the agent's status is `pending`, `deploying` or `running`,
+with `AGENT_RUNNING` (409) and the sentence "Stop the agent first: while it
+runs, it writes its own copy over this file." That holds on the Files
+routes (save, delete, and the delete of a selection or of a folder that
+holds it), when a proposal that touches the file is applied, and in the
+file tools. The admin Files screen shows the sentence as it shows any
+refused save. It is not reported to error tracking.
 
 ## What each pull request must extend
 
@@ -184,7 +191,9 @@ longer overwrites or removes the store. They edit it as one file.
   transcripts matrix, for a grant-only caller, the creator and an operator
   against `data/access.json`; a table for the new path predicate; the
   archive service's spec for an import that holds the file and one that
-  replaces without it.
+  replaces without it; `file.controller.spec.ts` and the proposal service's
+  spec for a save and a delete of the store while the agent runs, and with
+  it stopped.
 - `api/src/slices/agent/agent/agentAdmin.tool.spec.ts`: `get_agent_env`
   withholds the one name from a non-operator. The name stays in the shown
   set, so the write-only census does not move.

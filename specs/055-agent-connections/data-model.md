@@ -54,6 +54,9 @@ Rules:
   change or delete this file through the assistant's file tools, and no
   import writes or removes it, for anyone. Operators keep it in Files (R6).
   Ranch's own deploy step and rule service go through the raw gateway.
+- From pull request 1 the file is saved or deleted through Ranch only while
+  the agent is stopped or failed: a running agent would write its own copy
+  over the edit (R6).
 - Ranch writes the override only when a choice is recorded, and only once no
   instance of the agent is alive.
 - A store that cannot be read as JSON is left alone, as today.

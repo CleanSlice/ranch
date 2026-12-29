@@ -25,7 +25,8 @@ any time:
    the route and on the assistant's tool through one service. The bot's
    username comes from that check. A caller who is not an operator can
    neither set nor read admin chat ids, and cannot reach the agent's store
-   of who is let in through the assistant's file tools. A state read says
+   of who is let in through the assistant's file tools. Nobody saves that
+   store while the agent runs. A state read says
    what a connection really is. The admin form that exists gets three small
    changes so that it does not lie against the new answers.
 2. **Who the agent answers** (the API half of User Story 4). The rule is read
@@ -152,6 +153,7 @@ api/src/slices/
 │   └── agent.prisma                      # 4: runtimeCapabilities
 ├── agent/file/
 │   ├── file.tool.ts                      # 1: data/access.json is an operator's
+│   ├── file.controller.ts                # 1: the store is not saved or deleted while the agent runs
 │   └── domain/                           # 1: the path predicate; an import skips the file
 ├── mcp/transport/, mcp/utils/redact-actor.ts   # 1: the request log holds no tool arguments
 ├── mcp/toolCoverage.table.ts, mcp/tooling.ts   # 1, 2, 4: pinned lists

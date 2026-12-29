@@ -145,9 +145,10 @@ ready.
 
 Rows 1 to 14 were agreed on 2026-12-28. On 2026-12-29 the product owner
 withdrew the default of row 5 and asked for what rows 15, 18 and 19 say.
-Rows 1 and 12 were laid out again on the Orbit layout, which reached `main`
-in between. Whatever is marked **proposed** is this spec's own answer to a
-remark, and waits for the product owner's word.
+The rest of rows 5 and 15, and rows 16 and 17, were this spec's own answers
+to those remarks; the product owner agreed to all four the same day. Rows 1
+and 12 were laid out again on the Orbit layout, which reached `main` in
+between.
 
 | # | Question | Decision | Why |
 |---|---|---|---|
@@ -155,7 +156,7 @@ remark, and waits for the product owner's word.
 | 2 | Tabs Channels and Tools | A tab bar with one tab, Channels, now. RANCH-127 adds Tools | The asked-for shape and word are there; a tab that leads nowhere is not |
 | 3 | The bot name field | Read from Telegram at every check and shown; no longer typed | A typed name that differs from the bot breaks every link built from it |
 | 4 | Admin chat ids | Stay, in the admin console only, entered as chips. A caller who is not an operator can neither set them nor read them from the agent's connections, through the assistant either. Values already stored stay | They make a chat a bot administrator; that power is an operator's to give. The assistant's tool hands it to an agent's creator today |
-| 5 | Who the bot answers | The screen shows it. An operator chooses between **everyone who writes** and **only people let in**, and Ranch applies the choice with the restart. Connecting a bot changes nothing about it, in either console: a new agent answers only people let in. **Proposed:** a User does not open a bot to everyone in this feature | Until now the rule was a command in the agent's chat that no console showed. As a default, "everyone" would open a User's agent to whoever finds the bot. What a stranger's conversation can reach inside an agent is the runtime's to settle first, so opening a bot stays with operators until it is |
+| 5 | Who the bot answers | The screen shows it. An operator chooses between **everyone who writes** and **only people let in**, and Ranch applies the choice with the restart. Connecting a bot changes nothing about it, in either console: a new agent answers only people let in. A User does not open a bot to everyone in this feature | Until now the rule was a command in the agent's chat that no console showed. As a default, "everyone" would open a User's agent to whoever finds the bot. What a stranger's conversation can reach inside an agent is the runtime's to settle first, so opening a bot stays with operators until it is. For now the point of a User's bot is to have one of their own, not to hand it out to everyone |
 | 6 | What a bot that answers everyone costs | A message through a messenger is asked about before it is answered: it counts against the agent's limits, and under "everyone" against a daily allowance of the person who wrote | Limits refuse console traffic only. A bot that answers everyone would let any outsider spend the installation's model key |
 | 7 | Which messengers | Telegram. The screen is a list, so the next one is a row and a dialog | Only Telegram works end to end today |
 | 8 | Messengers that are not ready | Not listed | A row that cannot be used is a promise in a public product |
@@ -165,10 +166,10 @@ remark, and waits for the product owner's word.
 | 12 | Where a User finds it | A Connections block in the agent's configuration, above Tool servers; the agent's context menu; and an offer on the screen of a new agent that is ready | An action on the agent and a step after creating it were asked for as alternatives, and the first is needed anyway to change a connection later. Since RANCH-137 the configuration is a column of titled blocks and the menu is behind a right click |
 | 13 | Applying a change | By console. The user console applies a change itself, after saying the agent will be away for a moment. The admin console shows that a change waits for a restart, and the operator chooses when | A User should not have to know what a restart is; an operator may be mid-conversation with a customer |
 | 14 | The word "connections" | An agent has Connections. A person's own list of tools that reach Ranch is called clients wherever a person reads it | Two lists called connections would sit in the same console. The profile already says clients; the page behind it still says "Your connections" and is reworded with this feature |
-| 15 | How a person gets in under "only people let in" | They write to the bot and get a code. Signed in to Ranch, they send that code to the agent in its console chat, and their chat is let in. A bot administrator lets in anybody, as before. There is no field for a code on the screen. **Proposed:** anyone who reaches the agent can confirm, not only its creator, and one chat each: a second takes the place of the first | Asked for on 2026-12-29, for the person who connected the bot. It needs no route in Ranch: the runtime gave the code and gets it back from a person Ranch signed in. Letting everyone who reaches the agent confirm is what lets each person on a shared agent connect for themselves; one chat each keeps it to the person, not to whoever they bring |
-| 16 | How long a chat stays let in | **Proposed.** While the account that confirmed it reaches the agent, and until the bot is disconnected. After either, the chat gets a new code | Otherwise a person taken off an agent keeps it in Telegram |
-| 17 | Several people on one agent | **Proposed, in place of the connection per person the product owner would prefer.** One bot per agent, connected by whoever manages it. Each person confirms their own chat. A person who reaches the agent and does not manage it is shown nothing of its connection. A bot of one's own per person on a shared agent is not built | The runtime finds a channel by its type everywhere, so a second bot is a large rewrite of it. It would still not be private: the agent's memory, notes and secrets are shared by everyone who talks to it, whoever manages the agent can read its conversations, and one person's chat has the same number with every bot. What is a person's own in Telegram is their chat with the bot. A person who wants a bot of their own has an agent of their own |
-| 18 | The agent's store of who is let in, as a file | Operators keep it in Files as today. A caller who is not an operator cannot list, read, change or delete it through the assistant. An import never writes or removes it, an operator's import included | Asked for on 2026-12-29: the Owner must not lose the file. No file route admits a User; the assistant's file tools are Ranch's only door to it for anyone else, and an agent's creator can rewrite the rule and who is let in through them today. An import that replaces everything removes the file today, and an agent's creator can import |
+| 15 | How a person gets in under "only people let in" | They write to the bot and get a code. Signed in to Ranch, they send that code to the agent in its console chat, and their chat is let in. A bot administrator lets in anybody, as before. There is no field for a code on the screen. Anyone who reaches the agent can confirm, not only its creator, and one chat each: a second takes the place of the first | Asked for on 2026-12-29, for the person who connected the bot. It needs no route in Ranch: the runtime gave the code and gets it back from a person Ranch signed in. Letting everyone who reaches the agent confirm is what lets each person on a shared agent connect for themselves; one chat each keeps it to the person, not to whoever they bring |
+| 16 | How long a chat stays let in | While the account that confirmed it reaches the agent, and until the bot is disconnected. After either, the chat gets a new code | Otherwise a person taken off an agent keeps it in Telegram |
+| 17 | Several people on one agent | One bot per agent, connected by whoever manages it; agreed in place of the connection per person first wished for. Each person confirms their own chat. A person who reaches the agent and does not manage it is shown nothing of its connection. A bot of one's own per person on a shared agent is not built | The runtime finds a channel by its type everywhere, so a second bot is a large rewrite of it. It would still not be private: the agent's memory, notes and secrets are shared by everyone who talks to it, whoever manages the agent can read its conversations, and one person's chat has the same number with every bot. What is a person's own in Telegram is their chat with the bot. A person who wants a bot of their own has an agent of their own |
+| 18 | The agent's store of who is let in, as a file | Operators keep it in Files as today. A caller who is not an operator cannot list, read, change or delete it through the assistant. An import never writes or removes it, an operator's import included. While the agent runs, saving or deleting it is refused for everyone: stop the agent, edit, start | Asked for on 2026-12-29: the Owner must not lose the file. No file route admits a User; the assistant's file tools are Ranch's only door to it for anyone else, and an agent's creator can rewrite the rule and who is let in through them today. An import that replaces everything removes the file today, and an agent's creator can import. A running agent writes its own copy over an edit, so an edit made then is lost without a word; blocking it was asked for on 2026-12-29 |
 | 19 | Tool servers in the user console | The block the layout already has is filled for whoever manages the agent: each server's name and state. A server's last error stays with operators | Asked for on 2026-12-29. specs/054-orbit-layout left the block empty until this work. An error line can hold an internal address |
 
 ## Clarifications
@@ -194,14 +195,15 @@ What the product owner said, and what this spec does with it.
 - **Said**: a bot connected in the user console should not answer everyone
   by default; the person confirms who they are by sending the bot's code to
   their agent in the console chat. **Done** as said (decisions 5 and 15,
-  FR-023, FR-026). **Proposed on top, not yet agreed**: everyone who reaches
+  FR-023, FR-026). **Proposed on top, and agreed the same day**: everyone who reaches
   the agent may confirm, one chat each (decision 15); a chat stays let in
   while its account reaches the agent (decision 16); and a User neither opens
   a bot to everyone nor lets in a person who has no Ranch account: an
-  operator does (decision 5).
+  operator does (decision 5). In the product owner's words, for now the
+  idea is to own one's bot, not to hand it out to everyone.
 - **Said**: when several people use one agent, each should connect for
   themselves and not see where somebody else connected it, if that is
-  possible. **Proposed, not yet agreed**: not a bot per person. One bot per
+  possible. **Proposed, and agreed the same day**: not a bot per person. One bot per
   agent; each person confirms their own chat; a person who does not manage
   the agent is shown nothing of its connection (decision 17). Whoever
   manages the agent can read its conversations, so they can see who writes
@@ -209,6 +211,9 @@ What the product owner said, and what this spec does with it.
 - **Said**: the Owner at least should not lose the agent's store of who is
   let in as a file. **Done**: operators keep it. One thing changes for them
   too: an import no longer writes or removes that file (decision 18).
+  **Said next**: saving into an agent that is still running can be blocked.
+  **Done** for this file: while the agent runs, saving or deleting it is
+  refused (FR-038).
 - **Said**: show the connection of tool servers in the user console's Tool
   servers block. **Done** in this plan, as a pull request of its own (User
   Story 8).
@@ -312,7 +317,8 @@ tools, on an agent they created: connect with admin chat ids in the request,
 then read the channels; ask for the store of who is let in. The connection is
 stored without the ids, the read shows none, and the file is refused. An
 operator's admin chat ids, set before, are unchanged, and an operator reads
-and saves the file in the admin console as before.
+the file in the admin console as before and saves it with the agent
+stopped.
 
 **Acceptance Scenarios**:
 
@@ -331,8 +337,12 @@ and saves the file in the admin console as before.
 5. **Given** the agent's store of who is let in, **When** a caller who is not
    an operator asks the assistant to list, read, change, delete or import it,
    **Then** the file is not listed and each of the others is refused.
-6. **Given** the same file, **When** an operator opens the agent's Files,
-   **Then** it is listed, opens and can be saved, as today.
+6. **Given** the same file and a stopped agent, **When** an operator opens
+   the agent's Files, **Then** it is listed, opens and can be saved, as
+   today.
+7. **Given** the same file and an agent that is running, **When** an
+   operator saves or deletes it, in Files or through the assistant, **Then**
+   they are refused and told to stop the agent first.
 
 ---
 
@@ -612,6 +622,9 @@ the User reaches and did not create shows no block.
 - **A file import that holds the store of who is let in.** The file is left
   out of the import, and an import that replaces everything leaves the stored
   one in place.
+- **An operator edits the store of who is let in while the agent runs.** The
+  save is refused and says to stop the agent first: a running agent would
+  write its own copy over the edit.
 - **The built-in tool servers.** Ranch's own servers are rows like any other,
   under the names an operator sees.
 
@@ -694,6 +707,9 @@ the User reaches and did not create shows no block.
   agent's store of who is let in through the assistant. An operator keeps
   that file as today. This holds from the first release of this feature,
   before FR-014 opens the routes.
+- **FR-038**: Saving or deleting the agent's store of who is let in MUST be
+  refused while the agent is running or starting, for operators too, with an
+  answer that says to stop the agent first.
 - **FR-016**: The Ranch assistant's connections MUST stay with the Owner. The
   user console MUST NOT offer Connections on it to anyone.
 - **FR-017**: The assistant's tools for connections MUST follow FR-009 to
@@ -935,10 +951,16 @@ the User reaches and did not create shows no block.
   and its own list of channels, and an agent's creator can still read them
   there until RANCH-131. What an agent can be told to do by whoever manages
   it is the runtime's question and is filed apart.
-- **The store of who is let in stays a file an operator can open, not a
-  control.** A running agent takes an edit of it only at its next start, and
-  writes its own copy over the edit before then if anything at its door
-  changed. Connections is the supported way to change who an agent answers.
+- **An operator edits the store of who is let in with the agent stopped.**
+  A running agent writes its own copy over an edit when anything at its door
+  changes, so saving is refused while it runs (FR-038); an edit made with
+  the agent stopped is taken at the next start. For about half a minute
+  after a stop, the instance that is shutting down can still write its last
+  copy. Connections stays the supported way to change who an agent answers.
+  The other files a running agent writes itself, its memory and its notes,
+  have the same race and are not blocked here: operators edit an agent's
+  files while it runs today, and which files an agent writes is the
+  runtime's to say.
 - **Opening a bot to everyone** puts the agent in front of people nobody
   chose. The admin console says so when the choice is made.
 - **Tool servers.** The built-in servers are listed with the rest. With the
@@ -964,7 +986,8 @@ the User reaches and did not create shows no block.
 - Through the assistant's file tools an agent's creator could read and
   rewrite the agent's store of who is let in. Those tools now refuse it to a
   caller who is not an operator; operators keep the file (FR-015). An import
-  no longer carries that file, for anyone.
+  no longer carries that file, for anyone, and it is saved only while the
+  agent is stopped (FR-038).
 - specs/035, its contracts and spec: the state of an agent's tool servers was
   an operator's read, "404 for a User", with the last error "for Admins
   only". The read opens to whoever manages the agent, without the error

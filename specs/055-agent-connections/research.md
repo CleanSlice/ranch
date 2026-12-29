@@ -190,11 +190,17 @@ open).
 - A person who manages an agent only through an ability ticked in the
   assistant setting is refused by every connection tool, the read included.
 
-**What an operator's edit of that file is worth**: an escape hatch. A
-running agent takes it only at its next start, and writes its own copy over
-it about 30 s after anything at its door changes, one stranger's message
-included. Connections is the supported way; `docs/agent-tools.md` says so
-beside the file tools.
+**An operator's edit of that file** is refused while the agent's status is
+pending, deploying or running, with a sentence that says to stop the agent
+first. A running agent takes an edit only at its next start, and writes its
+own copy over it about 30 s after anything at its door changes, one
+stranger's message included, so an edit made then was lost without a word.
+With the agent stopped, the edit is in storage when the next instance pulls
+its files. The check is the agent's status, which the save route already
+loads. For about half a minute after a stop the instance that is going can
+still write its last copy; pull request 2 waits that out for Ranch's own
+write, a hand edit does not. Connections is the supported way;
+`docs/agent-tools.md` says so beside the file tools.
 
 **What stays open after this, in the runtime**: it writes the admin chat ids
 into the agent's memory file and its log at every start, and its own tool
@@ -213,7 +219,10 @@ included (the first plan: the Owner loses a file they can open today, for a
 door that only the assistant's tools leave open); the store open to the
 Owner alone (an Admin passes every file route's guard, so each of those
 routes and the four services behind them would have to learn who is asking,
-and an Admin still reads and sets admin chat ids in Connections).
+and an Admin still reads and sets admin chat ids in Connections); refusing
+every save into a running agent (operators edit an agent's prompt and skills
+while it runs and restart after; only the files the agent writes itself are
+at risk, and Ranch has no list of those beyond transcripts).
 
 ## R7. The bot's name is Telegram's
 

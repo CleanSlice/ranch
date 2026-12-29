@@ -273,6 +273,21 @@
       "analytics.consent.switchLabel": "2f050a07553c",
       "analytics.consent.text": "bf3f82df38c7"
     },
+    "blog:ru": {
+      "blog.all": "387bff93c3bb",
+      "blog.author": "5a32d816d7e2",
+      "blog.contents": "437aea62a5bd",
+      "blog.copied": "8d525e5f158b",
+      "blog.copy_failed": "d5cb934f8035",
+      "blog.copy_link": "dbf362d4f210",
+      "blog.in_article": "8659a69cacd8",
+      "blog.lede": "1ee783783a3d",
+      "blog.load_failed": "64950268f91c",
+      "blog.next": "d80f7041674e",
+      "blog.read": "d70e40a0744a",
+      "blog.title": "8c6bc099534a",
+      "blog.topic_engineering": "729bb48d0f86"
+    },
     "bridle:ru": {
       "bridle.limit.reached": "1c6de9189198",
       "bridle.limit.reachedVisitor": "03c9ebdd0699",
@@ -778,6 +793,7 @@
       "install.terminal_label": "9556e5d7f3b7",
       "install.terminal_note": "4f4bf81dad64",
       "install.title": "c097ab2d039e",
+      "landing_nav.blog": "8c6bc099534a",
       "landing_nav.close_menu": "6ccd5c785604",
       "landing_nav.docs": "7af023c43013",
       "landing_nav.footer": "26c87bb51e69",
@@ -1161,6 +1177,8 @@
       "stats.weekday.wed": "c0a6cc829cd0"
     },
     "seo:ru": {
+      "seo.blog_description": "119881d72154",
+      "seo.blog_title": "44f59921eaf8",
       "seo.home_description": "e88f8454cf76",
       "seo.home_title": "d1fdab93f7b4",
       "seo.image_alt": "a66aadf71433",

@@ -22,6 +22,9 @@ const sections = [
   { id: 'infrastructure', key: 'landing_nav.infrastructure' },
 ];
 
+// An article is a page of the blog too, and the router does not nest them.
+const inBlog = computed(() => /^\/blog(\/|$)/.test(stripLocale(route.path).path));
+
 const menuOpen = ref(false);
 const menuEl = ref<HTMLElement | null>(null);
 const scrolled = ref(false);
@@ -175,6 +178,9 @@ onBeforeUnmount(() => {
         <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__link">
           {{ $t('landing_nav.docs') }}
         </a>
+        <NuxtLinkLocale to="/blog" class="land-header__link" :class="{ 'is-active': inBlog }">
+          {{ $t('landing_nav.blog') }}
+        </NuxtLinkLocale>
         <NuxtLinkLocale to="/agents" class="land-header__link">
           {{ $t('nav.agents') }}
         </NuxtLinkLocale>
@@ -259,6 +265,9 @@ onBeforeUnmount(() => {
           <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__menu-link">
             {{ $t('landing_nav.docs') }}
           </a>
+          <NuxtLinkLocale to="/blog" class="land-header__menu-link">
+            {{ $t('landing_nav.blog') }}
+          </NuxtLinkLocale>
           <NuxtLinkLocale to="/agents" class="land-header__menu-link">
             {{ $t('nav.agents') }}
           </NuxtLinkLocale>

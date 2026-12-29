@@ -29,6 +29,8 @@ export interface IAppRoute {
 export const APP_ROUTES: readonly IAppRoute[] = [
   { pattern: '/', render: 'server', access: 'public' },
   { pattern: '/install', render: 'server', access: 'public' },
+  { pattern: '/blog', render: 'server', access: 'public' },
+  { pattern: '/blog/:slug', render: 'server', access: 'public' },
   { pattern: '/login', render: 'server', access: 'public' },
   { pattern: '/register', render: 'server', access: 'public' },
   { pattern: '/agents', render: 'client', access: 'signed-in' },

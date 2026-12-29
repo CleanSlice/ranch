@@ -5,6 +5,8 @@
     "install_title": "Install Ranch on your machine: the CLI and ranch dev",
     "install_description": "Install the Ranch CLI, run ranch dev and get the admin panel, the console and the API on your own machine. Agents run as real pods in a local k3d cluster.",
     "install_crumb": "Install",
+    "blog_title": "Ranch blog: running AI agents on Kubernetes",
+    "blog_description": "Engineering notes from the Ranch team: how AI agents run on Kubernetes, how the platform is built, what broke on the way and how we fixed it.",
     "image_alt": "Ranch: set up an AI agent for your product. Keep its work under control."
   }
 }

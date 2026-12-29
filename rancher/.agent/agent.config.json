@@ -3,7 +3,7 @@
   "taskLabelLength": 60,
   "maxTokens": 16384,
 
-  "_comment_access": "Rancher is the admin agent — only the operator (and approved teammates) should reach it. Default to 'approval' so new chats need explicit greenlight.",
+  "_comment_access": "Rancher is the admin agent — only the operator (and approved teammates) should reach it. Default to 'approval' so a stranger in a messenger needs explicit greenlight. A share link lets anybody in without one: do not share this agent.",
   "accessStrategy": "approval",
   "allowlist": [],
   "accessCode": "",

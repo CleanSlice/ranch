@@ -820,6 +820,8 @@ export class BridleClientWsHandler
       {
         socketId: client.id,
         ...(acting ? { acting } : {}),
+        // The link was checked above, for this message (RANCH-148).
+        ...(share ? { admitted: true } : {}),
         displayText: text,
         // Read back from the handshake, where it came out of a verified JWT:
         // an Owner or Admin must reach an agent that is at its limit, to test

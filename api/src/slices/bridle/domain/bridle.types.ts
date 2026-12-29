@@ -204,6 +204,12 @@ export interface IBridleIncomingMessage {
    */
   acting?: IBridleActing;
   /**
+   * Ranch let this visitor in: their share link was checked for this very
+   * message (RANCH-148). The runtime then does not ask them for an access
+   * code. It names nobody and grants nothing else: the turn is a guest's.
+   */
+  admitted?: true;
+  /**
    * The browser origin the sending socket connected from (`Origin` header
    * at handshake), e.g. the admin console. Lets a runtime build a link back
    * to the page the person is on (CLEAN-120). Absent on the HTTP paths.
@@ -329,6 +335,12 @@ export interface IBridleSendOptions {
    * never invents one: absent means the turn is a guest's.
    */
   acting?: IBridleActing;
+  /**
+   * The sender is a visitor whose share link the caller has just checked
+   * (RANCH-148). The hub forwards it as is and never infers it from the
+   * client id, which an embed token can choose.
+   */
+  admitted?: boolean;
   /**
    * Whether the sender is an administrator (CLEAN-236), from what the caller
    * verified. Stated by the HTTP routes, which have no socket of their own;

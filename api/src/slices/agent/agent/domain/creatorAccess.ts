@@ -1,9 +1,11 @@
 /**
  * The runtime's access store, `data/access.json` in the agent's files
  * (RANCH-68). The runtime lets in, without a code, the console's operators
- * (they arrive as `admin`) and the people this store holds as active; under
- * its default strategy (approval) anybody else is answered "Access denied,
- * send this code to the bot owner". A User who created the agent arrives
+ * (they arrive as `admin`), the people this store holds as active and, by
+ * Ranch's word on the message, a person signed in to Ranch (runtime 0.42.0)
+ * and a visitor with a share link (0.46.0); under its default strategy
+ * (approval) anybody else is answered "Access denied, send this code to the
+ * bot owner". A User who created the agent arrives
  * under their own id, so Ranch puts its creator in the store as active
  * before each deploy: what an operator approving the code would do, and no
  * more. The strategy stays what it is, and the creator gets none of the

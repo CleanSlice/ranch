@@ -30,6 +30,8 @@ export interface ISendAndAwaitInput {
   user?: IBridleUserIdentity;
   /** Proof of that login for the turn's tool calls (CLEAN-232). */
   acting?: IBridleActing;
+  /** A visitor whose share link the caller has just checked (RANCH-148). */
+  admitted?: boolean;
   /** The hand-over token of another agent's question (CLEAN-236). */
   handover?: { token: string };
   timeoutMs?: number;
@@ -171,6 +173,7 @@ export class BridleSyncService {
           // person this call verified, or nobody (CLEAN-232).
           user: user ?? null,
           ...(input.acting ? { acting: input.acting } : {}),
+          ...(input.admitted ? { admitted: true } : {}),
           ...(input.handover ? { handover: input.handover } : {}),
         },
       );

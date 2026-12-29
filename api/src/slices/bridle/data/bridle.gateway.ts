@@ -681,6 +681,8 @@ export class BridleGateway extends IBridleGateway {
       // routes) and passed in with the message: `sendToAgent` is synchronous
       // and the token is per message, not per socket (CLEAN-232).
       ...(options.acting?.token ? { acting: options.acting } : {}),
+      // A visitor whose share link the caller has just checked (RANCH-148).
+      ...(options.admitted === true ? { admitted: true } : {}),
       // An administrator is sending (CLEAN-236). The runtime read this off
       // the client id while every Owner and Admin was `admin`.
       ...((options.admin ?? client?.isAdmin) === true ? { admin: true } : {}),

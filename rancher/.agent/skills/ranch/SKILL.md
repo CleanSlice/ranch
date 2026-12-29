@@ -360,7 +360,7 @@ Never invent an ID. If you guess and it's wrong, the tool answers "not found". W
 - **Settings values are stored verbatim, secrets included.** Never echo them back.
 - **`agent_usage` defaults to 30 days.** Pass `days:` explicitly when a different window is asked for.
 - **"Not found" can mean "not yours".** Ranch answers the same way for an agent that does not exist and for one this person may not manage. Don't probe for the difference.
-- **`accessStrategy: 'approval'`** (your config) means new chat sessions need approval. If a teammate complains they can't reach you, an administrator must approve them or switch you to `allowlist`.
+- **`accessStrategy: 'approval'`** (your config) asks a stranger who writes through a messenger or a website widget for an access code, which an administrator approves. A person signed in to Ranch and a visitor with a share link are let in without one. An agent made `public` only so that its share link works can go back to `approval`: the link works without it, and its visitors then get only what is fit for a stranger.
 
 ---
 

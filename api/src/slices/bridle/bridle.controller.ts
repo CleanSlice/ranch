@@ -628,6 +628,7 @@ export class BridleController {
         // must the word that an administrator is sending (CLEAN-236).
         user: requester.user ?? null,
         admin: isAdminRequester(requester),
+        admitted: requester.kind === 'share',
         ...(await this.actingFor(requester, agentId)),
       },
     );
@@ -713,6 +714,7 @@ export class BridleController {
       ...(await this.actingFor(requester, agentId)),
       source: limitSourceOf(requester),
       isAdmin: isAdminRequester(requester),
+      admitted: requester.kind === 'share',
       ...(requester.kind !== 'jwt' && typeof req.ip === 'string'
         ? { visitorAddress: req.ip }
         : {}),

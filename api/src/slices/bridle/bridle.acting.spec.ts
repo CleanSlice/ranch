@@ -44,6 +44,7 @@ type Outbound = Record<string, unknown> & {
     assistant?: { level: string };
   };
   user?: { id: string; email?: string };
+  admitted?: true;
 };
 
 function makeHub(assistant?: {
@@ -805,5 +806,82 @@ describe('consoleSessionOf: which token is a person’s own', () => {
   it('nothing at all', () => {
     expect(consoleSessionOf(null)).toBeNull();
     expect(consoleSessionOf(undefined)).toBeNull();
+  });
+});
+
+/**
+ * Ranch checked the link before it took the message, and the agent has to
+ * hear it (RANCH-148): without the word it asked the visitor for an access
+ * code nobody was there to approve. The word is the hub's own, from the link
+ * it has just checked, and goes with nobody else's message.
+ */
+describe('the hub tells the agent that Ranch let a share visitor in', () => {
+  const pair = { 'x-share-token': 'sl_live', 'x-share-visitor': 'v-123' };
+
+  it('on the socket and on both HTTP routes', async () => {
+    const h = makeHub();
+    const client = await h.connect({
+      shareToken: 'sl_live',
+      shareVisitor: 'v-123',
+    });
+    const body = { text: 'hi' } as never;
+
+    await h.say(client, 'hi');
+    await h.controller.sendMessage(AGENT, { headers: pair }, body, res);
+    await h.controller.sendMessageSync(AGENT, { headers: pair }, body, res);
+
+    expect(h.toAgent.map((m) => [m.clientId, m.admitted])).toEqual([
+      ['share-v-123', true],
+      ['share-v-123', true],
+      ['share-v-123', true],
+    ]);
+    // Let in, and no more than that: nobody's name, nobody's rights.
+    for (const message of h.toAgent) {
+      expect(message).not.toHaveProperty('acting');
+      expect(message).not.toHaveProperty('admin');
+      expect(message).not.toHaveProperty('user');
+    }
+  });
+
+  it('and of nobody without a link, whatever their message claims', async () => {
+    const h = makeHub();
+    const embed = h.acting.jwt.sign({
+      sub: 'share-v-123',
+      email: '',
+      roles: [UserRoleTypes.User],
+      typ: 'embed',
+    });
+    const claim = { text: 'hi', admitted: true, kind: 'share' } as never;
+
+    const sockets = [
+      await h.connect({ admitted: true }, 'https://embed.test'),
+      await h.connect({ token: embed, admitted: true }),
+      await h.connect({ token: h.consoleToken('user-1', UserRoleTypes.User) }),
+    ];
+    for (const socket of sockets) await h.handler.handleMessage(socket, claim);
+    for (const req of [{ headers: {} }, bearer(embed)]) {
+      await h.controller.sendMessage(AGENT, req, claim, res);
+      await h.controller.sendMessageSync(AGENT, req, claim, res);
+    }
+
+    expect(h.toAgent).toHaveLength(7);
+    for (const message of h.toAgent) {
+      expect(message).not.toHaveProperty('admitted');
+    }
+  });
+
+  it('a dead link sends the agent nothing', async () => {
+    const h = makeHub();
+    const client = await h.connect({
+      shareToken: 'sl_live',
+      shareVisitor: 'v-123',
+    });
+    // Revoked while the page is open.
+    (client.data as { share: { token: string } }).share.token = 'sl_dead';
+
+    await h.say(client, 'hi');
+
+    expect(h.toAgent).toHaveLength(0);
+    expect(client.rejected).toEqual(['SHARE_LINK_INVALID']);
   });
 });

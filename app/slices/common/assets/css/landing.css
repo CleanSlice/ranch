@@ -221,8 +221,9 @@ html:has(body.landing-body),
 .land-glass {
   background: var(--land-glass);
   border: 1px solid var(--land-border);
+  /* No `-webkit-` line by hand: the build adds it, and one written after this
+     line makes the minifier drop this one, so the blur is gone in Chromium. */
   backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
 }
 

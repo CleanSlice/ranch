@@ -849,6 +849,18 @@ credential for every agent, the assistant included, is the Owner's to edit
 or delete; so is a template or a skill the assistant shares with ordinary
 agents, and the built-in servers for the whole Ranch.
 
+**Template texts are not an ingredient (RANCH-117).** `create_template` and
+`update_template` write what people read when they choose a template for a
+new agent: `description`, `useCase`, `longDescription`, `needs` and
+`exampleQuestions`. The template's creator or the Owner may change them; on a
+template the assistant is built from `update_template` is the Owner's, as in
+the table above. `useCase: null`, `""` and `[]` clear a text, and an
+argument that is left out changes nothing. A change shows at once: it needs no
+approval, no new version and no restart, and the build's fingerprint does not
+cover it. `create_agent` still accepts the assistant's own template
+(`assistantOwn` in `list_templates`), because the Owner makes the assistant
+again with it.
+
 **The settings it is deployed from.** An Admin runs the installation from
 the Settings pages and keeps doing so. Several of those settings decide what
 the assistant loads and where its token goes, so the assistant is deployed
@@ -1165,7 +1177,7 @@ list that carries the field, or with the reason it needs none.
 | `get_assistant_access`, `set_assistant_role_access` (`owner`); `get_user_assistant_access`, `set_user_assistant_access`, `reset_user_assistant_access` (`admin`); `get_my_assistant_access` (`person`) | no agent id: they are about the one assistant. `AssistantAccessService` asks who may edit whom (an Admin: Users only, and never above the Admin's own grant); a change that takes abilities away answers "who loses what" until `confirm: true` |
 | `get_user_agent_access`, `set_user_agent_access` (`admin`) | `AgentAccessService.view` / `adjust` as the party: an Admin sees and may name only agents they reach, and meets the ceiling. What they see is the part of the account inside their view (`visibleOutcome`, and a `sentence` that says "you can see"); `hasEntriesOutsideView` and the sentence say there is more, which the Owner sees, never what or how much; `scope` when the caller's lists narrow something. An agent out of view and an id that names nothing get one answer, byte for byte, which says it is one of the two and that nobody can tell which (CLEAN-284) |
 | `create_api_key` (`admin`) | no agent id, and that is the point: a key is not held to the agents of the account that issued it (it mints embed tokens for any agent and posts events for any agent id). So `ApiKeyService.issue` asks the reach of the person the call is made for, as the account is today (`liveAccount`): an Admin with an allowed list, with one agent closed or with the assistant switched off is issued none (`code: "KEY_ISSUER_LIMITED"`, "Ask the Owner to issue it"), and the scopes `admin` and `embed:mint-admin`, whose holder acts as an administrator of every agent, are issued for the Owner only (`KEY_SCOPE_OWNER_ONLY`, with `reason: "owner_only"`). The key is recorded under the person, not under the assistant; the assistant acting on its own counts as the Owner and is recorded as `agent:<id>`. Keys that exist are not revoked and not narrowed at use: the start report names the ones the rule would not issue today (`ApiKeyStartCheckService`). `list_api_keys` and `revoke_api_key` are as they were |
-| `get_user_templates`, `set_user_templates` (`admin`) | `TemplateAccessService.view` / `replace` as the party (RANCH-62): a User account's templates are the Users audience plus its added and minus its taken-away exceptions. An Admin names only templates they can see (RANCH-61's rule); entries about others are kept and never shown. Taking away a template the user built agents from changes nothing and names them; `agents: "deny"` needs `confirm` and goes through `AgentAccessService.adjust` |
+| `get_user_templates`, `set_user_templates` (`admin`) | `TemplateAccessService.view` / `replace` as the party (RANCH-62): a User account's templates are the Users audience plus its added and minus its taken-away exceptions. An Admin names only templates they can see (RANCH-61's rule); entries about others are kept and never shown. The Ranch assistant's own template is in no User's offer (RANCH-117): it is not shown here, naming it reads as not found, and an exception stored about it earlier stays stored. Taking away a template the user built agents from changes nothing and names them; `agents: "deny"` needs `confirm` and goes through `AgentAccessService.adjust` |
 | `get_user_agent_quota`, `set_user_agent_quota`, `set_role_agent_quota` (`admin`; the last Owner only) | `AgentQuotaService` (RANCH-62): a User's quota is their own number or the User role's (0 until the Owner sets it); a number below what they own is saved and the answer says by how much |
 | `set_template_audience` (`admin`) | `TemplateAudienceService.change` (RANCH-61): only the template's creator or the Owner; lowering it from users while Users own agents built from it names them first; `agents: "deny"` needs `confirm` |
 | the 35 `manage-agent` tools | through `manageable`; the Ranch assistant, for a person who reaches it, is refused as the Owner's and not as not found |

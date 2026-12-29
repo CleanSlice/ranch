@@ -1500,7 +1500,7 @@ export class UsersService {
   }
 
   /**
-   * What the User role gets: its agent quota, how many templates have the Users audience, and every user whose quota or templates differ. Owner only.
+   * What the User role gets: its agent quota, how many templates it gives, and every user whose quota or templates differ. Owner only.
    */
   public static getRoleOffer<ThrowOnError extends boolean = false>(
     options?: Options<GetRoleOfferData, ThrowOnError>,
@@ -1954,7 +1954,7 @@ export class AgentsService {
   }
 
   /**
-   * Whether the caller can create an agent of their own, and from which templates (RANCH-64). A User gets the templates offered to them (RANCH-62) and their quota; an Owner or Admin gets the templates they see and `quota: null`. `reason` says why the form is closed: quota_zero, quota_reached or no_templates. Template name, description, size and counts only.
+   * Whether the caller can create an agent of their own, and from which templates (RANCH-64). A User gets the templates offered to them (RANCH-62) and their quota; an Owner or Admin gets the templates they see and `quota: null`. `reason` says why the form is closed: quota_zero, quota_reached or no_templates. Each template is the card people choose from: its texts, size, counts and picture. The Ranch assistant’s own template is in nobody’s offer.
    */
   public static getMyAgentOffer<ThrowOnError extends boolean = false>(
     options?: Options<GetMyAgentOfferData, ThrowOnError>,
@@ -1970,7 +1970,7 @@ export class AgentsService {
   }
 
   /**
-   * Create an agent of the caller’s own from a template and a name (RANCH-64). Everything else comes from the template; the agent is private and the caller is its creator. 404 for a template not offered to the caller (or not visible to an operator), 409 QUOTA_REACHED, NAME_TAKEN (one of the caller’s agents has this name, case-insensitive) or NO_ROOM (the cluster has no free slot), 400 for an empty name or one longer than 64. Owner and Admin are not counted.
+   * Create an agent of the caller’s own from a template and a name (RANCH-64). Everything else comes from the template; the agent is private and the caller is its creator. 404 for a template not offered to the caller (or not visible to an operator) and for the Ranch assistant’s own, 409 QUOTA_REACHED, NAME_TAKEN (one of the caller’s agents has this name, case-insensitive) or NO_ROOM (the cluster has no free slot), 400 for an empty name or one longer than 64. Owner and Admin are not counted.
    */
   public static createMyAgent<ThrowOnError extends boolean = false>(
     options: Options<CreateMyAgentData, ThrowOnError>,

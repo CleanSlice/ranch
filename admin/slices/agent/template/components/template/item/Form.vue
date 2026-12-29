@@ -3,8 +3,13 @@ import type { ICreateTemplateData } from '#template/stores/template';
 import type { IKnowledge } from '#reins/stores/knowledge';
 import type { ILlmCredentialData } from '#llm/stores/llm';
 import { cpuProblem, memoryProblem } from '#agent/utils/agentResourceFloor';
+import { focusFirstInvalid } from '#common/utils/focusInvalid';
+import type { TemplateUseCase } from '#template/utils/templateCover';
+import { linesProblem, linesText, textLines } from '#template/utils/templateForm';
 
 const props = defineProps<{
+  /** Draws the template's own cover in the preview; none while it is being created. */
+  templateId?: string;
   knowledges: IKnowledge[];
   /** The LLM credentials a template's model is picked from (RANCH-64). */
   llms: ILlmCredentialData[];
@@ -28,6 +33,10 @@ const LLM_NONE = '__none__';
 const form = reactive<{
   name: string;
   description: string;
+  useCase: TemplateUseCase | null;
+  longDescription: string;
+  /** One per line. */
+  needs: string;
   image: string;
   defaultResources: { cpu: string; memory: string };
   defaultKnowledgeIds: string[];
@@ -37,31 +46,33 @@ const form = reactive<{
 }>({
   name: props.initialValues?.name ?? '',
   description: props.initialValues?.description ?? '',
+  useCase: props.initialValues?.useCase ?? null,
+  longDescription: props.initialValues?.longDescription ?? '',
+  needs: linesText(props.initialValues?.needs ?? []),
   image: props.initialValues?.image ?? 'ghcr.io/cleanslice/runtime:latest',
   defaultResources: {
     cpu: props.initialValues?.defaultResources?.cpu ?? '2000m',
     memory: props.initialValues?.defaultResources?.memory ?? '2Gi',
   },
   defaultKnowledgeIds: [...(props.initialValues?.defaultKnowledgeIds ?? [])],
-  exampleQuestions: (props.initialValues?.exampleQuestions ?? []).join('\n'),
+  exampleQuestions: linesText(props.initialValues?.exampleQuestions ?? []),
   llmCredentialId: props.initialValues?.llmCredentialId ?? LLM_NONE,
 });
 
-// The same limits the API checks (RANCH-108).
+// The same limits the API checks (RANCH-108, RANCH-117).
 const QUESTIONS_MAX = 4;
-const QUESTION_LENGTH_MAX = 200;
-const questions = computed(() =>
-  form.exampleQuestions.split('\n').map((q) => q.trim()).filter(Boolean),
-);
+const NEEDS_MAX = 6;
+const LONG_DESCRIPTION_MAX = 2000;
+const questions = computed(() => textLines(form.exampleQuestions));
+const needs = computed(() => textLines(form.needs));
 
-function questionsProblem(): string | undefined {
-  if (questions.value.length > QUESTIONS_MAX) {
-    return `At most ${QUESTIONS_MAX} questions, one per line`;
-  }
-  if (questions.value.some((q) => q.length > QUESTION_LENGTH_MAX)) {
-    return `A question can have up to ${QUESTION_LENGTH_MAX} characters`;
-  }
-}
+// The card a person will choose from, as it would be saved now.
+const card = computed(() => ({
+  id: props.templateId ?? null,
+  name: form.name.trim() || 'Template name',
+  description: form.description.trim(),
+  useCase: form.useCase,
+}));
 
 // The models an agent can run on: active ones that chat. The one the
 // template already names stays listed whatever its state, so an edit shows
@@ -79,7 +90,7 @@ function modelLabel(l: ILlmCredentialData): string {
   return l.status === 'active' ? name : `${name} — ${l.status}`;
 }
 
-const errors = reactive<Partial<Record<'name' | 'image' | 'cpu' | 'memory' | 'questions', string>>>({});
+const errors = reactive<Partial<Record<'name' | 'needs' | 'image' | 'cpu' | 'memory' | 'questions', string>>>({});
 
 function validate(): boolean {
   errors.name = form.name.trim() ? undefined : 'Name is required';
@@ -87,7 +98,8 @@ function validate(): boolean {
   // Below the pod's request an agent from it would never start (RANCH-67).
   errors.cpu = cpuProblem(form.defaultResources.cpu) ?? undefined;
   errors.memory = memoryProblem(form.defaultResources.memory) ?? undefined;
-  errors.questions = questionsProblem();
+  errors.questions = linesProblem(questions.value, QUESTIONS_MAX, 'question');
+  errors.needs = linesProblem(needs.value, NEEDS_MAX, 'need');
   return !Object.values(errors).some(Boolean);
 }
 
@@ -103,11 +115,14 @@ function toggleKnowledge(id: string, checked: boolean | 'indeterminate'): void {
   }
 }
 
-function onSubmit(): void {
-  if (!validate()) return;
+function onSubmit(event: Event): void {
+  if (!validate()) return void focusFirstInvalid(event);
   emit('submit', {
     name: form.name.trim(),
     description: form.description.trim(),
+    useCase: form.useCase,
+    longDescription: form.longDescription.trim(),
+    needs: needs.value,
     image: form.image.trim(),
     defaultResources: {
       cpu: form.defaultResources.cpu.trim() || '2000m',
@@ -130,15 +145,54 @@ function onSubmit(): void {
         <CardTitle>Template details</CardTitle>
         <CardDescription>Name and describe the blueprint.</CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4">
-        <div class="grid gap-2">
-          <Label for="name">Name</Label>
-          <Input id="name" v-model="form.name" placeholder="researcher" :aria-invalid="!!errors.name" />
-          <p v-if="errors.name" class="text-xs text-destructive">{{ errors.name }}</p>
+      <CardContent class="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,36rem)_18rem]">
+        <div class="grid gap-4">
+          <div class="grid gap-2">
+            <Label for="name">Name</Label>
+            <Input id="name" v-model="form.name" placeholder="researcher" :aria-invalid="!!errors.name" />
+            <p v-if="errors.name" class="text-xs text-destructive">{{ errors.name }}</p>
+          </div>
+          <div class="grid gap-2">
+            <Label for="description">Description</Label>
+            <Input id="description" v-model="form.description" placeholder="Short summary" />
+          </div>
+          <TemplateCoverChoice v-model="form.useCase" :template-id="templateId ?? null" />
+          <div class="grid gap-2">
+            <Label for="long-description">Longer description</Label>
+            <Textarea
+              id="long-description"
+              v-model="form.longDescription"
+              :rows="5"
+              :maxlength="LONG_DESCRIPTION_MAX"
+              placeholder="What an agent from this template does, and how it works"
+              aria-describedby="long-description-hint"
+            />
+            <p id="long-description-hint" class="text-xs text-muted-foreground">
+              Plain text, up to {{ LONG_DESCRIPTION_MAX }} characters.
+            </p>
+          </div>
+          <div class="grid gap-2">
+            <Label for="needs">What it needs</Label>
+            <Textarea
+              id="needs"
+              v-model="form.needs"
+              :rows="3"
+              placeholder="A knowledge base with your documents"
+              aria-describedby="needs-hint"
+              :aria-invalid="!!errors.needs"
+            />
+            <p v-if="errors.needs" class="text-xs text-destructive" data-field-error="needs">{{ errors.needs }}</p>
+            <p id="needs-hint" class="text-xs text-muted-foreground">
+              What to prepare before an agent is useful. One per line, up to {{ NEEDS_MAX }}.
+            </p>
+          </div>
+          <p class="text-xs text-muted-foreground" data-template-texts-hint>
+            People choosing a template read these texts.
+          </p>
         </div>
-        <div class="grid gap-2">
-          <Label for="description">Description</Label>
-          <Input id="description" v-model="form.description" placeholder="Short summary" />
+        <div class="grid w-full max-w-sm gap-2" data-template-preview>
+          <p class="text-sm font-medium leading-none">Preview</p>
+          <TemplateCard :template="card" />
         </div>
       </CardContent>
     </Card>
@@ -172,7 +226,7 @@ function onSubmit(): void {
         <CardTitle>Runtime</CardTitle>
         <CardDescription>Container image and default resources.</CardDescription>
       </CardHeader>
-      <CardContent class="grid max-w-xl gap-4">
+      <CardContent class="grid max-w-xl grid-cols-1 gap-4">
         <div class="grid gap-2">
           <Label for="image">Image</Label>
           <Input id="image" v-model="form.image" placeholder="ghcr.io/org/agent:tag" :aria-invalid="!!errors.image" />
@@ -190,10 +244,10 @@ function onSubmit(): void {
           <p v-if="errors.memory" class="text-xs text-destructive" data-field-error="memory">{{ errors.memory }}</p>
           </div>
         </div>
-        <div class="grid gap-2">
+        <div class="grid grid-cols-1 gap-2">
           <Label for="template-llm">Model</Label>
           <Select v-model="form.llmCredentialId">
-            <SelectTrigger id="template-llm" data-template-llm-select>
+            <SelectTrigger id="template-llm" class="max-w-full" data-template-llm-select>
               <SelectValue placeholder="None — the agent picks one when it is created" />
             </SelectTrigger>
             <SelectContent>

@@ -1,8 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { ICallerParty } from '#/user/auth/domain/auth.types';
 import { UserRoleTypes } from '#/user/user/domain/user.types';
+import { isAssistantOwnTemplate } from '#/agent/template/domain/officialTemplate';
 import { ITemplateGateway } from '#/agent/template/domain/template.gateway';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
+import { templateCardOf } from '#/agent/template/domain/templateCard';
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { TemplateAccessService } from '#/user/templateAccess/domain/templateAccess.service';
 import { AgentQuotaService } from '#/user/agentQuota/domain/agentQuota.service';
@@ -17,7 +19,6 @@ import {
   UserAgentError,
   UserAgentErrorCodes,
   type IAgentOffer,
-  type IAgentOfferTemplate,
   type ICreateMyAgentInput,
 } from './userAgent.types';
 
@@ -37,6 +38,9 @@ const TEMPLATE_NOT_FOUND = 'Template not found';
  * and is not counted. Either way the request carries a template and a name
  * only: the model, size, config and knowledge come from here, the agent is
  * private and its creator is the caller (FR-002).
+ *
+ * The Ranch assistant's own template is nobody's choice here (RANCH-117); the
+ * Owner makes the assistant again through `POST /agents`.
  */
 @Injectable()
 export class UserAgentService {
@@ -68,9 +72,9 @@ export class UserAgentService {
   /** Whether this person can create, and from which templates (R5). */
   async offer(caller: IAgentCreator): Promise<IAgentOffer> {
     if (isOperator(caller)) {
-      const templates = (await this.visibility.listFor(party(caller))).map(
-        toOfferTemplate,
-      );
+      const templates = (await this.visibility.listFor(party(caller)))
+        .filter((t) => !isAssistantOwnTemplate(t))
+        .map((t) => templateCardOf(t));
       return {
         canCreate: templates.length > 0,
         reason: templates.length > 0 ? null : 'no_templates',
@@ -94,7 +98,7 @@ export class UserAgentService {
       canCreate: reason === null,
       reason,
       quota: { quota: quota.quota, owned: quota.owned },
-      templates: templates.map(toOfferTemplate),
+      templates: templates.map((t) => templateCardOf(t)),
     };
   }
 
@@ -189,7 +193,7 @@ export class UserAgentService {
     caller: IAgentCreator,
     templateId: string,
   ): Promise<ITemplateData | null> {
-    if (!templateId) return null;
+    if (!templateId || isAssistantOwnTemplate({ id: templateId })) return null;
     if (isOperator(caller)) {
       const found = await this.visibility.find(
         party(caller),
@@ -208,7 +212,7 @@ export class UserAgentService {
       this.templateAccess.offered(userId),
       this.templates.findAll(),
     ]);
-    return all.filter((t) => offered.has(t.id));
+    return all.filter((t) => offered.has(t.id) && !isAssistantOwnTemplate(t));
   }
 
   /**
@@ -261,19 +265,6 @@ function isOperator(caller: IAgentCreator): boolean {
 
 function party(caller: IAgentCreator): ICallerParty {
   return { kind: 'person', userId: caller.userId, role: caller.role };
-}
-
-function toOfferTemplate(t: ITemplateData): IAgentOfferTemplate {
-  return {
-    id: t.id,
-    name: t.name,
-    description: t.description,
-    cpu: t.defaultResources?.cpu ?? '',
-    memory: t.defaultResources?.memory ?? '',
-    skills: t.skillIds?.length ?? 0,
-    mcpServers: t.mcpServerIds?.length ?? 0,
-    knowledgeBases: t.defaultKnowledgeIds?.length ?? 0,
-  };
 }
 
 /**

@@ -37,7 +37,7 @@ const {
     <AgentItemForm
       v-else
       variant="first"
-      :templates="templates ?? []"
+      :templates="templates"
       :llms="llms"
       :knowledges="knowledges ?? []"
       :knowledge-service-enabled="knowledgeServiceEnabled"

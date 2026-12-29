@@ -32,7 +32,8 @@ export function useAgentCreate(keyPrefix: string) {
     useAsyncData(`${keyPrefix}-knowledges`, () => knowledgeStore.fetchAll(), lazy),
     useAsyncData(`${keyPrefix}-knowledge-status`, () => knowledgeStore.fetchStatus(), lazy),
   ] as const;
-  const templates = loads[0].data;
+  // The assistant's own template is no choice for another agent (RANCH-117).
+  const templates = computed(() => templateStore.templates.filter((t) => !t.assistantOwn));
   const knowledges = loads[2].data;
   // `idle` as well as `pending`: a load that does not block starts just before
   // the first render, and the form must not be mounted on nothing meanwhile.
@@ -56,7 +57,7 @@ export function useAgentCreate(keyPrefix: string) {
       hasStorage: rancherStore.status ? rancherStore.status.hasS3 : null,
       usableModels: llmStore.items.filter((c) => c.status === 'active' && c.supportsChat)
         .length,
-      templates: templates.value?.length ?? 0,
+      templates: templates.value.length,
       setupUnfinished: rancherStore.status !== null && !rancherStore.finished,
     }),
   );

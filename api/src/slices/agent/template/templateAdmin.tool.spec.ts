@@ -4,6 +4,7 @@ import type { Request } from 'express';
 import { MCP_TOOL_METADATA_KEY } from '#/mcp/decorators';
 import type { ToolMetadata } from '#/mcp/decorators';
 import { toolMetadataProblems } from '#/mcp/services/mcp-registry.service';
+import { parseToolArguments } from '#/mcp/tool-arguments';
 import { TemplateAdminTool } from './templateAdmin.tool';
 import type { ITemplateData } from './domain';
 import type { ITemplateGateway } from './domain';
@@ -31,6 +32,9 @@ const templateRow = (
   paddockConfig: {},
   defaultKnowledgeIds: [],
   exampleQuestions: [],
+  useCase: null,
+  longDescription: '',
+  needs: [],
   sourceUrl: null,
   sourceType: null,
   manifestJson: null,
@@ -179,6 +183,43 @@ describe('create_template', () => {
     expect(text).toContain('"id": "tpl-new"');
     expect(text).toContain('Sales Template');
     expect(text).toContain('create_agent with templateId=tpl-new');
+  });
+
+  /** The arguments as the MCP handler hands them over: parsed by the tool's schema. */
+  const parsed = (texts: object) =>
+    parseToolArguments(
+      Reflect.getMetadata(
+        MCP_TOOL_METADATA_KEY,
+        Object.getOwnPropertyDescriptor(
+          TemplateAdminTool.prototype,
+          'createTemplate',
+        )?.value as object,
+      ) as ToolMetadata,
+      { name: 'T', description: '', image: 'img', ...texts },
+    );
+
+  it('hands on the texts people read (RANCH-117)', async () => {
+    const { tool, templates } = harness();
+    const texts = {
+      useCase: 'documents',
+      longDescription: 'Answers from your documents.\nNames the page.',
+      needs: ['A knowledge base with your documents.'],
+      exampleQuestions: ['How do I install it?'],
+    };
+    const call = parsed(texts);
+    if (!call.ok) throw new Error(call.text);
+    await tool.createTemplate(call.args as never, null, operator());
+    expect(templates.create).toHaveBeenCalledWith(
+      expect.objectContaining(texts),
+    );
+  });
+
+  it.each([
+    ['an unknown use case', 'useCase', 'cooking'],
+    ['2001 characters', 'longDescription', 'x'.repeat(2001)],
+    ['7 needs', 'needs', Array(7).fill('A key.')],
+  ])('refuses %s', (_what, key, value) => {
+    expect(parsed({ [key]: value })).toMatchObject({ ok: false, named: [key] });
   });
 
   it('takes a model that can chat, and refuses one that is missing or cannot (RANCH-64)', async () => {

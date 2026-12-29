@@ -20,6 +20,10 @@ model Template {
   defaultKnowledgeIds String[]          @default([])
   // What an empty chat with one of its agents offers to ask (RANCH-108).
   exampleQuestions    String[]          @default([])
+  // What people choosing a template read on its card (RANCH-117).
+  useCase             String?
+  longDescription     String            @default("")
+  needs               String[]          @default([])
   // The Documents MCP tool names agents of this template may list and call
   // (CLEAN-209). NULL — the default, and what every existing template keeps —
   // means every tool; an array limits the pod to those names.

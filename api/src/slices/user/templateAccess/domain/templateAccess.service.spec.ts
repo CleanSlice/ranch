@@ -2,6 +2,7 @@ import { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { IAccessEditor } from '#/user/agentAccess/domain/agentAccess.types';
 import type { ITemplateData } from '#/agent/template/domain/template.types';
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
+import { RANCHER_TEMPLATE_ID } from '#/rancher/domain/rancher.types';
 import { TemplateAccessService } from './templateAccess.service';
 import {
   TemplateAccessError,
@@ -41,6 +42,7 @@ function world(entries: ITemplateEntry[] = []) {
     tpl('t-users-b', 'users', null),
     tpl('t-admins', 'admins', 'anna'),
     tpl('t-boris-private', 'private', 'boris'),
+    tpl(RANCHER_TEMPLATE_ID, 'users', null),
   ];
   let state = { updatedAt: entries.length ? AT : null, entries };
   const gateway = {
@@ -187,6 +189,60 @@ describe('TemplateAccessService (RANCH-62)', () => {
     expect(view.added).toEqual([
       { id: 't-users-a', name: 't-users-a', audience: 'users', needed: false },
     ]);
+  });
+
+  describe('the Ranch assistant’s own template (RANCH-117)', () => {
+    const exception: ITemplateEntry = {
+      templateId: RANCHER_TEMPLATE_ID,
+      list: 'added',
+    };
+
+    it('is not offered, with or without an exception about it', async () => {
+      const offered = ['t-users-a', 't-users-b'];
+      expect([...(await world().service.offered('ursula'))]).toEqual(offered);
+      expect([...(await world([exception]).service.offered('ursula'))]).toEqual(
+        offered,
+      );
+    });
+
+    it('is not shown to the Owner', async () => {
+      const view = await world([exception]).service.view(owner, 'ursula');
+      expect(view.templates.map((t) => t.id)).toEqual([
+        't-users-a',
+        't-users-b',
+      ]);
+      expect(view.added).toEqual([]);
+      expect(view.followsRole).toBe(true);
+    });
+
+    it.each(['added', 'removed'] as const)(
+      'named as %s, it is refused as not found',
+      async (list) => {
+        const { service, state } = world();
+        const err = await fail(
+          service.replace(owner, 'ursula', {
+            added: [],
+            removed: [],
+            [list]: [RANCHER_TEMPLATE_ID],
+          }),
+        );
+        expect(err?.code).toBe(TemplateAccessErrorCodes.NotFound);
+        expect(state().entries).toEqual([]);
+      },
+    );
+
+    it('an exception stored earlier outlives a save, unseen', async () => {
+      const { service, state } = world([exception]);
+      const view = await service.replace(owner, 'ursula', {
+        added: ['t-admins'],
+        removed: [],
+      });
+      expect(view.added.map((t) => t.id)).toEqual(['t-admins']);
+      expect(state().entries).toEqual([
+        exception,
+        { templateId: 't-admins', list: 'added' },
+      ]);
+    });
   });
 
   describe('taking away a template the user built agents from', () => {

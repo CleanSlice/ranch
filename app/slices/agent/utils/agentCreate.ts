@@ -71,3 +71,20 @@ export function nameTakenAmong(name: string, ownNames: readonly string[]): boole
   if (!wanted) return false;
   return ownNames.some((n) => n.trim().toLowerCase() === wanted);
 }
+
+/**
+ * What to call an agent's template (RANCH-117). The console knows only the
+ * templates this person is offered, and the Ranch assistant's own is offered
+ * to nobody; the raw id tells a person nothing.
+ */
+export function templateLabel(
+  agent: { templateId: string; isAdmin: boolean },
+  offer: { templates: readonly { id: string; name: string }[] } | null,
+  offerFailed: boolean,
+): { text: string } | { key: string } {
+  const offered = offer?.templates.find((t) => t.id === agent.templateId);
+  if (offered) return { text: offered.name };
+  if (agent.isAdmin) return { key: 'sheet.template_assistant' };
+  if (!offer && !offerFailed) return { text: '—' };
+  return { key: 'sheet.template_unnamed' };
+}

@@ -130,7 +130,7 @@ export class AgentQuotaController {
   @ApiOperation({
     operationId: 'getRoleOffer',
     summary:
-      'What the User role gets: its agent quota, how many templates have the Users audience, and every user whose quota or templates differ. Owner only.',
+      'What the User role gets: its agent quota, how many templates it gives, and every user whose quota or templates differ. Owner only.',
   })
   @ApiOkResponse({ type: RoleOfferDto })
   roleOffer(): Promise<RoleOfferDto> {

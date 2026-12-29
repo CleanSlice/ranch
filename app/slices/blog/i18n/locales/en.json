@@ -1,0 +1,17 @@
+{
+  "blog": {
+    "title": "Blog",
+    "lede": "How Ranch is built, and what we learned running AI agents on Kubernetes.",
+    "read": "Read the article",
+    "all": "All articles",
+    "author": "Ranch team",
+    "contents": "Contents",
+    "in_article": "In this article",
+    "next": "Read next",
+    "copy_link": "Copy link",
+    "copied": "Copied",
+    "copy_failed": "Could not copy",
+    "load_failed": "The article did not load. Reload the page.",
+    "topic_engineering": "Engineering"
+  }
+}

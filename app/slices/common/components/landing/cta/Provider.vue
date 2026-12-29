@@ -1,4 +1,6 @@
 <script setup lang="ts">
+/** The section's number among the landing's; a page without numbered sections has none. */
+defineProps<{ number?: string }>();
 // Signed-out on the server and in the first browser render, so the two agree
 // (RANCH-46): `useSignedInView`.
 const signedIn = useSignedInView();
@@ -8,8 +10,8 @@ const { to: accountRoute, labelKey: accountKey } = useAccountEntry();
 <template>
   <section class="land-cta" :aria-label="$t('final.region')">
     <div class="land-wrap land-cta__inner">
-      <p class="land-eyebrow" data-reveal>
-        <span class="land-num">06</span>{{ $t('final.eyebrow') }}
+      <p v-if="number" class="land-eyebrow" data-reveal>
+        <span class="land-num">{{ number }}</span>{{ $t('final.eyebrow') }}
       </p>
       <h2 class="land-h2 land-cta__title land-reveal--blur" data-reveal style="--reveal-delay: 80ms">{{ $t('final.title') }}</h2>
       <p class="land-lede land-cta__lede" data-reveal style="--reveal-delay: 160ms">{{ $t('final.lede') }}</p>

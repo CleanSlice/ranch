@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
+import { templateLabel } from '#agent/utils/agentCreate';
 
 /**
  * An agent's first launch as the prototype of specs/049 draws it (RANCH-64,
@@ -57,12 +58,10 @@ const own = computed(() =>
   props.agents.filter((a) => a.createdByMe && a.id !== props.agent.id),
 );
 
-// The template's name when the offer knows it; its id otherwise, as the
-// sheet shows it.
-const templateName = computed(
-  () =>
-    offerStore.offer?.templates.find((t) => t.id === agentRef.value.templateId)?.name ??
-    agentRef.value.templateId,
+// What the sheet calls it, from the same offer.
+onMounted(() => void offerStore.ensureFor(props.agent));
+const template = computed(() =>
+  templateLabel(agentRef.value, offerStore.offer, offerStore.failed),
 );
 
 async function onRestart() {
@@ -103,7 +102,8 @@ async function onRestart() {
         :view="view"
         :name="agentRef.name"
         :title-key="titleKey"
-        :template-name="templateName"
+        :template-name="'key' in template ? $t(template.key) : template.text"
+        :template-id="agentRef.templateId"
         :resources="agentRef.resources"
         :is-public="agentRef.isPublic"
         :stale="!!launch?.stale"

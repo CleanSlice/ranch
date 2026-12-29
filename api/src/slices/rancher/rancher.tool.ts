@@ -45,13 +45,14 @@ import {
 import { TemplateVisibilityService } from '#/agent/template/domain/templateVisibility.service';
 import { agentResourceProblems } from '#/agent/pod/domain';
 import {
-  exampleQuestionsParam,
   templateForTool,
   templatesForTool,
+  templateTextParams,
 } from '#/agent/template/templateToolAccess';
 import {
   ITemplateGateway,
   templateModelRefusal,
+  type TemplateUseCaseTypes,
 } from '#/agent/template/domain';
 import { ITemplateFileGateway } from '#/agent/templateFile/domain';
 import { ILlmGateway, llmAsRead } from '#/llm/domain';
@@ -89,6 +90,13 @@ function withDescription(
   const text = description?.trim();
   return text ? { ...rest, description: text } : rest;
 }
+
+/** What list_templates and get_template answer beside the image and defaults (RANCH-117). */
+const TEMPLATE_READ_NOTE =
+  'The texts people read when they choose a template for a new agent are ' +
+  'description, useCase, longDescription, needs and exampleQuestions. ' +
+  '`official` means the template is offered to Users. `assistantOwn` marks ' +
+  "the Ranch assistant's own template, which is not for ordinary agents.";
 
 /**
  * The original Ranch management tools — agents, templates, skills, LLM
@@ -713,7 +721,8 @@ export class RancherTool {
     title: 'List templates',
     template: 'List all agent templates',
     description:
-      'List all agent templates (image + defaults that pods are spawned from).',
+      'List all agent templates (image + defaults that pods are spawned from). ' +
+      TEMPLATE_READ_NOTE,
     parameters: z.object({}),
   })
   async listTemplates(
@@ -737,7 +746,8 @@ export class RancherTool {
     title: 'Show a template',
     template: 'Show the template «name»',
     description:
-      'Get a template by id, including image, defaultResources, and attached skill ids.',
+      'Get a template by id, including image, defaultResources, and attached skill ids. ' +
+      TEMPLATE_READ_NOTE,
     parameters: z.object({ id: z.string() }),
   })
   async getTemplate(
@@ -813,10 +823,11 @@ export class RancherTool {
     description:
       'Update template fields in place. Pass only the fields you want to change. ' +
       'Useful for editing defaultConfig, paddockConfig (passThreshold, scenarios, ' +
-      'maxIterations, etc.), name, description, image, defaultResources, ' +
-      'exampleQuestions (what an empty chat offers to ask), or ' +
+      'maxIterations, etc.), name, image, defaultResources, ' +
       'llmCredentialId (the model agents created from it run on; null lets ' +
-      'each creation pick one). ' +
+      'each creation pick one), or the texts people read when they choose a ' +
+      'template for a new agent: description ("" clears it), useCase, ' +
+      'longDescription, needs and exampleQuestions. ' +
       BUILT_FROM_NOTE,
     parameters: z.object({
       id: z.string(),
@@ -836,7 +847,7 @@ export class RancherTool {
         .nullable()
         .optional()
         .describe('LLM credential id — pick from list_llms; null clears it'),
-      exampleQuestions: exampleQuestionsParam,
+      ...templateTextParams,
     }),
   })
   async updateTemplate(
@@ -852,6 +863,9 @@ export class RancherTool {
       defaultResources?: { cpu: string; memory: string };
       paddockConfig?: Record<string, unknown>;
       llmCredentialId?: string | null;
+      useCase?: TemplateUseCaseTypes | null;
+      longDescription?: string;
+      needs?: string[];
       exampleQuestions?: string[];
     },
     _context: unknown,

@@ -54,7 +54,8 @@ export class TemplateAccessTool implements IConditionallyListedTool {
     description:
       'Which templates one user account gets, among the templates the caller ' +
       'can see: the User role gives every template with the Users audience, ' +
-      'and the account may have templates added or taken away. Each exception ' +
+      'and the account may have templates added or taken away. The Ranch ' +
+      'assistant’s own template is never one of them. Each exception ' +
       'says whether it still changes anything. Takes the user id (list_users ' +
       'has them). Only accounts with the User role have exceptions.',
     parameters: z.object({ userId: z.string() }),

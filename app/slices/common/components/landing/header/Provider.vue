@@ -17,10 +17,13 @@ const { locale, locales, setLocale } = useI18n();
  * jumps back and forth while a reader simply scrolls down.
  */
 const sections = [
-  { id: 'how', key: 'landing_nav.how' },
-  { id: 'platform', key: 'landing_nav.platform' },
-  { id: 'infrastructure', key: 'landing_nav.infrastructure' },
+  { id: 'how', key: 'landing_nav.how', icon: 'route' },
+  { id: 'platform', key: 'landing_nav.platform', icon: 'layout-dashboard' },
+  { id: 'infrastructure', key: 'landing_nav.infrastructure', icon: 'container' },
 ];
+
+// An article is a page of the blog too, and the router does not nest them.
+const inBlog = computed(() => /^\/blog(\/|$)/.test(stripLocale(route.path).path));
 
 const menuOpen = ref(false);
 const menuEl = ref<HTMLElement | null>(null);
@@ -138,14 +141,15 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
+  <!-- No entrance here (`land-enter`): it is marked as played by a class added from
+       outside, and any change of classes, a hover or a new page, would replay it. -->
   <header class="land-header" :class="{ 'is-scrolled': scrolled }">
     <div class="land-header__row land-wrap">
       <!-- Brand -->
       <NuxtLinkLocale
         to="/"
-        class="land-header__brand land-glass land-enter land-enter--down"
+        class="land-header__brand land-glass"
         :aria-label="$t('app_name')"
-        style="--enter-dur: 650ms"
       >
         <LandingBrandLogo variant="mark" :size="32" :label="null" />
         <span class="land-header__brand-word">
@@ -153,37 +157,19 @@ onBeforeUnmount(() => {
         </span>
       </NuxtLinkLocale>
 
-      <!-- Desktop: section pill -->
-      <nav
-        class="land-header__nav land-glass land-enter land-enter--down"
-        :aria-label="$t('landing_nav.sections')"
-        style="--enter-dur: 650ms; --enter-delay: 40ms"
-      >
-        <a
-          v-for="item in sections"
-          :key="item.id"
-          :href="sectionHref(item.id)"
-          class="land-header__link"
-          :class="{ 'is-active': activeSection === item.id }"
-          @click="onSectionClick(item.id, $event)"
-        >
-          {{ $t(item.key) }}
-        </a>
-        <NuxtLinkLocale to="/install" class="land-header__link" active-class="is-active">
-          {{ $t('landing_nav.install') }}
-        </NuxtLinkLocale>
-        <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__link">
-          {{ $t('landing_nav.docs') }}
-        </a>
-        <NuxtLinkLocale to="/agents" class="land-header__link">
-          {{ $t('nav.agents') }}
-        </NuxtLinkLocale>
-      </nav>
+      <!-- Desktop: the pill of links and its menus -->
+      <LandingHeaderNav
+        class="land-header__nav"
+        :sections="sections"
+        :active-section="activeSection"
+        :section-href="sectionHref"
+        :in-blog="inBlog"
+        @section="onSectionClick"
+      />
 
       <!-- Desktop: actions -->
       <div
-        class="land-header__actions land-enter land-enter--down"
-        style="--enter-dur: 650ms; --enter-delay: 80ms"
+        class="land-header__actions"
       >
         <div
           class="land-header__locale land-glass"
@@ -224,11 +210,10 @@ onBeforeUnmount(() => {
       <!-- Mobile: menu button -->
       <button
         type="button"
-        class="land-header__burger land-glass land-enter land-enter--down"
+        class="land-header__burger land-glass"
         :aria-expanded="menuOpen"
         aria-controls="land-mobile-menu"
         :aria-label="menuOpen ? $t('landing_nav.close_menu') : $t('landing_nav.open_menu')"
-        style="--enter-dur: 650ms"
         @click="menuOpen = !menuOpen"
       >
         <Icon :name="menuOpen ? 'x' : 'menu'" :size="18" />
@@ -259,6 +244,9 @@ onBeforeUnmount(() => {
           <a :href="DOCS_URL" target="_blank" rel="noopener" class="land-header__menu-link">
             {{ $t('landing_nav.docs') }}
           </a>
+          <NuxtLinkLocale to="/blog" class="land-header__menu-link">
+            {{ $t('landing_nav.blog') }}
+          </NuxtLinkLocale>
           <NuxtLinkLocale to="/agents" class="land-header__menu-link">
             {{ $t('nav.agents') }}
           </NuxtLinkLocale>
@@ -346,8 +334,7 @@ onBeforeUnmount(() => {
   color: var(--land-text);
 }
 
-/* The row of links from 1280px: in Russian it is 1185px wide, and at 1024 it
-   ran off the screen (RANCH-117). */
+/* The row from 1280px: narrower screens get the menu button (RANCH-117). */
 @media (min-width: 1280px) {
   .land-header__brand {
     height: 3.25rem;
@@ -358,11 +345,6 @@ onBeforeUnmount(() => {
   }
   .land-header__nav {
     display: inline-flex;
-    align-items: center;
-    gap: 0.125rem;
-    height: 3.25rem;
-    padding: 0 0.45rem;
-    border-radius: 999px;
   }
   .land-header__actions {
     display: inline-flex;
@@ -403,7 +385,6 @@ onBeforeUnmount(() => {
    chosen, a link that is not active) had about 2:1 against it; at 0.82 the
    same text has 4.5:1, and over the dark page the pill looks as it did. */
 .land-header__brand,
-.land-header__nav,
 .land-header__locale,
 .land-header__link--solo,
 .land-header__burger {
@@ -466,7 +447,6 @@ onBeforeUnmount(() => {
      backdrop under an animating panel leaves stale ghosts of it in Chromium. */
   background: var(--land-bg-2);
   backdrop-filter: none;
-  -webkit-backdrop-filter: none;
 }
 .land-header__menu-nav {
   display: flex;

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '#/setup/prisma/prisma.service';
+import { RANCHER_TEMPLATE_ID } from '#/rancher/domain/rancher.types';
 import { ITemplateAccessGateway } from '../domain/templateAccess.gateway';
 import type { ITemplateAccessState } from '../domain/templateAccess.types';
 import {
@@ -59,6 +60,8 @@ export class TemplateAccessGateway extends ITemplateAccessGateway {
   > {
     const rows = await this.prisma.userTemplateEntry.groupBy({
       by: ['userId', 'list'],
+      // Nobody's profile shows an exception about it (RANCH-117).
+      where: { templateId: { not: RANCHER_TEMPLATE_ID } },
       _count: { _all: true },
     });
     const out = new Map<string, { added: number; removed: number }>();

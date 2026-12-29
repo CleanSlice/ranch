@@ -61,9 +61,9 @@ A new tab each. Five keyboard stops, one per name. On keyboard focus the row ret
 
 ## Template card and details (Story 2, both consoles)
 
-**Card**: cover 640:340 with the use case and, when official, the mark, both on an opaque label, so that they stay readable on any uploaded picture; name, two lines at most; description, three lines at most. Absent parts leave no gap. Never processor, memory or a zero.
+**Card**: cover 640:340 with the use case and, when official, the mark, both on an opaque label, so that they stay readable on every cover; name, two lines at most; description, three lines at most. Absent parts leave no gap. Never processor, memory or a zero.
 
-**Cover**: the uploaded picture, or the drawn one when there is none or it failed to load. Hidden from screen readers, because the use case is text beside it.
+**Cover**: one of ten drawn pictures. The use case gives the icon and the colours, the template's id the light and the pattern. Without a use case it has General's icon and colours and no label. Hidden from screen readers, because the use case is text beside it.
 
 **Details**, in this order: large cover, name, one line, mark, use case · what it does · what it needs · the action · example questions · what is inside as non-zero counts, and the pod's size.
 
@@ -77,15 +77,18 @@ A new tab each. Five keyboard stops, one per name. On keyboard focus the row ret
 
 The Ranch assistant's own template appears only in the admin list and on its own page, without "Spawn agent".
 
-**Edit form** (admin): use case (with "Not set"), longer description, "What it needs" one per line, picture. A live card beside the fields shows the result before saving. The hint under the texts says that people choosing a template read them.
+**Form for a template** (admin, new and Edit): name, description, use case picked by its cover, longer description, "What it needs" one per line. A live card beside the fields shows the result before saving. The hint under the texts says that people choosing a template read them.
 
-| Picture field | Shown |
+**Cover choice**: one group "Use case" with ten radio buttons, each shown as its cover with the name under it. The order: Support, Research, Documents, Data, Marketing, Commerce, Website, Development, Testing, General. Two in a row on a phone, five where there is room.
+
+| State | Shown |
 |---|---|
-| Storage not set up | a sentence and a link to the storage settings instead of the field |
-| File chosen | checked at once for kind and size, shown in the live card, sent only on Save |
-| Refused | the reason under the field, the present picture stays, typed values stay, nothing else is saved |
-| Remove | the drawn cover in the live card; applied on Save |
-| Create form | the drawn cover and "You can upload a picture after the template is created." |
+| New template | the ten covers with a neutral light, none picked; the live card has the neutral cover and no label |
+| Edit form | the ten covers with this template's own light and pattern: a tile is exactly the cover the template will have |
+| Picked | a ring around the cover; the live card changes at once, saved on Save |
+| Picked before | another one can be picked. No "Not set" tile: General is the neutral one, and the assistant can take the use case away |
+| Keyboard | one stop for the group, the arrows go through the ten, focus is visible |
+| Person who may only look | the present choice, nothing to change |
 
 **Audience** (admin: create, install, template's page), a permanent line under the three options. It starts with "**Users:**", so that it does not read as a remark about the option that is chosen now:
 
@@ -104,8 +107,8 @@ The Ranch assistant's own template appears only in the admin list and on its own
 
 | Pull request | On these screens |
 |---|---|
-| 5 | the texts, the card, the details, the drawn cover, the live card, the hint about people who choose |
-| 6 | the picture field and the line about it on the create form |
+| 5 | the texts, the card, the details, the drawn cover for seven use cases, the live card, the hint about people who choose |
+| 6 | the use cases Commerce, Website and Testing with their covers; the cover choice in place of the list of use cases |
 | 7 | guests in the hint (when the template is official and registration is open), the Official badge and mark, the line under Users, the text in Settings |
 
 ## Catalogue (Story 3)

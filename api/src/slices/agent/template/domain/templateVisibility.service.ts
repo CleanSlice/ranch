@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { IUserGateway } from '#/user/user/domain/user.gateway';
 import { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { ICallerParty } from '#/user/auth/domain/auth.types';
+import { isAssistantOwnTemplate, isOfficialTemplate } from './officialTemplate';
 import { ITemplateGateway } from './template.gateway';
 import type { ITemplateData } from './template.types';
 import {
@@ -30,6 +31,9 @@ export interface ITemplateCallerFacts {
    */
   createdByOwner: boolean;
   canManage: boolean;
+  /** Offered to Users, and not the Ranch assistant's own (RANCH-117). */
+  official: boolean;
+  assistantOwn: boolean;
 }
 
 /** A template as one caller sees it. */
@@ -125,6 +129,8 @@ export class TemplateVisibilityService {
       createdByMe: isTemplateCreator(caller, t),
       createdByOwner: !!t.createdById && owners.has(t.createdById),
       canManage: canManageTemplate(caller, t),
+      official: isOfficialTemplate(t),
+      assistantOwn: isAssistantOwnTemplate(t),
     }));
   }
 

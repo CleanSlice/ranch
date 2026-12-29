@@ -2,6 +2,8 @@
 // SDK's (loosely-typed `unknown`) responses onto these and converts domain
 // input payloads to the wire DTOs.
 
+import type { ITemplateCard } from '#template/domain/templateCard.types';
+
 export interface IAgentData {
   id: string;
   name: string;
@@ -116,19 +118,6 @@ export interface IAgentLinkData {
 /** Why the New agent form is closed (RANCH-64). */
 export type AgentOfferReasonTypes = 'quota_zero' | 'quota_reached' | 'no_templates';
 
-/** A template a person may create an agent from: what the card shows. */
-export interface IAgentOfferTemplate {
-  id: string;
-  /** The operator's own words: shown as received. */
-  name: string;
-  description: string;
-  cpu: string;
-  memory: string;
-  skills: number;
-  mcpServers: number;
-  knowledgeBases: number;
-}
-
 /**
  * Whether the signed-in person may create an agent now, and from what
  * (RANCH-64, `GET /me/agent-offer`). `quota` is null for an Owner or Admin:
@@ -138,7 +127,7 @@ export interface IAgentOffer {
   canCreate: boolean;
   reason: AgentOfferReasonTypes | null;
   quota: { quota: number; owned: number } | null;
-  templates: IAgentOfferTemplate[];
+  templates: ITemplateCard[];
 }
 
 /** A person's own agent: a template and a name, everything else from it. */

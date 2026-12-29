@@ -21,6 +21,9 @@ const row = (over: Record<string, unknown>): Template =>
     paddockConfig: {},
     defaultKnowledgeIds: [],
     exampleQuestions: [],
+    useCase: null,
+    longDescription: '',
+    needs: [],
     sourceUrl: null,
     sourceType: 'git',
     manifestJson: null,
@@ -208,5 +211,32 @@ describe('TemplateMapper.toEntity: where a template came from', () => {
 
   it('answers null when none is recorded', () => {
     expect(mapper.toEntity(row({ sourceUrl: null })).sourceUrl).toBeNull();
+  });
+});
+
+describe('TemplateMapper: the texts of a template (RANCH-117)', () => {
+  const mapper = new TemplateMapper();
+
+  it('reads the three columns', () => {
+    const texts = {
+      useCase: 'documents',
+      longDescription: 'First line.\nSecond line.',
+      needs: ['A knowledge base with your documents.'],
+    };
+    expect(mapper.toEntity(row(texts))).toMatchObject(texts);
+  });
+
+  it('reads an unknown stored use case as not set', () => {
+    expect(mapper.toEntity(row({ useCase: 'sales' })).useCase).toBeNull();
+  });
+
+  it('fills the texts a new template came without', () => {
+    expect(
+      mapper.toCreate({
+        name: 'Docs Helper',
+        description: 'Answers from the documentation.',
+        image: 'registry.example.com/runtime:1',
+      }),
+    ).toMatchObject({ useCase: null, longDescription: '', needs: [] });
   });
 });

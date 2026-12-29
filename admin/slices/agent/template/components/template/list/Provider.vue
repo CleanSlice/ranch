@@ -240,8 +240,11 @@ async function onRestartAgents() {
       </Button>
     </div>
 
-    <div v-if="part.state === 'loading'" class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
-      <Skeleton v-for="i in 6" :key="i" class="h-[200px] rounded-[14px]" />
+    <div v-if="part.state === 'loading'" class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+      <div v-for="i in 6" :key="i" class="overflow-hidden rounded-[14px] border bg-card">
+        <Skeleton class="aspect-[640/340] rounded-none" />
+        <div class="h-43" />
+      </div>
     </div>
 
     <LoadingFailed v-else-if="part.state === 'failed'" what="Templates" @retry="refresh()" />
@@ -256,15 +259,19 @@ async function onRestartAgents() {
       <div v-if="view === 'cards'" class="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
         <NuxtLink
           to="/templates/create"
-          class="flex min-h-[200px] flex-col items-start justify-center gap-2.5 rounded-[14px] border-[1.5px] border-dashed p-[22px] text-muted-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          class="flex flex-col overflow-hidden rounded-[14px] border-[1.5px] border-dashed text-muted-foreground transition-colors hover:border-primary hover:bg-primary/5 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
-          <span class="grid size-[38px] place-items-center rounded-[10px] border border-current">
-            <IconPlus class="size-4" />
+          <span class="grid aspect-[640/340] place-items-center bg-muted/50">
+            <span class="grid size-[38px] place-items-center rounded-[10px] border border-current">
+              <IconPlus class="size-4" />
+            </span>
           </span>
-          <span class="text-[14.5px] font-semibold text-foreground">New template</span>
-          <span class="text-[13px] leading-snug">
-            Start blank, duplicate an existing one, or install a
-            <code class="font-mono text-xs">.agent</code> bundle.
+          <span class="flex min-h-43 flex-col gap-1.5 p-4">
+            <span class="text-[14.5px] font-semibold text-foreground">New template</span>
+            <span class="text-[13px] leading-5">
+              Start blank, duplicate an existing one, or install a
+              <code class="font-mono text-xs">.agent</code> bundle.
+            </span>
           </span>
         </NuxtLink>
         <TemplateListCard

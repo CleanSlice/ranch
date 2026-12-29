@@ -1,7 +1,14 @@
 import { LANGUAGE_CODES, SOURCE_LOCALE, type LanguageCode } from '../../setup/i18n/locales';
 import { localizedPath, stripLocale } from '../../setup/i18n/domain/address';
-import type { ISeoHead, ISeoHeadInput, ISeoPage, SeoAttrs, SeoTranslate } from './seo.types';
-import { SEO_PAGES, findSeoPage } from './seoPages';
+import type {
+  ISeoArticlePage,
+  ISeoHead,
+  ISeoHeadInput,
+  ISeoPage,
+  SeoAttrs,
+  SeoTranslate,
+} from './seo.types';
+import { SEO_PAGES, findSeoPage, seoText } from './seoPages';
 
 /** `og:locale` wants a territory; one per shipped language. */
 const OG_LOCALE: Record<LanguageCode, string> = { en: 'en_US', ru: 'ru_RU' };
@@ -157,23 +164,54 @@ function breadcrumbSchema(
   t: SeoTranslate,
   language: LanguageCode,
 ) {
+  const trail = [{ name: t('app_name'), path: '/' }];
+  if (page.schema === 'article') {
+    trail.push(
+      { name: t('blog.title'), path: '/blog' },
+      { name: page.article.title[language], path: page.path },
+    );
+  } else {
+    trail.push({ name: t(page.crumbKey ?? page.titleKey), path: page.path });
+  }
   return {
     '@context': 'https://schema.org',
     '@type': 'BreadcrumbList',
-    itemListElement: [
-      {
-        '@type': 'ListItem',
-        position: 1,
-        name: t('app_name'),
-        item: pageUrl(siteUrl, language, '/'),
-      },
-      {
-        '@type': 'ListItem',
-        position: 2,
-        name: t(page.crumbKey ?? page.titleKey),
-        item: pageUrl(siteUrl, language, page.path),
-      },
-    ],
+    itemListElement: trail.map((crumb, index) => ({
+      '@type': 'ListItem',
+      position: index + 1,
+      name: crumb.name,
+      item: pageUrl(siteUrl, language, crumb.path),
+    })),
+  };
+}
+
+/** The author is the team, as the page says: an organization and not a person. */
+function articleSchema(
+  siteUrl: string,
+  { article, path }: ISeoArticlePage,
+  t: SeoTranslate,
+  language: LanguageCode,
+) {
+  const root = absoluteUrl(siteUrl, '/');
+  const team = {
+    '@type': 'Organization',
+    '@id': `${root}#organization`,
+    name: t('app_name'),
+    url: root,
+  };
+  const url = pageUrl(siteUrl, language, path);
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'BlogPosting',
+    headline: article.title[language],
+    description: article.summary[language],
+    datePublished: article.publishedAt,
+    inLanguage: language,
+    url,
+    mainEntityOfPage: url,
+    image: `${siteUrl}${SEO_IMAGE.path}`,
+    author: team,
+    publisher: team,
   };
 }
 
@@ -202,8 +240,7 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
   }
 
   const { t } = input;
-  const title = t(page.titleKey);
-  const description = t(page.descriptionKey);
+  const { title, description } = seoText(page, language, t);
   const siteUrl = normalizeSiteUrl(input.siteUrl);
   if (!siteUrl) {
     return {
@@ -224,7 +261,10 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
   const meta: SeoAttrs[] = [
     { name: 'description', content: description },
     { name: 'robots', content: INDEX },
-    { property: 'og:type', content: 'website' },
+    { property: 'og:type', content: page.schema === 'article' ? 'article' : 'website' },
+    ...(page.schema === 'article'
+      ? [{ property: 'article:published_time', content: page.article.publishedAt }]
+      : []),
     { property: 'og:site_name', content: name },
     { property: 'og:locale', content: OG_LOCALE[language] },
     ...LANGUAGE_CODES.filter((code) => code !== language).map((code) => ({
@@ -271,6 +311,7 @@ export function buildSeoHead(input: ISeoHeadInput): ISeoHead {
       page.schema === 'product'
         ? productSchema(siteUrl, description, name, language)
         : breadcrumbSchema(siteUrl, page, t, language),
+      ...(page.schema === 'article' ? [articleSchema(siteUrl, page, t, language)] : []),
     ],
   };
 }

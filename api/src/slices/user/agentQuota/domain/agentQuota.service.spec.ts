@@ -1,5 +1,6 @@
 import { UserRoleTypes } from '#/user/user/domain/user.types';
 import type { IAccessEditor } from '#/user/agentAccess/domain/agentAccess.types';
+import { RANCHER_TEMPLATE_ID } from '#/rancher/domain/rancher.types';
 import {
   AgentQuotaError,
   AgentQuotaErrorCodes,
@@ -106,7 +107,11 @@ function world(owned = 1) {
     { countOwnedBy: () => Promise.resolve(owned) } as never,
     {
       findAll: () =>
-        Promise.resolve([{ audience: 'users' }, { audience: 'admins' }]),
+        Promise.resolve([
+          { id: 't-users', audience: 'users' },
+          { id: 't-admins', audience: 'admins' },
+          { id: RANCHER_TEMPLATE_ID, audience: 'users' },
+        ]),
     } as never,
     {
       countsByUser: () =>
@@ -165,7 +170,7 @@ describe('AgentQuotaService (RANCH-62)', () => {
     ).toBe(AgentQuotaErrorCodes.Changed);
   });
 
-  it('lists who differs from the role, and counts the templates offered to users', async () => {
+  it('lists who differs from the role, and counts the templates offered to users, not the assistant’s own', async () => {
     const { service } = world();
     await service.setForUser(anna, 'ursula', 4);
     const offer = await service.roleOffer();

@@ -123,7 +123,11 @@ Most people want to copy an existing template and tweak it. Workflow:
      description: "...",
      image: "<copied from source, see the image rule below>",
      defaultResources: { cpu: "500m", memory: "1Gi" },
-     defaultConfig: { ...copied... }
+     defaultConfig: { ...copied... },
+     useCase: "<copied>",
+     longDescription: "<copied>",
+     needs: [ ...copied... ],
+     exampleQuestions: [ ...copied... ]
    })                                             → returns the new template id
 3. (optional) attach skills:
    set_template_skills({
@@ -140,6 +144,8 @@ To copy template files (SOUL.md, skills, etc.) from the source:
    - read_template_file({ id: <source-id>, path })
    - write_template_file({ id: <new-id>, path, content })
 ```
+
+**The texts are for people.** Whoever chooses a template for a new agent reads its `description`, `useCase`, `longDescription`, `needs` and `exampleQuestions`; an empty chat offers the questions too. `useCase` is one of `support`, `research`, `documents`, `data`, `marketing`, `commerce`, `website`, `development`, `testing`, `general`. `longDescription` holds up to 2000 characters of plain text, `needs` up to 6 sentences and `exampleQuestions` up to 4 questions, each up to 200 characters. `update_template` clears them with `useCase: null`, `longDescription: ""`, `needs: []` and `exampleQuestions: []`, and the short description with `description: ""`.
 
 **The `image` rule: DO NOT GET THIS WRONG**
 

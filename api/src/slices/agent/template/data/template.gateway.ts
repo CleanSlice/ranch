@@ -92,7 +92,9 @@ export class TemplateGateway extends ITemplateGateway {
       where: { id },
       data: {
         ...(data.name && { name: data.name }),
-        ...(data.description && { description: data.description }),
+        ...(data.description !== undefined && {
+          description: data.description ?? '',
+        }),
         ...(data.image && { image: data.image }),
         ...(data.defaultConfig && {
           defaultConfig: data.defaultConfig as unknown as Prisma.InputJsonValue,
@@ -105,8 +107,13 @@ export class TemplateGateway extends ITemplateGateway {
           defaultKnowledgeIds: data.defaultKnowledgeIds,
         }),
         ...(data.exampleQuestions !== undefined && {
-          exampleQuestions: data.exampleQuestions,
+          exampleQuestions: data.exampleQuestions ?? [],
         }),
+        ...(data.useCase !== undefined && { useCase: data.useCase }),
+        ...(data.longDescription !== undefined && {
+          longDescription: data.longDescription ?? '',
+        }),
+        ...(data.needs !== undefined && { needs: data.needs ?? [] }),
         ...(data.paddockConfig !== undefined && {
           paddockConfig: data.paddockConfig as unknown as Prisma.InputJsonValue,
         }),

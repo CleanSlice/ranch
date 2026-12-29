@@ -320,7 +320,14 @@ const submitLabelKey = computed(() => {
       <div class="flex flex-col gap-4">
         <div class="h-5 w-32 animate-pulse rounded bg-muted" />
         <div class="grid gap-3 sm:grid-cols-2">
-          <div v-for="i in 4" :key="i" class="h-36 animate-pulse rounded-2xl bg-muted/70" />
+          <!-- A card with a name and two lines: the same cover, texts and room for Details. -->
+          <div v-for="i in 4" :key="i" class="animate-pulse overflow-hidden rounded-2xl border bg-card">
+            <div class="aspect-640/340 bg-muted/70" />
+            <div class="flex flex-col gap-1.5 p-4 pb-13">
+              <div class="h-[19px] w-1/2 rounded bg-muted/70" />
+              <div class="h-[42px] rounded bg-muted/50" />
+            </div>
+          </div>
         </div>
       </div>
       <div class="h-[460px] animate-pulse rounded-2xl bg-muted/50" />

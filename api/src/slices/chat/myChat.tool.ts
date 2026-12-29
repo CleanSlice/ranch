@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { Tool, ToolAudience, ToolTopics } from '#mcp';
 import {
   agentNotFound,
+  callerAgentId,
+  callerAgentIsAssistant,
   callerParty,
   ok,
   requirePerson,
@@ -51,6 +53,12 @@ const NOT_FOUND = (id: string) =>
  * else's, on another channel, or with an agent the person no longer reaches
  * (CLEAN-231) is one that does not exist: the same words for all three.
  *
+ * Through an agent that is not the Ranch assistant, only the person's
+ * conversations with that agent are read (`onlyWith`): what a tool answers
+ * stays in the asking agent's transcript, which that agent's managers read,
+ * and a conversation with another agent is not theirs to see. The assistant
+ * and the person's own client key read all of the person's conversations.
+ *
  * Read-only. Rating an answer and marking a conversation seen stay in the
  * console: they say what the person did on their own screen.
  */
@@ -80,17 +88,27 @@ export class MyChatTool {
     };
   }
 
+  /** The one agent a plain agent's call is kept to: itself. Null for no limit. */
+  private onlyWith(httpRequest: Request): string | null {
+    const bearer = callerAgentId(httpRequest);
+    return bearer !== null && !callerAgentIsAssistant(httpRequest)
+      ? bearer
+      : null;
+  }
+
   /** The conversation, when it is this person's and with an agent they reach. */
   private async owned(
     httpRequest: Request,
     id: string,
   ): Promise<IChatSessionData | null> {
     const { externalUserId } = this.who(httpRequest);
+    const only = this.onlyWith(httpRequest);
     const session = await this.chats.findById(id);
     if (
       !session ||
       session.channel !== OWN_CHANNEL ||
-      session.externalUserId !== externalUserId
+      session.externalUserId !== externalUserId ||
+      (only !== null && session.agentId !== only)
     ) {
       return null;
     }
@@ -143,7 +161,8 @@ export class MyChatTool {
       'when a summary exists, the main `question`, the `outcome` ' +
       '(resolved, open or unknown; null while there is no summary) and ' +
       'the `topics`. Nobody else’s can be asked for: the tool takes no ' +
-      'person. Filter by agent id (list_agents resolves a name) or a ' +
+      'person. Asked through an agent that is not the Ranch assistant, ' +
+      'only the conversations with that agent are given. Filter by agent id (list_agents resolves a name) or a ' +
       'search over the title and the last message; archived ones are ' +
       'hidden unless asked for. Conversations with an agent the person ' +
       'can no longer use are left out. Paged: `total` says how many ' +
@@ -194,14 +213,19 @@ export class MyChatTool {
     const page = args.page ?? 1;
     const perPage = Math.min(args.perPage ?? DEFAULT_PER_PAGE, MAX_PER_PAGE);
     const reach = await this.access.reachableIds(callerParty(httpRequest));
-    if (args.agentId && !reach.has(args.agentId)) {
+    const only = this.onlyWith(httpRequest);
+    if (
+      args.agentId &&
+      (!reach.has(args.agentId) || (only !== null && args.agentId !== only))
+    ) {
       return agentNotFound(httpRequest, args.agentId);
     }
+    const agentId = only ?? args.agentId;
     const refreshed = args.refresh
-      ? await this.sync.syncForExternalUser(externalUserId, args.agentId, reach)
+      ? await this.sync.syncForExternalUser(externalUserId, agentId, reach)
       : null;
     const { items, total } = await this.chats.list({
-      ...(args.agentId ? { agentId: args.agentId } : {}),
+      ...(agentId ? { agentId } : {}),
       ...(args.search ? { search: args.search } : {}),
       agentScope: reach.where(),
       channel: OWN_CHANNEL,

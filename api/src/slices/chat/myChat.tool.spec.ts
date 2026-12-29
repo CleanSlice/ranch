@@ -244,6 +244,60 @@ describe('a person’s own conversations (RANCH-133)', () => {
     expect(result.formats).toEqual(['json', 'markdown', 'csv']);
   });
 
+  describe('through an agent that is not the Ranch assistant', () => {
+    // What a tool answers stays in that agent's transcript, which its
+    // managers read: a conversation with another agent is not theirs.
+    const through = (agentId: string) =>
+      asPerson(
+        { user: { sub: `agent:${agentId}`, roles: [] } } as unknown as Request,
+        UserRoleTypes.User,
+        'user-1',
+      );
+
+    it('the list and the refresh are of the conversations with that agent only', async () => {
+      const { tool, list, syncForExternalUser } = harness();
+      await tool.listMyChats({ refresh: true }, null, through('agent-2'));
+      expect(list).toHaveBeenCalledWith(
+        expect.objectContaining({ agentId: 'agent-2' }),
+      );
+      expect(syncForExternalUser).toHaveBeenCalledWith(
+        'user-1',
+        'agent-2',
+        expect.anything(),
+      );
+    });
+
+    it('another agent, named, is not found, and nothing is read', async () => {
+      const { tool, list } = harness();
+      const result = await tool.listMyChats(
+        { agentId: 'agent-1' },
+        null,
+        through('agent-2'),
+      );
+      expect(JSON.stringify(result)).toContain('agent-1');
+      expect(list).not.toHaveBeenCalled();
+    });
+
+    it('a conversation with another agent is not found; its own is read', async () => {
+      const { tool, read } = harness();
+      const other = through('agent-2');
+      const words =
+        'Chat chat-mine not found — call list_my_chats to find the id';
+      expect(
+        said(await tool.getMyChat({ id: 'chat-mine' }, null, other)).error,
+      ).toBe(words);
+      expect(
+        said(await tool.exportMyChat({ id: 'chat-mine' }, null, other)).error,
+      ).toBe(words);
+      expect(read).not.toHaveBeenCalled();
+
+      const own = said(
+        await tool.getMyChat({ id: 'chat-mine' }, null, through('agent-1')),
+      );
+      expect(own.messages).toHaveLength(2);
+    });
+  });
+
   it('a guest has no conversations of their own: every tool refuses', async () => {
     const { tool, list } = harness();
     const guest = asGuest(assistant());

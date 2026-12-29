@@ -1975,7 +1975,7 @@ export class AgentsService {
   }
 
   /**
-   * Choose who the agent answers: everyone who writes, or only people let in. The rule is the agent's, so it decides the visitors of its share link and of its embed as well. The choice is recorded, not applied: the agent takes it at its next start, once its previous instance is gone, and until then the answer and GET /agents/{id}/channels/state carry it as chosen. Answers the answers object of that read.
+   * Choose who the agent answers: everyone who writes, or only people let in. The rule is the agent's, so the visitors of its embed are put to it as well; the visitors of its share link are never asked for a code, and are answered as guests with fewer tools unless the rule is everyone. The choice is recorded, not applied: the agent takes it at its next start, once its previous instance is gone, and until then the answer and GET /agents/{id}/channels/state carry it as chosen. Answers the answers object of that read.
    */
   public static setAgentAnswerRule<ThrowOnError extends boolean = false>(
     options: Options<SetAgentAnswerRuleData, ThrowOnError>,

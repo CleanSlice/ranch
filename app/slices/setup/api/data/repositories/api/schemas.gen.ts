@@ -5846,7 +5846,7 @@ export const AgentAnswersDtoSchema = {
     },
     alsoDecides: {
       description:
-        "The rule is the agent’s, not the bot’s: it decides the visitors of its share link and of its embed too, where the agent has them.",
+        "The rule is the agent’s, not the bot’s, so it reaches further where the agent has an embed or a share link. An embed’s visitors are put to the rule. A share link’s visitors are never asked for a code: under everyone they are answered as everyone else is, under any other rule as guests with fewer tools.",
       allOf: [
         {
           $ref: "#/components/schemas/AgentAnswersAlsoDecidesDto",

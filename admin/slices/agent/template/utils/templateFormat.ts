@@ -4,6 +4,7 @@
  * "N agents running" line. No Vue in here so the exact text is pinned by
  * `templateFormat.test.ts`.
  */
+import type { TemplateUseCase } from './templateCover';
 
 /** `Dreamvention Support Agent` → `DS`; a name without letters → `?`. */
 export function templateInitials(name: string): string {
@@ -95,9 +96,29 @@ export function resourceShare(value: number, reference: number): number {
 export const AGENT_REFERENCE_CPU_MILLI = 4000;
 export const AGENT_REFERENCE_MEMORY_MI = 4096;
 
-/** `2 skills · 1 MCP`, `1 skill · 0 MCP` — what a template hands every agent. */
+/** `2 skills · 1 MCP`, `1 skill`, or a dash — what a template hands every agent. */
 export function capabilitiesLabel(skills: number, mcps: number): string {
-  return `${skills} skill${skills === 1 ? '' : 's'} · ${mcps} MCP`;
+  return [skills && counted(skills, 'skill'), mcps && `${mcps} MCP`].filter(Boolean).join(' · ') || '—';
+}
+
+export const TEMPLATE_USE_CASE_LABEL: Record<TemplateUseCase, string> = {
+  support: 'Support',
+  research: 'Research',
+  documents: 'Documents',
+  data: 'Data',
+  marketing: 'Marketing',
+  development: 'Development',
+  general: 'General',
+};
+
+/** What a person choosing a template reads about its inside: never a zero (RANCH-117). */
+export function insideLabels(has: { skills: number; mcpServers: number; knowledgeBases: number }): string[] {
+  const parts: [number, string][] = [
+    [has.skills, 'skill'],
+    [has.mcpServers, 'tool server'],
+    [has.knowledgeBases, 'knowledge base'],
+  ];
+  return parts.filter(([n]) => n > 0).map(([n, noun]) => counted(n, noun));
 }
 
 export function agentsLabel(running: number): string {
@@ -109,6 +130,10 @@ export function agentsLabel(running: number): string {
 export function imageTag(image: string): string {
   const i = image.lastIndexOf('/');
   return i === -1 ? image : image.slice(i + 1);
+}
+
+function counted(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
 function trimNumber(n: number): string {

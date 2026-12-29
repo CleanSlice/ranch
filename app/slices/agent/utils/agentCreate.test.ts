@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { AGENT_NAME_MAX, createMissingKey, nameTakenAmong, newAgentEntry } from './agentCreate';
+import {
+  AGENT_NAME_MAX,
+  createMissingKey,
+  nameTakenAmong,
+  newAgentEntry,
+  templateLabel,
+} from './agentCreate';
 
 const offer = (
   canCreate: boolean,
@@ -62,5 +68,32 @@ describe('nameTakenAmong', () => {
     expect(nameTakenAmong('Weekly reports', ['Weekly report'])).toBe(false);
     expect(nameTakenAmong('   ', [''])).toBe(false);
     expect(nameTakenAmong('Anything', [])).toBe(false);
+  });
+});
+
+// RANCH-117: never the raw id.
+describe('templateLabel', () => {
+  const known = { templates: [{ id: 'docs-helper', name: 'Docs Helper' }] };
+
+  test('the name, when the offer has the template', () => {
+    const agent = { templateId: 'docs-helper', isAdmin: false };
+    expect(templateLabel(agent, known, false)).toEqual({ text: 'Docs Helper' });
+  });
+
+  test('the Ranch assistant, whose template is offered to nobody', () => {
+    const agent = { templateId: 'rancher', isAdmin: true };
+    expect(templateLabel(agent, known, false)).toEqual({ key: 'sheet.template_assistant' });
+    expect(templateLabel(agent, null, false)).toEqual({ key: 'sheet.template_assistant' });
+  });
+
+  test('a dash while the offer is on its way', () => {
+    const agent = { templateId: 'docs-helper', isAdmin: false };
+    expect(templateLabel(agent, null, false)).toEqual({ text: '—' });
+  });
+
+  test('not offered, or the offer could not be read', () => {
+    const agent = { templateId: 'website-support', isAdmin: false };
+    expect(templateLabel(agent, known, false)).toEqual({ key: 'sheet.template_unnamed' });
+    expect(templateLabel(agent, null, true)).toEqual({ key: 'sheet.template_unnamed' });
   });
 });

@@ -16,7 +16,9 @@ import { TemplateMapper } from './template.mapper';
 function errorMessage(res: { error?: unknown }): string | null {
   const err = res.error;
   if (err === undefined || err === null) return null;
-  return (err as { message?: string }).message ?? '';
+  const message = (err as { message?: string | string[] }).message ?? '';
+  // The validation of a body answers with a list of sentences.
+  return Array.isArray(message) ? message.join(' ') : message;
 }
 
 export class TemplateGateway extends BaseGateway implements ITemplateGateway {
@@ -130,7 +132,9 @@ export class TemplateGateway extends BaseGateway implements ITemplateGateway {
     });
   }
 
-  private entityOrThrow(res: { data?: unknown }, action: string): ITemplateData {
+  private entityOrThrow(res: { data?: unknown; error?: unknown }, action: string): ITemplateData {
+    const msg = errorMessage(res);
+    if (msg !== null) throw new Error(msg || `${action} failed`);
     const entity = this.mapper.toEntity(unwrapEnvelope(res.data));
     if (!entity) throw new Error(`${action} returned no template data`);
     return entity;

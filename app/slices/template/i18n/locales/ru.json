@@ -11,5 +11,24 @@
     "name": "Имя шаблона",
     "image": "Образ Docker",
     "description": "Описание"
+  },
+  "use_case": {
+    "support": "Поддержка",
+    "research": "Исследования",
+    "documents": "Документы",
+    "data": "Данные",
+    "marketing": "Маркетинг",
+    "development": "Разработка",
+    "general": "Универсальный"
+  },
+  "details": {
+    "what_it_does": "Что делает",
+    "what_it_needs": "Что понадобится",
+    "example_questions": "Примеры вопросов",
+    "inside": "Что внутри",
+    "skills": "{count} навыков | {count} навык | {count} навыка | {count} навыков",
+    "tool_servers": "{count} серверов инструментов | {count} сервер инструментов | {count} сервера инструментов | {count} серверов инструментов",
+    "knowledge_bases": "{count} баз знаний | {count} база знаний | {count} базы знаний | {count} баз знаний",
+    "size": "Размер"
   }
 }

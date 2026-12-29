@@ -11,5 +11,24 @@
     "name": "Template Name",
     "image": "Docker Image",
     "description": "Description"
+  },
+  "use_case": {
+    "support": "Support",
+    "research": "Research",
+    "documents": "Documents",
+    "data": "Data",
+    "marketing": "Marketing",
+    "development": "Development",
+    "general": "General"
+  },
+  "details": {
+    "what_it_does": "What it does",
+    "what_it_needs": "What it needs",
+    "example_questions": "Example questions",
+    "inside": "What is inside",
+    "skills": "{count} skill | {count} skills",
+    "tool_servers": "{count} tool server | {count} tool servers",
+    "knowledge_bases": "{count} knowledge base | {count} knowledge bases",
+    "size": "Size"
   }
 }

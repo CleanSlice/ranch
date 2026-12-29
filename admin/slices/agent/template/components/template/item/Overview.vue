@@ -13,13 +13,15 @@ import {
   memoryMi,
   memoryStat,
   resourceShare,
+  TEMPLATE_USE_CASE_LABEL,
 } from '#template/utils/templateFormat';
 import { formatDate } from '#common/utils/format';
 
 /**
- * The Overview tab of a template (CLEAN-130): the runtime every agent starts
- * with, what is attached, and the agents that came from it. Read-only — the
- * Manage links jump to the tabs that edit.
+ * The Overview tab of a template (CLEAN-130): what people read before they
+ * choose it, the runtime every agent starts with, what is attached, and the
+ * agents that came from it. Read-only — the Manage links jump to the tabs
+ * that edit.
  */
 const props = defineProps<{
   template: ITemplateData;
@@ -93,6 +95,31 @@ onBeforeUnmount(() => {
 <template>
   <div class="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(280px,1fr)]">
     <div class="flex min-w-0 flex-col gap-4">
+      <section class="@container flex flex-col gap-4 rounded-[14px] border bg-card p-5" data-template-about>
+        <h2 class="text-[15px] font-semibold">About</h2>
+        <div class="grid grid-cols-1 items-start gap-5 @xl:grid-cols-[20rem_minmax(0,1fr)]">
+          <TemplateCover :id="template.id" :use-case="template.useCase" class="rounded-[10px]" />
+          <div class="flex flex-col items-start gap-4 text-[13.5px] leading-relaxed text-muted-foreground wrap-anywhere empty:hidden">
+            <Badge v-if="template.useCase" variant="secondary" data-template-use-case>
+              {{ TEMPLATE_USE_CASE_LABEL[template.useCase] }}
+            </Badge>
+            <p v-if="template.longDescription" class="whitespace-pre-line">{{ template.longDescription }}</p>
+            <div v-if="template.needs.length" class="flex flex-col gap-1.5">
+              <h3 class="font-semibold text-foreground">What it needs</h3>
+              <ul class="list-disc space-y-1 pl-4.5">
+                <li v-for="(need, i) in template.needs" :key="i">{{ need }}</li>
+              </ul>
+            </div>
+            <div v-if="template.exampleQuestions.length" class="flex flex-col gap-1.5">
+              <h3 class="font-semibold text-foreground">Example questions</h3>
+              <ul class="list-disc space-y-1 pl-4.5">
+                <li v-for="(question, i) in template.exampleQuestions" :key="i">{{ question }}</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="flex flex-col gap-4 rounded-[14px] border bg-card p-5">
         <div class="flex items-center gap-2">
           <h2 class="text-[15px] font-semibold">Runtime</h2>

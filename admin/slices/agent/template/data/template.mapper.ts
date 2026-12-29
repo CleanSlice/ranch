@@ -12,6 +12,7 @@ import type {
   IUpdateTemplateData,
   TemplateAudienceTypes,
 } from '../domain/template.types';
+import { TEMPLATE_USE_CASES, type TemplateUseCase } from '../utils/templateCover';
 
 const AUDIENCES: readonly TemplateAudienceTypes[] = ['private', 'admins', 'users'];
 
@@ -47,12 +48,19 @@ export class TemplateMapper {
       defaultResources: this.toResources(o.defaultResources),
       defaultKnowledgeIds: strList(o.defaultKnowledgeIds),
       exampleQuestions: strList(o.exampleQuestions),
+      useCase: TEMPLATE_USE_CASES.includes(o.useCase as TemplateUseCase)
+        ? (o.useCase as TemplateUseCase)
+        : null,
+      longDescription: str(o.longDescription),
+      needs: strList(o.needs),
       skillIds: strList(o.skillIds),
       mcpServerIds: strList(o.mcpServerIds),
       // An older API build sends none → every tool (CLEAN-209).
       toolAllowlist: Array.isArray(o.toolAllowlist) ? strList(o.toolAllowlist) : null,
       // An older API build sends none: nothing is locked.
       assistantDependency: o.assistantDependency === true,
+      official: o.official === true,
+      assistantOwn: o.assistantOwn === true,
       // An unknown value reads as the narrowest audience (RANCH-61).
       audience: AUDIENCES.includes(o.audience as TemplateAudienceTypes)
         ? (o.audience as TemplateAudienceTypes)
@@ -97,6 +105,10 @@ export class TemplateMapper {
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
       exampleQuestions: input.exampleQuestions,
+      // The SDK has an enum whose values are these words.
+      useCase: input.useCase as CreateTemplateDto['useCase'],
+      longDescription: input.longDescription,
+      needs: input.needs,
       audience: input.audience,
       llmCredentialId: input.llmCredentialId,
     };
@@ -129,6 +141,9 @@ export class TemplateMapper {
       defaultResources: this.toResourcesDto(input.defaultResources),
       defaultKnowledgeIds: input.defaultKnowledgeIds,
       exampleQuestions: input.exampleQuestions,
+      useCase: input.useCase as UpdateTemplateDto['useCase'],
+      longDescription: input.longDescription,
+      needs: input.needs,
       llmCredentialId: input.llmCredentialId,
     };
   }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
 import type { IdentityFileName } from '#agent/domain';
+import { templateLabel } from '#agent/utils/agentCreate';
 import { agentInitials, agentStatusMeta } from '#agent/utils/agentStatus';
 import { relativeTime } from '#agent/utils/relativeTime';
 import { canPinAgent } from '#agent/utils/agentAccess';
@@ -31,13 +32,20 @@ const props = defineProps<{
 }>();
 defineEmits<{ delete: []; identity: [file: IdentityFileName] }>();
 
-// The template's name, from the templates the person is offered (RANCH-64);
-// null when the offer does not hold it, and the id is shown as before.
+// The template's name, from the templates the person is offered (RANCH-64).
+// Asked for here, once the agent is known: nothing else on the page asks for
+// an operator's offer.
 const offerStore = useAgentOfferStore();
-const templateName = computed(() => {
-  const id = props.agent?.templateId;
-  return id ? (offerStore.offer?.templates.find((t) => t.id === id)?.name ?? null) : null;
-});
+watch(
+  () => props.agent?.id,
+  () => {
+    if (props.agent) void offerStore.ensureFor(props.agent);
+  },
+  { immediate: true },
+);
+const template = computed(() =>
+  props.agent ? templateLabel(props.agent, offerStore.offer, offerStore.failed) : null,
+);
 
 const agentRef = computed(() => props.agent);
 const controls = useAgentControls(agentRef);
@@ -539,13 +547,8 @@ const failedKey = computed(() => {
       <dl class="agent-sheet__rows text-[13.5px]">
         <div>
           <dt>{{ $t('sheet.template') }}</dt>
-          <!-- The template's name when the offer knows it (RANCH-72): a
-               User cannot read templates, and saw only the id. -->
-          <dd v-if="templateName" :title="agent.templateId" data-sheet-template-name>
-            {{ templateName }}
-          </dd>
-          <dd v-else class="font-mono text-[12px]" :title="agent.templateId">
-            {{ agent.templateId }}
+          <dd v-if="template" :title="agent.templateId" data-sheet-template-name>
+            {{ 'key' in template ? $t(template.key) : template.text }}
           </dd>
         </div>
         <div>

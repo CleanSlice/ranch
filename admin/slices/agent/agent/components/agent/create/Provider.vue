@@ -19,11 +19,11 @@ const {
 
 // "Spawn agent" on a template page lands here with `?templateId=` (CLEAN-130):
 // that template is preselected and its resource defaults fill the form, the
-// same as picking it in the select would.
+// same as picking its card would.
 const route = useRoute();
 const initialValues = computed<ICreateAgentData | undefined>(() => {
   const id = route.query.templateId;
-  const preset = typeof id === 'string' ? templates.value?.find((t) => t.id === id) : undefined;
+  const preset = typeof id === 'string' ? templates.value.find((t) => t.id === id) : undefined;
   if (!preset) return undefined;
   return {
     name: '',
@@ -50,7 +50,7 @@ function onCancel() {
 
     <AgentItemForm
       v-else
-      :templates="templates ?? []"
+      :templates="templates"
       :llms="llms"
       :knowledges="knowledges ?? []"
       :knowledge-service-enabled="knowledgeServiceEnabled"

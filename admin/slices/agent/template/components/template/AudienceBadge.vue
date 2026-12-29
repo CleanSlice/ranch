@@ -14,7 +14,7 @@ defineProps<{ audience: TemplateAudienceTypes }>();
   <span
     class="inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-px text-[10.5px] font-medium"
     :class="{
-      'border-border bg-muted text-muted-foreground': audience === 'private',
+      'border-border bg-muted text-foreground/80': audience === 'private',
       'border-sky-200 bg-sky-50 text-sky-800 dark:border-sky-900 dark:bg-sky-950 dark:text-sky-300': audience === 'admins',
       'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-300': audience === 'users',
     }"

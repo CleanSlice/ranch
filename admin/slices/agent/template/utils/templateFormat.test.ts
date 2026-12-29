@@ -5,6 +5,7 @@ import {
   cpuLabel,
   cpuMilli,
   imageTag,
+  insideLabels,
   memoryLabel,
   memoryMi,
   resourceShare,
@@ -101,9 +102,34 @@ describe('resourceShare', () => {
 
 describe('capabilitiesLabel', () => {
   test('one skill is singular, MCP never changes', () => {
-    expect(capabilitiesLabel(1, 0)).toBe('1 skill · 0 MCP');
-    expect(capabilitiesLabel(0, 1)).toBe('0 skills · 1 MCP');
+    expect(capabilitiesLabel(1, 1)).toBe('1 skill · 1 MCP');
     expect(capabilitiesLabel(2, 3)).toBe('2 skills · 3 MCP');
+  });
+
+  test('never a zero: the empty half goes, and nothing at all is a dash', () => {
+    expect(capabilitiesLabel(1, 0)).toBe('1 skill');
+    expect(capabilitiesLabel(0, 1)).toBe('1 MCP');
+    expect(capabilitiesLabel(0, 0)).toBe('—');
+  });
+});
+
+describe('insideLabels', () => {
+  test('names only what the template has', () => {
+    expect(insideLabels({ skills: 0, mcpServers: 0, knowledgeBases: 0 })).toEqual([]);
+    expect(insideLabels({ skills: 0, mcpServers: 2, knowledgeBases: 0 })).toEqual(['2 tool servers']);
+  });
+
+  test('one is singular, several are plural', () => {
+    expect(insideLabels({ skills: 1, mcpServers: 1, knowledgeBases: 1 })).toEqual([
+      '1 skill',
+      '1 tool server',
+      '1 knowledge base',
+    ]);
+    expect(insideLabels({ skills: 2, mcpServers: 3, knowledgeBases: 4 })).toEqual([
+      '2 skills',
+      '3 tool servers',
+      '4 knowledge bases',
+    ]);
   });
 });
 

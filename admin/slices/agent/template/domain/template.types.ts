@@ -1,4 +1,5 @@
 // Domain types for agent templates.
+import type { TemplateUseCase } from '../utils/templateCover';
 
 export interface ITemplateResources {
   cpu: string;
@@ -34,12 +35,22 @@ export interface ITemplateData {
   defaultKnowledgeIds: string[];
   /** What an empty chat with one of its agents offers to ask (RANCH-108). */
   exampleQuestions: string[];
+  /** What it is for, on its card; null when not set (RANCH-117). */
+  useCase: TemplateUseCase | null;
+  /** Plain text with its line breaks, never markdown. */
+  longDescription: string;
+  /** What must be prepared before an agent made from it is useful. */
+  needs: string[];
   skillIds: string[];
   mcpServerIds: string[];
   /** Documents MCP tool names agents of this template get; null = every tool (CLEAN-209). */
   toolAllowlist: string[] | null;
   /** The Ranch assistant is built from it: read-only to anybody but the Owner (CLEAN-271). */
   assistantDependency: boolean;
+  /** Offered to Users, and not the assistant's own (RANCH-117). */
+  official: boolean;
+  /** The Ranch assistant itself is made from it: never a choice for another agent. */
+  assistantOwn: boolean;
   /** Who sees it (RANCH-61). */
   audience: TemplateAudienceTypes;
   /** The LLM credential its agents run on; null when each creation picks one (RANCH-64). */
@@ -65,6 +76,9 @@ export interface ICreateTemplateData {
   defaultResources?: ITemplateResources;
   defaultKnowledgeIds?: string[];
   exampleQuestions?: string[];
+  useCase?: TemplateUseCase | null;
+  longDescription?: string;
+  needs?: string[];
   /** Default private (RANCH-61). */
   audience?: TemplateAudienceTypes;
   /** Null: each creation picks one (RANCH-64). */
@@ -79,6 +93,9 @@ export interface IUpdateTemplateData {
   defaultResources?: ITemplateResources;
   defaultKnowledgeIds?: string[];
   exampleQuestions?: string[];
+  useCase?: TemplateUseCase | null;
+  longDescription?: string;
+  needs?: string[];
   /** Null clears it: each creation picks one again (RANCH-64). */
   llmCredentialId?: string | null;
 }

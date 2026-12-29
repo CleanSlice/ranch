@@ -8643,6 +8643,141 @@ export const CreateMcpConnectionDtoSchema = {
   required: ["label"],
 } as const;
 
+export const SignInRequestDtoSchema = {
+  type: "object",
+  properties: {
+    clientId: {
+      type: "string",
+    },
+    redirectUri: {
+      type: "string",
+    },
+    codeChallenge: {
+      type: "string",
+    },
+    codeChallengeMethod: {
+      type: "string",
+    },
+    state: {
+      type: "string",
+    },
+    resource: {
+      type: "string",
+    },
+    responseType: {
+      type: "string",
+    },
+  },
+} as const;
+
+export const SignInClientDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      description: "The name the client gave itself; never checked.",
+    },
+    host: {
+      type: "string",
+      description: "Host of the address that describes the client.",
+    },
+    redirectUri: {
+      type: "string",
+    },
+    verified: {
+      type: "boolean",
+      description:
+        "The person is sent back to the client’s own site over https.",
+    },
+    local: {
+      type: "boolean",
+      description: "The person is sent back to a program on this computer.",
+    },
+  },
+  required: ["name", "host", "redirectUri", "verified", "local"],
+} as const;
+
+export const SignInInspectionDtoSchema = {
+  type: "object",
+  properties: {
+    status: {
+      type: "string",
+      enum: ["ok", "off", "expired", "bad_redirect", "bad_client"],
+    },
+    client: {
+      nullable: true,
+      type: "object",
+      allOf: [
+        {
+          $ref: "#/components/schemas/SignInClientDto",
+        },
+      ],
+    },
+    requested: {
+      type: "string",
+      description: "bad_redirect: what the client asked for.",
+    },
+    described: {
+      type: "string",
+      description: "bad_redirect: what the client describes.",
+    },
+    terms: {
+      type: "array",
+      items: {
+        type: "number",
+      },
+    },
+    defaultDays: {
+      type: "number",
+    },
+    limit: {
+      type: "number",
+      description: "Connections one account may hold.",
+    },
+  },
+  required: ["status", "terms", "defaultDays", "limit"],
+} as const;
+
+export const SignInDecisionDtoSchema = {
+  type: "object",
+  properties: {
+    request: {
+      $ref: "#/components/schemas/SignInRequestDto",
+    },
+    allow: {
+      type: "boolean",
+    },
+    days: {
+      type: "number",
+      enum: [30, 90, 365],
+    },
+  },
+  required: ["request", "allow"],
+} as const;
+
+export const SignInOutcomeDtoSchema = {
+  type: "object",
+  properties: {
+    status: {
+      type: "string",
+      enum: ["redirect", "limit", "refused"],
+    },
+    redirectTo: {
+      type: "string",
+      description: "redirect: where to send the person, back to the client.",
+    },
+    until: {
+      type: "object",
+      nullable: true,
+      description: "redirect, when allowed: when the connection will end.",
+    },
+    inspection: {
+      $ref: "#/components/schemas/SignInInspectionDto",
+    },
+  },
+  required: ["status"],
+} as const;
+
 export const ReportUsageDtoSchema = {
   type: "object",
   properties: {

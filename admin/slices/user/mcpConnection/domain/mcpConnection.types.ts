@@ -28,6 +28,10 @@ export interface IMcpConnectionData {
   lastUsedAt: string | null;
   expiresAt: string;
   createdAt: string;
+  /** How the client got its key: made on the connect page, or by signing in (RANCH-123). */
+  kind: 'key' | 'browser';
+  /** For `browser`: the host of the address the client described itself at. */
+  clientHost: string | null;
 }
 
 /** The signed-in person's connections, and the address a client connects to. */

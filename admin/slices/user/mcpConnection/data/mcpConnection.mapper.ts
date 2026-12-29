@@ -22,6 +22,8 @@ export class McpConnectionMapper {
       lastUsedAt: typeof o.lastUsedAt === 'string' ? o.lastUsedAt : null,
       expiresAt: str(o.expiresAt),
       createdAt: str(o.createdAt),
+      kind: o.kind === 'browser' ? 'browser' : 'key',
+      clientHost: typeof o.clientHost === 'string' ? o.clientHost : null,
     };
   }
 

@@ -34,6 +34,15 @@ const format = useFormat();
       <div class="min-w-0 flex-[1_1_260px]">
         <p class="m-0 flex flex-wrap items-center gap-2 text-sm font-medium">
           <span class="[overflow-wrap:anywhere]">{{ item.label }}</span>
+          <!-- A client that signed in through the browser (RANCH-123): the same
+               connection, said so because nobody typed its label. -->
+          <span
+            v-if="item.kind === 'browser'"
+            class="rounded-full border px-2 py-0.5 text-[11px] font-normal text-muted-foreground"
+            data-via-browser
+          >
+            {{ $t('signin.kind_browser') }}<template v-if="item.clientHost"> · {{ item.clientHost }}</template>
+          </span>
           <span
             v-if="isMcpConnectionExpired(item)"
             class="rounded-full border px-2 py-0.5 text-[11px] font-normal text-muted-foreground"

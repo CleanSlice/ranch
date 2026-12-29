@@ -4015,6 +4015,76 @@ export type CreateMcpConnectionDto = {
   days?: 30 | 90 | 365;
 };
 
+export type SignInRequestDto = {
+  clientId?: string;
+  redirectUri?: string;
+  codeChallenge?: string;
+  codeChallengeMethod?: string;
+  state?: string;
+  resource?: string;
+  responseType?: string;
+};
+
+export type SignInClientDto = {
+  /**
+   * The name the client gave itself; never checked.
+   */
+  name: string;
+  /**
+   * Host of the address that describes the client.
+   */
+  host: string;
+  redirectUri: string;
+  /**
+   * The person is sent back to the client’s own site over https.
+   */
+  verified: boolean;
+  /**
+   * The person is sent back to a program on this computer.
+   */
+  local: boolean;
+};
+
+export type SignInInspectionDto = {
+  status: "ok" | "off" | "expired" | "bad_redirect" | "bad_client";
+  client?: SignInClientDto | null;
+  /**
+   * bad_redirect: what the client asked for.
+   */
+  requested?: string;
+  /**
+   * bad_redirect: what the client describes.
+   */
+  described?: string;
+  terms: Array<number>;
+  defaultDays: number;
+  /**
+   * Connections one account may hold.
+   */
+  limit: number;
+};
+
+export type SignInDecisionDto = {
+  request: SignInRequestDto;
+  allow: boolean;
+  days?: 30 | 90 | 365;
+};
+
+export type SignInOutcomeDto = {
+  status: "redirect" | "limit" | "refused";
+  /**
+   * redirect: where to send the person, back to the client.
+   */
+  redirectTo?: string;
+  /**
+   * redirect, when allowed: when the connection will end.
+   */
+  until?: {
+    [key: string]: unknown;
+  } | null;
+  inspection?: SignInInspectionDto;
+};
+
 export type ReportUsageDto = {
   date: string;
   /**
@@ -10170,6 +10240,34 @@ export type McpConnectionControllerRemoveResponses = {
 
 export type McpConnectionControllerRemoveResponse =
   McpConnectionControllerRemoveResponses[keyof McpConnectionControllerRemoveResponses];
+
+export type InspectClientSignInData = {
+  body: SignInRequestDto;
+  path?: never;
+  query?: never;
+  url: "/oauth/authorize/inspect";
+};
+
+export type InspectClientSignInResponses = {
+  200: SignInInspectionDto;
+};
+
+export type InspectClientSignInResponse =
+  InspectClientSignInResponses[keyof InspectClientSignInResponses];
+
+export type DecideClientSignInData = {
+  body: SignInDecisionDto;
+  path?: never;
+  query?: never;
+  url: "/oauth/authorize/decide";
+};
+
+export type DecideClientSignInResponses = {
+  200: SignInOutcomeDto;
+};
+
+export type DecideClientSignInResponse =
+  DecideClientSignInResponses[keyof DecideClientSignInResponses];
 
 export type UsageControllerFindForAgentData = {
   body?: never;

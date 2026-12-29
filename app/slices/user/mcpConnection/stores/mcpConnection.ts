@@ -5,6 +5,7 @@ import type {
   ICreateMcpConnectionInput,
   ICreatedMcpConnection,
   IMcpConnectionData,
+  ISignInRequest,
   McpConnectionService,
 } from '#mcpConnection/domain';
 
@@ -127,7 +128,22 @@ export function mcpConnectionStoreSetup(service: () => McpConnectionService) {
     return removeThrough(id, () => service().removeMine(id));
   }
 
+  // Browser sign-in (RANCH-123). Nothing of it is kept here: the request is
+  // in the page's address and the answer leaves the page.
+  function inspectSignIn(request: ISignInRequest) {
+    return service().inspectSignIn(request);
+  }
+
+  function decideSignIn(
+    request: ISignInRequest,
+    answer: { allow: boolean; days?: number },
+  ) {
+    return service().decideSignIn(request, answer);
+  }
+
   return {
+    inspectSignIn,
+    decideSignIn,
     connections,
     ownIds,
     serverUrl,

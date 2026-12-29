@@ -422,6 +422,10 @@ import type {
   McpConnectionControllerAllData,
   McpConnectionControllerRemoveData,
   McpConnectionControllerRemoveResponse,
+  InspectClientSignInData,
+  InspectClientSignInResponse,
+  DecideClientSignInData,
+  DecideClientSignInResponse,
   UsageControllerFindForAgentData,
   UsageControllerReportData,
   UsageControllerReportResponse,
@@ -4874,6 +4878,46 @@ export class McpConnectionsService {
     >({
       url: "/mcp-connections/{id}",
       ...options,
+    });
+  }
+
+  /**
+   * What the consent page shows for a client’s sign-in request (RANCH-123): who asks, where the person would be sent back, and whether the request can be answered at all. Open, because the page shows the client before the person signs in; it reads the client’s own description and writes nothing.
+   */
+  public static inspectClientSignIn<ThrowOnError extends boolean = false>(
+    options: Options<InspectClientSignInData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      InspectClientSignInResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/oauth/authorize/inspect",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
+    });
+  }
+
+  /**
+   * The signed-in person’s answer to a client’s sign-in request (RANCH-123). `redirect` carries the address to send the person to: the client, with a code when they allowed it and with the refusal when they did not. `limit` when the account holds as many connections as it may. `refused` when the request cannot be answered, with what the page shows instead.
+   */
+  public static decideClientSignIn<ThrowOnError extends boolean = false>(
+    options: Options<DecideClientSignInData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).post<
+      DecideClientSignInResponse,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/oauth/authorize/decide",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 }

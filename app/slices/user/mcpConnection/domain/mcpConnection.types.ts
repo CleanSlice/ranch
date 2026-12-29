@@ -28,6 +28,71 @@ export interface IMcpConnectionData {
   lastUsedAt: string | null;
   expiresAt: string;
   createdAt: string;
+  /** How the client got its key: made on this page, or by signing in (RANCH-123). */
+  kind: 'key' | 'browser';
+  /** For `browser`: the host of the address the client described itself at. */
+  clientHost: string | null;
+}
+
+// ── Browser sign-in (RANCH-123) ────────────────────────────
+
+/** What the client put in the address of the consent page, as it came. */
+export interface ISignInRequest {
+  clientId?: string;
+  redirectUri?: string;
+  codeChallenge?: string;
+  codeChallengeMethod?: string;
+  state?: string;
+  resource?: string;
+  responseType?: string;
+}
+
+export interface ISignInClient {
+  /** The name the client gave itself. Never checked, and shown as such. */
+  name: string;
+  host: string;
+  redirectUri: string;
+  /** The person is sent back to the client's own site over https. */
+  verified: boolean;
+  /** The person is sent back to a program on this computer. */
+  local: boolean;
+}
+
+export type SignInStatus = 'ok' | 'off' | 'expired' | 'bad_redirect' | 'bad_client';
+
+export interface ISignInInspection {
+  status: SignInStatus;
+  client: ISignInClient | null;
+  requested: string;
+  described: string;
+  terms: number[];
+  defaultDays: number;
+  limit: number;
+}
+
+export type ISignInOutcome =
+  | { status: 'redirect'; redirectTo: string; until: string | null }
+  | { status: 'limit' }
+  | { status: 'refused'; inspection: ISignInInspection };
+
+/**
+ * Whether the page may send the browser to this address: the client's site
+ * over https, a program on this computer, or an application's own scheme.
+ * The API has already held the address to the same rule; asked again here,
+ * because this is the line that leaves the page.
+ */
+export function isReturnAddress(value: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol === 'https:') return true;
+  if (url.protocol === 'http:') {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  }
+  return url.protocol.includes('.');
 }
 
 /** The signed-in person's connections, and the address a client connects to. */

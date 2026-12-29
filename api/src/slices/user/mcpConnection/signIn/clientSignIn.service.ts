@@ -78,6 +78,30 @@ function urlOf(value: string): URL | null {
   }
 }
 
+/**
+ * Where a person may be sent back to, and whether that is this computer.
+ * Three kinds of address and no other: the client's site over https; a
+ * program listening on this computer (http, loopback only: over the network
+ * a plain-http address would carry the code in the clear); and an
+ * application's own scheme, which has a dot in it by the rule for native
+ * apps (`com.example.app:/callback`). Everything else is null, and with it
+ * every scheme a browser would run or open instead of leaving the page:
+ * `javascript:`, `data:`, `file:`, `blob:`.
+ */
+export function returnAddress(
+  value: string,
+): { url: URL; local: boolean } | null {
+  const url = urlOf(value);
+  if (!url || url.hash !== '') return null;
+  if (url.protocol === 'https:') {
+    return { url, local: LOOPBACK_HOSTS.has(url.hostname) };
+  }
+  if (url.protocol === 'http:') {
+    return LOOPBACK_HOSTS.has(url.hostname) ? { url, local: true } : null;
+  }
+  return url.protocol.includes('.') ? { url, local: true } : null;
+}
+
 /** Keeps a memory to a size: the oldest entry goes first. */
 function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
   map.delete(key);
@@ -388,25 +412,21 @@ export class ClientSignInService implements ISignInHint {
     const document = await this.documentOf(clientId, now);
     if (!document) return refuse('bad_client');
 
-    const back = urlOf(redirectUri);
-    const local =
-      !!back &&
-      (back.protocol !== 'https:' || LOOPBACK_HOSTS.has(back.hostname));
+    const back = returnAddress(redirectUri);
     const client: ISignInClient = {
       name: document.name,
       host: address.host,
       redirectUri,
       verified:
-        !!back && back.protocol === 'https:' && back.host === address.host,
-      local,
+        !!back &&
+        !back.local &&
+        back.url.protocol === 'https:' &&
+        back.url.host === address.host,
+      local: !!back && back.local,
     };
     // Exactly as the client described it, character for character. The
     // person is never sent to an address the client did not name itself.
-    if (
-      !back ||
-      back.hash !== '' ||
-      !document.redirectUris.includes(redirectUri)
-    ) {
+    if (!back || !document.redirectUris.includes(redirectUri)) {
       return refuse(
         'bad_redirect',
         { ...client, verified: false, local: false },
@@ -438,6 +458,9 @@ export class ClientSignInService implements ISignInHint {
         maxBytes: CLIENT_DOCUMENT_MAX_BYTES,
         headers: { Accept: 'application/json' },
         redirect: 'manual',
+        // Named by a stranger who is not signed in: public addresses only,
+        // the Owner's list of internal hosts does not apply.
+        withoutList: true,
         signal: AbortSignal.timeout(CLIENT_DOCUMENT_TIMEOUT_MS),
       });
       if (response.status === 200) {
@@ -445,7 +468,8 @@ export class ClientSignInService implements ISignInHint {
         const name = str(body.client_name);
         const uris = Array.isArray(body.redirect_uris)
           ? body.redirect_uris.filter(
-              (uri): uri is string => typeof uri === 'string' && uri !== '',
+              (uri): uri is string =>
+                typeof uri === 'string' && returnAddress(uri) !== null,
             )
           : [];
         if (body.client_id === clientId && name && uris.length > 0) {

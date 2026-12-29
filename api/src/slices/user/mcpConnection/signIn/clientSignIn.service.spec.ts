@@ -202,6 +202,51 @@ describe('browser sign-in for an MCP client (RANCH-123)', () => {
   });
 
   it.each([
+    ['a script', 'javascript:alert(1)//'],
+    ['a data address', 'data:text/html,x'],
+    ['plain http on another machine', 'http://client.example.com/callback'],
+    ['a scheme no application owns', 'cursor://callback'],
+  ])(
+    'a client that describes %s as its return address is never sent there',
+    async (_what, stray) => {
+      const { service, fetch } = harness({
+        document: {
+          client_id: CLIENT,
+          client_name: 'Docs Helper',
+          redirect_uris: [stray, WEB_BACK],
+        },
+      });
+      const inspection = await service.inspect(request({ redirectUri: stray }));
+      expect(inspection.status).toBe('bad_redirect');
+      expect(inspection.described).toBe(WEB_BACK);
+      expect(
+        await service.decide(PERSON, request({ redirectUri: stray }), {
+          allow: true,
+        }),
+      ).not.toHaveProperty('redirectTo');
+      // Read from public addresses only, whatever the Owner's list says.
+      expect(fetch).toHaveBeenCalledWith(
+        CLIENT,
+        expect.objectContaining({ withoutList: true, redirect: 'manual' }),
+      );
+    },
+  );
+
+  it('an application’s own scheme is this computer, like a local port', async () => {
+    const own = 'com.example.app:/callback';
+    const { service } = harness({
+      document: {
+        client_id: CLIENT,
+        client_name: 'Docs Helper',
+        redirect_uris: [own],
+      },
+    });
+    expect(
+      (await service.inspect(request({ redirectUri: own }))).client,
+    ).toEqual(expect.objectContaining({ verified: false, local: true }));
+  });
+
+  it.each([
     ['no challenge', { codeChallenge: '' }],
     ['a plain challenge', { codeChallengeMethod: 'plain' }],
     [

@@ -1,4 +1,8 @@
 import { ApiProperty } from '@nestjs/swagger';
+import {
+  TEMPLATE_USE_CASES,
+  type TemplateUseCaseTypes,
+} from '../domain/template.types';
 
 export class TemplateCreatorDto {
   @ApiProperty()
@@ -39,6 +43,27 @@ export class TemplateDto {
       'Questions an empty chat with one of its agents offers as buttons (RANCH-108).',
   })
   exampleQuestions: string[];
+
+  @ApiProperty({
+    enum: TEMPLATE_USE_CASES,
+    enumName: 'TemplateUseCase',
+    nullable: true,
+    description: 'What the template is for (RANCH-117); null when not set.',
+  })
+  useCase: TemplateUseCaseTypes | null;
+
+  @ApiProperty({
+    description:
+      'What people choosing a template read about it (RANCH-117): plain text with its line breaks, empty when not set.',
+  })
+  longDescription: string;
+
+  @ApiProperty({
+    type: [String],
+    description:
+      'What must be prepared before an agent made from it is useful, one sentence each (RANCH-117).',
+  })
+  needs: string[];
 
   @ApiProperty({
     type: [String],
@@ -102,6 +127,18 @@ export class TemplateDto {
       'True when the reader may change it: its creator or the Owner (RANCH-61).',
   })
   canManage: boolean;
+
+  @ApiProperty({
+    description:
+      'True when the template is offered to Users and is not the Ranch assistant’s own (RANCH-117).',
+  })
+  official: boolean;
+
+  @ApiProperty({
+    description:
+      'True for the template the Ranch assistant itself is made from: never a choice for an ordinary agent (RANCH-117).',
+  })
+  assistantOwn: boolean;
 
   @ApiProperty()
   createdAt: Date;

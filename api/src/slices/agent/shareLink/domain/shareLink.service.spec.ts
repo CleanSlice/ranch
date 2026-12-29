@@ -537,6 +537,26 @@ describe('ShareLinkService.resolveForVisitor', () => {
     expect(infoSpies.getLimits).toHaveBeenCalledWith('agent-1');
   });
 
+  it('leaves out the texts written for people choosing a template (RANCH-117)', async () => {
+    const { service } = newService(makeAgentStub(), {
+      template: {
+        id: 'tpl-1',
+        description: 'Tpl',
+        skillIds: [],
+        useCase: 'documents',
+        longDescription: 'NOT-FOR-OUTSIDERS',
+        needs: ['NOT-FOR-OUTSIDERS'],
+      },
+    });
+    const { token } = await service.share('agent-1', 'user-1');
+    const resolved = await service.resolveForVisitor(token!);
+
+    expect(resolved.description).toBe('Tpl');
+    const json = JSON.stringify(resolved);
+    expect(json).not.toContain('NOT-FOR-OUTSIDERS');
+    expect(json).not.toContain('useCase');
+  });
+
   it('falls back to the template description', async () => {
     const { service } = newService(makeAgentStub(), {
       template: { id: 'tpl-1', description: 'Tpl', skillIds: [] },

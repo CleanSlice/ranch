@@ -26,6 +26,7 @@ import {
   TEMPLATE_AUDIENCES,
   templateModelRefusal,
   type TemplateAudienceTypes,
+  type TemplateUseCaseTypes,
 } from './domain';
 import { TemplateVisibilityService } from './domain/templateVisibility.service';
 import {
@@ -33,7 +34,7 @@ import {
   TemplateAudienceErrorCodes,
   TemplateAudienceService,
 } from './domain/templateAudience.service';
-import { exampleQuestionsParam, templateForTool } from './templateToolAccess';
+import { templateForTool, templateTextParams } from './templateToolAccess';
 import { agentResourceProblems } from '#/agent/pod/domain';
 
 type AuthedRequest = Request & { user?: IAuthTokenPayload };
@@ -127,7 +128,7 @@ export class TemplateAdminTool implements IConditionallyListedTool {
         .array(z.string())
         .optional()
         .describe('Knowledge base ids new agents get by default'),
-      exampleQuestions: exampleQuestionsParam,
+      ...templateTextParams,
       audience: z
         .enum(['private', 'admins', 'users'])
         .optional()
@@ -151,6 +152,9 @@ export class TemplateAdminTool implements IConditionallyListedTool {
       defaultResources?: { cpu: string; memory: string };
       paddockConfig?: Record<string, unknown>;
       defaultKnowledgeIds?: string[];
+      useCase?: TemplateUseCaseTypes | null;
+      longDescription?: string;
+      needs?: string[];
       exampleQuestions?: string[];
       audience?: TemplateAudienceTypes;
       llmCredentialId?: string;

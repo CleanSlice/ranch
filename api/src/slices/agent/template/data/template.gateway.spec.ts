@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import type { PrismaService } from '#/setup/prisma/prisma.service';
 import type { ISettingGateway } from '#/setting/domain';
+import type { IUpdateTemplateData } from '../domain';
 import { TemplateGateway } from './template.gateway';
 import { TemplateMapper } from './template.mapper';
 
@@ -253,5 +254,44 @@ describe('TemplateGateway.findHoldingCredential', () => {
     await expect(gateway.findHoldingCredential()).resolves.toHaveLength(1);
     expect(template.update).not.toHaveBeenCalled();
     expect(JSON.stringify(table[0])).toBe(before);
+  });
+});
+
+describe('TemplateGateway.update: the texts of a template (RANCH-117)', () => {
+  const written = async (data: IUpdateTemplateData) => {
+    const { gateway, template } = buildOver([]);
+    await gateway.update('docs-helper', data);
+    return template.update.mock.calls[0][0].data;
+  };
+
+  it('writes what it was given', async () => {
+    const texts: IUpdateTemplateData = {
+      description: 'Answers from the documentation.',
+      useCase: 'documents',
+      longDescription: 'First line.\nSecond line.',
+      needs: ['A knowledge base with your documents.'],
+    };
+    expect(await written(texts)).toEqual(texts);
+  });
+
+  it('clears a use case with null', async () => {
+    expect(await written({ useCase: null })).toEqual({ useCase: null });
+  });
+
+  it.each(['', null])('clears the descriptions with %p', async (empty) => {
+    expect(
+      await written({ description: empty, longDescription: empty }),
+    ).toEqual({ description: '', longDescription: '' });
+  });
+
+  it.each([[[]], [null]])('clears the lists with %p', async (empty) => {
+    expect(await written({ needs: empty, exampleQuestions: empty })).toEqual({
+      needs: [],
+      exampleQuestions: [],
+    });
+  });
+
+  it('writes no key that was not sent, and no empty name or image', async () => {
+    expect(await written({ name: '', image: '' })).toEqual({});
   });
 });

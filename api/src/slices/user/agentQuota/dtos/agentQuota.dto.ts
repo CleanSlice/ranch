@@ -73,7 +73,7 @@ export class RoleOfferDto {
   @ApiProperty({ type: String, nullable: true })
   version: string | null;
 
-  @ApiProperty({ description: 'How many templates have the Users audience.' })
+  @ApiProperty({ description: 'How many templates the User role gives.' })
   templatesForUsers: number;
 
   @ApiProperty({

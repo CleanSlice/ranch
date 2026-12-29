@@ -4,6 +4,7 @@ import {
   ITemplateData,
   ICreateTemplateData,
   isTemplateAudience,
+  isTemplateUseCase,
 } from '../domain';
 import { manifestAsRead, sourceUrlAsRead } from '../domain/manifestAsRead';
 
@@ -37,6 +38,9 @@ export class TemplateMapper {
         (record.paddockConfig as unknown as Record<string, unknown>) ?? {},
       defaultKnowledgeIds: record.defaultKnowledgeIds,
       exampleQuestions: record.exampleQuestions,
+      useCase: isTemplateUseCase(record.useCase) ? record.useCase : null,
+      longDescription: record.longDescription,
+      needs: record.needs,
       // Every answer about a template is built from this entity, by every
       // route and tool, so this is where a credential stops (RANCH-79,
       // write-only since CLEAN-275): the manifest in its read form and the
@@ -82,6 +86,9 @@ export class TemplateMapper {
       }) as unknown as Prisma.InputJsonValue,
       defaultKnowledgeIds: data.defaultKnowledgeIds ?? [],
       exampleQuestions: data.exampleQuestions ?? [],
+      useCase: data.useCase ?? null,
+      longDescription: data.longDescription ?? '',
+      needs: data.needs ?? [],
       ...(data.paddockConfig !== undefined && {
         paddockConfig: data.paddockConfig as unknown as Prisma.InputJsonValue,
       }),

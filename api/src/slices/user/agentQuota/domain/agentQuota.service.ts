@@ -1,6 +1,7 @@
 import { forwardRef, Inject, Injectable, OnModuleInit } from '@nestjs/common';
 import { PrismaService } from '#/setup/prisma/prisma.service';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import { isOfficialTemplate } from '#/agent/template/domain/officialTemplate';
 import { ITemplateGateway } from '#/agent/template/domain/template.gateway';
 import {
   AgentAccessService,
@@ -158,7 +159,7 @@ export class AgentQuotaService implements OnModuleInit {
     return {
       quota: quotaInForce(null, role?.quota).quota,
       version: role?.updatedAt.toISOString() ?? null,
-      templatesForUsers: all.filter((t) => t.audience === 'users').length,
+      templatesForUsers: all.filter(isOfficialTemplate).length,
       differing: users
         .filter(
           (u) =>

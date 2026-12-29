@@ -11,14 +11,12 @@ export interface IToolServerRow {
 }
 
 /**
- * The servers of one agent, as the person may see them.
- *
- * shortcut: answers no rows for every agent, so the block shows its empty
- * state. The per-agent tool state (`GET /agents/:id/tool-state`) is readable
- * by the Owner and Admins only; a separate piece of work opens it to the
- * person who runs the agent. When that lands, read it through
- * `agentStore.fetchToolState` here and map its servers to these rows.
+ * The servers of one agent as the block lists them (RANCH-126), from the
+ * tool state the agent store holds for it: the name as received and the
+ * state, and nothing else of a server. None while the store holds no report.
  */
-export function toolServersFor(_agentId: string): IToolServerRow[] {
-  return [];
+export function toolServersFor(
+  toolState: { servers: IToolServerRow[] } | null | undefined,
+): IToolServerRow[] {
+  return (toolState?.servers ?? []).map(({ name, state }) => ({ name, state }));
 }

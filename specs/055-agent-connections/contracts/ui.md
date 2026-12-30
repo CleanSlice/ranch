@@ -108,8 +108,12 @@ offers no change. A confirmation, always.
 A confirmation: "The bot stops answering." In the admin console: "Admin chat
 IDs are kept for the next connection." In the user console: "Your agent will
 be away for a moment." Where the agent's runtime named `messenger_access`
-(known from pull request 4): "Everyone let in over this bot will need a new
-code."
+(known from pull request 4): "People let in over this bot will need a new
+code." The admin console adds who stays, since only an operator can take
+such a chat out: "A chat let in before the agent's runtime noted where it
+wrote from stays let in: take it out in data/access.json." (A record made
+by a runtime older than 0.48.0 notes no messenger, and the runtime forgets
+only the chats whose record does: [runtime.md](runtime.md), section 5.)
 
 ## Admin console (pull request 3)
 

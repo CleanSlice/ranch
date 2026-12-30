@@ -420,6 +420,17 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     secret: false,
   },
 
+  {
+    group: 'integrations',
+    name: 'brave_api_key',
+    valueType: 'string',
+    description:
+      'Brave Search API key agents search the web with (web_search). Without ' +
+      'it that tool answers that web search is not set up.',
+    restartRequired: true,
+    secret: true,
+  },
+
   // ─── Internal hosts ──────────────────────────────────────────────────
   {
     group: 'security',

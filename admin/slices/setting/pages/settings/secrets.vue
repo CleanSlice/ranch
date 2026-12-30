@@ -1,4 +1,14 @@
 <script setup lang="ts">
+const searchFields = [
+  {
+    group: 'integrations',
+    name: 'brave_api_key',
+    label: 'Brave Search API key',
+    type: 'password' as const,
+    description: 'An agent gets a new key when it is restarted from Ranch.',
+  },
+];
+
 const fields = [
   {
     group: 'integrations',
@@ -18,9 +28,16 @@ const fields = [
 </script>
 
 <template>
-  <SettingForm
-    title="Agent secret storage"
-    description='Where agents persist user-scoped secrets at runtime. "file" stores them as JSON in the agent pod (dev only); "aws" stores them in AWS Secrets Manager under the configured prefix and reuses the AWS credentials above.'
-    :fields="fields"
-  />
+  <div class="space-y-6">
+    <SettingForm
+      title="Agent secret storage"
+      description='Where agents persist user-scoped secrets at runtime. "file" stores them as JSON in the agent pod (dev only); "aws" stores them in AWS Secrets Manager under the configured prefix and reuses the AWS credentials above.'
+      :fields="fields"
+    />
+    <SettingForm
+      title="Web search"
+      description="The key agents search the web with. Without it their web search is off."
+      :fields="searchFields"
+    />
+  </div>
 </template>

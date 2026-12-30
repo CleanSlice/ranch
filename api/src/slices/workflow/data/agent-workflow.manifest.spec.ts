@@ -30,6 +30,7 @@ function manifestInput(
     awsSecretAccessKey: 'sk',
     secretProvider: 'aws',
     awsSecretPrefix: 'ranch',
+    braveApiKey: 'bk',
     agentConfigB64: 'e30=',
     mcpServersB64: 'W10=',
     llm: {

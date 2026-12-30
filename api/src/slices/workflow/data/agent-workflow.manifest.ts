@@ -55,6 +55,7 @@ export interface IAgentWorkflowManifestInput {
   awsSecretAccessKey: string;
   secretProvider: string;
   awsSecretPrefix: string;
+  braveApiKey: string;
   agentConfigB64: string;
   mcpServersB64: string;
   llm: {
@@ -175,6 +176,7 @@ export function buildAgentEnv(i: IAgentWorkflowManifestInput): IAgentEnvVar[] {
     { name: 'AWS_SECRET_ACCESS_KEY', value: i.awsSecretAccessKey },
     { name: 'SECRET_PROVIDER', value: i.secretProvider },
     { name: 'AWS_SECRET_PREFIX', value: i.awsSecretPrefix },
+    { name: 'BRAVE_API_KEY', value: i.braveApiKey },
     { name: 'LLM_PROVIDER', value: i.llm.provider },
     { name: 'LLM_MODEL', value: i.llm.model },
     { name: 'LLM_FALLBACK_MODEL', value: i.llm.fallbackModel },

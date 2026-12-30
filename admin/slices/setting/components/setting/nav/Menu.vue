@@ -16,7 +16,7 @@ const items: IMenuItem[] = [
   { title: 'Rancher', description: 'API URL the admin agent calls for ranch_* tools.', to: '/settings/rancher' },
   { title: 'MCP', description: 'Connect external agents to this Ranch as an MCP server.', to: '/settings/mcp' },
   { title: 'Storage', description: 'S3 / MinIO persistence.', to: '/settings/storage' },
-  { title: 'Secrets', description: 'Where agents store user secrets.', to: '/settings/secrets' },
+  { title: 'Secrets', description: 'Where agents store user secrets, and the web search key.', to: '/settings/secrets' },
   { title: 'Internal hosts', description: 'Hosts inside your network that Ranch may call.', to: '/settings/internal-hosts' },
   { title: 'Notifications', description: 'Where the team is told when an agent goes down.', to: '/settings/notifications' },
 ];

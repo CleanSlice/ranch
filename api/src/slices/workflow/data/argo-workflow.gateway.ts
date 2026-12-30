@@ -32,6 +32,7 @@ const DEFAULTS = {
   aws_secret_access_key: '',
   secret_provider: 'file',
   aws_secret_prefix: 'cleanslice/users',
+  brave_api_key: '',
   // Ranch API URL as seen from agent pods. The default targets the host
   // network from inside k3d (matching bridle_url). On a real cluster
   // override via integrations.ranch_api_url, e.g.
@@ -132,6 +133,7 @@ export class ArgoWorkflowGateway extends IWorkflowGateway {
       awsSecretAccessKey,
       secretProvider,
       awsSecretPrefix,
+      braveApiKey,
       ranchApiUrl,
       mcpServers,
       channels,
@@ -146,6 +148,7 @@ export class ArgoWorkflowGateway extends IWorkflowGateway {
       this.getIntegration('aws_secret_access_key'),
       this.getIntegration('secret_provider'),
       this.getIntegration('aws_secret_prefix'),
+      this.getIntegration('brave_api_key'),
       this.getIntegration('ranch_api_url'),
       this.resolveMcpServers(data.templateId, data.ranchApiToken),
       this.channelGateway.getForAgent(data.agentId),
@@ -204,6 +207,7 @@ export class ArgoWorkflowGateway extends IWorkflowGateway {
       awsSecretAccessKey,
       secretProvider,
       awsSecretPrefix,
+      braveApiKey,
       agentConfigB64,
       mcpServersB64,
       llm: {

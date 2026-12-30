@@ -27,6 +27,7 @@ describe('SETTING_CATALOG', () => {
       'integrations.github_pat',
       'integrations.bridle_api_key',
       'integrations.aws_secret_access_key',
+      'integrations.brave_api_key',
       'knowledge.api_key',
     ]) {
       const [group, name] = key.split('.');

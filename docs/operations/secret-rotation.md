@@ -79,6 +79,10 @@ Settings → GitHub and press "Check token", revoke the old one. The cluster's
 `ghcr` image pull secret is a separate copy (`TF_VAR_*`, `terraform/README.md`,
 "Rotate a secret"): rotate it too if it is the same token.
 
+**The web search key**: create a new key at Brave, set it on Settings →
+Secrets → Web search, restart every agent from Ranch (a container that only
+restarts keeps the key it was started with), then delete the old key.
+
 **LightRAG**: change the key in the `lightrag-api` secret of the cluster and
 restart LightRAG, then set `knowledge.api_key` (and
 `infrastructure.lightrag_api_key` if it is set).

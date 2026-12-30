@@ -49,6 +49,7 @@ export const AGENT_ENV_WITHHELD: ReadonlySet<string> = new Set([
   // catalogue files it as secret too.
   'AWS_ACCESS_KEY_ID',
   'AWS_SECRET_ACCESS_KEY',
+  'BRAVE_API_KEY',
   'LLM_API_KEY',
   'LLM_AUX_API_KEY',
   // Minted at deploy for the pod; the preview is built with an empty one.

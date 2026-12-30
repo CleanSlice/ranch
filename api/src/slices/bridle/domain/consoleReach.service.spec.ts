@@ -4,6 +4,14 @@ import {
   noSessionsEnded,
   sessionHarness,
 } from '#/user/session/domain/__fixtures__/sessions';
+import {
+  ADMIN,
+  MemoryAgentAccessGateway,
+  OWNER,
+  USER,
+  usersGateway,
+} from '#/user/agentAccess/domain/__fixtures__/agentAccess';
+import { AgentAccessService } from '#/user/agentAccess/domain/agentAccess.service';
 import { ConsoleReachService } from './consoleReach.service';
 import type { IConsoleSession } from './chatIdentity';
 
@@ -131,6 +139,91 @@ describe('ConsoleReachService: a disabled or deleted account', () => {
     expect(access.onRemoved).toHaveBeenCalled();
     expect(access.onDisabled).toHaveBeenCalled();
     stop();
+  });
+});
+
+/**
+ * RANCH-126. A messenger chat that an account confirmed as its own is asked
+ * about by that account's id on every message. There is no session behind
+ * it; the lists are the ones a console message of that person is put to.
+ */
+describe('ConsoleReachService.admitsAccount', () => {
+  const DISABLED = {
+    id: 'user-disabled',
+    role: UserRoleTypes.User,
+    status: 'disabled',
+  };
+  function make() {
+    const gateway = new MemoryAgentAccessGateway(['A', 'B']);
+    const access = new AgentAccessService(
+      gateway,
+      usersGateway([OWNER, ADMIN, USER, DISABLED]),
+    );
+    const agents = {
+      findById: (id: string) =>
+        Promise.resolve(
+          gateway.agents.has(id)
+            ? { id, isAdmin: false, createdById: null }
+            : null,
+        ),
+    };
+    const service = new ConsoleReachService(
+      access,
+      agents as never,
+      permissionOver(agents),
+      noSessionsEnded(),
+    );
+    return { gateway, service };
+  }
+
+  it('admits what the account’s lists reach, as a console message of theirs is admitted', async () => {
+    const { gateway, service } = make();
+    gateway.seed(USER.id, true, [{ agentId: 'A', list: 'allowed' }]);
+    const session: IConsoleSession = {
+      userId: USER.id,
+      sid: 'session-1',
+      role: USER.role,
+    };
+
+    for (const [agentId, admitted] of [
+      ['A', true],
+      ['B', false],
+    ] as const) {
+      expect(await service.admitsAccount(USER.id, agentId)).toBe(admitted);
+      expect(await service.admits(session, agentId)).toBe(admitted);
+    }
+  });
+
+  it('follows the lists as they are now: an agent taken away is lost on the next message', async () => {
+    const { gateway, service } = make();
+    expect(await service.admitsAccount(ADMIN.id, 'A')).toBe(true);
+
+    gateway.seed(ADMIN.id, false, [{ agentId: 'A', list: 'denied' }]);
+
+    expect(await service.admitsAccount(ADMIN.id, 'A')).toBe(false);
+    expect(await service.admitsAccount(ADMIN.id, 'B')).toBe(true);
+  });
+
+  it('the Owner is not put to the lists', async () => {
+    const { gateway, service } = make();
+    gateway.seed(OWNER.id, true, []);
+
+    expect(await service.admitsAccount(OWNER.id, 'A')).toBe(true);
+  });
+
+  it('an account that is gone or disabled is not admitted, and neither is an id that names nobody', async () => {
+    const { service } = make();
+
+    expect(await service.admitsAccount('user-deleted', 'A')).toBe(false);
+    expect(await service.admitsAccount(DISABLED.id, 'A')).toBe(false);
+    expect(await service.admitsAccount('', 'A')).toBe(false);
+  });
+
+  it('nobody the lists apply to reaches an agent that is gone', async () => {
+    const { gateway, service } = make();
+    gateway.deleteAgent('B');
+
+    expect(await service.admitsAccount(USER.id, 'B')).toBe(false);
   });
 });
 

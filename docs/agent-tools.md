@@ -386,7 +386,7 @@ on these tools "operator" is asked of the party the call is made for
 |---|---|---|
 | `get_agent_channels` | the bot, without `adminIds` | with `adminIds` |
 | `check_agent_channels` | each connection's state, without `adminIds`, and who the agent answers (`answers`) | with `adminIds`, also when no bot is connected |
-| `set_agent_channels` | connects, replaces and disconnects. `adminIds` in the call are left out and the stored ones kept, through a disconnect and the next connect too; the answer names them in `leftOut` and says in `whoIsLetIn` that an Owner or Admin decides who is let in. `answers.rule` says who the bot answers; a save never changes it | sets, keeps (left out) or clears (`""`) `adminIds` |
+| `set_agent_channels` | connects, replaces and disconnects. `adminIds` in the call are left out and the stored ones kept, through a disconnect and the next connect too; the answer names them in `leftOut` and says in `whoIsLetIn` that an Owner or Admin decides who is let in; where the agent's runtime named `messenger_access`, that sentence says instead that a person who uses the agent in Ranch confirms their own chat by sending its code to the agent in its chat, and anybody else is let in by an Owner or Admin. `answers.rule` says who the bot answers; a save never changes it | sets, keeps (left out) or clears (`""`) `adminIds` |
 | `set_agent_answer_rule` | not theirs: the tool is `admin`, so it is not listed and a call is refused. They read the rule with `check_agent_channels` | chooses `everyone` or `let_in`, after a `confirm` whose question names the agent's share link and its embed when it has them |
 | `get_agent_env` | `TELEGRAM_BOT_ADMIN_IDS` is withheld | shown, as before |
 | `get_agent_status` | `tools` lists every server with its state and `lastError: null`: the error text can hold a host or an address | with each server's last error, as before |
@@ -398,7 +398,10 @@ of the other. A new bot token is checked with Telegram before it is saved,
 by `ChannelCheckService`, which also caps how often Ranch asks; a refusal
 comes back as `error` with the route's `code` (`CHANNEL_TOKEN_SHAPE`,
 `CHANNEL_TOKEN_REFUSED`, `CHANNEL_BOT_IN_USE`, `CHANNEL_CHECK_UNREACHABLE`,
-`RATE_LIMITED`) and nothing is saved. Why: `agentChannel/ADR.md`.
+`RATE_LIMITED`) and nothing is saved. The routes of the read, the save and
+the state are open to the agent's creator as well, with the same reduction,
+and after a save the running agent is told `channels_saved` where its
+runtime named `messenger_access`. Why: `agentChannel/ADR.md`.
 
 The state of an agent's tool servers is read by whoever manages the agent:
 `GET /agents/:id/tool-state` is open to its creator, and `get_agent_status`
@@ -1036,7 +1039,7 @@ written once and no tool or route changes it.
 |---|---|---|
 | `agent/agent/agentAdmin.tool.ts` | `admin`; `manage-agent` for the six tools that name one agent; `person` for `pin_agent` (`PUT`/`DELETE agents/:id/pin`: User) | `agents`: Owner, Admin; `PUT`/`DELETE agents/:id`, restart, stop, start: `@ManagesAgent` |
 | `agent/assistantBuild/assistantSetting.tool.ts` | `owner` | `GET /rancher/settings`, `POST /rancher/settings/apply`: Owner |
-| `agent/agentChannel/agentChannel.tool.ts` | `manage-agent`. Wider than the routes until they open to an agent's creator: the creator calls the tools, without admin chat ids (RANCH-126). `admin` for `set_agent_answer_rule`: who an agent answers is never its creator's to choose | `agents/:id/channels`, `agents/:id/channels/state`, `agents/:id/channels/answers`: Owner, Admin, `@ManagesAgent` |
+| `agent/agentChannel/agentChannel.tool.ts` | `manage-agent`: the agent's creator calls the tools, without admin chat ids (RANCH-126). `admin` for `set_agent_answer_rule`: who an agent answers is never its creator's to choose | `agents/:id/channels` (read and save), `agents/:id/channels/state`: Owner, Admin and User, `@ManagesAgent`, so among Users the agent's creator; `agents/:id/channels/answers`: Owner, Admin, `@ManagesAgent` |
 | `agent/event/agentEvent.tool.ts` | `admin`; `owner` for `set_notification_destination`, `send_test_notification`, `remove_notification_destination` | `agent-events`, `agent-incidents`, reading the destination: Admin. Setting, testing, removing it: Owner |
 | `agent/file/file.tool.ts` | `manage-agent` | `agents/:agentId/files`: Admin by default, `@ManagesAgent` |
 | `agent/limit/agentLimit.tool.ts` | `admin`; `manage-agent` for `get_agent_limits`, `set_agent_limits`, `set_agent_visibility` | `agent-limits`, `agents/:agentId/limits`: Owner, Admin; the write is `@ManagesAgent` |

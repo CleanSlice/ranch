@@ -23,6 +23,7 @@ import {
   ANSWER_RULE_CHOICES,
   type AnswerRuleChoiceTypes,
 } from '#/agent/agent/domain/answerRule';
+import type { RUNTIME_CAPABILITIES } from '#/agent/agent/domain/runtimeCapabilities';
 import { IAuthTokenPayload } from '#/user/auth/domain';
 import { IAgentChannelGateway } from './domain/agentChannel.gateway';
 import type {
@@ -43,6 +44,18 @@ const MAX_CHANNELS = 8;
 /** What a person who is not an Owner or Admin is told about letting people in. */
 const WHO_IS_LET_IN =
   'Who is let in to this bot is decided by an Owner or Admin.';
+
+/**
+ * The same, where the agent's runtime named `messenger_access` (RANCH-126):
+ * there a person Ranch signed in lets their own chat in, with no operator.
+ */
+const WHO_IS_LET_IN_BY_CODE =
+  'A person who uses this agent in Ranch confirms their own chat: the bot ' +
+  'gives them a code, and they send it to the agent in its chat in Ranch; ' +
+  'anybody else is let in by an Owner or Admin.';
+
+const MESSENGER_ACCESS: (typeof RUNTIME_CAPABILITIES)[number] =
+  'messenger_access';
 
 /** What the answer says when the call named admin chat ids for such a person. */
 const ADMIN_IDS_LEFT_OUT =
@@ -345,7 +358,13 @@ export class AgentChannelTool implements IConditionallyListedTool {
       note:
         'A running agent keeps its old channel settings until it restarts — ' +
         `restart_agent with id=${agentId} when the person is ready.`,
-      ...(caller.isOperator ? {} : { whoIsLetIn: WHO_IS_LET_IN }),
+      ...(caller.isOperator
+        ? {}
+        : {
+            whoIsLetIn: agent.runtimeCapabilities.includes(MESSENGER_ACCESS)
+              ? WHO_IS_LET_IN_BY_CODE
+              : WHO_IS_LET_IN,
+          }),
       answers: { rule },
     });
   }

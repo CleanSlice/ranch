@@ -45,6 +45,8 @@ const AGENT = {
   status: 'running',
   lastDeployStartedAt: new Date('2026-12-29T10:00:00.000Z'),
   createdById: CREATOR_ID,
+  // A runtime from before RANCH-128: it named nothing.
+  runtimeCapabilities: [] as string[],
 };
 
 const channel = (overrides: Partial<IAgentChannel> = {}): IAgentChannel => ({
@@ -541,6 +543,61 @@ describe('AgentChannelTool — replacing the set', () => {
 
       expect(text).toContain('whoIsLetIn');
       expect(text).not.toContain('leftOut');
+    });
+
+    // RANCH-126, pull request 4: on such a runtime a person Ranch signed in
+    // lets their own chat in, so "an Owner or Admin decides" is no longer
+    // the whole answer.
+    describe('where the agent’s runtime named messenger_access', () => {
+      const onSuchARuntime = () => {
+        const h = harness();
+        h.agents.findById.mockResolvedValue({
+          ...AGENT,
+          runtimeCapabilities: ['messenger_access'],
+        });
+        return h;
+      };
+      const save = async (h: Harness, req: Request) =>
+        JSON.parse(
+          textOf(
+            await h.tool.setAgentChannels(
+              { agentId: 'agent-a', channels: input() },
+              null,
+              req,
+            ),
+          ),
+        ) as { whoIsLetIn?: string; note: string };
+
+      it('says that a person who uses the agent in Ranch confirms their own chat with its code', async () => {
+        const answer = await save(onSuchARuntime(), creator());
+
+        expect(answer.whoIsLetIn).toBe(
+          'A person who uses this agent in Ranch confirms their own chat: ' +
+            'the bot gives them a code, and they send it to the agent in its ' +
+            'chat in Ranch; anybody else is let in by an Owner or Admin.',
+        );
+        // The note about the restart stays as it is.
+        expect(answer.note).toContain('restart_agent with id=agent-a');
+      });
+
+      it('still tells an operator nothing about who decides', async () => {
+        const h = onSuchARuntime();
+
+        expect(await save(h, admin())).not.toHaveProperty('whoIsLetIn');
+        expect(await save(h, operator())).not.toHaveProperty('whoIsLetIn');
+      });
+
+      it('a name Ranch does not know changes nothing', async () => {
+        const h = harness();
+        h.agents.findById.mockResolvedValue({
+          ...AGENT,
+          runtimeCapabilities: ['something_newer'],
+        });
+
+        expect((await save(h, creator())).whoIsLetIn).toBe(
+          'Who is let in to this bot is decided by an Owner or Admin.',
+        );
+      });
     });
   });
 });

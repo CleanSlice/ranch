@@ -72,3 +72,20 @@ describe('AgentMapper.toEntity: who created the agent (CLEAN-232)', () => {
     expect(mapper.toEntity(row({ createdById: 'u-1' }))?.createdBy).toBe(undefined);
   });
 });
+
+describe('AgentMapper.toEntity: what the agent’s runtime can do (RANCH-126)', () => {
+  const said = (runtimeCapabilities?: unknown) =>
+    mapper.toEntity({ id: 'agent-1', name: 'Docs Helper', runtimeCapabilities })?.runtimeCapabilities;
+
+  test('the names come as the API sent them', () => {
+    expect(said(['messenger_access'])).toEqual(['messenger_access']);
+    expect(said([])).toEqual([]);
+  });
+
+  test('an API that does not send the field, or sends something else, reads as none', () => {
+    expect(mapper.toEntity({ id: 'agent-1' })?.runtimeCapabilities).toEqual([]);
+    expect(said(null)).toEqual([]);
+    expect(said('messenger_access')).toEqual([]);
+    expect(said(['messenger_access', 7, null])).toEqual(['messenger_access']);
+  });
+});

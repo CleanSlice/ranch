@@ -134,6 +134,11 @@ export interface IAgentData {
    *  `createdBy` may be: on a record decoded from a status-stream frame,
    *  which the store completes from what it already holds. */
   createdByMe?: boolean;
+  /** What the agent's runtime said it can do when it last connected to the
+   *  hub (RANCH-126), out of the API's closed list: `messenger_access` is
+   *  the one name. Kept while the agent is stopped; empty for a runtime
+   *  that names nothing. */
+  runtimeCapabilities: string[];
   createdAt: string;
   updatedAt: string;
 }

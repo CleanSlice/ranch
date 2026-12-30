@@ -42,6 +42,10 @@ export abstract class IAgentGateway {
   // `at` overrides "now" when the actual boot moment is known (pod startedAt).
   abstract setLastPullAt(id: string, at?: Date): Promise<void>;
   abstract setLastSyncAt(id: string): Promise<void>;
+  // What the runtime said it can do at a hub connect (RANCH-126): the names
+  // replace the stored ones. Fired from the socket's admission, so a missing
+  // agent is not an error here either.
+  abstract setRuntimeCapabilities(id: string, names: string[]): Promise<void>;
   // null detaches the current workflow (used by restart before cancelling
   // the old one, so status pollers can't resolve its terminal phase).
   abstract setWorkflowId(

@@ -1245,6 +1245,15 @@ export const AgentDtoSchema = {
       description:
         "True when the caller is the recorded creator of the agent (CLEAN-259). For every reader, a User included: it says nothing about anybody else. False when nobody is recorded, for a caller that is not a person, and on the public routes.",
     },
+    runtimeCapabilities: {
+      description:
+        "What the agent’s runtime said it can do when it last connected to the hub with its own token (RANCH-126). A closed list of one name: `messenger_access`, the runtime takes a code from a person Ranch signed in and asks the hub before it answers a messenger message. Kept while the agent is stopped; empty for a runtime that names nothing. For every reader.",
+      example: ["messenger_access"],
+      type: "array",
+      items: {
+        type: "string",
+      },
+    },
     createdAt: {
       format: "date-time",
       type: "string",
@@ -1278,6 +1287,7 @@ export const AgentDtoSchema = {
     "isAdmin",
     "createdBy",
     "createdByMe",
+    "runtimeCapabilities",
     "createdAt",
     "updatedAt",
   ],

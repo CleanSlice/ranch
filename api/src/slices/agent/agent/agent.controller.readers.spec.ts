@@ -47,6 +47,7 @@ const row = (over: Partial<IAgentData>): IAgentData => ({
   isAdmin: false,
   pinned: true,
   createdById: null,
+  runtimeCapabilities: ['messenger_access'],
   createdAt: new Date('2026-10-01T10:00:00Z'),
   updatedAt: new Date('2026-10-02T10:00:00Z'),
   ...over,
@@ -179,6 +180,8 @@ describe('toReaderView', () => {
     expect(view.allowedOrigins).toEqual(['https://site.test']);
     expect(view.isAdmin).toBe(false);
     expect(view.pinned).toBe(true);
+    // No secret: the user console offers to connect a messenger by it.
+    expect(view.runtimeCapabilities).toEqual(['messenger_access']);
     expect(view.createdAt).toEqual(agent.createdAt);
     expect(view.updatedAt).toEqual(agent.updatedAt);
     // The same keys as the row: one response shape for every reader.
@@ -318,6 +321,39 @@ describe('AgentController — what each reader gets of an agent', () => {
     expect(mineOf(await controller.findAll(agentToken('user-u')))).toEqual([]);
     expect(mineOf(await controller.findAll(undefined))).toEqual([]);
     expect(mineOf(await controller.findPublic())).toEqual([]);
+  });
+
+  it('every reader is told what the agent’s runtime can do (RANCH-126)', async () => {
+    const quiet = row({ id: 'ag-quiet', runtimeCapabilities: [] });
+    const { controller } = build([...AGENTS, quiet]);
+    const said = (list: { id: string; runtimeCapabilities: string[] }[]) =>
+      Object.fromEntries(list.map((a) => [a.id, a.runtimeCapabilities]));
+    const SAID = {
+      'ag-plain': ['messenger_access'],
+      'ag-ranch': ['messenger_access'],
+      'ag-mine': ['messenger_access'],
+      'ag-quiet': [],
+    };
+
+    // A User manages one of the four; the three others come as a reader's.
+    expect(said(await controller.findAll(user))).toEqual(SAID);
+    expect(said((await controller.status(user)).map((s) => s.agent))).toEqual(
+      SAID,
+    );
+    expect(
+      (await controller.findById('ag-plain', user))?.runtimeCapabilities,
+    ).toEqual(['messenger_access']);
+    expect(
+      (await controller.findById('ag-quiet', user))?.runtimeCapabilities,
+    ).toEqual([]);
+    // The assistant is the Owner's: an Admin reads it as a reader, with this.
+    expect(
+      (await controller.findById('ag-ranch', admin))?.runtimeCapabilities,
+    ).toEqual(['messenger_access']);
+    expect(said(await controller.findAll(owner))).toEqual(SAID);
+    // Nobody at all, and the public page.
+    expect(said(await controller.findAll(undefined))).toEqual(SAID);
+    expect(said(await controller.findPublic())).toEqual(SAID);
   });
 
   it('an anonymous reader and an agent’s token get the reader view of everything', async () => {

@@ -33,6 +33,7 @@ function status(): IAgentStatus {
     isAdmin: true,
     pinned: true,
     createdById: 'user-1',
+    runtimeCapabilities: [],
     createdAt: new Date(),
     updatedAt: UPDATED,
   };

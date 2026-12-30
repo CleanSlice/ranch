@@ -279,3 +279,23 @@ describe('AgentGateway.setAdmin', () => {
     });
   });
 });
+
+// RANCH-126: written while a runtime's socket is admitted, when the agent
+// may already be deleted.
+describe('AgentGateway.setRuntimeCapabilities', () => {
+  it('writes the names and nothing else, and an agent that is gone is no error', async () => {
+    // No row matched: the agent is gone.
+    const { gateway, agent, seen } = harness(0);
+
+    await expect(
+      gateway.setRuntimeCapabilities('agent-1', ['messenger_access']),
+    ).resolves.toBeUndefined();
+
+    expect(agent.updateMany).toHaveBeenCalledWith({
+      where: { id: 'agent-1' },
+      data: { runtimeCapabilities: ['messenger_access'] },
+    });
+    expect(agent.update).not.toHaveBeenCalled();
+    expect(seen).toHaveLength(0);
+  });
+});

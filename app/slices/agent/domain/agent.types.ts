@@ -54,6 +54,11 @@ export interface IAgentData {
    *  a reader who may not manage it (the API empties it for them). With
    *  `launchContext` it tells the first launch apart (RANCH-64). */
   firstDeployedAt: string | null;
+  /** What the agent's runtime said it can do when it last connected to the
+   *  hub (RANCH-126), out of the API's closed list: `messenger_access` is
+   *  the one name. Kept while the agent is stopped; empty for a runtime
+   *  that names nothing. */
+  runtimeCapabilities: string[];
   createdAt: string;
   updatedAt: string;
 }

@@ -589,6 +589,10 @@ export type AgentDto = {
    * True when the caller is the recorded creator of the agent (CLEAN-259). For every reader, a User included: it says nothing about anybody else. False when nobody is recorded, for a caller that is not a person, and on the public routes.
    */
   createdByMe: boolean;
+  /**
+   * What the agent’s runtime said it can do when it last connected to the hub with its own token (RANCH-126). A closed list of one name: `messenger_access`, the runtime takes a code from a person Ranch signed in and asks the hub before it answers a messenger message. Kept while the agent is stopped; empty for a runtime that names nothing. For every reader.
+   */
+  runtimeCapabilities: Array<string>;
   createdAt: string;
   updatedAt: string;
 };

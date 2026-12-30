@@ -98,6 +98,12 @@ export function channelRefusalToHttp(err: unknown, res: Response): unknown {
 
 // Channels hold bot tokens and decide who an agent answers: every route is
 // for an agent the caller may manage, the reads included (CLEAN-232).
+//
+// The read, the save and the state read are open to the role User
+// (RANCH-126): with `@ManagesAgent` that is the agent's creator and nobody
+// else among Users. What they read and may set is reduced by the services
+// (`channelCallerOf`): no admin chat ids. There is no gate by what the
+// agent's runtime can do: a bot that answers only people let in opens nothing.
 @ApiTags('agents')
 @ApiBearerAuth()
 @Controller('agents')
@@ -113,7 +119,7 @@ export class AgentChannelController {
   ) {}
 
   @Get(':id/channels')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ApiOperation({
     operationId: 'getAgentChannels',
     summary:
@@ -128,11 +134,11 @@ export class AgentChannelController {
   }
 
   @Put(':id/channels')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ApiOperation({
     operationId: 'setAgentChannels',
     summary:
-      "Replace the agent's channels. A new botToken is checked with Telegram before it is saved, and the bot's username is taken from that check; a refusal answers { code, message } and changes nothing. A channel's botToken omitted or empty keeps the stored token; the answer says botTokenSet, never the token (CLEAN-275). adminIds omitted keeps the stored ids, an empty string clears them. Writes agents/{id}/data/channels/<type>.json (read-modify-write — the runtime-owned group registry in the same file is preserved). Body is the exhaustive list — anything omitted is tombstoned (removed: true, its admin chat ids kept), never deleted, so a restart can't resurrect it from stale pod env vars. Pass [] to clear. Panel-side changes reach a running agent on its next restart (env re-injection at pod submit); agent-side (chat tool) changes apply immediately.",
+      "Replace the agent's channels. A new botToken is checked with Telegram before it is saved, and the bot's username is taken from that check; a refusal answers { code, message } and changes nothing. A channel's botToken omitted or empty keeps the stored token; the answer says botTokenSet, never the token (CLEAN-275). adminIds omitted keeps the stored ids, an empty string clears them; from a caller who is not an Owner or Admin they are dropped and the stored ids kept. Writes agents/{id}/data/channels/<type>.json (read-modify-write — the runtime-owned group registry in the same file is preserved). Body is the exhaustive list — anything omitted is tombstoned (removed: true, its admin chat ids kept, and forgetBefore set to the time of the disconnect, before which the runtime forgets the people let in over that messenger), never deleted, so a restart can't resurrect it from stale pod env vars. Pass [] to clear. After the save a running agent whose runtime named messenger_access is told channels_saved and takes the token or the removal at once; on any other runtime panel-side changes reach a running agent on its next restart (env re-injection at pod submit). Agent-side (chat tool) changes apply immediately.",
   })
   @ApiOkResponse({ type: AgentChannelViewDto, isArray: true })
   @ApiBadRequestResponse({
@@ -171,7 +177,7 @@ export class AgentChannelController {
   }
 
   @Get(':id/channels/state')
-  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin)
+  @Roles(UserRoleTypes.Owner, UserRoleTypes.Admin, UserRoleTypes.User)
   @ApiOperation({
     operationId: 'getAgentChannelState',
     summary:

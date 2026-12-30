@@ -53,6 +53,11 @@ export interface ITelegramFileEntry {
   // until the next redeploy). Holds no credentials; the admin chat ids stay
   // beside it, for the next connect.
   removed?: boolean;
+  // When the bot was last disconnected: ISO time. The runtime drops the
+  // people let in over this messenger before it, so a bot connected again
+  // does not answer the people of the one before. Written at a disconnect
+  // and kept through every later save; the runtime only reads it (RANCH-126).
+  forgetBefore?: string;
   // Runtime-owned group registry — the API must preserve it verbatim when
   // rewriting config fields (read-modify-write, never clobber).
   groups?: Record<string, unknown>;

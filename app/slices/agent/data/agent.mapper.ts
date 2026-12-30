@@ -72,6 +72,9 @@ export class AgentMapper {
       statusReason: typeof o.statusReason === 'string' ? o.statusReason : null,
       firstDeployedAt:
         typeof o.firstDeployedAt === 'string' ? o.firstDeployedAt : null,
+      runtimeCapabilities: Array.isArray(o.runtimeCapabilities)
+        ? o.runtimeCapabilities.filter((v): v is string => typeof v === 'string')
+        : [],
       createdAt: typeof o.createdAt === 'string' ? o.createdAt : '',
       updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : '',
     };

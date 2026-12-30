@@ -156,7 +156,13 @@ describe('browser: deleting a session with its profile', () => {
       user(),
     );
     expect(gateway.deleteSession).toHaveBeenCalledWith('u', 's');
-    expect(parse(done)).toEqual({ ok: true, sessionId: 's', deleted: true });
+    // The pool keeps the profile: the answer must not promise otherwise.
+    expect(parse(done)).toEqual({
+      ok: true,
+      sessionId: 's',
+      deleted: true,
+      profile: expect.stringContaining('not wiped'),
+    });
   });
 
   it('needs a signed-in person', async () => {

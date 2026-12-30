@@ -793,6 +793,20 @@ describe('administrators’ blocks and a person below Admin', () => {
   };
   const KEPT = 'a part of it is kept for the agent’s administrators';
 
+  it('skip_agent_file_proposal is closed to the creator where the yes is: the list of who is let in (RANCH-135)', async () => {
+    const h = withBlocks();
+    h.proposals.get.mockResolvedValue(pendingRow({ path: 'data/access.json' }));
+    const skip = jest.fn();
+    Object.assign(h.proposals, { skip });
+    const result = await h.tool.skipAgentFileProposal(
+      { agentId: 'agent-a', proposalId: 'prop-1' },
+      null,
+      creator('skip_agent_file_proposal'),
+    );
+    expect(textOf(result)).toContain('Owner or Admin');
+    expect(skip).not.toHaveBeenCalled();
+  });
+
   it('read_agent_file gives the creator the file without the block, and says a part is kept', async () => {
     const h = withBlocks();
     const result = await h.tool.readAgentFile(

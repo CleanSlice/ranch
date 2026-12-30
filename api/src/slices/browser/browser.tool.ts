@@ -123,13 +123,16 @@ export class BrowserTool {
     topic: ToolTopics.Browser,
     effect: 'write',
     title: 'Delete a browser session',
-    template: 'Delete the browser session «session» with its profile',
+    template: 'Delete the browser session «session»',
     destructive: true,
     description:
-      'Disconnect the account: the session is removed and its profile ' +
-      '(cookies, the saved login) is cleaned up, so the next use starts ' +
-      'with a new login. browser_session_close only releases a session ' +
-      'and keeps the profile. ' +
+      'Disconnect the account: the session is removed from the list, as ' +
+      'the console’s Disconnect does. Its profile (cookies, the saved ' +
+      'login) is NOT wiped by this: it stays in the browser pool’s ' +
+      'storage, and a session opened later for the same account may find ' +
+      'the login still there. Say so to the person; to end a login for ' +
+      'good they sign out on the site itself. browser_session_close only ' +
+      'releases a session and keeps it in the list. ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       sessionId: z.string(),
@@ -145,13 +148,16 @@ export class BrowserTool {
   ) {
     const { userId } = requirePerson(httpRequest);
     const { sessionId } = args;
-    const refusal = confirmed(
-      args,
-      `delete the browser session ${sessionId} with its profile`,
-    );
+    const refusal = confirmed(args, `delete the browser session ${sessionId}`);
     if (refusal) return refusal;
     await this.gateway.deleteSession(userId, sessionId);
-    return ok({ ok: true, sessionId, deleted: true });
+    return ok({
+      ok: true,
+      sessionId,
+      deleted: true,
+      profile:
+        'Still stored in the browser pool: the saved login is not wiped by this.',
+    });
   }
 
   @Tool({

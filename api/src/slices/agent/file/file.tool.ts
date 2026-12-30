@@ -571,6 +571,14 @@ export class FileTool implements IConditionallyListedTool {
     if (row.agentId !== args.agentId) {
       return err(`Proposal ${args.proposalId} belongs to another agent.`);
     }
+    // Whoever may not say yes to a proposal may not say no to it either,
+    // nor learn how it ended: the same two closed kinds as at the yes.
+    const closed = proposalTouchesTranscripts(row)
+      ? operatorOnly(httpRequest, agent, 'Changing a conversation transcript')
+      : row.kind === 'single' && isAccessStorePath(row.path ?? '')
+        ? storeClosed(httpRequest)
+        : null;
+    if (closed) return closed;
     try {
       const done = await this.proposals.skip(
         args.proposalId,

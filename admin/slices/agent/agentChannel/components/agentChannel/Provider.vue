@@ -5,8 +5,8 @@ import { connectionView } from '#agentChannel/utils/connectionView';
 import { MESSENGERS, type MessengerType } from '#agentChannel/utils/messengers';
 import {
   ANSWER_CHANGE_TITLE,
-  DISCONNECT_WORDS,
   answerChangeWords,
+  disconnectWords,
 } from '#agentChannel/utils/messengerCopy';
 import { partState } from '#common/utils/partState';
 import {
@@ -101,6 +101,14 @@ const restartOffered = computed(
     agentStore.byId(props.agentId)?.status !== 'deploying',
 );
 
+// What the agent's runtime said when it last connected (RANCH-128): only
+// such a runtime takes a code from a person who uses the agent in Ranch, and
+// forgets at a disconnect who was let in. Two sentences are said only then.
+const messengerAccess = computed(
+  () =>
+    agentStore.byId(props.agentId)?.runtimeCapabilities.includes('messenger_access') ?? false,
+);
+
 const dialogOpen = ref(false);
 const dialogType = ref<MessengerType>(MESSENGERS[0].type);
 
@@ -130,7 +138,7 @@ function askDisconnect(type: MessengerType, name: string) {
     type,
     rule: null,
     title: `Disconnect ${name}?`,
-    description: DISCONNECT_WORDS,
+    description: disconnectWords(messengerAccess.value),
     confirmLabel: 'Disconnect',
   };
   confirmOpen.value = true;
@@ -224,6 +232,7 @@ async function onConfirm() {
                 :answers="state?.answers ?? null"
                 :busy="busyType === row.messenger.type"
                 :restart-offered="restartOffered"
+                :messenger-access="messengerAccess"
                 @connect="openDialog(row.messenger.type)"
                 @edit="openDialog(row.messenger.type)"
                 @disconnect="askDisconnect(row.messenger.type, row.messenger.name)"

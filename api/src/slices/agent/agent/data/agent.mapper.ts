@@ -30,6 +30,7 @@ export class AgentMapper {
       // Personal since CLEAN-231: filled in per caller by the agent routes.
       pinned: false,
       createdById: record.createdById,
+      runtimeCapabilities: record.runtimeCapabilities,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
     };

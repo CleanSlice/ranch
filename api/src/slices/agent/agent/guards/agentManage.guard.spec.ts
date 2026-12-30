@@ -321,6 +321,11 @@ describe('the management routes of one agent', () => {
     'PUT /agents/:agentId/identity/:name',
     // Its tool servers and their states, without error text (RANCH-126).
     'GET /agents/:id/tool-state',
+    // Its messenger bot: the read, the save and the state, without admin
+    // chat ids (RANCH-126). The rule of who it answers stays an operator's.
+    'GET /agents/:id/channels',
+    'PUT /agents/:id/channels',
+    'GET /agents/:id/channels/state',
   ];
 
   it('none of them is open below Admin, but the creator’s few: the role comes first, then the agent', () => {

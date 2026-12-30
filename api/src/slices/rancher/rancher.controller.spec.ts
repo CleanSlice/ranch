@@ -51,6 +51,7 @@ const ranchAgent = (): IAgentData =>
     isAdmin: true,
     pinned: false,
     createdById: OWNER.id,
+    runtimeCapabilities: [],
     createdAt: new Date(0),
     updatedAt: new Date(0),
   }) as IAgentData;

@@ -13,9 +13,9 @@ import {
 } from '#agentChannel/utils/connectionView';
 import {
   ANSWER_WORDS,
-  LET_IN_HOW,
   MESSENGER_COPY,
   answersWords,
+  letInHowWords,
 } from '#agentChannel/utils/messengerCopy';
 import { Button } from '#theme/components/ui/button';
 import {
@@ -41,6 +41,8 @@ const props = defineProps<{
   busy: boolean;
   /** False while the page's banner offers the restart, or the agent is already starting: the row then has no button for it. */
   restartOffered: boolean;
+  /** The agent's runtime named `messenger_access`: a person who uses the agent in Ranch confirms their own chat. */
+  messengerAccess: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -145,7 +147,7 @@ function onRule(rule: unknown) {
           </Select>
         </div>
         <p v-if="answers.rule === 'let_in'" class="text-xs text-muted-foreground">
-          {{ LET_IN_HOW }}
+          {{ letInHowWords(messengerAccess) }}
         </p>
         <p v-if="answers.chosen" class="text-xs font-medium" data-connection-answers-waiting>
           Changes at the next restart

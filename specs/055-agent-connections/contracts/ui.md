@@ -43,7 +43,9 @@ How a person gets in, under `let_in`:
   confirm their own chat the same way."
 - User console: "A person who writes gets a code. If they use this agent in
   Ranch, they send it to the agent in its chat themselves. Anyone else, and
-  a group, is let in by an administrator."
+  a group, is let in by an administrator." On an agent that has a bot and
+  whose runtime did not name `messenger_access` (User Story 5.10): "A
+  person who writes gets a code, and an administrator lets them in."
 
 With `answers.chosen` set, the row adds "Changes at the next restart".
 
@@ -108,8 +110,12 @@ offers no change. A confirmation, always.
 A confirmation: "The bot stops answering." In the admin console: "Admin chat
 IDs are kept for the next connection." In the user console: "Your agent will
 be away for a moment." Where the agent's runtime named `messenger_access`
-(known from pull request 4): "Everyone let in over this bot will need a new
-code."
+(known from pull request 4): "People let in over this bot will need a new
+code." The admin console adds who stays, since only an operator can take
+such a chat out: "A chat let in before the agent's runtime noted where it
+wrote from stays let in: take it out in data/access.json." (A record made
+by a runtime older than 0.48.0 notes no messenger, and the runtime forgets
+only the chats whose record does: [runtime.md](runtime.md), section 5.)
 
 ## Admin console (pull request 3)
 
@@ -126,7 +132,7 @@ code."
 | File | Used as | Props | Emits |
 |---|---|---|---|
 | `Provider.vue` | `AgentChannelProvider` | `agentId` | `restart` |
-| `Row.vue` | `AgentChannelRow` | `messenger`, `channel`, `view`, `answers`, `busy`, `restartOffered` | `connect`, `edit`, `disconnect`, `answers`, `restart`, `recheck` |
+| `Row.vue` | `AgentChannelRow` | `messenger`, `channel`, `view`, `answers`, `busy`, `restartOffered`, `messengerAccess` (from pull request 4) | `connect`, `edit`, `disconnect`, `answers`, `restart`, `recheck` |
 | `Dialog.vue` | `AgentChannelDialog` | `open`, `agentId`, `type` | `update:open`, `saved` |
 
 - The store `agentChannel`: `channelsByAgent`, `stateByAgent`;
@@ -160,9 +166,18 @@ which a phone opens as a full-screen panel.
   its right, "Connect" with no connection and "Manage" with one. Under it
   one line per connected messenger: its name and the bot's handle. It reads
   the list from the store and calls nobody; the state is the window's.
-- **The window** is one dialog with four views: the list; a messenger's
-  step, with Back; applying; what to do next. At 390 px the header and the
-  buttons stay in place and the body scrolls.
+- **The window** is one dialog with four views: the list, under the tab
+  bar with its one tab; a messenger's step, with Back; applying; what to do
+  next. At 390 px the header and the buttons stay in place and the body
+  scrolls. It emits `close` with whether the person asked for the agent's
+  chat. On an edit the step says a token is stored and Save stays off until
+  a new one is typed: a token is all this console changes.
+- A row that reads `waiting` offers Restart where connecting is offered and
+  the agent is not starting already: a restart that could not be asked for,
+  or a bot saved through the assistant, would otherwise leave no way
+  forward in the window. A failed agent is treated as a stopped one and is
+  not restarted by the window.
+- A disconnect is asked about inside the row, not in a second dialog.
 - On a phone the configuration is itself a full-screen panel. Opening the
   window closes that panel, so one dialog is open at a time and Open chat
   lands on the chat.
@@ -191,7 +206,7 @@ which a phone opens as a full-screen panel.
   in the agent's chat, and what the runtime answers is shown as any message
   is, as received.
 - When the server answers that the agent cannot be managed any more, the
-  window closes with that message.
+  window shows only that message, as received, and a Close button.
 - **Entry points**: the block; `connections` in the agent's context menu,
   after Personality (`utils/agentMenu.ts`, `workspace/NodeMenu.vue`);
   "Connect a messenger" beside Open chat on the screen of a new agent that

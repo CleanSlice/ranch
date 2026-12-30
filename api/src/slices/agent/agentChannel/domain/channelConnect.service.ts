@@ -1,4 +1,10 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  forwardRef,
+} from '@nestjs/common';
+import { IBridleGateway } from '#/bridle/domain/bridle.gateway';
 import { IAgentChannelGateway } from './agentChannel.gateway';
 import type {
   IAgentChannel,
@@ -41,12 +47,19 @@ export function adminIdsAsStored(typed: string): string {
  *   the request never gets here.
  * - Admin chat ids decide who is let in, which is an operator's: from a
  *   caller who is not one the field is dropped and what is stored stays.
+ * - Once the file is in storage, the running agent is told `channels_saved`
+ *   where its runtime takes it, and reads its channel folder again: a
+ *   running agent otherwise writes its own copy of the file back over a
+ *   token replaced, or a bot disconnected, before its restart.
  */
 @Injectable()
 export class ChannelConnectService {
   constructor(
     private readonly channels: IAgentChannelGateway,
     private readonly check: ChannelCheckService,
+    // forwardRef: BridleModule reaches this module through AgentModule.
+    @Inject(forwardRef(() => IBridleGateway))
+    private readonly hub: IBridleGateway,
   ) {}
 
   async save(
@@ -84,9 +97,9 @@ export class ChannelConnectService {
       });
     }
     // Every check passed: only now is anything written.
-    return {
-      channels: await this.channels.setForAgent(agentId, toSave),
-      adminIdsLeftOut,
-    };
+    const channels = await this.channels.setForAgent(agentId, toSave);
+    // After the write: the runtime reads at once.
+    this.hub.notifyChannelsSaved(agentId);
+    return { channels, adminIdsLeftOut };
   }
 }

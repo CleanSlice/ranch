@@ -1,5 +1,11 @@
 import { describe, expect, test } from 'bun:test';
-import { answerChangeWords, answersWords, willAnswerWords } from './messengerCopy';
+import {
+  answerChangeWords,
+  answersWords,
+  disconnectWords,
+  letInHowWords,
+  willAnswerWords,
+} from './messengerCopy';
 
 const NEITHER = { shareLink: false, embed: false };
 const LINK = 'share link';
@@ -32,6 +38,28 @@ describe('what a change of rule says before it is confirmed (RANCH-126, FR-024)'
         "Visitors of the agent's share link are still answered, as guests with fewer tools: the link is what lets them in.",
       ),
     ).toBe(true);
+  });
+});
+
+describe('what is said only where the agent’s runtime named messenger_access (RANCH-126, FR-026, FR-027)', () => {
+  const HOW = 'A person who writes gets a code. Send that code to the agent in its chat to let them in.';
+  const DISCONNECT = 'The bot stops answering. Admin chat IDs are kept for the next connection.';
+
+  test('an older runtime is promised neither: a code goes to an administrator, and a disconnect forgets nobody', () => {
+    expect(letInHowWords(false)).toBe(HOW);
+    expect(disconnectWords(false)).toBe(DISCONNECT);
+  });
+
+  test('the row adds that a person who uses the agent in Ranch confirms their own chat', () => {
+    expect(letInHowWords(true)).toBe(
+      `${HOW} People who use this agent in Ranch can confirm their own chat the same way.`,
+    );
+  });
+
+  test('the disconnect adds that people let in over the bot need a new code, and who stays', () => {
+    expect(disconnectWords(true)).toBe(
+      `${DISCONNECT} People let in over this bot will need a new code. A chat let in before the agent's runtime noted where it wrote from stays let in: take it out in data/access.json.`,
+    );
   });
 });
 

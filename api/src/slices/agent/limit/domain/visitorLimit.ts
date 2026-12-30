@@ -13,10 +13,15 @@ import { isIPv6 } from 'node:net';
  * share it, and a VPN is the accepted residual risk. Nothing more is used to
  * tell visitors apart — no fingerprint, no cookie as identity.
  *
- * The address is held in memory only, for as long as its window needs it,
- * keyed together with the agent. It is never written to the database or a
- * transcript, never logged and never shown. A restart of the API forgets
- * every count, which an abuse guard can afford.
+ * A person who writes to an agent's bot on a messenger has no address here:
+ * they are the messenger's name and their number there (RANCH-126). They are
+ * counted only where the agent answers everyone, and per person, because a
+ * group is one chat: thirty a day for a whole group would stop it by noon.
+ *
+ * The address, or the number, is held in memory only, for as long as its
+ * window needs it, keyed together with the agent. It is never written to the
+ * database or a transcript, never logged and never shown. A restart of the
+ * API forgets every count, which an abuse guard can afford.
  *
  * One number for the whole installation, the setting
  * `integrations.visitor_messages_per_day`: unset is the default, 0 is off.
@@ -65,6 +70,25 @@ function expandIPv6(address: string): string[] {
   return [...left, ...fill, ...right].map((g) => g.replace(/^0+(?=.)/, ''));
 }
 
+/** A person on a messenger: its name, and their number there. */
+export interface IMessengerVisitor {
+  channel: string;
+  from: string;
+}
+
+/** Who a visitor without an account is: an address, or a person on a messenger. */
+export type Visitor = string | IMessengerVisitor;
+
+/**
+ * The visitor a person on a messenger stands for. It can never be an
+ * address's key: `visitorKeyOf` trims what it is given, so nothing it
+ * answers begins with a line break, and this always does. No address,
+ * however it is spelled, uses up a person's day, or a person an address's.
+ */
+export function messengerVisitorKey(visitor: IMessengerVisitor): string {
+  return `\n${visitor.channel}\n${visitor.from}`;
+}
+
 /** The day's allowance a stored setting gives; null when it is off. */
 export function visitorCapFrom(raw: string | null | undefined): number | null {
   const text = (raw ?? '').trim();
@@ -79,25 +103,29 @@ export type VisitorDecision =
   | { admitted: false; retryAfterMs: number; window: 'visitor' };
 
 /**
- * Accepted requests per agent and address over the last day. Only what was
+ * Accepted requests per agent and visitor over the last day. Only what was
  * accepted counts: a refused message costs the visitor nothing.
  */
 export class VisitorLog {
   private readonly logs = new Map<string, number[]>();
 
-  private static keyOf(agentId: string, address: string): string {
-    return `${agentId}\n${visitorKeyOf(address)}`;
+  private static keyOf(agentId: string, visitor: Visitor): string {
+    return `${agentId}\n${
+      typeof visitor === 'string'
+        ? visitorKeyOf(visitor)
+        : messengerVisitorKey(visitor)
+    }`;
   }
 
   /** May this visitor send one more? Records nothing. */
   decide(
     agentId: string,
-    address: string,
+    visitor: Visitor,
     cap: number | null,
     now: number,
   ): VisitorDecision {
     if (cap === null) return { admitted: true };
-    const log = this.logs.get(VisitorLog.keyOf(agentId, address));
+    const log = this.logs.get(VisitorLog.keyOf(agentId, visitor));
     if (!log) return { admitted: true };
     trim(log, now);
     if (log.length < cap) return { admitted: true };
@@ -111,8 +139,8 @@ export class VisitorLog {
   }
 
   /** The request was accepted: count it. */
-  record(agentId: string, address: string, now: number): void {
-    const key = VisitorLog.keyOf(agentId, address);
+  record(agentId: string, visitor: Visitor, now: number): void {
+    const key = VisitorLog.keyOf(agentId, visitor);
     const log = this.logs.get(key);
     if (log) log.push(now);
     else this.logs.set(key, [now]);

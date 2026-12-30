@@ -625,6 +625,8 @@ function readCases(): ReadCase[] {
       name: 'Support Bot',
       templateId: 'tpl-1',
       isAdmin: false,
+      // As the mapper gives it: a list, empty for a runtime that named nothing.
+      runtimeCapabilities: [],
     })),
   };
   const admin = new AgentAdminTool(
@@ -659,7 +661,12 @@ function readCases(): ReadCase[] {
     channelStore as never,
     agents as never,
     permissionOver(agents),
-    new ChannelConnectService(channelStore as never, channelCheck),
+    new ChannelConnectService(
+      channelStore as never,
+      channelCheck,
+      // The hub, told after a save: no runtime is on it here.
+      { notifyChannelsSaved: jest.fn(() => false) } as never,
+    ),
     new ChannelStateService(channelStore as never, channelCheck, answerRule),
     answerRule,
   );

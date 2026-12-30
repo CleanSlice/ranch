@@ -60,6 +60,12 @@ export interface IAgentData {
    * the controller resolves it into `createdBy` for Owner and Admin readers.
    */
   createdById: string | null;
+  /**
+   * What the agent's runtime said it can do when it last connected to the hub
+   * with its own token, out of `RUNTIME_CAPABILITIES` (RANCH-126). Kept while
+   * the agent is stopped. No secret: every reader of the agent gets it.
+   */
+  runtimeCapabilities: string[];
   createdAt: Date;
   updatedAt: Date;
 }

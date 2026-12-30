@@ -44,9 +44,19 @@ export const ANSWER_WORDS: Record<AnswerRule, string> = {
   let_in: 'Only people let in',
 };
 
-/** How a person gets in, under "Only people let in". */
-export const LET_IN_HOW =
-  'A person who writes gets a code. Send that code to the agent in its chat to let them in.';
+/**
+ * How a person gets in, under "Only people let in". `messengerAccess`: the
+ * agent's runtime named `messenger_access`, so it takes a code from whoever
+ * uses the agent in Ranch; an older runtime takes one from a bot
+ * administrator only, and is not promised more.
+ */
+export function letInHowWords(messengerAccess: boolean): string {
+  const how =
+    'A person who writes gets a code. Send that code to the agent in its chat to let them in.';
+  return messengerAccess
+    ? `${how} People who use this agent in Ranch can confirm their own chat the same way.`
+    : how;
+}
 
 /** Who the bot answers, on a connected row. */
 export function answersWords(answers: IAgentAnswers): string {
@@ -98,9 +108,19 @@ export const ANSWER_CHANGE_TITLE: Record<AnswerRule, string> = {
   let_in: 'Let the bot answer only people let in?',
 };
 
-/** What disconnecting does, said before it is confirmed. */
-export const DISCONNECT_WORDS =
-  'The bot stops answering. Admin chat IDs are kept for the next connection.';
+/**
+ * What disconnecting does, said before it is confirmed. Only a runtime that
+ * named `messenger_access` forgets who was let in over the bot; an older one
+ * keeps them, so nothing is said of codes for it. It forgets the chats whose
+ * record notes the messenger, and a record made by an older runtime notes
+ * none: an operator is told, since only they can take such a chat out.
+ */
+export function disconnectWords(messengerAccess: boolean): string {
+  const said = 'The bot stops answering. Admin chat IDs are kept for the next connection.';
+  return messengerAccess
+    ? `${said} People let in over this bot will need a new code. A chat let in before the agent's runtime noted where it wrote from stays let in: take it out in data/access.json.`
+    : said;
+}
 
 /** Under the chips, for text that did not become one. */
 export function notChatIdsWords(refused: readonly string[]): string {

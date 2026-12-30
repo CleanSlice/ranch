@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import type { IFileGateway } from '#/agent/file/domain';
+import type { IBridleGateway } from '#/bridle/domain/bridle.gateway';
 import { AgentChannelGateway } from '../data/agentChannel.gateway';
 import { AgentChannelMapper } from '../data/agentChannel.mapper';
 import type { ChannelCheckService } from './channelCheck.service';
@@ -37,16 +38,19 @@ function harness(seed: Record<string, string> = {}) {
   const check = {
     checkToSave: jest.fn().mockResolvedValue({ username: 'docs_helper_bot' }),
   };
+  // The hub: whether it had a runtime to tell is its own business.
+  const hub = { notifyChannelsSaved: jest.fn(() => false) };
   const service = new ChannelConnectService(
     new AgentChannelGateway(
       store as unknown as IFileGateway,
       new AgentChannelMapper(),
     ),
     check as unknown as ChannelCheckService,
+    hub as unknown as IBridleGateway,
   );
   const stored = () =>
     JSON.parse(files[TELEGRAM_PATH]) as Record<string, unknown>;
-  return { service, check, store, files, stored };
+  return { service, check, store, files, stored, hub };
 }
 
 const telegram = (config: { botToken?: string; adminIds?: string }) => [
@@ -215,6 +219,7 @@ describe('ChannelConnectService: a token is checked before it is saved', () => {
       removed: true,
       adminIds: '42',
       savedAt: expect.any(String) as unknown,
+      forgetBefore: expect.any(String) as unknown,
     });
   });
 
@@ -231,6 +236,91 @@ describe('ChannelConnectService: a token is checked before it is saved', () => {
       NEW_TOKEN,
     ]);
     expect(stored().botToken).toBe(NEW_TOKEN);
+  });
+});
+
+/**
+ * RANCH-126, pull request 4. A running agent writes its own copy of the
+ * channel file back, so it is told to read the folder again once the save is
+ * in storage (`channels_saved`), and a disconnect notes the time before which
+ * the people let in over that messenger are forgotten (`forgetBefore`).
+ */
+describe('ChannelConnectService: the running agent is told, and a disconnect is noted', () => {
+  it('tells the agent after the file is in storage: a connect, a replace and a disconnect', async () => {
+    const { service, store, hub } = harness();
+
+    for (const [channels, saves] of [
+      [telegram({ botToken: TOKEN }), 1],
+      [telegram({ botToken: NEW_TOKEN }), 2],
+      [[], 3],
+    ] as const) {
+      await service.save('agent-a', [...channels], CREATOR);
+
+      expect(hub.notifyChannelsSaved.mock.calls).toHaveLength(saves);
+      expect(hub.notifyChannelsSaved).toHaveBeenLastCalledWith('agent-a');
+      // The runtime reads at once, so the write comes first.
+      expect(store.save.mock.invocationCallOrder[saves - 1]).toBeLessThan(
+        hub.notifyChannelsSaved.mock.invocationCallOrder[saves - 1],
+      );
+    }
+  });
+
+  it('tells nobody about a save that was refused, or one that could not be written', async () => {
+    const { service, check, store, hub } = harness(connected());
+    check.checkToSave.mockRejectedValueOnce(
+      new ChannelRefusal('CHANNEL_TOKEN_REFUSED', 'No.'),
+    );
+    await expect(
+      service.save('agent-a', telegram({ botToken: NEW_TOKEN }), OPERATOR),
+    ).rejects.toBeInstanceOf(ChannelRefusal);
+
+    store.save.mockRejectedValueOnce(new Error('s3 is down'));
+    await expect(
+      service.save('agent-a', telegram({ botToken: NEW_TOKEN }), OPERATOR),
+    ).rejects.toThrow('s3 is down');
+
+    expect(hub.notifyChannelsSaved).not.toHaveBeenCalled();
+  });
+
+  it('a disconnect notes its time, a connect after it keeps that time, and the next disconnect moves it', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-30T08:00:00.000Z') });
+    try {
+      const { service, stored } = harness(connected({ adminIds: '42' }));
+
+      await service.save('agent-a', [], CREATOR);
+      expect(stored()).toEqual({
+        removed: true,
+        adminIds: '42',
+        savedAt: '2026-12-30T08:00:00.000Z',
+        forgetBefore: '2026-12-30T08:00:00.000Z',
+      });
+
+      jest.setSystemTime(new Date('2026-12-30T09:00:00.000Z'));
+      await service.save('agent-a', telegram({ botToken: NEW_TOKEN }), CREATOR);
+      // And a save that changes nothing a running agent has to take.
+      await service.save('agent-a', telegram({}), OPERATOR);
+      expect(stored()).toEqual({
+        botToken: NEW_TOKEN,
+        botName: 'docs_helper_bot',
+        adminIds: '42',
+        savedAt: '2026-12-30T09:00:00.000Z',
+        forgetBefore: '2026-12-30T08:00:00.000Z',
+      });
+
+      jest.setSystemTime(new Date('2026-12-30T10:00:00.000Z'));
+      await service.save('agent-a', [], OPERATOR);
+      expect(stored().forgetBefore).toBe('2026-12-30T10:00:00.000Z');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('a bot that was never disconnected has no such time', async () => {
+    const { service, stored } = harness();
+
+    await service.save('agent-a', telegram({ botToken: TOKEN }), OPERATOR);
+
+    expect(stored()).not.toHaveProperty('forgetBefore');
   });
 });
 

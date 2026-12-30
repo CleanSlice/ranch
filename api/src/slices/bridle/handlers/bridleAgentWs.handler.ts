@@ -15,7 +15,12 @@ import {
   type IBridleDebugEvent,
   type IBridleThinkingEvent,
 } from '../domain';
+import type { MessengerAnswer } from '../domain/messengerMessage';
 import { IAgentGateway } from '#/agent/agent/domain/agent.gateway';
+import {
+  HUB_CAPABILITIES,
+  knownRuntimeCapabilities,
+} from '#/agent/agent/domain/runtimeCapabilities';
 import { AgentJobFailures } from '#/agent/agent/domain/agentJobFailures';
 import { AgentToolStateService } from '#/agent/agent/domain/agentToolState.service';
 import {
@@ -39,8 +44,15 @@ import { AgentServiceCheck, bearerOf } from '../guards/agentService.check';
  *            token's agent or absent. Without one it is taken on the
  *            runtime's word, as before, and the agent is named in the start
  *            report: that door closes in a later release.
+ *   capabilities  what this runtime can do, by name (RANCH-126). Read only
+ *            beside the agent's own token; the known names are kept on the
+ *            agent, and the hub says its own back in "welcome".
  * The rule is `AgentServiceCheck`, the one the runtime's routes ask too.
  * Multiple agents can connect (one per agentId).
+ *
+ * A socket admitted on the hub key alone is told no "welcome", is not
+ * answered a "messenger_message" and is sent no "channels_saved": the wire of
+ * all three is specs/055-agent-connections/contracts/runtime.md.
  *
  * Events (Agent → Hub):
  *   "register"    {}
@@ -52,14 +64,17 @@ import { AgentServiceCheck, bearerOf } from '../guards/agentService.check';
  *   "sources"     { clientId, messageId, text, sources[], ts }   (CLEAN-138)
  *   "tool_state"  { phase, since, startedAt, servers[] }   (CLEAN-245; the runtime's own tool servers)
  *   "job_failed"  { jobId, jobName, channel, ts }   // a scheduled job did not run: its channel is not connected (RANCH-105)
+ *   "messenger_message"  { channel, from, open, by? }   // may this messenger message be answered? Acknowledged { admitted, line?, ended?, retryAfterMs?, window? } (RANCH-126)
  *   "sync_done"   { requestId, pushed, error? }
  *   "ping"        {}
  *
  * Events (Hub → Agent):
+ *   "welcome"        { capabilities }   // what the hub can do, on every connection of a socket with the agent's own token (RANCH-126)
  *   "message"        { clientId, text, messageId, images? }
  *   "sync"           { requestId }
  *   "session_clear"  { channel }
  *   "browser_state"  { path }   // browser state imported for it; pull browser-state/ (CLEAN-243)
+ *   "channels_saved" {}   // its channels were saved from a console; read the channel folder again (RANCH-126)
  *   "pong"           {}
  */
 @WebSocketGateway({ namespace: '/ws/agent', cors: { origin: '*' } })
@@ -88,6 +103,7 @@ export class BridleAgentWsHandler
       agentId?: unknown;
       botId?: unknown;
       token?: unknown;
+      capabilities?: unknown;
     };
     // Emit the reason, then drop the connection. Plain `disconnect()` sends
     // the queued event first; `disconnect(true)` would close the transport
@@ -150,21 +166,28 @@ export class BridleAgentWsHandler
 
     // The half of the check that reads the database: a token outlives its
     // agent, and the socket of an agent that is gone comes off the hub.
-    void this.agentService.confirm(caller).catch((e: unknown) => {
-      this.logger.warn(
-        `Agent disconnected: agentId=${agentId}: ${e instanceof Error ? e.message : String(e)}`,
-      );
-      this.hub.unregisterAgent(agentId, client.id);
-      client.data = {};
-      reject(e);
-    });
+    const confirmed = this.agentService.confirm(caller).then(
+      () => true,
+      (e: unknown) => {
+        this.logger.warn(
+          `Agent disconnected: agentId=${agentId}: ${e instanceof Error ? e.message : String(e)}`,
+        );
+        this.hub.unregisterAgent(agentId, client.id);
+        client.data = {};
+        reject(e);
+        return false;
+      },
+    );
+
+    // One read of the agent's row, for the debug flag and for the
+    // capabilities it holds (RANCH-126).
+    const row = this.agentGateway.findById(agentId);
 
     // Rehydrate debug flag from DB so a freshly-started agent picks up
     // whatever the admin toggled while it was offline. We do this fire-
     // and-forget — debug is non-critical, and the WS handshake shouldn't
     // block on a DB query.
-    this.agentGateway
-      .findById(agentId)
+    row
       .then((agent) => {
         if (agent?.debugEnabled) {
           this.hub.setDebug(agentId, true);
@@ -175,6 +198,64 @@ export class BridleAgentWsHandler
           `Debug rehydrate failed for ${agentId}: ${err.message}`,
         );
       });
+
+    // Only a socket with the agent's own token names anything: on the hub
+    // key alone it is whatever agent it says it is.
+    const named =
+      caller.proof === 'token'
+        ? knownRuntimeCapabilities(auth.capabilities)
+        : null;
+    void confirmed.then((ok) => {
+      if (!ok) return;
+      // Kept on the socket: one that lost its place during this wait settles
+      // when it has it back (`ensureRegistered`), not never.
+      client.data.named = { names: named };
+      return this.settleCapabilities(client, agentId, row);
+    });
+  }
+
+  /**
+   * Each side says what it can do (RANCH-126), once the socket is confirmed
+   * and while it is the agent's: at the handshake, and again when a socket
+   * that lost its place has it back. What it named is null for a socket
+   * admitted on the hub key alone: it is told nothing and nothing is taken
+   * from it.
+   */
+  private async settleCapabilities(
+    client: Socket,
+    agentId: string,
+    row?: ReturnType<IAgentGateway['findById']>,
+  ): Promise<void> {
+    const confirmed = client.data?.named as
+      | { names: string[] | null }
+      | undefined;
+    // Not confirmed yet: the handshake settles it when it is.
+    if (!confirmed) return;
+    if (!this.hub.isAgentSocket(agentId, client.id)) return;
+    const named = confirmed.names;
+    if (named) {
+      this.hub.setAgentCapabilities(agentId, client.id, named);
+      // Once on every connection: the runtime forgets the answer at each one
+      // and asks nothing until it has the next.
+      if (!client.data.welcomed) {
+        client.data.welcomed = true;
+        client.emit('welcome', { capabilities: [...HUB_CAPABILITIES] });
+      }
+    }
+    // A runtime that proved nothing promises nothing, whatever the one before
+    // it said: a console must not offer what this one cannot do.
+    const names = named ?? [];
+    try {
+      const agent = await (row ?? this.agentGateway.findById(agentId));
+      if (!agent || agent.runtimeCapabilities.join() === names.join()) return;
+      if (!this.hub.isAgentSocket(agentId, client.id)) return;
+      await this.agentGateway.setRuntimeCapabilities(agentId, names);
+    } catch (e) {
+      // The socket stays: the row is what the consoles read, not the hub.
+      this.logger.warn(
+        `Runtime capabilities not kept for ${agentId}: ${e instanceof Error ? e.message : String(e)}`,
+      );
+    }
   }
 
   handleDisconnect(client: Socket) {
@@ -201,6 +282,12 @@ export class BridleAgentWsHandler
       `Re-registering live agent socket that lost its registration: agentId=${agentId}`,
     );
     this.hub.registerAgent(agentId, client.id, send);
+    // A registration starts with nothing settled. What the handshake named
+    // goes back, on the hub and on the agent's row, and a socket that lost
+    // its place before it was told the hub's names is told now: otherwise
+    // its runtime would answer messengers without asking for as long as it
+    // stays connected.
+    void this.settleCapabilities(client, agentId);
   }
 
   @SubscribeMessage('message')
@@ -393,6 +480,28 @@ export class BridleAgentWsHandler
     if (!this.jobFailures.accept(agentId, data)) {
       this.logger.warn(`Dropped an invalid job_failed from agent ${agentId}`);
     }
+  }
+
+  /**
+   * May this message from a messenger be answered (RANCH-126)? The hub's
+   * gateway decides. What it answers is the Socket.IO acknowledgement, as on
+   * a browser's `message`: Nest hands the returned object to the callback
+   * the runtime passed. Null is no acknowledgement, for a socket that is not
+   * the agent's current one with its own token; the runtime then tells the
+   * person, after 5 s, that the agent cannot answer.
+   *
+   * No `ensureRegistered` here: a socket is not put back on the hub for
+   * asking, or the instance a restart replaced could ask its way back.
+   */
+  @SubscribeMessage('messenger_message')
+  handleMessengerMessage(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() data: unknown,
+  ): Promise<MessengerAnswer | null> | undefined {
+    // agentId comes from the authenticated socket, never from the frame.
+    const agentId = client.data?.agentId as string | undefined;
+    if (!agentId) return;
+    return this.hub.answerMessengerMessage(agentId, client.id, data);
   }
 
   @SubscribeMessage('ping')

@@ -26,6 +26,31 @@ export function canManageAgent(
 }
 
 /**
+ * Who is offered to connect an agent to a messenger in this console
+ * (RANCH-126): whoever manages it, never on the Ranch assistant, and only
+ * where the agent's runtime said, when it last connected, that it takes a
+ * code from a person Ranch signed in (`messenger_access`). Without that the
+ * person who connected the bot could not get into it themselves.
+ *
+ * No twin in the management console: an operator connects any agent there,
+ * and lets people in as a bot administrator.
+ */
+export function canConnectAgent(
+  viewerRole: string | null | undefined,
+  agent: {
+    isAdmin: boolean;
+    createdByMe?: boolean;
+    runtimeCapabilities?: readonly string[];
+  },
+): boolean {
+  return (
+    !agent.isAdmin &&
+    canManageAgent(viewerRole, agent) &&
+    (agent.runtimeCapabilities ?? []).includes('messenger_access')
+  );
+}
+
+/**
  * Who is offered Share on an agent (CLEAN-269). Whoever can open an agent
  * may share it (spec clarification, 2026-09-07), with one exception: the
  * public link of the Ranch assistant decides who reaches it from outside,

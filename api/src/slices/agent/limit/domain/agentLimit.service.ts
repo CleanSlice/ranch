@@ -10,6 +10,7 @@ import { ISettingGateway } from '#/setting/domain/setting.gateway';
 import {
   DEFAULT_VISITOR_MESSAGES_PER_DAY,
   VISITOR_LIMIT_SETTING,
+  Visitor,
   VisitorDecision,
   VisitorLog,
   visitorCapFrom,
@@ -269,24 +270,25 @@ export class AgentLimitService implements OnModuleInit, OnModuleDestroy {
   /**
    * May this visitor without an account send one more (RANCH-55)? Records
    * nothing: a message the agent's own limit then refuses must not cost the
-   * visitor. `address` is the visitor's address behind the trusted proxies.
+   * visitor. `visitor` is their address behind the trusted proxies, or the
+   * person who wrote on a messenger (RANCH-126).
    */
   checkVisitor(
     agentId: string,
-    address: string,
+    visitor: Visitor,
     now: number = Date.now(),
   ): VisitorDecision {
-    return this.visitors.decide(agentId, address, this.visitorCap, now);
+    return this.visitors.decide(agentId, visitor, this.visitorCap, now);
   }
 
   /** The visitor's message was accepted: count it against their day. */
   recordVisitor(
     agentId: string,
-    address: string,
+    visitor: Visitor,
     now: number = Date.now(),
   ): void {
     if (this.visitorCap === null) return;
-    this.visitors.record(agentId, address, now);
+    this.visitors.record(agentId, visitor, now);
   }
 
   /** The allowance in force now; null when it is off. */

@@ -262,24 +262,79 @@ describe('AgentChannelController', () => {
     }
   });
 
-  // The role guard refuses anybody below Admin: an agent's creator reads
-  // the rule in the state read and does not change it.
-  it.each([
-    'getChannels',
-    'setChannels',
-    'getChannelState',
-    'setAnswerRule',
-  ] as const)(
-    '%s is an Owner’s and an Admin’s, stated on the route',
+  const rolesOf = (
+    method: 'getChannels' | 'setChannels' | 'getChannelState' | 'setAnswerRule',
+  ) =>
+    Reflect.getMetadata(
+      ROLES_METADATA_KEY,
+      Object.getOwnPropertyDescriptor(AgentChannelController.prototype, method)
+        ?.value as object,
+    ) as UserRoleTypes[];
+
+  // RANCH-126, pull request 4: the role lets a User as far as the guard, and
+  // `@ManagesAgent` on the class lets in only the agent's creator
+  // (agentManage.guard.spec.ts pins that for these routes).
+  it.each(['getChannels', 'setChannels', 'getChannelState'] as const)(
+    '%s is open to the role User too, stated on the route',
     (method) => {
-      const handler = Object.getOwnPropertyDescriptor(
-        AgentChannelController.prototype,
-        method,
-      )?.value as object;
-      expect(Reflect.getMetadata(ROLES_METADATA_KEY, handler)).toEqual([
+      expect(rolesOf(method)).toEqual([
         UserRoleTypes.Owner,
         UserRoleTypes.Admin,
+        UserRoleTypes.User,
       ]);
     },
   );
+
+  // The role guard refuses anybody below Admin: an agent's creator reads
+  // the rule in the state read and does not change it.
+  it('the rule of who the agent answers stays an Owner’s and an Admin’s', () => {
+    expect(rolesOf('setAnswerRule')).toEqual([
+      UserRoleTypes.Owner,
+      UserRoleTypes.Admin,
+    ]);
+  });
+
+  describe('for the agent’s creator, a User', () => {
+    const creator = () => bearer(UserRoleTypes.User, 'user-creator');
+    const NOT_AN_OPERATOR = { accountKey: 'user-creator', isOperator: false };
+
+    it('a save is made as a caller who is not an operator, and answers no admin chat ids', async () => {
+      const { controller, connect, response } = harness();
+      const channels = [
+        {
+          type: 'telegram' as const,
+          config: { botToken: TOKEN, adminIds: '666' },
+        },
+      ];
+
+      const answer = await controller.setChannels(
+        'agent-a',
+        { channels },
+        creator(),
+        response,
+      );
+
+      // The service drops the ids of such a caller (channelConnect.service.spec.ts).
+      expect(connect.save).toHaveBeenCalledWith(
+        'agent-a',
+        channels,
+        NOT_AN_OPERATOR,
+      );
+      expect(answer).toEqual([
+        {
+          type: 'telegram',
+          config: { botTokenSet: true, botName: 'docs_helper_bot' },
+        },
+      ]);
+    });
+
+    it('the state read is made as a caller who is not an operator', async () => {
+      const { controller, state, agent } = harness();
+
+      await controller.getChannelState('agent-a', creator());
+
+      // The service answers such a caller no ids (channelState.service.spec.ts).
+      expect(state.read).toHaveBeenCalledWith(agent, NOT_AN_OPERATOR);
+    });
+  });
 });

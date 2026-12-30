@@ -1,6 +1,7 @@
 import {
   DEFAULT_VISITOR_MESSAGES_PER_DAY,
   VisitorLog,
+  messengerVisitorKey,
   visitorCapFrom,
   visitorKeyOf,
 } from './visitorLimit';
@@ -79,5 +80,72 @@ describe('visitorKeyOf — one visitor, however their address is spelled', () =>
     expect(log.decide('a', '2001:db8:1:2::9', 1, 10).admitted).toBe(false);
     log.record('a', '::ffff:5.6.7.8', 0);
     expect(log.decide('a', '5.6.7.8', 1, 10).admitted).toBe(false);
+  });
+});
+
+/**
+ * RANCH-126. Where an agent answers everyone on a messenger, the person who
+ * wrote has a visitor's day: the messenger's name and their number there.
+ */
+describe('a person on a messenger as a visitor', () => {
+  const person = { channel: 'telegram', from: '42' };
+
+  it('has a day of their own, per person, per messenger and per agent', () => {
+    const log = new VisitorLog();
+    log.record('a', person, 0);
+
+    expect(log.decide('a', person, 1, 10).admitted).toBe(false);
+    // Another member of the same group, the same number on another
+    // messenger, the same person with another agent.
+    expect(log.decide('a', { ...person, from: '43' }, 1, 10).admitted).toBe(
+      true,
+    );
+    expect(log.decide('a', { ...person, channel: 'slack' }, 1, 10)).toEqual({
+      admitted: true,
+    });
+    expect(log.decide('b', person, 1, 10).admitted).toBe(true);
+  });
+
+  it('is forgotten with their day, like any visitor', () => {
+    const log = new VisitorLog();
+    log.record('a', person, 0);
+    log.sweep(DAY + 1);
+    expect(log.size).toBe(0);
+  });
+
+  // An address is whatever arrived as one: with the proxies set wrong it is
+  // text a caller wrote. None of it may spend a person's day.
+  it.each([
+    ['telegram\n42'],
+    ['\ntelegram\n42'],
+    [' \n telegram\n42 \n'],
+    ['\u00a0\ntelegram\n42'],
+    ['TELEGRAM\n42'],
+    ['telegram:42'],
+    ['42'],
+    [''],
+  ])('its key is no address’s key: %j', (address) => {
+    expect(visitorKeyOf(address)).not.toBe(messengerVisitorKey(person));
+
+    const log = new VisitorLog();
+    log.record('a', address, 0);
+    expect(log.decide('a', person, 1, 10).admitted).toBe(true);
+    // And the other way round: the person's message is not the address's.
+    log.record('a', person, 0);
+    expect(log.decide('a', address, 2, 10).admitted).toBe(true);
+    expect(log.size).toBe(2);
+  });
+
+  it('no address’s key begins the way a person’s does', () => {
+    expect(messengerVisitorKey(person).startsWith('\n')).toBe(true);
+    for (const address of [
+      '\n1.2.3.4',
+      '\n::ffff:1.2.3.4',
+      '\n2001:db8::1',
+      '\n\nanything',
+      '::1',
+    ]) {
+      expect(visitorKeyOf(address).startsWith('\n')).toBe(false);
+    }
   });
 });

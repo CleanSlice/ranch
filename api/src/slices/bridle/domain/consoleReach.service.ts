@@ -135,7 +135,30 @@ export class ConsoleReachService {
     agentId: string,
   ): Promise<boolean> {
     if (session && !(await this.live(session))) return false;
-    const subject = this.subjectOf(session);
+    return this.listsAdmit(this.subjectOf(session), agentId);
+  }
+
+  /**
+   * `admits` for an account named by its id alone (RANCH-126): the account
+   * that confirmed a messenger chat as its own, asked about on every message
+   * of that chat. There is no session to have ended, and the role is the
+   * one the account has now; the lists are asked as for a console message.
+   * An account that is gone or disabled is not admitted.
+   */
+  async admitsAccount(userId: string, agentId: string): Promise<boolean> {
+    const account = await this.access.liveAccount(userId);
+    if (!account) return false;
+    return this.listsAdmit(
+      accessSubject({ userId: account.id, role: account.role }),
+      agentId,
+    );
+  }
+
+  /** The lists, for the person they apply to; nobody else is asked. */
+  private async listsAdmit(
+    subject: ReturnType<typeof accessSubject>,
+    agentId: string,
+  ): Promise<boolean> {
     if (!subject) return true;
     if (!(await this.access.reaches(subject, agentId))) return false;
     return (await this.agents.findById(agentId)) !== null;

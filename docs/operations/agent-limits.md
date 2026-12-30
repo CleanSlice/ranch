@@ -55,6 +55,12 @@ A request is one message that the platform accepted for delivery to the agent,
 whichever way it arrived: the embed widget, the landing page chat, a share
 link, the app console, or the two HTTP message routes.
 
+A message written to the agent's messenger bot is a request too, where the
+agent's runtime asks the platform before it answers one (runtime 0.48.0 and
+later, RANCH-126): every message from a chat that is not a bot
+administrator's, a scheduled job addressed to such a chat included. A refused
+one is answered by the bot with the sentence a console visitor gets.
+
 Not counted, and never refused:
 
 - **Operators** — a signed-in Owner or Admin, from either console. They have
@@ -66,8 +72,10 @@ Both are shown in the load view as traffic that is not counted.
 
 Not seen by the platform at all, so **not covered by these limits**:
 
-- **Telegram.** The agent talks to Telegram by itself.
-- **The agent's own scheduled runs.**
+- **A messenger bot on an older runtime, and a bot administrator's own chat
+  on any.** The agent talks to Telegram by itself, and only a runtime from
+  0.48.0 asks before it answers.
+- **The agent's own scheduled runs**, other than the ones above.
 
 Also not counted: a message to an agent that is offline (it is refused as
 offline), and a resend of a message that was already accepted.
@@ -81,6 +89,12 @@ visitor without an account therefore also has a day of their own (RANCH-55):
 - **Who:** an anonymous visitor of a public agent (landing, embed) and a
   share-link guest. Signed-in people, operators and other agents are not
   counted here; signed-in people still count toward the agent's limits.
+- **On a messenger:** where an agent's bot answers everyone, each person who
+  writes to it has this day too (runtime 0.48.0 and later, RANCH-126). It is
+  the person's, by the messenger's name and their number there, never the
+  chat's: a group does not share one day. A chat that was let in, by a bot
+  administrator or by the person's own code, is not counted here; its
+  messages still count toward the agent's limits.
 - **How many:** one number for the whole installation, per agent: Settings →
   Bridle → **Messages per visitor, per day**
   (`integrations.visitor_messages_per_day`). Empty is 30, 0 switches it off. A change is in force within 30 seconds.
@@ -93,9 +107,10 @@ visitor without an account therefore also has a day of their own (RANCH-55):
 - **Asked first, counted last:** a visitor past their day is refused before
   the agent's allowance is touched, and a message the agent's own limit
   refuses costs the visitor nothing.
-- **Private:** the address is held in the API's memory with the agent id for
-  as long as its day needs it, never written to the database, a transcript
-  or a log. A restart of the API forgets every count.
+- **Private:** the address, or the person's number on a messenger, is held
+  in the API's memory with the agent id for as long as its day needs it,
+  never written to the database, a transcript or a log. A restart of the API
+  forgets every count.
 - **What they see:** "You have used today's messages for this chat" with the
   wait, instead of "This agent has reached its message limit"; on the
   landing, with the sign-up link. HTTP callers get `429 RATE_LIMITED` with

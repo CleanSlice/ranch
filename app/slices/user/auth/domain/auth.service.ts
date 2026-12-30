@@ -19,11 +19,10 @@ export class AuthService {
   }
 
   register(
-    name: string,
     email: string,
     password: string,
   ): Promise<IAuthSession> {
-    return this.gateway.register(name, email, password);
+    return this.gateway.register(email, password);
   }
 
   rename(name: string): Promise<IAuthUser | null> {

@@ -9,7 +9,6 @@ export abstract class IAuthGateway {
   abstract me(): Promise<IAuthUser | null>;
   abstract login(email: string, password: string): Promise<IAuthSession>;
   abstract register(
-    name: string,
     email: string,
     password: string,
   ): Promise<IAuthSession>;

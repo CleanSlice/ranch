@@ -779,6 +779,20 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
     expect(optional).not.toContain(index);
   });
 
+  it('calls an account that gave no name by the start of its email (RANCH-156)', async () => {
+    const { service, settings } = makeDeps();
+    (settings.findByKey as jest.Mock).mockResolvedValue({ value: true });
+
+    const registered = await service.register(
+      undefined,
+      'Grace@example.com',
+      'correct horse',
+      'app',
+    );
+
+    expect(registered.user.name).toBe('grace');
+  });
+
   it('stores a registered password in the current form, and signs it in', async () => {
     const { service, users, settings, prisma } = makeDeps();
     (settings.findByKey as jest.Mock).mockResolvedValue({ value: true });

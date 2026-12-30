@@ -12,7 +12,10 @@ export type LoginDto = {
 };
 
 export type RegisterDto = {
-  name: string;
+  /**
+   * Without it the account is called by the start of its email.
+   */
+  name?: string;
   email: string;
   password: string;
 };

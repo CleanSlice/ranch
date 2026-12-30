@@ -52,9 +52,12 @@ export function initials(name: string, empty: string): string {
   return letters.join('').toUpperCase();
 }
 
-/** The name given at sign-up, as first name and the rest. */
-export function splitName(full: string): { first: string; last: string } {
-  const [first = '', ...rest] = words(full);
+/**
+ * The account's name as first name and the rest. Sign-up asks for no name and
+ * the API fills in the start of the email: nobody has given that one yet.
+ */
+export function splitName(full: string, email = ''): { first: string; last: string } {
+  const [first = '', ...rest] = full === email.split('@')[0] ? [] : words(full);
   return { first, last: rest.join(' ') };
 }
 

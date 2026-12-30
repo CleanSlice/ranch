@@ -15,12 +15,8 @@ const errorMessage = ref<string | null>(null);
 const errorKey = ref<string | null>(null);
 const failed = ref(false);
 
-async function onSubmit(values: {
-  name?: string;
-  email: string;
-  password: string;
-}) {
-  if (!enabled.value || !values.name) return;
+async function onSubmit(values: { email: string; password: string }) {
+  if (!enabled.value) return;
   submitting.value = true;
   errorMessage.value = null;
   errorKey.value = null;
@@ -28,7 +24,7 @@ async function onSubmit(values: {
   try {
     // The funnel's steps, never the form's values (spec 047).
     track('signup_submitted');
-    await authStore.register(values.name, values.email, values.password);
+    await authStore.register(values.email, values.password);
     track('signup_completed');
     // Sent here from the middle of something (an MCP client's sign-in): back
     // to it. Otherwise the new account starts with its first agent (RANCH-156).

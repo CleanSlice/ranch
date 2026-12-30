@@ -210,8 +210,8 @@ export const useAuthStore = defineStore('auth', () => {
     return session;
   }
 
-  async function register(name: string, email: string, password: string) {
-    const session = await getService().register(name, email, password);
+  async function register(email: string, password: string) {
+    const session = await getService().register(email, password);
     applySession(session);
     return session;
   }

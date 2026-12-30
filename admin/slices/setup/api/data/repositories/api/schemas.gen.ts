@@ -42,6 +42,8 @@ export const RegisterDtoSchema = {
     name: {
       type: "string",
       example: "Jane Doe",
+      description:
+        "Without it the account is called by the start of its email.",
     },
     email: {
       type: "string",
@@ -53,7 +55,7 @@ export const RegisterDtoSchema = {
       minLength: 8,
     },
   },
-  required: ["name", "email", "password"],
+  required: ["email", "password"],
 } as const;
 
 export const UpdateMeDtoSchema = {

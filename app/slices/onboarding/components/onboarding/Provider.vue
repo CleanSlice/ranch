@@ -34,7 +34,7 @@ const { t } = useI18n();
 
 /* ── What is filled in ─────────────────────────────────────────────────── */
 
-const given = splitName(authStore.user?.name ?? '');
+const given = splitName(authStore.user?.name ?? '', authStore.user?.email);
 const first = ref(given.first);
 const last = ref(given.last);
 const about = ref('');

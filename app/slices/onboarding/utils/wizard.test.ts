@@ -49,6 +49,8 @@ describe('names', () => {
     expect(splitName('Alex')).toEqual({ first: 'Alex', last: '' });
     expect(splitName(' Alex  van der Berg ')).toEqual({ first: 'Alex', last: 'van der Berg' });
     expect(splitName('')).toEqual({ first: '', last: '' });
+    expect(splitName('alex', 'alex@example.com')).toEqual({ first: '', last: '' });
+    expect(splitName('Alex Morgan', 'alex@example.com')).toEqual({ first: 'Alex', last: 'Morgan' });
   });
 });
 

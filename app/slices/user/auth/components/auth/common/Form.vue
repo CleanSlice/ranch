@@ -47,10 +47,10 @@ function onFieldFocus() {
 }
 
 const emit = defineEmits<{
-  submit: [values: { name?: string; email: string; password: string }];
+  submit: [values: { email: string; password: string }];
 }>();
 
-const form = reactive({ name: '', email: props.initialEmail ?? '', password: '' });
+const form = reactive({ email: props.initialEmail ?? '', password: '' });
 watch(
   () => props.initialEmail,
   (email) => {
@@ -61,21 +61,14 @@ watch(
 // with $t. Keeping the text here would hide user-visible copy inside branching
 // logic, where the next extraction pass would never find it.
 const errors = reactive<
-  Partial<Record<'name' | 'email' | 'password', string>>
+  Partial<Record<'email' | 'password', string>>
 >({});
 const touched = reactive<
-  Partial<Record<'name' | 'email' | 'password', boolean>>
+  Partial<Record<'email' | 'password', boolean>>
 >({});
 const showPassword = ref(false);
 
-function validateField(field: 'name' | 'email' | 'password') {
-  if (field === 'name') {
-    errors.name =
-      props.mode === 'register' && !form.name.trim()
-        ? 'account.name_required'
-        : undefined;
-    return;
-  }
+function validateField(field: 'email' | 'password') {
   if (field === 'email') {
     const email = form.email.trim();
     if (!email) errors.email = 'account.email_required';
@@ -92,23 +85,21 @@ function validateField(field: 'name' | 'email' | 'password') {
   }
 }
 
-function onBlur(field: 'name' | 'email' | 'password') {
+function onBlur(field: 'email' | 'password') {
   touched[field] = true;
   validateField(field);
 }
 
 function validateAll(): boolean {
-  validateField('name');
   validateField('email');
   validateField('password');
-  touched.name = touched.email = touched.password = true;
-  return !errors.name && !errors.email && !errors.password;
+  touched.email = touched.password = true;
+  return !errors.email && !errors.password;
 }
 
 function onSubmit() {
   if (!validateAll()) return;
   emit('submit', {
-    ...(props.mode === 'register' ? { name: form.name.trim() } : {}),
     email: form.email.trim(),
     password: form.password,
   });
@@ -144,7 +135,7 @@ const failureKey = computed(
 
 const gate = computed(() => props.variant === 'gate');
 
-const inputClass = (field: 'name' | 'email' | 'password') =>
+const inputClass = (field: 'email' | 'password') =>
   gate.value
     ? [
         'w-full h-12 rounded-2xl border bg-white pl-11 pr-3 text-[0.95rem] text-[#1a1421] transition',
@@ -179,7 +170,7 @@ const submitClass = computed(() =>
     : 'group relative flex w-full items-center justify-center gap-2 rounded-md bg-primary text-primary-foreground px-4 py-2.5 text-sm font-medium shadow-sm hover:opacity-95 disabled:opacity-60 disabled:cursor-not-allowed transition',
 );
 
-function showError(field: 'name' | 'email' | 'password') {
+function showError(field: 'email' | 'password') {
   return touched[field] && !!errors[field];
 }
 </script>
@@ -192,41 +183,6 @@ function showError(field: 'name' | 'email' | 'password') {
     </div>
 
     <form class="space-y-4" novalidate @submit.prevent="onSubmit">
-      <div v-if="mode === 'register'">
-        <label
-          for="auth-name"
-          :class="labelClass"
-        >
-          {{ $t('account.name_label') }}
-        </label>
-        <div class="relative">
-          <Icon
-            name="user"
-            :size="16"
-            :class="iconClass"
-          />
-          <input
-            id="auth-name"
-            v-model="form.name"
-            type="text"
-            autocomplete="name"
-            :placeholder="$t('account.name_placeholder')"
-            :aria-invalid="showError('name')"
-            :class="inputClass('name')"
-            @focus="onFieldFocus"
-            @input="onFieldFocus"
-            @blur="onBlur('name')"
-          />
-        </div>
-        <p
-          v-if="showError('name')"
-          class="mt-1.5 text-xs text-destructive flex items-center gap-1"
-        >
-          <Icon name="alert-circle" :size="12" />
-          {{ $t(errors.name!) }}
-        </p>
-      </div>
-
       <div>
         <label
           for="auth-email"

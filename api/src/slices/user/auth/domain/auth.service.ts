@@ -193,7 +193,7 @@ export class AuthService {
   }
 
   async register(
-    name: string,
+    name: string | undefined,
     email: string,
     password: string,
     surface: SessionSurface | null,
@@ -223,7 +223,8 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           ...this.mapper.toCreate({
-            name,
+            // The console asks for the name after signing up (RANCH-156).
+            name: name ?? normalizedEmail.split('@')[0],
             email: normalizedEmail,
             password: hashed,
             role: UserRoleTypes.User,

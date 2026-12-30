@@ -50,4 +50,45 @@ describe('agentMenuItems', () => {
   test('nobody signed in gets nothing but open and pin', () => {
     expect(agentMenuItems(null, agent({ createdByMe: true }))).toEqual(['open', 'pin']);
   });
+
+  // RANCH-126: Connections, where connecting is offered.
+  const named = { runtimeCapabilities: ['messenger_access'] };
+
+  test('Connections come after Personality, for whoever manages the agent', () => {
+    expect(agentMenuItems('User', agent({ ...named, createdByMe: true }))).toEqual([
+      'open',
+      'pin',
+      'stop',
+      'restart',
+      'identity',
+      'connections',
+      'delete',
+    ]);
+    expect(agentMenuItems('Admin', agent({ ...named, status: 'stopped' }))).toEqual([
+      'open',
+      'pin',
+      'start',
+      'identity',
+      'connections',
+      'delete',
+    ]);
+  });
+
+  test('no Connections on an agent the viewer does not manage', () => {
+    expect(agentMenuItems('User', agent(named))).toEqual(['open', 'pin']);
+  });
+
+  test('no Connections on the Ranch assistant, for the Owner either', () => {
+    expect(agentMenuItems('Owner', agent({ ...named, isAdmin: true }))).toEqual([
+      'open',
+      'stop',
+      'restart',
+    ]);
+  });
+
+  test('no Connections where the runtime did not name messenger_access', () => {
+    expect(
+      agentMenuItems('Owner', agent({ runtimeCapabilities: [] })).includes('connections'),
+    ).toBe(false);
+  });
 });

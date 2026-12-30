@@ -17,7 +17,7 @@ import { turnClock } from '#bridle/utils/turnPhase';
 /**
  * The agent's configuration (RANCH-137): who the open agent is and what can
  * be done to it, in the column beside its chat — the header with its
- * actions, its personality, its tool servers and the facts about it. It was
+ * actions, its personality, its connections, its tool servers and the facts about it. It was
  * the sheet above the chat before; what it says and who may do what is
  * unchanged.
  */
@@ -30,7 +30,7 @@ const props = defineProps<{
   /** On a phone the chat's bar has no Share: the configuration panel offers it. */
   shareHere?: boolean;
 }>();
-defineEmits<{ delete: []; identity: [file: IdentityFileName] }>();
+defineEmits<{ delete: []; identity: [file: IdentityFileName]; connections: [] }>();
 
 // The template's name, from the templates the person is offered (RANCH-64).
 // Asked for here, once the agent is known: nothing else on the page asks for
@@ -531,6 +531,16 @@ const failedKey = computed(() => {
       >{{ identityText }}</pre>
       <p v-else class="mt-3 text-xs text-muted-foreground">{{ $t('workspace.file_empty') }}</p>
     </section>
+
+    <!-- The messengers it is connected to (RANCH-126): for whoever manages
+         it, never the Ranch assistant. The block itself is there only where
+         connecting is offered or a bot is already connected. -->
+    <AgentChannelBlock
+      v-if="showsIdentity && agent"
+      :agent-id="agent.id"
+      class="border-b border-white/[0.06] p-4"
+      @open="$emit('connections')"
+    />
 
     <!-- Its tool servers and their states (RANCH-126): for whoever manages it. -->
     <AgentWorkspaceToolServers

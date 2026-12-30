@@ -234,11 +234,33 @@ function editIdentity(target: IAgentData | null, file: IdentityFileName = 'SOUL.
   editingFile.value = file;
   editingIdentity.value = target;
 }
+// The agent whose Connections window is open (RANCH-126), from its
+// configuration, its menu or the screen of its first launch.
+const connecting = ref<IAgentData | null>(null);
+function openConnections(target: IAgentData | null | undefined) {
+  if (!target) return;
+  // On a phone the configuration is a panel of its own: it closes, so one
+  // dialog is open at a time and Open chat lands on the chat.
+  if (panel.value === 'config') panel.value = null;
+  connecting.value = target;
+}
+function closeConnections(openChat: boolean) {
+  const target = connecting.value;
+  connecting.value = null;
+  if (!openChat || !target) return;
+  leaveFirstLaunch();
+  onSelect(target.id);
+  // The open agent may be showing its history.
+  if (target.id === props.id && panelView.value.kind !== 'chat') void toChat();
+}
 // What a menu action could not do, said under the map; the menu itself has
 // closed by then. Keys and the agent's name, never text built here.
 const menuFailed = ref<{ actionKey: string; name: string; message: string } | null>(null);
 
-const ACTION_KEYS: Record<Exclude<AgentMenuAction, 'open' | 'delete' | 'identity'>, string> = {
+const ACTION_KEYS: Record<
+  Exclude<AgentMenuAction, 'open' | 'delete' | 'identity' | 'connections'>,
+  string
+> = {
   pin: 'sheet.pin',
   unpin: 'sheet.unpin',
   start: 'sheet.start',
@@ -257,6 +279,10 @@ async function onAct(action: AgentMenuAction, id: string) {
   }
   if (action === 'identity') {
     editIdentity(target);
+    return;
+  }
+  if (action === 'connections') {
+    openConnections(target);
     return;
   }
   try {
@@ -302,6 +328,7 @@ function onDeleted(id: string) {
       :agents="agents ?? []"
       class="absolute inset-0 z-30"
       @open-chat="leaveFirstLaunch"
+      @connect="openConnections(agent)"
       @leave="leaveFirstLaunch"
     />
 
@@ -419,6 +446,7 @@ function onDeleted(id: string) {
           :can-share="canShareOpen"
           @delete="deleting = agent ?? null"
           @identity="(file) => editIdentity(agent ?? null, file)"
+          @connections="openConnections(agent)"
         />
       </div>
     </aside>
@@ -474,6 +502,7 @@ function onDeleted(id: string) {
         share-here
         @delete="deleting = agent ?? null"
         @identity="(file) => editIdentity(agent ?? null, file)"
+        @connections="openConnections(agent)"
       />
     </div>
 
@@ -493,6 +522,14 @@ function onDeleted(id: string) {
 
     <AgentDeleteConfirm :agent="deleting" @close="deleting = null" @deleted="onDeleted" />
     <AgentIdentityEditor :agent="editingIdentity" :file="editingFile" @close="editingIdentity = null" />
+    <!-- Mounted while it is open, and keyed by agent: what it holds (the
+         view, the launch it follows) is one agent's own. -->
+    <AgentChannelWindow
+      v-if="connecting"
+      :key="connecting.id"
+      :agent="connecting"
+      @close="closeConnections"
+    />
   </div>
 </template>
 

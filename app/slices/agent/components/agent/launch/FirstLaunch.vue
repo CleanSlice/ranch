@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { IAgentData } from '#agent/domain';
+import { canConnectAgent } from '#agent/utils/agentAccess';
 import { templateLabel } from '#agent/utils/agentCreate';
 
 /**
@@ -20,9 +21,10 @@ const props = defineProps<{
   agents: readonly IAgentData[];
 }>();
 
-const emit = defineEmits<{ 'open-chat': []; leave: [] }>();
+const emit = defineEmits<{ 'open-chat': []; connect: []; leave: [] }>();
 
 const agentStore = useAgentStore();
+const authStore = useAuthStore();
 const offerStore = useAgentOfferStore();
 
 // The New agent page put this launch's column on screen already (RANCH-73):
@@ -44,6 +46,15 @@ const outcome = computed(() => view.value?.outcome ?? 'running');
 const orbitState = computed(() =>
   outcome.value === 'ready' ? 'ready' : outcome.value === 'failed' ? 'failed' : 'launching',
 );
+
+// Connect a messenger, beside Open chat (RANCH-126): offered where the
+// agent's runtime said it can take a code from the person who connects it.
+// The runtime says so when it first comes online, and a status frame does
+// not carry it, so the record is read once more when the launch is done.
+const canConnect = computed(() => canConnectAgent(authStore.role, agentRef.value));
+watch(outcome, (now) => {
+  if (now === 'ready') void agentStore.fetchById(props.agent.id);
+});
 
 // Copy decided in script travels as a key (docs/i18n.md).
 const titleKey = computed(() =>
@@ -138,6 +149,18 @@ async function onRestart() {
               :class="restarting ? 'animate-spin' : undefined"
             />
             {{ $t(restarting ? 'chat.restarting' : 'chat.restart') }}
+          </button>
+          <!-- Open chat stays the main action; this one is drawn as the
+               secondary buttons are. -->
+          <button
+            v-if="outcome === 'ready' && canConnect"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-full border bg-background px-4 py-2.5 text-sm font-medium transition hover:bg-muted"
+            data-first-launch-action="connect"
+            @click="emit('connect')"
+          >
+            <Icon name="send" :size="14" />
+            {{ $t('launch.connect_messenger') }}
           </button>
           <button
             type="button"

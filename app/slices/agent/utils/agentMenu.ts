@@ -1,4 +1,8 @@
-import { canManageAgent, canPinAgent } from '#agent/utils/agentAccess';
+import {
+  canConnectAgent,
+  canManageAgent,
+  canPinAgent,
+} from '#agent/utils/agentAccess';
 
 export type AgentMenuAction =
   | 'open'
@@ -8,6 +12,7 @@ export type AgentMenuAction =
   | 'stop'
   | 'restart'
   | 'identity'
+  | 'connections'
   | 'delete';
 
 /**
@@ -17,7 +22,8 @@ export type AgentMenuAction =
  * manage it (`canManageAgent`: an operator, or the User who created it), and
  * so are its Personality and delete, except on the Ranch assistant, which is
  * never edited or deleted from here. A stopped or failed agent is started; anything else is stopped and
- * may be restarted, as the sheet's controls do.
+ * may be restarted, as the sheet's controls do. Its Connections (RANCH-126)
+ * come after its Personality, where connecting is offered (`canConnectAgent`).
  */
 export function agentMenuItems(
   viewerRole: string | null | undefined,
@@ -26,6 +32,7 @@ export function agentMenuItems(
     createdByMe?: boolean;
     pinned?: boolean;
     status: string;
+    runtimeCapabilities?: readonly string[];
   },
 ): AgentMenuAction[] {
   const items: AgentMenuAction[] = ['open'];
@@ -34,6 +41,10 @@ export function agentMenuItems(
   if (['stopped', 'failed'].includes(agent.status)) items.push('start');
   else items.push('stop', 'restart');
   // Its Personality (RANCH-71) and delete: never on the Ranch assistant.
-  if (!agent.isAdmin) items.push('identity', 'delete');
+  if (!agent.isAdmin) {
+    items.push('identity');
+    if (canConnectAgent(viewerRole, agent)) items.push('connections');
+    items.push('delete');
+  }
   return items;
 }

@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { canManageAgent, canPinAgent, canShareAgent } from './agentAccess';
+import {
+  canConnectAgent,
+  canManageAgent,
+  canPinAgent,
+  canShareAgent,
+} from './agentAccess';
 
 // Twin of admin/slices/agent/agent/utils/agentAccess.test.ts: the line about
 // the Ranch admin agent is the same in both consoles (CLEAN-232).
@@ -14,6 +19,42 @@ describe('canPinAgent', () => {
 
   test('every other agent is pinned by whoever sees it', () => {
     expect(canPinAgent(ordinary)).toBe(true);
+  });
+});
+
+describe('canConnectAgent', () => {
+  // RANCH-126: this console's own rule, with no twin in the management one.
+  const named = { isAdmin: false, runtimeCapabilities: ['messenger_access'] };
+
+  test('whoever manages the agent connects it, where its runtime named messenger_access', () => {
+    expect(canConnectAgent('Owner', named)).toBe(true);
+    expect(canConnectAgent('Admin', named)).toBe(true);
+    expect(canConnectAgent('User', { ...named, createdByMe: true })).toBe(true);
+  });
+
+  test('a User does not connect an agent somebody else created', () => {
+    expect(canConnectAgent('User', named)).toBe(false);
+    expect(canConnectAgent('User', { ...named, createdByMe: false })).toBe(false);
+    expect(canConnectAgent(null, { ...named, createdByMe: true })).toBe(false);
+  });
+
+  test('never the Ranch assistant, for any role', () => {
+    const assistant = { ...named, isAdmin: true, createdByMe: true };
+    for (const role of ['Owner', 'Admin', 'User']) {
+      expect(canConnectAgent(role, assistant)).toBe(false);
+    }
+  });
+
+  test('not where the runtime names nothing, or only something else', () => {
+    expect(canConnectAgent('Owner', ordinary)).toBe(false);
+    expect(canConnectAgent('Owner', { isAdmin: false, runtimeCapabilities: [] })).toBe(false);
+    expect(
+      canConnectAgent('User', {
+        isAdmin: false,
+        createdByMe: true,
+        runtimeCapabilities: ['messenger_message'],
+      }),
+    ).toBe(false);
   });
 });
 

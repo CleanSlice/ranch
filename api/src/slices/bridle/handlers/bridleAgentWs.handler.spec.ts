@@ -515,7 +515,9 @@ describe('agent socket — what each side can do', () => {
       // Its first event, in the same turn as the handshake.
       h.handler.handlePing(client);
 
-      expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual([]);
+      expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual(
+        [],
+      );
       expect(h.hub.setAgentCapabilities).not.toHaveBeenCalled();
       await settled();
       expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual([

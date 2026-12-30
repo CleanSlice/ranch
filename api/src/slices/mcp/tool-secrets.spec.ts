@@ -625,6 +625,8 @@ function readCases(): ReadCase[] {
       name: 'Support Bot',
       templateId: 'tpl-1',
       isAdmin: false,
+      // As the mapper gives it: a list, empty for a runtime that named nothing.
+      runtimeCapabilities: [],
     })),
   };
   const admin = new AgentAdminTool(

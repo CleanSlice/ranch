@@ -205,11 +205,11 @@ description: "Task list for Agent connections"
 **Purpose**: Ranch's half of contracts/runtime.md. Starts once RANCH-128 is released.
 
 - [ ] T071 `agentChannel` joins the twin slices in `CLAUDE.md` and in `.specify/memory/constitution.md` together, in a pull request of its own merged before this one; `docs/adr/runtime-capabilities.md` and its row in `docs/adr/README.md`
-- [ ] T072 `Agent.runtimeCapabilities`, `String[]`: `api/src/slices/agent/agent/agent.prisma`, the migration `agent_runtime_capabilities`, the agent's readers (`agent.controller.readers.spec.ts`), and the agent's type and mapper in `admin/slices/agent/agent/domain`, `data` and `app/slices/agent/domain`, `data`
-- [ ] T073 The hub keeps `auth.capabilities` from a socket that proved itself with the agent's own token and says `messenger_message` back: `api/src/slices/bridle/handlers/bridleAgentWs.handler.ts` and its spec
-- [ ] T074 The hub answers `messenger_message`: the reach of `by` and `ended`, the person's allowance under an open rule, the agent's limits, the count; one method in `api/src/slices/bridle/data/bridle.gateway.ts` called by the handler; a key that is not an address in `api/src/slices/agent/limit/domain/visitorLimit.ts`; specs for each (R14)
-- [ ] T075 [P] `forgetBefore` at a disconnect and `channels_saved` after a save: `api/src/slices/agent/agentChannel/data/agentChannel.gateway.ts`, `domain/channelConnect.service.ts`, with their specs (R15, R16)
-- [ ] T076 The read, the save and the state open to an agent's creator: `api/src/slices/agent/agentChannel/agentChannel.controller.ts`, `api/src/slices/user/auth/guards/userRoutes.spec.ts`, `api/src/slices/agent/agent/guards/agentManage.guard.spec.ts`; a spec that the rule's route stays an operator's; both SDKs
+- [x] T072 `Agent.runtimeCapabilities`, `String[]`: `api/src/slices/agent/agent/agent.prisma`, the migration `agent_runtime_capabilities`, the agent's readers (`agent.controller.readers.spec.ts`), and the agent's type and mapper in `admin/slices/agent/agent/domain`, `data` and `app/slices/agent/domain`, `data`
+- [x] T073 The hub keeps `auth.capabilities` from a socket that proved itself with the agent's own token and says `messenger_message` back: `api/src/slices/bridle/handlers/bridleAgentWs.handler.ts` and its spec
+- [x] T074 The hub answers `messenger_message`: the reach of `by` and `ended`, the person's allowance under an open rule, the agent's limits, the count; one method in `api/src/slices/bridle/data/bridle.gateway.ts` called by the handler; a key that is not an address in `api/src/slices/agent/limit/domain/visitorLimit.ts`; specs for each (R14)
+- [x] T075 [P] `forgetBefore` at a disconnect and `channels_saved` after a save: `api/src/slices/agent/agentChannel/data/agentChannel.gateway.ts`, `domain/channelConnect.service.ts`, with their specs (R15, R16)
+- [x] T076 The read, the save and the state open to an agent's creator: `api/src/slices/agent/agentChannel/agentChannel.controller.ts`, `api/src/slices/user/auth/guards/userRoutes.spec.ts`, `api/src/slices/agent/agent/guards/agentManage.guard.spec.ts`; a spec that the rule's route stays an operator's; both SDKs
 
 **Checkpoint**: `cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/bridle src/slices/agent/limit src/slices/agent/agentChannel src/slices/user/auth/guards/userRoutes.spec.ts src/slices/agent/agent/agent.controller.readers.spec.ts`
 
@@ -223,18 +223,18 @@ description: "Task list for Agent connections"
 
 ### Tests for User Story 5
 
-- [ ] T077 [P] [US5] `app/slices/agentChannel/utils/applyPlan.test.ts`: save, restart, read; a refused token stops at the first step; a stopped agent is not restarted; an agent that is already starting is followed, and restarted only if the state then says waiting
-- [ ] T078 [P] [US5] `app/slices/agent/utils/agentMenu.test.ts` and the test of `canConnectAgent`: Connections after Personality for whoever manages the agent, never on the Ranch assistant, only with `messenger_access`, and Disconnect only on an agent that has a bot and whose runtime does not name it
-- [ ] T079 [P] [US5] `scripts/agent-channel-twin.test.ts` extended to the app's copies of `messengers.ts` and `channelTokenShape.ts`
+- [x] T077 [P] [US5] `app/slices/agentChannel/utils/applyPlan.test.ts`: save, restart, read; a refused token stops at the first step; a stopped agent is not restarted; an agent that is already starting is followed, and restarted only if the state then says waiting
+- [x] T078 [P] [US5] `app/slices/agent/utils/agentMenu.test.ts` and the test of `canConnectAgent`: Connections after Personality for whoever manages the agent, never on the Ranch assistant, only with `messenger_access`, and Disconnect only on an agent that has a bot and whose runtime does not name it
+- [x] T079 [P] [US5] `scripts/agent-channel-twin.test.ts` extended to the app's copies of `messengers.ts` and `channelTokenShape.ts`
 
 ### Implementation for User Story 5
 
-- [ ] T080 [US5] The slice `app/slices/agentChannel`: `nuxt.config.ts` with the alias `#agentChannel`, `plugins/di.ts`, `domain/`, `data/`, `stores/agentChannel.ts`, `utils/messengers.ts`, `utils/channelTokenShape.ts`, `utils/applyPlan.ts`, `i18n/locales/en.json` (docs/i18n.md: names as placeholders, refusals by code) (R12)
-- [ ] T081 [US5] `app/slices/agentChannel/components/agentChannel/Mark.vue`, `Row.vue`, `List.vue`, `Dialog.vue`: one field, who the bot will answer, that the agent will be away for a moment; the Telegram mark from Simple Icons named in `NOTICE`
-- [ ] T082 [US5] `app/slices/agentChannel/components/agentChannel/Window.vue`: four views (the list, a messenger's step, applying, what to do next, with its line for a chat the bot answers instead of giving a code, User Story 5.14), a fixed header and footer at 390 px, closing when the agent can no longer be managed
-- [ ] T083 [US5] `app/slices/agentChannel/components/agentChannel/Block.vue` in the configuration, between Personality and Tool servers: `app/slices/agent/components/agent/workspace/Sheet.vue`; the window mounted in `workspace/Provider.vue`, which closes the configuration panel on a phone
-- [ ] T084 [US5] `connections` in `app/slices/agent/utils/agentMenu.ts` and `app/slices/agent/components/agent/workspace/NodeMenu.vue`
-- [ ] T085 [US5] `bun run i18n:sync`; `bun run i18n:check`, `bun run locale:check`, `bun run route:check`
+- [x] T080 [US5] The slice `app/slices/agentChannel`: `nuxt.config.ts` with the alias `#agentChannel`, `plugins/di.ts`, `domain/`, `data/`, `stores/agentChannel.ts`, `utils/messengers.ts`, `utils/channelTokenShape.ts`, `utils/applyPlan.ts`, `i18n/locales/en.json` (docs/i18n.md: names as placeholders, refusals by code) (R12)
+- [x] T081 [US5] `app/slices/agentChannel/components/agentChannel/Mark.vue`, `Row.vue`, `List.vue`, `Dialog.vue`: one field, who the bot will answer, that the agent will be away for a moment; the Telegram mark from Simple Icons named in `NOTICE`
+- [x] T082 [US5] `app/slices/agentChannel/components/agentChannel/Window.vue`: four views (the list, a messenger's step, applying, what to do next, with its line for a chat the bot answers instead of giving a code, User Story 5.14), a fixed header and footer at 390 px, closing when the agent can no longer be managed
+- [x] T083 [US5] `app/slices/agentChannel/components/agentChannel/Block.vue` in the configuration, between Personality and Tool servers: `app/slices/agent/components/agent/workspace/Sheet.vue`; the window mounted in `workspace/Provider.vue`, which closes the configuration panel on a phone
+- [x] T084 [US5] `connections` in `app/slices/agent/utils/agentMenu.ts` and `app/slices/agent/components/agent/workspace/NodeMenu.vue`
+- [x] T085 [US5] `bun run i18n:sync`; `bun run i18n:check`, `bun run locale:check`, `bun run route:check`
 
 **Checkpoint**: `cd app && bun test slices/agentChannel slices/agent && npx nuxt typecheck`; `bun run test:scripts`
 
@@ -246,8 +246,8 @@ description: "Task list for Agent connections"
 
 **Independent Test**: quickstart, pull request 4, steps 10 to 16, with a real bot
 
-- [ ] T086 [P] [US6] The admin row's line on who confirms, where the agent's runtime named `messenger_access`, and the disconnect's line about new codes: `admin/slices/agent/agentChannel/components/agentChannel/Row.vue`, `utils/messengerCopy.ts`
-- [ ] T087 [P] [US6] The user console's line on how a person gets in, a group included, and what the window says where an operator opened the agent to everyone: `app/slices/agentChannel/i18n/locales/en.json`, `components/agentChannel/Row.vue`, `Window.vue`
+- [x] T086 [P] [US6] The admin row's line on who confirms, where the agent's runtime named `messenger_access`, and the disconnect's line about new codes: `admin/slices/agent/agentChannel/components/agentChannel/Row.vue`, `utils/messengerCopy.ts`
+- [x] T087 [P] [US6] The user console's line on how a person gets in, a group included, and what the window says where an operator opened the agent to everyone: `app/slices/agentChannel/i18n/locales/en.json`, `components/agentChannel/Row.vue`, `Window.vue`
 - [ ] T088 [US6] With a real bot on a runtime that has RANCH-128: quickstart, pull request 4, steps 10 to 16 and step 18 (an older Ranch)
 
 ---
@@ -258,7 +258,7 @@ description: "Task list for Agent connections"
 
 **Independent Test**: quickstart, pull request 4, step 17
 
-- [ ] T089 [US7] `app/slices/agent/components/agent/launch/FirstLaunch.vue`: the button on outcome `ready` only, where `canConnectAgent` allows, opening the window through `workspace/Provider.vue`; its key in `app/slices/agent/i18n/locales/en.json`
+- [x] T089 [US7] `app/slices/agent/components/agent/launch/FirstLaunch.vue`: the button on outcome `ready` only, where `canConnectAgent` allows, opening the window through `workspace/Provider.vue`; its key in `app/slices/agent/i18n/locales/en.json`
 - [ ] T090 [US7] Playwright at 390 and 1440 px with a Before and After pair of the agent's configuration; gate and delivery as T038 and T039 for pull request 4; `agentChannel` named in the pull request's twin-console line
 
 ---

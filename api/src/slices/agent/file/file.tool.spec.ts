@@ -831,6 +831,16 @@ describe('administrators’ blocks and a person below Admin', () => {
     expect(skip).not.toHaveBeenCalled();
     expect(h.proposals.apply).not.toHaveBeenCalled();
 
+    // A text that could not be read is not taken for a clean one.
+    content.mockRejectedValue(new Error('storage is down'));
+    const unread = await h.tool.skipAgentFileProposal(
+      args,
+      null,
+      creator('skip_agent_file_proposal'),
+    );
+    expect(unread.isError).toBe(true);
+    expect(skip).not.toHaveBeenCalled();
+
     // A text without such a part is theirs as before.
     content.mockResolvedValue('plain');
     skip.mockResolvedValue(pendingRow({ status: 'skipped' }));

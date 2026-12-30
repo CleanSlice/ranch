@@ -274,9 +274,16 @@ export class FileTool implements IConditionallyListedTool {
       if (stored || !mayHoldAdminBlocks(path)) return stored;
       // The proposed text too (RANCH-154): only an administrator can have
       // proposed a text with such a part, into a file that had none yet,
-      // and it is theirs to accept or drop. Text that cannot be read is
-      // the apply's to refuse.
-      const proposed = await this.proposals.content(row.id).catch(() => '');
+      // and it is theirs to accept or drop. A text that is gone is the
+      // apply's to refuse; one that could not be read is not judged open.
+      let proposed = '';
+      try {
+        proposed = await this.proposals.content(row.id);
+      } catch (e) {
+        if (!(e instanceof NotFoundException)) {
+          return err(this.messageOf(e, 'Could not read the proposed text'));
+        }
+      }
       return hasAdminMarker(proposed)
         ? err(
             `Changing «${path}» is for an Owner or Admin: a part of the ` +

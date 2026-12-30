@@ -204,7 +204,7 @@ description: "Task list for Agent connections"
 
 **Purpose**: Ranch's half of contracts/runtime.md. Starts once RANCH-128 is released.
 
-- [ ] T071 `agentChannel` joins the twin slices in `CLAUDE.md` and in `.specify/memory/constitution.md` together, in a pull request of its own merged before this one; `docs/adr/runtime-capabilities.md` and its row in `docs/adr/README.md`
+- [x] T071 `agentChannel` joins the twin slices in `CLAUDE.md` and in `.specify/memory/constitution.md` together, in a pull request of its own merged before this one; `docs/adr/runtime-capabilities.md` and its row in `docs/adr/README.md`
 - [x] T072 `Agent.runtimeCapabilities`, `String[]`: `api/src/slices/agent/agent/agent.prisma`, the migration `agent_runtime_capabilities`, the agent's readers (`agent.controller.readers.spec.ts`), and the agent's type and mapper in `admin/slices/agent/agent/domain`, `data` and `app/slices/agent/domain`, `data`
 - [x] T073 The hub keeps `auth.capabilities` from a socket that proved itself with the agent's own token and says `messenger_message` back: `api/src/slices/bridle/handlers/bridleAgentWs.handler.ts` and its spec
 - [x] T074 The hub answers `messenger_message`: the reach of `by` and `ended`, the person's allowance under an open rule, the agent's limits, the count; one method in `api/src/slices/bridle/data/bridle.gateway.ts` called by the handler; a key that is not an address in `api/src/slices/agent/limit/domain/visitorLimit.ts`; specs for each (R14)
@@ -266,8 +266,8 @@ description: "Task list for Agent connections"
 ## Phase 13: Polish & Cross-Cutting Concerns
 
 - [ ] T091 [P] `specs/055-agent-connections/quickstart.md` run end to end on one local installation once all five pull requests are in, and corrected where a step no longer reads true
-- [ ] T092 [P] SC-008 is written into RANCH-129 and RANCH-130: the next messenger is one entry in `messengers.ts` and one dialog's content
-- [ ] T093 RANCH-126 moves to Done when pull request 4 is merged and released; RANCH-127 gets the pointer to the Tools tab's place in the tab bar
+- [x] T092 [P] SC-008 is written into RANCH-129 and RANCH-130: the next messenger is one entry in `messengers.ts` and one dialog's content
+- [x] T093 RANCH-126 moves to Done when pull request 4 is merged and released; RANCH-127 gets the pointer to the Tools tab's place in the tab bar
 
 ---
 

@@ -85,6 +85,11 @@ spec:
             # callback redirect_uri (CLEAN-75) and agent card URLs (CLEAN-74).
             - name: PUBLIC_API_URL
               value: "https://api.ranch.cleanslice.org"
+            # Where the app console lives: browser sign-in for MCP clients
+            # (RANCH-123) and share links from the chat. Not applied by the
+            # release: .github/workflows/ops-app-address.yaml sets it.
+            - name: PUBLIC_APP_URL
+              value: "https://ranch.cleanslice.org"
             # Error tracking (CLEAN-218). The destination lives in the cluster,
             # never in this file: without the secret or the key, reporting is
             # off. See docs/operations/error-tracking.md.

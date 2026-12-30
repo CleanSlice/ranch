@@ -1,0 +1,72 @@
+# Manually-triggered ops helper (RANCH-123): tells the API where the app
+# console lives, by setting PUBLIC_APP_URL on its deployment. The API never
+# guesses that address, and without it two things stay off: browser sign-in
+# for MCP clients (docs/mcp.md, "Signing in through the browser") and full
+# share links from the chat. k8s/deploy is not applied by the release, so
+# this is how the line in k8s/deploy/30-api.yaml reaches the cluster.
+#
+# status looks only. apply sets the value below and rolls the API out; when
+# the value is already there, nothing changes and nothing restarts.
+#
+# Required repository secret: KUBECONFIG_B64 (already present).
+
+name: Ops - app console address (prod)
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "status = look only; apply = set the address and roll out"
+        required: true
+        type: choice
+        options:
+          - status
+          - apply
+        default: status
+
+concurrency:
+  group: ops-app-address
+  cancel-in-progress: false
+
+env:
+  NS: platform
+  DEPLOY: ranch-api
+  VARIABLE: PUBLIC_APP_URL
+  # The same value as in k8s/deploy/30-api.yaml.
+  VALUE: https://ranch.cleanslice.org
+  API: https://api.ranch.cleanslice.org
+
+jobs:
+  app-address:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Configure kubectl
+        run: |
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+
+      - name: What the deployment has now
+        run: |
+          set -euo pipefail
+          current="$(kubectl -n "$NS" get deploy "$DEPLOY" -o jsonpath="{.spec.template.spec.containers[0].env[?(@.name=='$VARIABLE')].value}")"
+          echo "$VARIABLE before: ${current:-not set}"
+
+      - name: Set the address
+        if: inputs.action == 'apply'
+        run: |
+          set -euo pipefail
+          kubectl -n "$NS" set env deploy/"$DEPLOY" "$VARIABLE=$VALUE"
+          kubectl -n "$NS" rollout status deploy/"$DEPLOY" --timeout=10m
+
+      # The public answer a client reads first: 200 once the API knows both
+      # of its addresses, 404 while sign-in through the browser is off.
+      - name: What clients are told
+        run: |
+          set -euo pipefail
+          code="$(curl -s -o /dev/null -w '%{http_code}' -m 20 "$API/.well-known/oauth-authorization-server")"
+          echo "sign-in through the browser: $code (200 = on, 404 = off)"
+          if [ "${{ inputs.action }}" = "apply" ] && [ "$code" != "200" ]; then
+            echo "::error::the address is set, but the API still does not offer the sign-in"
+            exit 1
+          fi

@@ -248,7 +248,7 @@ description: "Task list for Agent connections"
 
 - [x] T086 [P] [US6] The admin row's line on who confirms, where the agent's runtime named `messenger_access`, and the disconnect's line about new codes: `admin/slices/agent/agentChannel/components/agentChannel/Row.vue`, `utils/messengerCopy.ts`
 - [x] T087 [P] [US6] The user console's line on how a person gets in, a group included, and what the window says where an operator opened the agent to everyone: `app/slices/agentChannel/i18n/locales/en.json`, `components/agentChannel/Row.vue`, `Window.vue`
-- [ ] T088 [US6] With a real bot on a runtime that has RANCH-128: quickstart, pull request 4, steps 10 to 16 and step 18 (an older Ranch)
+- [ ] T088 [US6] With a real bot on a runtime that has RANCH-128: quickstart, pull request 4, steps 10 to 16 and step 18 (an older Ranch). Run for this pull request against the released runtime 0.48.0 as a process, with a stand-in for Telegram: steps 6 to 8, 10 (6.1 and 6.5), 14 and 16; a real bot was not at hand, so the task stays open for whoever has one
 
 ---
 
@@ -259,7 +259,7 @@ description: "Task list for Agent connections"
 **Independent Test**: quickstart, pull request 4, step 17
 
 - [x] T089 [US7] `app/slices/agent/components/agent/launch/FirstLaunch.vue`: the button on outcome `ready` only, where `canConnectAgent` allows, opening the window through `workspace/Provider.vue`; its key in `app/slices/agent/i18n/locales/en.json`
-- [ ] T090 [US7] Playwright at 390 and 1440 px with a Before and After pair of the agent's configuration; gate and delivery as T038 and T039 for pull request 4; `agentChannel` named in the pull request's twin-console line
+- [x] T090 [US7] Playwright at 390 and 1440 px with a Before and After pair of the agent's configuration; gate and delivery as T038 and T039 for pull request 4; `agentChannel` named in the pull request's twin-console line
 
 ---
 

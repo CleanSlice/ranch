@@ -410,6 +410,27 @@ describe('BrowserGateway', () => {
     });
   });
 
+  describe('a deleted session is not found again (RANCH-154)', () => {
+    it('opens the same folder while the session lives, and a new one after it was deleted', async () => {
+      const keyOf = (): unknown =>
+        (pool.buildCdpUrl as jest.Mock).mock.calls.at(-1)?.[2];
+      const first = await gateway.openSession('alice', 'instagram');
+      const before = keyOf();
+      expect(before).toMatch(/^[a-z0-9]{16}$/);
+      expect((pool.buildWarmCdpUrl as jest.Mock).mock.calls.at(-1)?.[2]).toBe(
+        before,
+      );
+
+      await gateway.openSession('alice', 'instagram');
+      expect(keyOf()).toBe(before);
+
+      await gateway.deleteSession('alice', first.session.id);
+      await gateway.openSession('alice', 'instagram');
+      expect(keyOf()).toMatch(/^[a-z0-9]{16}$/);
+      expect(keyOf()).not.toBe(before);
+    });
+  });
+
   describe('findAll', () => {
     it('only returns sessions owned by the caller', async () => {
       await gateway.openSession('alice', 'instagram');

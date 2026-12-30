@@ -29,7 +29,7 @@ three concrete problems we hit on Instagram automation:
 ┌──────────────────────────────────────────┐      │
 │  browser-pool (StatefulSet)              │      │
 │  ─ headless Chromium per CDP connect     │      │
-│  ─ profiles on PVC: /profiles/<u>/<a>/   │      │
+│  ─ profiles on PVC: /profiles/<u>/<a>.<k> │      │
 │  ─ noVNC live view on the same port      │      │
 └──────────────────────────────────────────┘      │
        ▲                                          │

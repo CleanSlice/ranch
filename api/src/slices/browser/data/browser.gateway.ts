@@ -151,7 +151,7 @@ export class BrowserGateway extends IBrowserGateway {
 
     const session = this.mapper.toEntity(record);
     this.onDisplay(taken, session.id);
-    const cdpUrl = this.pool.buildCdpUrl(userId, accountKey);
+    const cdpUrl = this.pool.buildCdpUrl(userId, accountKey, record.profileKey);
 
     // Warm via the API-local pool URL (matters in dev where api runs on
     // the host and the pool container's docker hostname isn't resolvable).
@@ -166,7 +166,7 @@ export class BrowserGateway extends IBrowserGateway {
       loginUrl ?? BrowserGateway.defaultLoginUrl(accountKey);
     const warmed = await this.warmer.warm(
       session.id,
-      this.pool.buildWarmCdpUrl(userId, accountKey),
+      this.pool.buildWarmCdpUrl(userId, accountKey, record.profileKey),
       effectiveLoginUrl,
     );
     if (!warmed.ok) {
@@ -230,12 +230,16 @@ export class BrowserGateway extends IBrowserGateway {
   async deleteSession(userId: string, sessionId: string): Promise<void> {
     const session = await this.requireOwned(userId, sessionId);
     this.warmer.release(session.id);
-    await this.prisma.browserSession.delete({ where: { id: session.id } });
-    // Wiping the on-disk profile is handled by a separate cleanup CronJob
-    // (Phase 4) — we don't block the user-facing request on a network call
-    // to the pool that may fail.
+    const gone = await this.prisma.browserSession.delete({
+      where: { id: session.id },
+    });
+    // Nothing removes the folder from the pool's volume: the API has no
+    // hand there. What ends the login is that no later session opens that
+    // folder again, because a new row has a profile key of its own
+    // (RANCH-154). The log names what is left behind for whoever sweeps
+    // the volume.
     this.logger.log(
-      `Marked profile ${this.pool.profilePath(userId, session.accountKey)} for cleanup`,
+      `Profile ${this.pool.profilePath(userId, session.accountKey, gone.profileKey)} is left on the pool volume and is not opened again`,
     );
   }
 

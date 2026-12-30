@@ -56,6 +56,9 @@ describe('BrowserMapper', () => {
       const a = mapper.toCreate({ userId: 'u', accountKey: 'x' });
       const b = mapper.toCreate({ userId: 'u', accountKey: 'x' });
       expect(a.id).not.toBe(b.id);
+      // And a profile folder of its own (RANCH-154).
+      expect(a.profileKey).toMatch(/^[a-z0-9]{16}$/);
+      expect(a.profileKey).not.toBe(b.profileKey);
     });
   });
 });

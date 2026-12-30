@@ -35,6 +35,10 @@ type AuthedRequest = Request & { user?: IAuthTokenPayload };
 const LIST_DEFAULT_PER_PAGE = 50;
 const LIST_MAX_PER_PAGE = 100;
 const LABELS_MAX_LIMIT = 200;
+// A chat answer, not the console's canvas (which asks for up to 5000 nodes):
+// 200 nodes with cut descriptions stay within what a model reads in one go.
+const GRAPH_MAX_NODES = 200;
+const GRAPH_TEXT_CHARS = 300;
 
 const NOT_CONFIGURED =
   'The knowledge service is not configured. Call get_knowledge_status to ' +
@@ -211,6 +215,113 @@ export class KnowledgeAdminTool implements IConditionallyListedTool {
     requireOperator(httpRequest);
     return this.whenConfigured(id, async () =>
       ok(await this.service.getGraphLabels(id, { search, limit })),
+    );
+  }
+
+  @Tool({
+    name: 'get_knowledge_graph',
+    topic: ToolTopics.Knowledge,
+    effect: 'read',
+    title: 'Entities around a label',
+    template: 'What is «label» connected to in the knowledge base «name»?',
+    description:
+      'The entities and relations the index holds around one entity label ' +
+      'of a knowledge base: `nodes` (label, type, description) and `edges` ' +
+      '(from, to, keywords, description). Take the label from ' +
+      'list_knowledge_graph_labels, exactly as written there. `maxDepth` ' +
+      'is how many relations away to look and `maxNodes` caps the answer; ' +
+      '`isTruncated` says the cap cut it. Long descriptions are cut. A ' +
+      'base that still shares its search index with other bases has no ' +
+      'graph of its own yet, and the answer says so.',
+    parameters: z.object({
+      id: z.string().describe('Knowledge base id (list_knowledges has them)'),
+      label: z.string().min(1).describe('Entity label to start from'),
+      maxDepth: z
+        .number()
+        .int()
+        .min(1)
+        .max(10)
+        .optional()
+        .describe('Default 2.'),
+      maxNodes: z
+        .number()
+        .int()
+        .min(1)
+        .max(GRAPH_MAX_NODES)
+        .optional()
+        .describe('Default 50.'),
+    }),
+  })
+  async getKnowledgeGraph(
+    args: { id: string; label: string; maxDepth?: number; maxNodes?: number },
+    _context: unknown,
+    httpRequest: AuthedRequest,
+  ): Promise<ToolResult> {
+    requireOperator(httpRequest);
+    return this.whenConfigured(args.id, async () => {
+      const graph = await this.service.getGraph(args.id, {
+        label: args.label,
+        maxDepth: args.maxDepth ?? 2,
+        maxNodes: args.maxNodes ?? 50,
+      });
+      const cut = (text: string) => (text ?? '').slice(0, GRAPH_TEXT_CHARS);
+      return ok({
+        nodes: graph.nodes.map((n) => ({
+          id: n.id,
+          label: n.label,
+          entityType: n.entityType,
+          description: cut(n.description),
+        })),
+        edges: graph.edges.map((e) => ({
+          from: e.source,
+          to: e.target,
+          keywords: e.keywords,
+          description: cut(e.description),
+        })),
+        isTruncated: graph.isTruncated,
+      });
+    });
+  }
+
+  @Tool({
+    name: 'ask_knowledge_base',
+    topic: ToolTopics.Knowledge,
+    effect: 'read',
+    title: 'Ask one knowledge base a test question',
+    template: 'Ask the knowledge base «name»: «question»',
+    description:
+      'An operator’s test question to one knowledge base by id, as the ' +
+      'Query tab of the console asks it: the generated answer and the ' +
+      'documents it refers to. Use it to check what a base answers before ' +
+      'or after indexing; query_knowledge is for an agent’s own bases. ' +
+      '`answer` null with a `reason` means the base holds nothing ' +
+      'relevant, the retrieval model declined, or the base still shares ' +
+      'its index with others. `complete` false means the base is still ' +
+      'being processed and the answer may be partial. Each call spends a ' +
+      'model request.',
+    parameters: z.object({
+      id: z.string().describe('Knowledge base id (list_knowledges has them)'),
+      query: z.string().min(1).describe('The question, as a person would ask'),
+      mode: z
+        .enum(['hybrid', 'local', 'global', 'naive'])
+        .optional()
+        .describe('Default hybrid.'),
+      topK: z.number().int().min(1).max(100).optional().describe('Default 25.'),
+    }),
+  })
+  async askKnowledgeBase(
+    args: {
+      id: string;
+      query: string;
+      mode?: 'hybrid' | 'local' | 'global' | 'naive';
+      topK?: number;
+    },
+    _context: unknown,
+    httpRequest: AuthedRequest,
+  ): Promise<ToolResult> {
+    requireOperator(httpRequest);
+    return this.whenConfigured(args.id, async () =>
+      ok(await this.service.query(args.id, args.query, args.mode, args.topK)),
     );
   }
 

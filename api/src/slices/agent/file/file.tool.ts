@@ -538,6 +538,67 @@ export class FileTool implements IConditionallyListedTool {
     );
   }
 
+  @Tool({
+    name: 'skip_agent_file_proposal',
+    topic: ToolTopics.AgentWorkspace,
+    effect: 'write',
+    title: 'Skip a proposed file change',
+    template: 'Do not apply the change you proposed to the agent «name»',
+    description:
+      'Closes a pending proposal of write_agent_file, create_agent_file or ' +
+      'import_agent_files without writing anything, when the person says ' +
+      'no. Its card in the chat then shows it as skipped. Takes the ' +
+      '`proposalId` the proposing call returned. A proposal that was ' +
+      'already applied or skipped is answered with how it ended.',
+    parameters: z.object({
+      agentId: z.string(),
+      proposalId: z.string().describe('The id returned by the proposing call.'),
+    }),
+  })
+  async skipAgentFileProposal(
+    args: { agentId: string; proposalId: string },
+    _context: unknown,
+    httpRequest: AuthedRequest,
+  ) {
+    const agent = await this.manageable(httpRequest, args.agentId);
+    if (!agent) return agentNotFound(httpRequest, args.agentId);
+    let row: IFileChangeProposal;
+    try {
+      row = await this.proposals.get(args.proposalId);
+    } catch {
+      return err(`No proposal ${args.proposalId}.`);
+    }
+    if (row.agentId !== args.agentId) {
+      return err(`Proposal ${args.proposalId} belongs to another agent.`);
+    }
+    // Whoever may not say yes to a proposal may not say no to it either,
+    // nor learn how it ended: the same two closed kinds as at the yes.
+    const closed = proposalTouchesTranscripts(row)
+      ? operatorOnly(httpRequest, agent, 'Changing a conversation transcript')
+      : row.kind === 'single' && isAccessStorePath(row.path ?? '')
+        ? storeClosed(httpRequest)
+        : null;
+    if (closed) return closed;
+    // And a change to a file that holds an administrators' part (RANCH-136)
+    // was proposed by one of them: it is theirs to drop.
+    const kept =
+      row.status === 'pending'
+        ? await this.keptAtConfirm(httpRequest, row)
+        : null;
+    if (kept) return kept;
+    try {
+      const done = await this.proposals.skip(
+        args.proposalId,
+        `agent:${callerAgentId(httpRequest) ?? 'operator'}`,
+      );
+      return ok(this.finalResult(done));
+    } catch (e) {
+      if (e instanceof ProposalNotPendingError)
+        return ok(this.finalResult(e.row));
+      return err(this.messageOf(e, 'Could not skip the proposal'));
+    }
+  }
+
   /**
    * `transcripts` is asked twice (RANCH-79): before a proposal is made,
    * because its card shows the file's present text beside the new one, and

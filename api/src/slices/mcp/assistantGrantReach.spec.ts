@@ -1154,6 +1154,10 @@ describe('the Ranch admin agent is the Owner’s, and a person who has it is tol
     // preview_agent_card takes a colleague of this Ranch or an address, not
     // both, and says so before it looks at the agent.
     ...(tool === 'preview_agent_card' ? {} : { url: 'https://other.example' }),
+    // Required by its schema, so that the call reaches the tool.
+    ...(tool === 'skip_agent_file_proposal'
+      ? { proposalId: 'proposal-1' }
+      : {}),
     card: '{}',
     open: true,
     isPublic: true,
@@ -1446,6 +1450,9 @@ describe('an ability ticked by a limited Admin stays within that Admin (RANCH-8)
       store: {},
       ...(tool === 'import_external_agent'
         ? { url: 'https://other.example' }
+        : {}),
+      ...(tool === 'skip_agent_file_proposal'
+        ? { proposalId: 'proposal-1' }
         : {}),
       channels: [],
       card: '{}',

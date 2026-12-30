@@ -153,7 +153,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
     tools: ['write_agent_file', 'create_agent_file', 'import_agent_files'],
   },
   'POST /agents/:agentId/files/proposals/:proposalId/skip': {
-    gap: 'RANCH-135: a way for the file tools to skip a pending proposal when the person says no in the chat',
+    tools: ['skip_agent_file_proposal'],
   },
 
   // Agent workspace: identity files
@@ -262,7 +262,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'GET /mcp-servers': { tools: ['list_mcp_servers'] },
   'POST /mcp-servers': { tools: ['register_mcp_server'] },
   'GET /mcp-servers/tools': {
-    gap: 'RANCH-135: a tool that lists the tools of the Ranch server by name, which set_template_tools and a custom assistant pick take',
+    tools: ['list_ranch_tools'],
   },
   'GET /mcp-servers/:id': { tools: ['get_mcp_server'] },
   'PATCH /mcp-servers/:id': { tools: ['update_mcp_server'] },
@@ -278,7 +278,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   },
   'DELETE /knowledges/:id': { tools: ['delete_knowledge'] },
   'GET /knowledges/:id/graph': {
-    gap: 'RANCH-135: a tool that reads the entities and relations around a label (list_knowledge_graph_labels has nothing to follow it)',
+    tools: ['get_knowledge_graph'],
   },
   'GET /knowledges/:id/graph/labels': {
     tools: ['list_knowledge_graph_labels'],
@@ -286,7 +286,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'POST /knowledges/:id/index': { tools: ['index_knowledge'] },
   'GET /knowledges/:id/overview': { tools: ['get_knowledge_overview'] },
   'POST /knowledges/:id/query': {
-    gap: 'RANCH-135: an operator’s test question to one knowledge base by id (query_knowledge answers only from the calling agent’s own bases)',
+    tools: ['ask_knowledge_base'],
   },
 
   // Knowledge: sources
@@ -423,7 +423,7 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'POST /browser/sessions': { tools: ['browser_session_open'] },
   'GET /browser/sessions/:id': { tools: ['browser_session_list'] },
   'DELETE /browser/sessions/:id': {
-    gap: 'RANCH-135: a tool that deletes a browser session with its profile (browser_session_close only leaves it idle)',
+    tools: ['browser_session_delete'],
   },
   'POST /browser/sessions/:id/reset': { tools: ['browser_session_reset'] },
   'POST /browser/sessions/:id/status': {
@@ -474,14 +474,14 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
   'GET /users/:id/template-access': { tools: ['get_user_templates'] },
   'PUT /users/:id/template-access': { tools: ['set_user_templates'] },
   'GET /role-offer': {
-    gap: 'RANCH-135: a tool that reads what the User role gets: its agent quota, the templates for Users and the accounts that differ',
+    tools: ['get_role_offer'],
   },
   'PUT /role-offer/quota': { tools: ['set_role_agent_quota'] },
 
   // Users: what the assistant offers
   'GET /assistant-access': { tools: ['get_assistant_access'] },
   'GET /assistant-access/catalog': {
-    gap: 'RANCH-135: a tool that lists the assistant’s abilities by name and area, which a custom pick takes',
+    tools: ['list_assistant_abilities'],
   },
   'PUT /assistant-access/roles/:role': { tools: ['set_assistant_role_access'] },
   'GET /me/assistant-access': { tools: ['get_my_assistant_access'] },

@@ -22,6 +22,7 @@ const REFUSES_A_PART = [
   'delete_agent_file',
   'import_agent_files',
   'read_agent_file',
+  'skip_agent_file_proposal',
   'write_agent_file',
 ];
 

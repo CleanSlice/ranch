@@ -8,7 +8,7 @@ A caller is never offered all of them. Who is calling decides: see
 [mcp.md](mcp.md), and [agent-tools.md](agent-tools.md) for what each
 word in the "For" column admits.
 
-212 tools.
+219 tools.
 
 ## Agents
 
@@ -63,6 +63,7 @@ word in the "For" column admits.
 | `set_agent_answer_rule` | Choose who the agent's bot answers | admin | write, asks to confirm |
 | `set_agent_channels` | Set delivery channels | manage-agent | write |
 | `set_agent_secret` | Set a secret | manage-agent | write |
+| `skip_agent_file_proposal` | Skip a proposed file change | manage-agent | write |
 | `sync_agent_files` | Sync files from the pod | manage-agent | write |
 | `write_agent_file` | Change a workspace file | manage-agent | write, asks to confirm |
 
@@ -123,6 +124,7 @@ word in the "For" column admits.
 | `delete_mcp_server` | Delete an MCP server | admin | write, asks to confirm |
 | `get_mcp_server` | Show an MCP server | admin | read |
 | `list_mcp_servers` | List MCP servers | admin | read |
+| `list_ranch_tools` | List the tools of the Ranch server | admin | read |
 | `probe_mcp_server` | Check what an MCP server offers | admin | read |
 | `register_mcp_server` | Register an MCP server | admin | write |
 | `start_mcp_oauth` | Start OAuth for a server | admin | write |
@@ -134,11 +136,13 @@ word in the "For" column admits.
 |---|---|---|---|
 | `add_knowledge_source` | Add a URL or text source | admin | write |
 | `add_knowledge_sources_from_sitemap` | Add URLs from a sitemap | admin | write |
+| `ask_knowledge_base` | Ask one knowledge base a test question | admin | read |
 | `create_knowledge` | Create a knowledge base | admin | write |
 | `delete_knowledge` | Delete a knowledge base | admin | write, asks to confirm |
 | `delete_knowledge_source` | Delete a source | admin | write, asks to confirm |
 | `extract_knowledge_source` | Re-extract a scanned PDF | admin | write |
 | `get_knowledge` | Show a knowledge base | admin | read |
+| `get_knowledge_graph` | Entities around a label | admin | read |
 | `get_knowledge_overview` | Source counts and size | admin | read |
 | `get_knowledge_status` | Knowledge service status | admin | read |
 | `index_knowledge` | Start indexing | admin | write |
@@ -221,12 +225,14 @@ word in the "For" column admits.
 | `delete_user` | Remove a user | owner | write, asks to confirm |
 | `get_assistant_access` | Show who can use the assistant | owner | read |
 | `get_my_assistant_access` | Show what the assistant can do for me | person | read |
+| `get_role_offer` | Show what the User role gets | admin | read |
 | `get_user` | Show a user | admin | read |
 | `get_user_agent_access` | Show a user's agent access | admin | read |
 | `get_user_agent_quota` | Show a user's agent quota | admin | read |
 | `get_user_assistant_access` | Show what the assistant offers a user | admin | read |
 | `get_user_templates` | Show which templates a user gets | admin | read |
 | `list_api_keys` | List API keys | admin | read |
+| `list_assistant_abilities` | List what the assistant can do, by name | admin | read |
 | `list_mcp_connections` | List everybody’s connected clients | owner | read |
 | `list_my_mcp_connections` | List my connected clients | person | read |
 | `list_users` | List users | admin | read |
@@ -271,6 +277,7 @@ word in the "For" column admits.
 | Tool | What it does | For | Effect |
 |---|---|---|---|
 | `browser_session_close` | Close a browser session | person | write, asks to confirm |
+| `browser_session_delete` | Delete a browser session | person | write, asks to confirm |
 | `browser_session_list` | List browser sessions | person | read |
 | `browser_session_login_url` | Get a login link for a session | person | write |
 | `browser_session_open` | Open a browser session | person | write |

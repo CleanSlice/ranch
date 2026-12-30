@@ -228,6 +228,41 @@ export class AssistantAccessTool {
   }
 
   @Tool({
+    name: 'list_assistant_abilities',
+    topic: ToolTopics.UsersKeys,
+    effect: 'read',
+    title: 'List what the assistant can do, by name',
+    template: 'Which abilities can the assistant be given?',
+    description:
+      'Everything the assistant can do for a person, area by area: each ' +
+      'ability’s `name` (what a custom pick takes in `on`), its title, ' +
+      'whether it changes or deletes something, the lowest role that can ' +
+      'have it, the levels it belongs to, and whether a User gets it for ' +
+      'their own agents only. `alwaysOn` are the abilities no setting ' +
+      'governs. Names and titles only. Pass `area` (a key from a first ' +
+      'call) to read one area.',
+    parameters: z.object({
+      area: z.string().optional().describe('Area key, to read one area only'),
+    }),
+  })
+  listAssistantAbilities(
+    { area }: { area?: string },
+    _context: unknown,
+    httpRequest: Request,
+  ): ToolResult {
+    requireOperator(httpRequest);
+    const catalog = this.access.catalog();
+    if (area === undefined) return ok(catalog);
+    const found = catalog.areas.filter((a) => a.key === area);
+    if (found.length === 0) {
+      return err(
+        `No area "${area}". Areas: ${catalog.areas.map((a) => a.key).join(', ')}.`,
+      );
+    }
+    return ok({ areas: found });
+  }
+
+  @Tool({
     name: 'get_user_assistant_access',
     topic: ToolTopics.UsersKeys,
     effect: 'read',

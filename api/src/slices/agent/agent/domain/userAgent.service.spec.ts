@@ -349,6 +349,7 @@ describe('UserAgentService.offer (RANCH-64)', () => {
       canCreate: true,
       reason: null,
       quota: { quota: 2, owned: 0 },
+      hasRoom: true,
       templates: [
         {
           id: 't-offered',
@@ -389,6 +390,14 @@ describe('UserAgentService.offer (RANCH-64)', () => {
     });
   });
 
+  it('says there is no room only when the cluster is known to be full (RANCH-156)', async () => {
+    const roomFor = async (free: number | null) =>
+      (await world({ free }).service.offer(ulla)).hasRoom;
+    expect(await roomFor(0)).toBe(false);
+    expect(await roomFor(1)).toBe(true);
+    expect(await roomFor(null)).toBe(true);
+  });
+
   it('an operator gets the templates they see and no quota', async () => {
     const offer = await world({ quota: 0 }).service.offer(anna);
     expect(offer.quota).toBeNull();
@@ -420,6 +429,7 @@ describe('the Ranch assistant’s own template is nobody’s choice (RANCH-117)'
       canCreate: false,
       reason: 'no_templates',
       quota: null,
+      hasRoom: true,
       templates: [],
     });
   });

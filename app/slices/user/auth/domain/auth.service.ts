@@ -26,6 +26,10 @@ export class AuthService {
     return this.gateway.register(name, email, password);
   }
 
+  rename(name: string): Promise<IAuthUser | null> {
+    return this.gateway.rename(name);
+  }
+
   refresh(): Promise<IAuthSession> {
     return this.gateway.refresh();
   }

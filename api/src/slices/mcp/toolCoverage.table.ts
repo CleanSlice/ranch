@@ -537,6 +537,10 @@ export const TOOL_COVERAGE: Readonly<Record<string, IToolCoverageEntry>> = {
     consoleOnly:
       'The console asks who is signed in to draw itself; a tool call already carries the person it is made for.',
   },
+  'PATCH /auth/me': {
+    consoleOnly:
+      'A person sets their own name in the first steps after sign-up; an operator changes a name with update_user.',
+  },
   'GET /teams/:teamId/sessions/debug': {
     consoleOnly:
       'A diagnostic of the tool server’s own transport (its live session ids): the thing tools run on, not something a console page does.',

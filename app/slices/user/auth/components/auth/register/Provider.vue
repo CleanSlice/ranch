@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { returnPath } from '#auth/utils/returnPath';
+
+const route = useRoute();
 const localePath = useLocalePath();
 const authStore = useAuthStore();
 const { enabled, refresh, loading } = useRegistrationEnabled();
@@ -27,7 +30,9 @@ async function onSubmit(values: {
     track('signup_submitted');
     await authStore.register(values.name, values.email, values.password);
     track('signup_completed');
-    await navigateTo(localePath('/agents'));
+    // Sent here from the middle of something (an MCP client's sign-in): back
+    // to it. Otherwise the new account starts with its first agent (RANCH-156).
+    await navigateTo(returnPath(route.query.redirect) ?? localePath('/onboarding'));
   } catch (err: unknown) {
     // The gateway maps every failure to an AuthError: what the API said, as
     // received, and the key for what the console says when it said nothing.

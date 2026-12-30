@@ -249,6 +249,16 @@ export class AuthService {
     return this.mapper.toEntity(record);
   }
 
+  /** A person's own name, for themselves; a gone or disabled account is refused as in `me`. */
+  async rename(userId: string, name: string): Promise<IUserData> {
+    await this.me(userId);
+    const record = await this.prisma.user.update({
+      where: { id: userId },
+      data: { name },
+    });
+    return this.mapper.toEntity(record);
+  }
+
   /**
    * Renew the access token from the session cookie alone — works whether or
    * not the previous access token has expired. Slides the session's

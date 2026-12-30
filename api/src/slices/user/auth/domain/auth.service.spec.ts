@@ -876,3 +876,26 @@ describe('AuthService — an agent’s token says who it is, not what it may do 
     expect(signed[0].roles).toEqual(['Agent']);
   });
 });
+
+describe('AuthService.rename (RANCH-156)', () => {
+  it('changes the name and nothing else of the account', async () => {
+    const user = await makeUser({});
+    const { service, users } = makeDeps({ users: [user] });
+    await expect(service.rename(user.id, 'Alex Morgan')).resolves.toMatchObject(
+      { id: user.id, name: 'Alex Morgan', email: user.email },
+    );
+    expect(users.get(user.id)).toEqual({ ...user, name: 'Alex Morgan' });
+  });
+
+  it('refuses a disabled account and one that is gone', async () => {
+    const user = await makeUser({ status: 'disabled' });
+    const { service, users } = makeDeps({ users: [user] });
+    await expect(service.rename(user.id, 'Alex')).rejects.toThrow(
+      'Account disabled',
+    );
+    await expect(service.rename('user-gone', 'Alex')).rejects.toThrow(
+      'User not found',
+    );
+    expect(users.get(user.id)).toEqual(user);
+  });
+});

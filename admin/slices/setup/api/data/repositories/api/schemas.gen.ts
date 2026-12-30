@@ -56,6 +56,19 @@ export const RegisterDtoSchema = {
   required: ["name", "email", "password"],
 } as const;
 
+export const UpdateMeDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      example: "Jane Doe",
+      minLength: 2,
+      maxLength: 120,
+    },
+  },
+  required: ["name"],
+} as const;
+
 export const UserRoleTypesSchema = {
   type: "string",
   enum: ["Owner", "Admin", "User", "Agent"],
@@ -6914,6 +6927,11 @@ export const AgentOfferDtoSchema = {
         },
       ],
     },
+    hasRoom: {
+      type: "boolean",
+      description:
+        "False when the cluster has no free slot for one more agent now: a create would answer NO_ROOM. True when the capacity is unknown, as the create does not refuse then. Does not change canCreate.",
+    },
     templates: {
       type: "array",
       items: {
@@ -6921,7 +6939,7 @@ export const AgentOfferDtoSchema = {
       },
     },
   },
-  required: ["canCreate", "reason", "quota", "templates"],
+  required: ["canCreate", "reason", "quota", "hasRoom", "templates"],
 } as const;
 
 export const CreateMyAgentDtoSchema = {

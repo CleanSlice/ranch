@@ -35,6 +35,12 @@ export class AgentOfferDto {
   })
   quota: AgentOfferQuotaDto | null;
 
+  @ApiProperty({
+    description:
+      'False when the cluster has no free slot for one more agent now: a create would answer NO_ROOM. True when the capacity is unknown, as the create does not refuse then. Does not change canCreate.',
+  })
+  hasRoom: boolean;
+
   @ApiProperty({ type: TemplateCardDto, isArray: true })
   templates: TemplateCardDto[];
 }

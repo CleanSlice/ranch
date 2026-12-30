@@ -17,6 +17,10 @@ export type RegisterDto = {
   password: string;
 };
 
+export type UpdateMeDto = {
+  name: string;
+};
+
 /**
  * Server filters Owner/Admin out unless the presenting API key carries the embed:mint-admin scope; plain embed keys cannot grant platform-admin to a visitor.
  */
@@ -3228,6 +3232,10 @@ export type AgentOfferDto = {
    * Null for an Owner or Admin: their agents are not counted.
    */
   quota: AgentOfferQuotaDto | null;
+  /**
+   * False when the cluster has no free slot for one more agent now: a create would answer NO_ROOM. True when the capacity is unknown, as the create does not refuse then. Does not change canCreate.
+   */
+  hasRoom: boolean;
   templates: Array<TemplateCardDto>;
 };
 
@@ -5740,6 +5748,20 @@ export type AuthControllerMeData = {
 };
 
 export type AuthControllerMeErrors = {
+  /**
+   * Missing, expired or invalid bearer. Body is `{ code: 'TOKEN_MISSING' | 'TOKEN_EXPIRED' | 'TOKEN_INVALID', message }`. Consoles renew via POST /auth/refresh on TOKEN_EXPIRED / TOKEN_INVALID and retry once.
+   */
+  401: unknown;
+};
+
+export type AuthControllerUpdateMeData = {
+  body: UpdateMeDto;
+  path?: never;
+  query?: never;
+  url: "/auth/me";
+};
+
+export type AuthControllerUpdateMeErrors = {
   /**
    * Missing, expired or invalid bearer. Body is `{ code: 'TOKEN_MISSING' | 'TOKEN_EXPIRED' | 'TOKEN_INVALID', message }`. Consoles renew via POST /auth/refresh on TOKEN_EXPIRED / TOKEN_INVALID and retry once.
    */

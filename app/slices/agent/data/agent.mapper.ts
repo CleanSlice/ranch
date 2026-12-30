@@ -152,7 +152,7 @@ export class AgentMapper {
     const templates = o.templates
       .map((item) => toTemplateCard(item))
       .filter((t): t is ITemplateCard => t !== null);
-    return { canCreate: o.canCreate, reason, quota, templates };
+    return { canCreate: o.canCreate, reason, quota, hasRoom: o.hasRoom !== false, templates };
   }
 
   toCreateMineDto(input: IAgentCreateMineInput): CreateMyAgentDto {

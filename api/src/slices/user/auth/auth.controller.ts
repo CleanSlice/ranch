@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpCode,
+  Patch,
   Post,
   Req,
   Res,
@@ -30,6 +31,7 @@ import {
   LoginDto,
   LogoutResultDto,
   RegisterDto,
+  UpdateMeDto,
 } from './dtos';
 import { UserDto } from '../user/dtos';
 import { ApiKeyScopeTypes, IApiKeyData } from '../apiKey/domain';
@@ -214,6 +216,22 @@ export class AuthController {
     @Req() req: Request & { user: IAuthTokenPayload },
   ): Promise<UserDto> {
     return this.authService.me(req.user.sub);
+  }
+
+  @Patch('me')
+  @UseGuards(JwtAuthGuard)
+  @Roles(UserRoleTypes.User)
+  @ApiBearerAuth()
+  @ApiOperation({
+    summary:
+      'Change the caller’s own name (RANCH-156). The account is the token’s; nothing else of it changes here.',
+  })
+  @ApiUnauthorizedResponse({ description: TOKEN_UNAUTHORIZED_DESCRIPTION })
+  async updateMe(
+    @Body() dto: UpdateMeDto,
+    @Req() req: Request & { user: IAuthTokenPayload },
+  ): Promise<UserDto> {
+    return this.authService.rename(req.user.sub, dto.name);
   }
 
   @Public()

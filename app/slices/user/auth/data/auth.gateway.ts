@@ -54,6 +54,16 @@ export class AuthGateway extends BaseGateway implements IAuthGateway {
     });
   }
 
+  rename(name: string): Promise<IAuthUser | null> {
+    return this.execute(async () => {
+      const res = await AuthApi.authControllerUpdateMe({
+        body: { name },
+        throwOnError: true,
+      });
+      return this.mapper.toUser(unwrapEnvelope(res.data));
+    });
+  }
+
   // No body: the session cookie travels with `withCredentials`, set once on
   // the shared client in the api plugin. A 401 here carries a `SESSION_*`
   // code, which the error mapper keeps on the thrown entity for the store.

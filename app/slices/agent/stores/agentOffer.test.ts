@@ -21,6 +21,7 @@ Object.assign(globalThis, {
           canCreate: true,
           reason: null,
           quota: null,
+          hasRoom: true,
           templates: offered.map((id) => ({ id, name: id })),
         };
       },

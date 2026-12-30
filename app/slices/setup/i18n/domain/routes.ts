@@ -33,6 +33,8 @@ export const APP_ROUTES: readonly IAppRoute[] = [
   { pattern: '/blog/:slug', render: 'server', access: 'public' },
   { pattern: '/login', render: 'server', access: 'public' },
   { pattern: '/register', render: 'server', access: 'public' },
+  // The first screens after signing up (RANCH-156).
+  { pattern: '/onboarding', render: 'client', access: 'signed-in' },
   { pattern: '/agents', render: 'client', access: 'signed-in' },
   { pattern: '/agents/create', render: 'client', access: 'signed-in' },
   { pattern: '/agents/:id', render: 'client', access: 'signed-in' },

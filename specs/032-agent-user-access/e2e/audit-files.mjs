@@ -26,7 +26,7 @@
 import { ADMIN_USER, AGENTS, OWNER, api, check, done, section } from './lib.mjs';
 import { answer, assistantFor } from './audit.lib.mjs';
 
-const REFUSAL = "This file holds stored secrets and is write-only. Change them in the agent's Secrets or Channels settings.";
+const REFUSAL = "This file holds stored secrets and is write-only. Change them in the agent's Secrets or Connections settings.";
 const BRAVO = AGENTS.b.id;
 const RANCH = AGENTS.ranch.id;
 

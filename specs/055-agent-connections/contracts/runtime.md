@@ -1,8 +1,10 @@
 # Contract: Ranch and the agent runtime
 
-Pull requests 1 to 3 and 5 work with the runtime as released (0.45.0). The
-second half of this page is what RANCH-128 provides; Ranch's side of it is
-built in pull request 4.
+Pull requests 1 to 3 and 5 work with the runtime as it was when they were
+written (0.45.0). The second half of this page is what RANCH-128 provides,
+as released in runtime 0.48.0; Ranch's side of it is built in pull request 4.
+Until then a 0.48.0 runtime is told nothing by the hub, asks it nothing and
+is sent no `channels_saved`.
 
 ## With the runtime as it is
 
@@ -66,8 +68,13 @@ In the handshake with the hub, beside what the agent already sends:
 
 ```text
 agent → hub   auth.capabilities: string[]
-hub → agent   capabilities: string[]        in the hub's answer to the handshake
+hub → agent   welcome { capabilities: string[] }     once the socket is admitted, on every connection
 ```
+
+The runtime names its capabilities only together with the agent's own token.
+It forgets what the hub said at every new connection and waits for the next
+`welcome`, so the hub sends one each time; while the connection is down it
+keeps what it was last told, so that an outage is not free use.
 
 | Name | Said by | It promises |
 |---|---|---|
@@ -111,7 +118,14 @@ hub → agent   ack { admitted: true }
   now. Try again in a minute." and does not ask the model. Five seconds
   covers the runtime's reconnect to the hub.
 - Not asked for: a bot administrator's chat, a newcomer refused at the door,
-  a command the runtime answers without the model.
+  a command the runtime answers without the model, a word that stops the
+  running work.
+- The runtime reads `admitted`, `line` and `ended` of the answer and nothing
+  else. Only `admitted: true` admits. `ended` forgets the chat only when the
+  question carried `by`: nobody's reach decides about a chat a bot
+  administrator let in.
+- `channel` is the runtime's own name of the messenger. Every channel but
+  the console's is asked about.
 
 ### 3. A person Ranch signed in confirms their own chat
 
@@ -120,10 +134,18 @@ Today a code is accepted from a bot administrator only. Added:
 - **Who.** The sender of a console message that passed the door as a person
   Ranch signed in: the message carries the token of such a person. A
   message's `user.id` alone is not proof, since an embed's token carries one
-  too.
+  too. The account noted is the `user.id` of the message that carries the
+  token.
+- **Where.** Only where the hub said `messenger_message`. The question of
+  section 2 is what takes a confirmed chat out again once its account loses
+  the agent; on a hub that is never asked the chat would stay for good, so
+  there a code stays a bot administrator's and the newcomer is told so
+  (section 7).
 - **Which codes.** Only a code that was given to a private chat on a
   messenger. A code given to a group, or to a visitor of a share link or of
-  an embed, stays a bot administrator's to accept.
+  an embed, stays a bot administrator's to accept. The runtime knows a
+  private chat from a group on Telegram only; a chat on any other messenger
+  is an administrator's to let in.
 - **What.** The whole message, trimmed and upper-cased, is six characters of
   the alphabet codes are made of (`0-9`, `A-F`), and it equals such a code.
   It is looked at before commands. A message that equals no code is an
@@ -142,11 +164,14 @@ Today a code is accepted from a bot administrator only. Added:
   minutes that equalled no code, the runtime stops looking codes up for that
   sender until the ten minutes are over. A mistyped code is one or two
   tries; ten minutes is long enough to make guessing useless and short
-  enough that a person who mistyped keeps going.
+  enough that a person who mistyped keeps going. The count is kept in the
+  running agent's memory, per account, and starts again at a restart.
 - **A day.** A code works for 24 hours from when it was given, long enough
   to get from a phone to a computer and not long enough to lie about. After
   that the chat's next message gets a new one. No two waiting chats hold the
-  same code.
+  same code. The day holds for a bot administrator's acceptance too. A code
+  an older runtime gave notes no time: it waits for an administrator as it
+  did, until its chat writes again and is given a new one.
 - A bot administrator's own chat is given no code and asked for none: a chat
   listed in admin chat ids passes the door under every rule, as it does in
   0.45.0. Nothing in this section changes that.
@@ -160,16 +185,27 @@ Today a code is accepted from a bot administrator only. Added:
 
 ### 4. A chat that is not let in gets its code and nothing else
 
-Under a rule that asks for a code, the door comes before commands: a chat
+Under every rule that refuses a chat, the door comes before commands: a chat
 that is not let in is answered with its code on any message, the start
-command included, and no command reaches the model for it.
+command included, and no command reaches the model for it. Under a rule that
+gives no code it is told only that the bot answers people it has let in. A
+scheduled job addressed to a chat that is not let in does not run and is
+given no code: nobody wrote.
 
 ### 5. A disconnect forgets the people let in over that messenger
 
 The channel file carries `forgetBefore`, a time Ranch writes at a disconnect
 and keeps through the next connect. At start, and when told that channels
 were saved, the runtime drops the people whose record notes that messenger
-and who were let in before that time. People with no note stay.
+and who were let in before that time. People with no note stay, and so does
+a chat that still waits with a code.
+
+`forgetBefore` is a time as Ranch writes its times, an ISO string; a number
+is read as milliseconds. The runtime only reads it and keeps it through its
+own rewrites of the file, the agent's own removal of the bot included. A
+value that is no time, or a time still to come, is applied once: the store
+notes it under `forgetBeforeApplied`, which Ranch keeps like anything else
+there.
 
 ### 6. Channels saved
 
@@ -177,9 +213,12 @@ and who were let in before that time. People with no note stay.
 hub → agent   channels_saved {}
 ```
 
-The running agent reads its channel folder from storage again. It closes
-the race named above. Ranch sends it after a save from a console to an agent
-whose runtime named the capability.
+The running agent reads its channel folder from storage again and takes
+what it holds: a replaced token starts the new bot, a removed bot stops, a
+bot connected for the first time starts, all with no restart, and section 5
+is applied. It closes the race named above. Ranch sends it after a save from
+a console to an agent whose runtime named the capability, once the file is
+in storage: the runtime reads at once.
 
 ### 7. Words
 
@@ -187,6 +226,9 @@ whose runtime named the capability.
 |---|---|---|
 | A newcomer in a private chat | "Access denied. Send this code to the bot owner…"; on the start command, a sentence that is not English | "This bot answers only people it has let in. Your code: {code}. If you use this agent in Ranch, send the code to it in its chat there. If not, give it to the bot's administrator." |
 | A newcomer that is a group | the same as a person | "This bot answers only chats it has let in. A group is let in by the bot's administrator. Code: {code}" |
+| A newcomer whose code only an administrator takes: an embed's visitor, a chat on another messenger, and a private chat where the hub does not answer section 2 | the same as a person | "This bot answers only people it has let in. Your code: {code}. Give it to the bot's administrator." |
+| A newcomer under a rule that gives no code | the words for a code, with none to show | "This bot answers only people it has let in." |
+| The hub did not answer in 5 s | nothing | "This agent cannot answer right now. Try again in a minute." |
 | The start command, for someone who is answered | a fixed sentence that is not English | "Hi. Write a message to begin; /help lists the commands." |
 | Let in | sent on the channel the administrator wrote on; not sent at all through the agent's tool | section 3 |
 | Access ended | nothing | the hub's `line` of section 2, sent as received |
@@ -195,7 +237,7 @@ whose runtime named the capability.
 
 | Section | Ranch's half | Pull request |
 |---|---|---|
-| 1 | read `auth.capabilities` when an agent connects with its own token, keep the known name in `Agent.runtimeCapabilities`; say `messenger_message` in the answer | 4 |
+| 1 | read `auth.capabilities` when an agent connects with its own token, keep the known name in `Agent.runtimeCapabilities`; emit `welcome { capabilities: ["messenger_message"] }` to that socket | 4 |
 | 2 | answer `messenger_message`: the reach of `by`, the person's allowance under an open rule, the agent's limits, the count | 4 |
 | 3 | nothing: the code travels as an ordinary console message, and the console shows the runtime's answer as it shows any | none |
 | 4 | nothing | none |
@@ -207,9 +249,13 @@ whose runtime named the capability.
 For the runtime's release notes; none of it is behind a switch.
 
 - Under a rule that asks for a code, a person signed in to a console who
-  reaches the agent can confirm one private chat as their own. Until then
-  only a bot administrator let anyone in.
+  reaches the agent can confirm one private chat as their own, where the hub
+  answers the question of section 2. Until then only a bot administrator
+  let anyone in.
 - A chat that is not let in gets its code and no command is answered for it.
+  The door's sentences are new and in English; a code works for a day; a log
+  line holds no code.
+- A scheduled job addressed to a chat that is not let in is given no code.
 - Where the hub answers the question of section 2: a bot that answers
   everyone gives each person the installation's daily allowance of a
   visitor, 30 messages by default, and its messages count against the

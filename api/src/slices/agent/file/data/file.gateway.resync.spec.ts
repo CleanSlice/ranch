@@ -145,7 +145,7 @@ describe('S3FileGateway: a template id that is not one path segment copies nothi
 // workspace, and some of those paths are where an agent keeps its secrets,
 // its bot token and its people's browser sessions. Whatever a template holds
 // there is not copied, on the first deploy or on any restart: an agent's
-// secret stores are written through its Secrets and Channels settings only.
+// secret stores are written through its Secrets and Connections settings only.
 describe('S3FileGateway: the copy from a template leaves the secret stores alone', () => {
   const SECRET_STORE_KEYS = [
     'data/secrets/agent.json',

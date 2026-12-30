@@ -41,7 +41,6 @@ export function useAgentSectionCounts(
 
   const files = ref<number | null>(null);
   const secrets = ref<number | null>(null);
-  const channels = ref<number | null>(null);
   const peers = ref<number | null>(null);
   /** Knowledge bases the agent's template binds by default. Only fetched when
    *  the agent has no per-agent override to count instead. */
@@ -75,14 +74,9 @@ export function useAgentSectionCounts(
         .catch(() => {
           secrets.value = null;
         }),
-      channelStore
-        .fetchForAgent(agentId)
-        .then((list) => {
-          channels.value = list.length;
-        })
-        .catch(() => {
-          channels.value = null;
-        }),
+      // Nothing to keep here: the count is read off the store's list, below.
+      // A failed read leaves the store without one, which is "unknown".
+      channelStore.fetchForAgent(agentId).catch(() => {}),
       peerStore
         .load(agentId)
         .then(() => {
@@ -139,7 +133,9 @@ export function useAgentSectionCounts(
       knowledge: overrides > 0 ? overrides : templateKnowledge.value,
       files: files.value,
       secrets: secrets.value,
-      channels: channels.value,
+      // The store's list, so that the number follows a connect and a
+      // disconnect made in the section (RANCH-126). No list yet is unknown.
+      channels: channelStore.channelsByAgent[agentId]?.length ?? null,
       a2a: peers.value,
     };
   });

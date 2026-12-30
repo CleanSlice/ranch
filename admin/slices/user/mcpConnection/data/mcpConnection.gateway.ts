@@ -24,10 +24,10 @@ export class McpConnectionGateway
   mine(): Promise<IMyMcpConnections> {
     return this.execute(async () => {
       const res = await McpConnectionsService.mcpConnectionControllerMine();
-      throwIfReadFailed(res, 'Your connections');
+      throwIfReadFailed(res, 'Your clients');
       const mine = this.mapper.toMine(unwrapEnvelope(res.data));
       // An answer without the address is not "no connections".
-      if (!mine) throw new Error('Your connections could not be loaded.');
+      if (!mine) throw new Error('Your clients could not be loaded.');
       return mine;
     });
   }

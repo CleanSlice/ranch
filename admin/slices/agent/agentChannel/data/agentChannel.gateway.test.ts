@@ -40,36 +40,71 @@ describe('AgentChannelGateway: a refused save (RANCH-126)', () => {
   });
 });
 
-/** What the gateway answers as the agent's admin chat ids when the state read does `read`. */
-async function adminIdsWhen(read: () => Promise<unknown>) {
+/** What the state read gives when the API answers `res`: the state, or the message it throws. */
+async function stateWhen(res: unknown) {
   const real = AgentsService.getAgentChannelState;
-  AgentsService.getAgentChannelState = read as unknown as typeof real;
+  AgentsService.getAgentChannelState = (async () => res) as unknown as typeof real;
   try {
-    return await new AgentChannelGateway().fetchAdminIds('docs-helper');
+    return await new AgentChannelGateway().fetchState('docs-helper');
+  } catch (err) {
+    return (err as Error).message;
   } finally {
     AgentsService.getAgentChannelState = real;
   }
 }
 
-describe('AgentChannelGateway: the admin chat ids the API holds (RANCH-126)', () => {
-  test('are read from the state, with no bot connected too', async () => {
-    const state = { channels: [], adminIds: '42,43' };
-    expect(await adminIdsWhen(async () => ({ data: { data: state } }))).toBe('42,43');
-  });
+const ANSWERS = { rule: 'let_in', alsoDecides: { shareLink: true, embed: false } };
 
-  test('none kept is none', async () => {
-    expect(await adminIdsWhen(async () => ({ data: { data: { channels: [] } } }))).toBe(undefined);
-  });
-
-  test('a refused read answers none: the form still opens', async () => {
-    const refused = { error: { message: 'Forbidden' }, response: { status: 403 } };
-    expect(await adminIdsWhen(async () => refused)).toBe(undefined);
-  });
-
-  test('a read that failed answers none too', async () => {
-    const failed = async () => {
-      throw new TypeError('fetch failed');
+describe('AgentChannelGateway: the state read (RANCH-126)', () => {
+  test('answers each connection’s state, the admin chat ids and who the agent answers', async () => {
+    const state = {
+      channels: [{ type: 'telegram', state: 'waiting', botName: 'docs_helper_bot' }],
+      adminIds: '42,43',
+      answers: ANSWERS,
     };
-    expect(await adminIdsWhen(failed)).toBe(undefined);
+    expect(await stateWhen({ data: { data: state } })).toEqual({
+      ...state,
+      answers: { ...ANSWERS, runtimeName: undefined, chosen: undefined },
+    });
+  });
+
+  test('the admin chat ids are there with no bot connected too', async () => {
+    const read = await stateWhen({ data: { data: { channels: [], adminIds: '42,43', answers: ANSWERS } } });
+    expect(typeof read === 'string' ? read : read.adminIds).toBe('42,43');
+  });
+
+  test('a read that failed throws: it is not a read that found nothing', async () => {
+    const refused = { error: { message: 'Forbidden' }, response: { status: 403 } };
+    expect(await stateWhen(refused)).toBe(
+      'The state of the connections could not be loaded: Forbidden',
+    );
+  });
+});
+
+describe('AgentChannelGateway: who the agent answers (RANCH-126)', () => {
+  /** What a choice answered with `res` gives: the answers, or the message it throws. */
+  async function chosenWhen(res: unknown) {
+    const real = AgentsService.setAgentAnswerRule;
+    AgentsService.setAgentAnswerRule = (async () => res) as unknown as typeof real;
+    try {
+      return await new AgentChannelGateway().setAnswers('docs-helper', 'everyone');
+    } catch (err) {
+      return (err as Error).message;
+    } finally {
+      AgentsService.setAgentAnswerRule = real;
+    }
+  }
+
+  test('a choice answers the rule with what waits for the next start', async () => {
+    expect(await chosenWhen({ data: { data: { ...ANSWERS, chosen: 'everyone' } } })).toEqual({
+      ...ANSWERS,
+      runtimeName: undefined,
+      chosen: 'everyone',
+    });
+  });
+
+  test('a refused choice throws the sentence the API sent', async () => {
+    const refused = { error: { message: 'Forbidden resource' }, response: { status: 403 } };
+    expect(await chosenWhen(refused)).toBe('Forbidden resource');
   });
 });

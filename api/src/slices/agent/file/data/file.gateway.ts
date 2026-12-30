@@ -597,7 +597,7 @@ export class S3FileGateway extends IFileGateway {
         if (rel.startsWith('.agent/')) continue;
         // A template brings nothing into an agent's secret stores, whatever
         // it holds under those paths and however they are spelled: they are
-        // written through the Secrets and Channels settings only (RANCH-79).
+        // written through the Secrets and Connections settings only (RANCH-79).
         if (isSecretStorePath(rel)) continue;
         await client.send(
           new CopyObjectCommand({
@@ -672,7 +672,7 @@ export class S3FileGateway extends IFileGateway {
         if (rel.startsWith('.agent/')) continue;
         // A template brings nothing into an agent's secret stores, whatever
         // it holds under those paths and however they are spelled: they are
-        // written through the Secrets and Channels settings only (RANCH-79).
+        // written through the Secrets and Connections settings only (RANCH-79).
         if (isSecretStorePath(rel)) continue;
         await client.send(
           new CopyObjectCommand({

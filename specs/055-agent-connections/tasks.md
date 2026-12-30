@@ -156,22 +156,22 @@ description: "Task list for Agent connections"
 
 ### Tests
 
-- [ ] T051 [P] [US1] `admin/slices/agent/agentChannel/utils/chatIds.test.ts`: a comma, a space and Enter make a chip; a pasted list makes one per id; text that is not an id makes none and is quoted; an id still typed counts; untouched is not sent, emptied is sent empty
-- [ ] T052 [P] [US1] `admin/slices/agent/agentChannel/utils/connectionView.test.ts`: each state's words and action, "Checking" until the read answers, the restart offered only while the page's banner is not up
-- [ ] T053 [P] [US4] `admin/slices/agent/agentChannel/stores/agentChannel.test.ts`: the list and the state are kept by agent, a refused save leaves the store as it was, `setAnswers` patches `chosen`
+- [x] T051 [P] [US1] `admin/slices/agent/agentChannel/utils/chatIds.test.ts`: a comma, a space and Enter make a chip; a pasted list makes one per id; text that is not an id makes none and is quoted; an id still typed counts; untouched is not sent, emptied is sent empty
+- [x] T052 [P] [US1] `admin/slices/agent/agentChannel/utils/connectionView.test.ts`: each state's words and action, "Checking" until the read answers, the restart offered only while the page's banner is not up
+- [x] T053 [P] [US4] `admin/slices/agent/agentChannel/stores/agentChannel.test.ts`: the list and the state are kept by agent, a refused save leaves the store as it was, `setAnswers` patches `chosen`
 
 ### Implementation
 
-- [ ] T054 [P] [US1] `admin/slices/agent/agentChannel/utils/messengers.ts`, without imports, held by `scripts/agent-channel-twin.test.ts` once the app has its copy; `utils/messengerCopy.ts` for the admin's sentences
-- [ ] T055 [P] [US1] `admin/slices/agent/agentChannel/utils/chatIds.ts` and `utils/connectionView.ts`
-- [ ] T056 [US1] The store, the gateway and the types: `admin/slices/agent/agentChannel/stores/agentChannel.ts`, `data/`, `domain/` (`channelsByAgent`, `stateByAgent`, `fetchState`, `save`, `disconnect`, `setAnswers`; docs/state.md)
-- [ ] T057 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Dialog.vue`: the guide, the link, the token field with its shape check, who the bot will answer, Advanced with reka-ui's `TagsInput`, the refusal line (contracts/ui.md)
-- [ ] T058 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Row.vue`: the mark and name, the handle, the state, who it answers and how a person gets in, Edit, Disconnect, Change
-- [ ] T059 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Provider.vue` rewritten: the tab bar with one tab, the list, the dialogs, the shared confirm dialog for a disconnect and a change of rule
-- [ ] T060 [US1] The section keeps its value and becomes Connections, and its count follows the store: `admin/slices/agent/agent/components/agent/workspace/sections.ts`, `Canvas.vue`, `admin/slices/agent/agent/composables/useAgentSectionCounts.ts`
-- [ ] T061 [US4] The change of rule on the row: the select, the confirmation with what "everyone" opens and what either choice does to an embed's visitors (put to the rule) and to a share link's (never asked for a code; guests with fewer tools unless the rule is "everyone"), in the sentences of contracts/ui.md, "Changes at the next restart", `markPendingRestart`
-- [ ] T062 [P] [US1] A person's own tools are called clients in both consoles, in this one pull request: `admin/slices/user/mcpConnection/components/mcpConnection/Provider.vue`, `app/slices/user/mcpConnection/i18n/locales/en.json` and `bun run i18n:sync` (decision 14)
-- [ ] T063 [US1] Playwright at 390 and 1440 px with a Before and After pair; quickstart, pull request 3; gate and delivery as T038 and T039
+- [x] T054 [P] [US1] `admin/slices/agent/agentChannel/utils/messengers.ts`, without imports, held by `scripts/agent-channel-twin.test.ts` once the app has its copy; `utils/messengerCopy.ts` for the admin's sentences
+- [x] T055 [P] [US1] `admin/slices/agent/agentChannel/utils/chatIds.ts` and `utils/connectionView.ts`
+- [x] T056 [US1] The store, the gateway and the types: `admin/slices/agent/agentChannel/stores/agentChannel.ts`, `data/`, `domain/` (`channelsByAgent`, `stateByAgent`, `fetchState`, `save`, `disconnect`, `setAnswers`; docs/state.md)
+- [x] T057 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Dialog.vue`: the guide, the link, the token field with its shape check, who the bot will answer, Advanced with reka-ui's `TagsInput`, the refusal line (contracts/ui.md)
+- [x] T058 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Row.vue`: the mark and name, the handle, the state, who it answers and how a person gets in, Edit, Disconnect, Change
+- [x] T059 [US1] `admin/slices/agent/agentChannel/components/agentChannel/Provider.vue` rewritten: the tab bar with one tab, the list, the dialogs, the shared confirm dialog for a disconnect and a change of rule
+- [x] T060 [US1] The section keeps its value and becomes Connections, and its count follows the store: `admin/slices/agent/agent/components/agent/workspace/sections.ts`, `Canvas.vue`, `admin/slices/agent/agent/composables/useAgentSectionCounts.ts`
+- [x] T061 [US4] The change of rule on the row: the select, the confirmation with what "everyone" opens and what either choice does to an embed's visitors (put to the rule) and to a share link's (never asked for a code; guests with fewer tools unless the rule is "everyone"), in the sentences of contracts/ui.md, "Changes at the next restart", `markPendingRestart`
+- [x] T062 [P] [US1] A person's own tools are called clients in both consoles, in this one pull request: `admin/slices/user/mcpConnection/components/mcpConnection/Provider.vue`, `app/slices/user/mcpConnection/i18n/locales/en.json` and `bun run i18n:sync` (decision 14)
+- [x] T063 [US1] Playwright at 390 and 1440 px with a Before and After pair; quickstart, pull request 3; gate and delivery as T038 and T039
 
 **Checkpoint**: `cd admin && bun test slices/agent && npx nuxt typecheck`; `bun run test:scripts`
 

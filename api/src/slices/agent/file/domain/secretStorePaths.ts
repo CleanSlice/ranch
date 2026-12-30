@@ -1,7 +1,7 @@
 /**
  * The workspace files that hold an agent's stored secrets (RANCH-8, audit
  * §2). Secrets are write-only (CLEAN-275): they change through the Secrets
- * and Channels settings, which never echo a value, and no file surface may
+ * and Connections settings, which never echo a value, and no file surface may
  * hand one back or write one, whoever asks, the Owner included.
  *
  *   data/secrets/       the agent's and each person's secrets, tool-server
@@ -21,7 +21,7 @@ export const SECRET_STORE_PATHS = [
 
 /** What every file surface answers for a secret store. */
 export const SECRET_STORE_REFUSAL =
-  "This file holds stored secrets and is write-only. Change them in the agent's Secrets or Channels settings.";
+  "This file holds stored secrets and is write-only. Change them in the agent's Secrets or Connections settings.";
 
 /** The entry an export leaves in the archive when it skipped a secret store. */
 export const SECRET_STORES_NOTE_PATH = 'SECRET_STORES_NOT_EXPORTED.txt';
@@ -29,7 +29,7 @@ export const SECRET_STORES_NOTE_PATH = 'SECRET_STORES_NOT_EXPORTED.txt';
 export const SECRET_STORES_NOTE =
   "Stored secrets are write-only and are not exported: the agent's secrets, its\n" +
   'channel settings and saved browser sessions. Set them again on the target\n' +
-  'agent through its Secrets and Channels settings.\n';
+  'agent through its Secrets and Connections settings.\n';
 
 /**
  * A path as the rule compares it: percent-decoded once, `\` read as `/`,

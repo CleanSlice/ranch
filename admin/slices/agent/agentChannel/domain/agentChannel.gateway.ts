@@ -1,4 +1,10 @@
-import type { IAgentChannel, IAgentChannelInput } from './agentChannel.types';
+import type {
+  AnswerRule,
+  IAgentAnswers,
+  IAgentChannel,
+  IAgentChannelInput,
+  IAgentChannelState,
+} from './agentChannel.types';
 
 /**
  * Contract for an agent's channel configuration. Implemented by
@@ -15,9 +21,15 @@ export abstract class IAgentChannelGateway {
     channels: IAgentChannelInput[],
   ): Promise<IAgentChannel[]>;
   /**
-   * The admin chat ids the API holds for the agent, with no bot connected
-   * too: the ids its next connection gets. None when there are none, and
-   * when the read was refused or failed.
+   * What each connection is right now, the admin chat ids the API holds and
+   * who the agent answers. The API asks Telegram, once per call: read it when
+   * the screen opens and after a save, never on a timer. A read that failed
+   * throws.
    */
-  abstract fetchAdminIds(agentId: string): Promise<string | undefined>;
+  abstract fetchState(agentId: string): Promise<IAgentChannelState>;
+  /**
+   * Records who the agent answers; it takes the choice at its next start.
+   * A refusal throws as a refused save does.
+   */
+  abstract setAnswers(agentId: string, rule: AnswerRule): Promise<IAgentAnswers>;
 }

@@ -1,9 +1,15 @@
 import type { IAgentChannelGateway } from './agentChannel.gateway';
-import type { IAgentChannel, IAgentChannelInput } from './agentChannel.types';
+import type {
+  AnswerRule,
+  IAgentAnswers,
+  IAgentChannel,
+  IAgentChannelInput,
+  IAgentChannelState,
+} from './agentChannel.types';
 
 /**
- * Domain service for an agent's channels. The store layers a per-agent cache
- * (so synchronous consumers can read the last-fetched value) on top.
+ * Domain service for an agent's channels. The store keeps what it reads, by
+ * agent.
  */
 export class AgentChannelService {
   constructor(private gateway: IAgentChannelGateway) {}
@@ -19,7 +25,11 @@ export class AgentChannelService {
     return this.gateway.setForAgent(agentId, channels);
   }
 
-  fetchAdminIds(agentId: string): Promise<string | undefined> {
-    return this.gateway.fetchAdminIds(agentId);
+  fetchState(agentId: string): Promise<IAgentChannelState> {
+    return this.gateway.fetchState(agentId);
+  }
+
+  setAnswers(agentId: string, rule: AnswerRule): Promise<IAgentAnswers> {
+    return this.gateway.setAnswers(agentId, rule);
   }
 }

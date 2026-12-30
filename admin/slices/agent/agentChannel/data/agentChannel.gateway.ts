@@ -1,15 +1,20 @@
 import { errorWithCode } from '#agent/domain/agentLimit.types';
 import { AgentsService } from '#api/data';
 import type {
+  AgentAnswersDto,
   AgentChannelStateDto,
   AgentChannelViewDto,
 } from '#api/data/repositories/api/types.gen';
 import { BaseGateway } from '#common/data/BaseGateway';
+import { throwIfReadFailed } from '#common/data/readOrThrow';
 import { unwrapEnvelope } from '#common/data/unwrapEnvelope';
 import { IAgentChannelGateway } from '../domain/agentChannel.gateway';
 import type {
+  AnswerRule,
+  IAgentAnswers,
   IAgentChannel,
   IAgentChannelInput,
+  IAgentChannelState,
 } from '../domain/agentChannel.types';
 import { AgentChannelMapper } from './agentChannel.mapper';
 
@@ -62,15 +67,30 @@ export class AgentChannelGateway
     });
   }
 
-  async fetchAdminIds(agentId: string): Promise<string | undefined> {
-    // Not thrown: the ids only prefill the Add form, which opens without
-    // them when the read was refused or failed (RANCH-126).
-    try {
+  fetchState(agentId: string): Promise<IAgentChannelState> {
+    return this.execute(async () => {
       const res = await AgentsService.getAgentChannelState({ path: { id: agentId } });
-      if (res.error !== undefined && res.error !== null) return undefined;
-      return unwrapEnvelope<AgentChannelStateDto>(res.data)?.adminIds;
-    } catch {
-      return undefined;
-    }
+      // Thrown, so that a read that failed is not a read that found nothing:
+      // the row then says it could not check (RANCH-126).
+      throwIfReadFailed(res, 'The state of the connections');
+      return this.mapper.toState(unwrapEnvelope<AgentChannelStateDto>(res.data));
+    });
+  }
+
+  setAnswers(agentId: string, rule: AnswerRule): Promise<IAgentAnswers> {
+    return this.execute(async () => {
+      const res = await AgentsService.setAgentAnswerRule({
+        path: { id: agentId },
+        body: { rule },
+      });
+      if (res.error !== undefined && res.error !== null) {
+        const message = (res.error as { message?: unknown }).message;
+        throw errorWithCode(
+          typeof message === 'string' && message ? message : 'Save failed',
+          res.error,
+        );
+      }
+      return this.mapper.toAnswers(unwrapEnvelope<AgentAnswersDto>(res.data));
+    });
   }
 }

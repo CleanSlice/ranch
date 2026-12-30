@@ -1424,7 +1424,7 @@ delete or open link answers `SECRET_STORE_REFUSAL` (403 on a route,
 `err()` from a tool), a folder delete leaves them be, an export skips them
 unread and adds `SECRET_STORES_NOT_EXPORTED.txt`, and an import neither
 writes one nor removes one in replace mode. They change through the
-Secrets and Channels settings only. A new route or tool that needs the raw
+Secrets and Connections settings only. A new route or tool that needs the raw
 gateway is filed in the census with the fixed paths it touches;
 `api/src/slices/mcp/tool-secrets.files.spec.ts` plants a sentinel in each
 store and walks the file tools.

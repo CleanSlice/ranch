@@ -21,6 +21,8 @@ const row = (over: Partial<IMcpConnectionData> = {}): IMcpConnectionData => ({
   lastUsedAt: null,
   expiresAt: '2027-03-28T10:00:00.000Z',
   createdAt: '2026-12-28T10:00:00.000Z',
+  kind: 'key',
+  clientHost: null,
   ...over,
 });
 

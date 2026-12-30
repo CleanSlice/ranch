@@ -560,8 +560,9 @@ describe('main.ts wires both rules for the real application (RANCH-79)', () => {
     );
   });
 
-  it('registers no form parser of its own', () => {
-    expect(source).not.toMatch(/urlencoded\s*\(/);
+  it('registers one form parser, for the sign-in exchange alone (RANCH-123)', () => {
+    expect(source.split('urlencoded(').length - 1).toBe(1);
+    expect(source).toContain('app.use(FORM_BODY_ROUTE, urlencoded(');
   });
 
   it('refuses form bodies before anything parses a body', () => {

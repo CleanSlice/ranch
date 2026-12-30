@@ -41,6 +41,9 @@ export const APP_ROUTES: readonly IAppRoute[] = [
   { pattern: '/templates', render: 'client', access: 'signed-in' },
   { pattern: '/profile', render: 'client', access: 'signed-in' },
   { pattern: '/profile/connect', render: 'client', access: 'signed-in' },
+  // Where an MCP client sends a person to sign in (RANCH-123). Public: the
+  // page says who asks before anybody is signed in, and signs them in itself.
+  { pattern: '/connect/authorize', render: 'client', access: 'public' },
   { pattern: '/share', render: 'client', access: 'visitor' },
 ];
 

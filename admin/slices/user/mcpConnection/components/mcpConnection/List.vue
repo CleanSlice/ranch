@@ -61,6 +61,14 @@ function formatDate(value: string | null): string {
         >
           <TableCell class="max-w-70 font-medium">
             <span class="block truncate" :title="item.label">{{ item.label }}</span>
+            <!-- Signed in through the browser (RANCH-123): the same connection. -->
+            <span
+              v-if="item.kind === 'browser'"
+              class="block truncate text-xs text-muted-foreground"
+              data-via-browser
+            >
+              Signed in through the browser<template v-if="item.clientHost"> · {{ item.clientHost }}</template>
+            </span>
           </TableCell>
           <TableCell v-if="accountOf" class="max-w-60 truncate text-muted-foreground">
             {{ accountOf(item.userId) }}

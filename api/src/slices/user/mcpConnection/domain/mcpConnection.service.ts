@@ -8,6 +8,7 @@ import {
   IClientKeyPerson,
   ICreatedMcpConnection,
   IMcpConnectionData,
+  IMcpConnectionSource,
   MCP_CONNECTIONS_MAX,
   MCP_CONNECTION_DEFAULT_DAYS,
   MCP_CONNECTION_LABEL_MAX,
@@ -73,6 +74,8 @@ export class McpConnectionService implements OnModuleInit {
     now = new Date(),
     /** The console session the person is making it in, when it is known. */
     sessionId?: string,
+    /** Set by the browser sign-in (RANCH-123); the connect page gives none. */
+    source?: IMcpConnectionSource,
   ): Promise<ICreatedMcpConnection> {
     const label = typeof input.label === 'string' ? input.label.trim() : '';
     if (!label || label.length > MCP_CONNECTION_LABEL_MAX) {
@@ -101,6 +104,7 @@ export class McpConnectionService implements OnModuleInit {
       keyHash: this.hash(key),
       prefix: key.slice(-4),
       expiresAt: new Date(now.getTime() + days * DAY_MS),
+      ...(source ? { kind: source.kind, clientHost: source.clientHost } : {}),
     });
     // A request that was let in a moment before its session was ended (a
     // new password, a disabled account) must not leave a key behind: the
@@ -115,6 +119,11 @@ export class McpConnectionService implements OnModuleInit {
       );
     }
     return { connection, key };
+  }
+
+  /** How many rows the account holds, expired ones included: what the limit counts. */
+  countOwn(userId: string): Promise<number> {
+    return this.gateway.countByUser(userId);
   }
 
   listOwn(userId: string): Promise<IMcpConnectionData[]> {

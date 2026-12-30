@@ -96,9 +96,48 @@ the client with the server's address. The page gives the ready command.
   with `revoke_my_mcp_connection`; the Owner sees and removes anybody's. The
   client is refused at its next request.
 
-A client that connects with no key is answered `401` and nothing more: there
-is no sign-in in the browser yet. Creating a connection has no tool on
-purpose: a key said in a chat would stay in the conversation.
+Creating a connection has no tool on purpose: a key said in a chat would
+stay in the conversation.
+
+### Signing in through the browser
+
+A client does not have to be given a key by hand (RANCH-123). A client that
+connects with none is answered `401` with a pointer to where it may sign in;
+it opens the consent page of the app console (`/connect/authorize`), the
+person signs in there if they are not, sees who asks and where they will be
+sent back, picks 30, 90 or 365 days and agrees or refuses. The client is then
+handed its connection.
+
+- **It is the same connection.** What the client holds is a key on a row of
+  the same list: same terms, same limit of rows per account, same revoke, and
+  every rule above. The list says "Signed in through the browser" and the
+  host the client described itself at. Nothing about a client is stored
+  before the person agrees.
+- **A client names itself by an address.** Its `client_id` is an https
+  address that serves its own description (a Client ID Metadata Document:
+  name and return addresses). The name is the client's own word and the page
+  says so. Self-registration of clients, the older way, is not offered: it
+  is an open route that writes, and the protocol has deprecated it.
+- **A person is sent back only where the client said.** The return address
+  must be in the client's description, character for character, and be one
+  of three kinds: the client's site over https, a program on this computer
+  (http on a loopback address), or an application's own scheme. Only the
+  port of a loopback address is not compared: such a program listens on
+  whatever port is free and describes its address without one. A client
+  sent back to its own site is marked as checked; one sent back to this
+  computer cannot be, and the page warns.
+- **The answer is a code that lives a minute and works once**, bound to the
+  secret half of a pair only that client holds (PKCE, S256). `POST
+  /oauth/token` is the one route that reads a form body, because the
+  exchange is form-encoded by its standard (`crossSiteWrite.ts` says why
+  that is safe there).
+- **It is off until the installation says where it is reached.** With no
+  public API address (`infrastructure.api_public_url` or `PUBLIC_API_URL`)
+  or no app console address (`PUBLIC_APP_URL`, or derived from the admin
+  console's), the `401` carries no pointer and the two discovery documents
+  answer `404`. Keys go on working.
+- **No refresh.** The client is given one token for the whole term; when it
+  ends, the person signs in again.
 
 ## What is covered, and what is not
 

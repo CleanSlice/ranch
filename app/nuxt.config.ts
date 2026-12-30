@@ -80,6 +80,21 @@ export default defineNuxtConfig({
     // The console and the share page, in every language, render in the
     // browser; which pages those are is the route manifest's call.
     ...clientRouteRules(LANGUAGE_CODES.map(localePrefix)),
+    // The consent page of the browser sign-in (RANCH-123) is never shown
+    // inside another site's frame: a page that could draw over it would get
+    // a person to press "Allow" without seeing what they allow. A pattern
+    // of its own, so that it adds to the page's rule above and replaces none.
+    ...Object.fromEntries(
+      LANGUAGE_CODES.map(localePrefix).map((prefix) => [
+        `${prefix}/connect/**`,
+        {
+          headers: {
+            'Content-Security-Policy': "frame-ancestors 'none'",
+            'X-Frame-Options': 'DENY',
+          },
+        },
+      ]),
+    ),
     '/**': {
       headers: {
         'Cache-Control': 'no-cache',

@@ -33,6 +33,16 @@ export const MCP_CONNECTIONS_MAX = 20;
  */
 export const MCP_CONNECTION_TOUCH_MS = 60_000;
 
+/** How a client got its key: made on the connect page, or by signing in. */
+export type McpConnectionKinds = 'key' | 'browser';
+
+/** Where a connection came from, when it was not the connect page. */
+export interface IMcpConnectionSource {
+  kind: McpConnectionKinds;
+  /** Host of the address the client described itself at. */
+  clientHost: string | null;
+}
+
 export interface IMcpConnectionData {
   id: string;
   userId: string;
@@ -41,6 +51,8 @@ export interface IMcpConnectionData {
   lastUsedAt: Date | null;
   expiresAt: Date;
   createdAt: Date;
+  kind: McpConnectionKinds;
+  clientHost: string | null;
 }
 
 export interface ICreateMcpConnectionData {
@@ -49,6 +61,8 @@ export interface ICreateMcpConnectionData {
   keyHash: string;
   prefix: string;
   expiresAt: Date;
+  kind?: McpConnectionKinds;
+  clientHost?: string | null;
 }
 
 /** Returned once, by the call that creates the row. Only the hash is kept. */

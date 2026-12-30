@@ -111,6 +111,9 @@ const EXPECTED_USER_ROUTES = [
   'GET /me/mcp-connections',
   'POST /me/mcp-connections',
   'DELETE /me/mcp-connections/:id',
+  // The person's own yes or no to a client that asks to sign in as them
+  // (RANCH-123). An agent's token is refused in the handler.
+  'POST /oauth/authorize/decide',
   // The MCP endpoints, open to every authenticated bearer (@AnyBearer in
   // app.module.ts). What a User may list and call there is decided per tool,
   // by its audience; toolAudience.spec.ts pins that.

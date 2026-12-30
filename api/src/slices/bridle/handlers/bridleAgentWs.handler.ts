@@ -205,36 +205,48 @@ export class BridleAgentWsHandler
       caller.proof === 'token'
         ? knownRuntimeCapabilities(auth.capabilities)
         : null;
-    void confirmed.then((ok) =>
-      ok ? this.settleCapabilities(client, agentId, named, row) : undefined,
-    );
+    void confirmed.then((ok) => {
+      if (!ok) return;
+      // Kept on the socket: one that lost its place during this wait settles
+      // when it has it back (`ensureRegistered`), not never.
+      client.data.named = { names: named };
+      return this.settleCapabilities(client, agentId, row);
+    });
   }
 
   /**
    * Each side says what it can do (RANCH-126), once the socket is confirmed
-   * and while it is still the agent's. `named` is null for a socket admitted
-   * on the hub key alone: it is told nothing and nothing is taken from it.
+   * and while it is the agent's: at the handshake, and again when a socket
+   * that lost its place has it back. What it named is null for a socket
+   * admitted on the hub key alone: it is told nothing and nothing is taken
+   * from it.
    */
   private async settleCapabilities(
     client: Socket,
     agentId: string,
-    named: string[] | null,
-    row: ReturnType<IAgentGateway['findById']>,
+    row?: ReturnType<IAgentGateway['findById']>,
   ): Promise<void> {
+    const confirmed = client.data?.named as
+      | { names: string[] | null }
+      | undefined;
+    // Not confirmed yet: the handshake settles it when it is.
+    if (!confirmed) return;
     if (!this.hub.isAgentSocket(agentId, client.id)) return;
+    const named = confirmed.names;
     if (named) {
-      // On the socket too, for `ensureRegistered`.
-      client.data.capabilities = named;
       this.hub.setAgentCapabilities(agentId, client.id, named);
-      // On every connection: the runtime forgets the answer at each one and
-      // asks nothing until it has the next.
-      client.emit('welcome', { capabilities: [...HUB_CAPABILITIES] });
+      // Once on every connection: the runtime forgets the answer at each one
+      // and asks nothing until it has the next.
+      if (!client.data.welcomed) {
+        client.data.welcomed = true;
+        client.emit('welcome', { capabilities: [...HUB_CAPABILITIES] });
+      }
     }
     // A runtime that proved nothing promises nothing, whatever the one before
     // it said: a console must not offer what this one cannot do.
     const names = named ?? [];
     try {
-      const agent = await row;
+      const agent = await (row ?? this.agentGateway.findById(agentId));
       if (!agent || agent.runtimeCapabilities.join() === names.join()) return;
       if (!this.hub.isAgentSocket(agentId, client.id)) return;
       await this.agentGateway.setRuntimeCapabilities(agentId, names);
@@ -270,11 +282,12 @@ export class BridleAgentWsHandler
       `Re-registering live agent socket that lost its registration: agentId=${agentId}`,
     );
     this.hub.registerAgent(agentId, client.id, send);
-    // A registration starts with none; what the handshake settled goes back.
-    const capabilities = client.data?.capabilities as string[] | undefined;
-    if (capabilities) {
-      this.hub.setAgentCapabilities(agentId, client.id, capabilities);
-    }
+    // A registration starts with nothing settled. What the handshake named
+    // goes back, on the hub and on the agent's row, and a socket that lost
+    // its place before it was told the hub's names is told now: otherwise
+    // its runtime would answer messengers without asking for as long as it
+    // stays connected.
+    void this.settleCapabilities(client, agentId);
   }
 
   @SubscribeMessage('message')

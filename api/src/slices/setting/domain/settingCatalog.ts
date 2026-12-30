@@ -238,7 +238,9 @@ export const SETTING_CATALOG: ISettingDefinition[] = [
     description:
       'Messages a day one visitor without an account (an anonymous visitor ' +
       'of a public agent, a share-link guest) may send to one agent, counted ' +
-      'by address. Unset is 30, 0 is off. Signed-in people are not counted; ' +
+      'by address. A person who writes to a bot that answers everyone has ' +
+      'the same allowance, counted by their number in the messenger. Unset ' +
+      'is 30, 0 is off. Signed-in people are not counted; ' +
       "the agent's own request limits still cap the total.",
     restartRequired: false,
     secret: false,

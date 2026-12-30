@@ -140,7 +140,7 @@ Press **Share** on an agent in the console. You get one public link that opens a
 3. Restart the agent. The Telegram row says **Connected** once the bot is.
 4. Write to the bot. It answers a new person, you included, with a code. Send that code to the agent in its chat in the admin panel, and the person is let in.
 
-The agent talks to Telegram directly, not through the API, so request limits do not cover these messages.
+The agent talks to Telegram directly, not through the API. From runtime 0.48.0 it asks Ranch before it answers a chat that is not a bot administrator's, so those messages count against the agent's request limits, and under "everyone who writes" also against a daily allowance per person ([docs/operations/agent-limits.md](docs/operations/agent-limits.md)). An older runtime's Telegram messages are not covered by the limits.
 
 ### Let one agent ask another
 

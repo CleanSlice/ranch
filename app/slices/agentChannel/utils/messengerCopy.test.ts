@@ -2,7 +2,14 @@ import { describe, expect, test } from 'bun:test';
 import { AgentChannelRefusal } from '../domain/agentChannel.types';
 import messages from '../i18n/locales/en.json';
 import { MESSENGERS } from './messengers';
-import { MESSENGER_COPY, answersKey, refusalSaid, willAnswerKey } from './messengerCopy';
+import {
+  MESSENGER_COPY,
+  answersKey,
+  refusalSaid,
+  refusalStatus,
+  serverSaid,
+  willAnswerKey,
+} from './messengerCopy';
 
 // The keys this file names are chosen in script, where `i18n:check` does not
 // look: here they are held against the slice's English file.
@@ -63,6 +70,20 @@ describe('a refusal, as it is told (RANCH-126)', () => {
       message: '',
     });
     expect(defined(FALLBACK)).toBe(true);
+  });
+
+  test('the status is read from a refusal of this slice and from a fetch error alike', () => {
+    expect(refusalStatus(new AgentChannelRefusal('Agent not found', null, 404))).toBe(404);
+    // What the agent store's restart throws: the status sits on the response.
+    expect(refusalStatus({ response: { status: 404 } })).toBe(404);
+    expect(refusalStatus(new Error('offline'))).toBe(null);
+    expect(refusalStatus(null)).toBe(null);
+  });
+
+  test('a session that ended is the dialog’s to tell: its raw sentence is not echoed', () => {
+    expect(serverSaid(new AgentChannelRefusal('Unauthorized', null, 401))).toBe('');
+    expect(serverSaid(new AgentChannelRefusal('Agent not found', null, 404))).toBe('Agent not found');
+    expect(serverSaid({ nothing: true })).toBe('');
   });
 });
 

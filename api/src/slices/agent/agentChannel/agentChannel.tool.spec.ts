@@ -576,8 +576,14 @@ describe('AgentChannelTool — replacing the set', () => {
             'the bot gives them a code, and they send it to the agent in its ' +
             'chat in Ranch; anybody else is let in by an Owner or Admin.',
         );
-        // The note about the restart stays as it is.
-        expect(answer.note).toContain('restart_agent with id=agent-a');
+        // Such a runtime is told the channels were saved and reads them at
+        // once: the note no longer says it keeps the old ones.
+        expect(answer.note).toBe(
+          'A running agent has taken a new token or a removed bot already. ' +
+            'Admin chat ids take a restart, and check_agent_channels reads ' +
+            '`waiting` until one — restart_agent with id=agent-a when the ' +
+            'person is ready.',
+        );
       });
 
       it('still tells an operator nothing about who decides', async () => {

@@ -119,17 +119,28 @@ async function readState() {
   }
 }
 
-onMounted(() => {
+// The list with the state: a change made elsewhere (another tab, the admin
+// console, the assistant) must not leave a row that contradicts itself.
+function reread() {
   void readList();
   void readState();
-});
+}
+
+onMounted(reread);
 
 watch(
   () => agentRef.value.status,
   (now, before) => {
-    // While a change is applied the plan reads the state itself.
-    if (now !== before && (now === 'running' || now === 'failed') && !applying.value) {
-      void readState();
+    // While a change is applied the plan reads the state itself. And what to
+    // do next was entered on an answer that said connected: a read drops
+    // what the view is written from, so none is made under it.
+    if (
+      now !== before &&
+      (now === 'running' || now === 'failed') &&
+      !applying.value &&
+      view.value !== 'next'
+    ) {
+      reread();
     }
   },
 );
@@ -194,6 +205,9 @@ async function apply(save?: () => Promise<void>, first = false) {
   if (outcome.kind === 'restart_failed' && !agentGone(outcome.error)) {
     // The change is saved and waits: the row says so, and this line why.
     said.value = { key: 'chat.restart_failed', message: serverSaid(outcome.error) };
+    // The save dropped what was read: without this read the row could only
+    // say that it could not check, and would offer no Restart.
+    await readState();
   }
   view.value =
     outcome.kind === 'applied' && first && outcome.state === 'connected' ? 'next' : 'list';
@@ -311,6 +325,18 @@ const MAIN =
           v-else-if="shown === 'list'"
           class="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 py-4"
         >
+          <!-- One tab today. The next thing an agent connects to gets a tab
+               beside it, as in the admin console's section. -->
+          <div role="tablist" class="flex shrink-0 gap-1 self-start rounded-xl bg-white/[0.05] p-1">
+            <button
+              type="button"
+              role="tab"
+              aria-selected="true"
+              class="h-8 rounded-[9px] bg-white/[0.09] px-3 text-[13px] font-medium"
+            >
+              {{ $t('channel.tab_channels') }}
+            </button>
+          </div>
           <p class="m-0 text-[13px] text-muted-foreground">{{ $t('channel.description') }}</p>
           <p
             v-if="listFailed"
@@ -343,7 +369,7 @@ const MAIN =
             @connect="openStep"
             @edit="openStep"
             @restart="onRestart"
-            @recheck="readState"
+            @recheck="reread"
             @disconnect="askDisconnect"
             @confirm="onDisconnect"
             @cancel="toList"

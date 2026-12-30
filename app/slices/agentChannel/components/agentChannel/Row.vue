@@ -27,7 +27,7 @@ const props = defineProps<{
   busy: boolean;
   /** The disconnect is being asked about. */
   confirming: boolean;
-  /** The agent's runtime named `messenger_access`: a disconnect forgets who was let in. */
+  /** The agent's runtime named `messenger_access`: a person confirms their own chat, and a disconnect forgets who was let in. */
   messengerAccess: boolean;
 }>();
 
@@ -120,8 +120,10 @@ const DANGER = `${BUTTON} border-transparent text-[#f58f85] hover:bg-[rgba(232,1
       <p class="m-0 break-words text-sm font-medium">
         {{ $t(answersKey(answers), { rule: answers.runtimeName ?? $t('channel.unnamed') }) }}
       </p>
+      <!-- Only a runtime that named `messenger_access` takes a code from a
+           person Ranch signed in; on any other an administrator lets in. -->
       <p v-if="answers.rule === 'let_in'" class="m-0 text-xs text-muted-foreground">
-        {{ $t('channel.let_in_how') }}
+        {{ $t(messengerAccess ? 'channel.let_in_how' : 'channel.let_in_how_admin') }}
       </p>
       <p v-if="answers.chosen" class="m-0 text-xs font-medium" data-connection-answers-waiting>
         {{ $t('channel.answers_changes') }}

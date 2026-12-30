@@ -237,8 +237,11 @@ function editIdentity(target: IAgentData | null, file: IdentityFileName = 'SOUL.
 // The agent whose Connections window is open (RANCH-126), from its
 // configuration, its menu or the screen of its first launch.
 const connecting = ref<IAgentData | null>(null);
+// What had the focus when the window opened: it gets it back.
+let connectingFrom: HTMLElement | null = null;
 function openConnections(target: IAgentData | null | undefined) {
   if (!target) return;
+  connectingFrom = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   // On a phone the configuration is a panel of its own: it closes, so one
   // dialog is open at a time and Open chat lands on the chat.
   if (panel.value === 'config') panel.value = null;
@@ -247,6 +250,10 @@ function openConnections(target: IAgentData | null | undefined) {
 function closeConnections(openChat: boolean) {
   const target = connecting.value;
   connecting.value = null;
+  const from = connectingFrom;
+  connectingFrom = null;
+  // On a phone the panel that held the button is gone: nothing to go back to.
+  if (!openChat) void nextTick(() => from?.isConnected && from.focus());
   if (!openChat || !target) return;
   leaveFirstLaunch();
   onSelect(target.id);

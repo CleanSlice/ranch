@@ -454,18 +454,72 @@ describe('agent socket — what each side can do', () => {
       expect(h.agentGateway.setRuntimeCapabilities).not.toHaveBeenCalled();
     });
 
-    it('gets what it named back with its place, when the hub lost its registration', async () => {
-      const h = makeHandler(AGENTS);
-      const { client } = withToken(h, ['messenger_access']);
+    it('gets what it named back with its place, when the hub lost its registration, and is not told twice', async () => {
+      const h = makeHandler(AGENTS, ['messenger_access']);
+      const { client, emit } = withToken(h, ['messenger_access']);
       await settled();
-      h.hub.isAgentSocket.mockReturnValue(false);
+      // The hub lost it: not its socket when asked, its socket again once
+      // it is registered.
+      h.hub.isAgentSocket.mockReturnValueOnce(false);
 
       h.handler.handlePing(client);
+      await settled();
 
       expect(h.registerAgent).toHaveBeenCalledTimes(2);
       expect(h.hub.setAgentCapabilities.mock.calls).toEqual([
         ['agent-a', 'socket-1', ['messenger_access']],
         ['agent-a', 'socket-1', ['messenger_access']],
+      ]);
+      expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual([
+        WELCOME,
+      ]);
+      expect(h.agentGateway.setRuntimeCapabilities).not.toHaveBeenCalled();
+    });
+
+    it('that lost its place while it was being confirmed is told, and kept on the agent, when it has it back', async () => {
+      // Another socket of the agent took the registration during the wait
+      // (a restart's overlap, or a socket on the hub key alone that names
+      // this agent and emptied its row). Without this the runtime would
+      // never be told the hub answers, and would answer messengers without
+      // asking for as long as it stayed connected.
+      const h = makeHandler(AGENTS, []);
+      h.hub.isAgentSocket
+        .mockReturnValueOnce(false) // when its confirm resolved
+        .mockReturnValueOnce(false); // when its next event arrived
+
+      const { client, emit } = withToken(h, ['messenger_access']);
+      await settled();
+      expect(emit).not.toHaveBeenCalled();
+      expect(h.hub.setAgentCapabilities).not.toHaveBeenCalled();
+
+      h.handler.handlePing(client);
+      await settled();
+
+      expect(h.registerAgent).toHaveBeenCalledTimes(2);
+      expect(h.hub.setAgentCapabilities.mock.calls).toEqual([
+        ['agent-a', 'socket-1', ['messenger_access']],
+      ]);
+      expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual([
+        WELCOME,
+      ]);
+      expect(h.agentGateway.setRuntimeCapabilities.mock.calls).toEqual([
+        ['agent-a', ['messenger_access']],
+      ]);
+    });
+
+    it('that comes back before it was confirmed settles nothing early', async () => {
+      const h = makeHandler(AGENTS);
+      h.hub.isAgentSocket.mockReturnValueOnce(false);
+
+      const { client, emit } = withToken(h, ['messenger_access']);
+      // Its first event, in the same turn as the handshake.
+      h.handler.handlePing(client);
+
+      expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual([]);
+      expect(h.hub.setAgentCapabilities).not.toHaveBeenCalled();
+      await settled();
+      expect(emit.mock.calls.filter(([event]) => event === 'welcome')).toEqual([
+        WELCOME,
       ]);
     });
   });
@@ -490,9 +544,11 @@ describe('agent socket — what each side can do', () => {
       expect(disconnect).not.toHaveBeenCalled();
 
       // And nothing comes back with its place either.
-      h.hub.isAgentSocket.mockReturnValue(false);
+      h.hub.isAgentSocket.mockReturnValueOnce(false);
       h.handler.handlePing(client);
+      await settled();
       expect(h.registerAgent).toHaveBeenCalledTimes(2);
+      expect(emit).not.toHaveBeenCalledWith('welcome', expect.anything());
       expect(h.hub.setAgentCapabilities).not.toHaveBeenCalled();
     });
 

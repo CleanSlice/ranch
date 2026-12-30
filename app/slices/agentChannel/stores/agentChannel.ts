@@ -50,10 +50,16 @@ export function agentChannelStoreSetup(service: () => AgentChannelService) {
     stateByAgent.value = {};
   }
 
+  // The last list read started for each agent, bumped by a write too: a
+  // read that started before a save and answers after it would put the list
+  // from before the save back.
+  const listReads: Record<string, number> = {};
+
   async function fetch(agentId: string): Promise<IAgentChannel[]> {
     const generation = accountGeneration;
+    const read = (listReads[agentId] = (listReads[agentId] ?? 0) + 1);
     const list = await service().fetchForAgent(agentId);
-    if (generation === accountGeneration) {
+    if (generation === accountGeneration && read === listReads[agentId]) {
       channelsByAgent.value = { ...channelsByAgent.value, [agentId]: list };
     }
     return list;
@@ -97,6 +103,7 @@ export function agentChannelStoreSetup(service: () => AgentChannelService) {
     const list = await service().setForAgent(agentId, channels);
     if (generation !== accountGeneration) return;
     channelsByAgent.value = { ...channelsByAgent.value, [agentId]: list };
+    listReads[agentId] = (listReads[agentId] ?? 0) + 1;
     stateReads[agentId] = (stateReads[agentId] ?? 0) + 1;
     dropState(agentId);
   }

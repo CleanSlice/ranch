@@ -210,14 +210,23 @@ people the one before it had let in.
   `messenger_access`. Any other runtime takes the save at its next restart,
   as before.
 
-The wire of both is in
+- **An agent has one bot per messenger, and what is a person's own is their
+  chat with it.** Whoever manages the agent connects the bot; each person
+  who reaches the agent confirms one chat as theirs by its code. A bot per
+  person on a shared agent is not built: the runtime finds a channel by its
+  type everywhere, and it would still not be private, since an agent's
+  memory, notes and secrets are shared by everyone who talks to it. A person
+  who wants a bot nobody else uses has an agent of their own.
+
+The wire of `forgetBefore` and `channels_saved` is in
 `specs/055-agent-connections/contracts/runtime.md`, sections 5 and 6.
 
 ## Consequences
 
 A save answers the same whether or not a runtime was told: the consoles
-still restart the agent to apply a token, which also applies admin chat ids
-and a waiting rule. `forgetBefore` is not reset by a connect, so the people
+still restart the agent after one, which also applies admin chat ids and a
+waiting rule, because the state read cannot know that a running agent took
+the change. `forgetBefore` is not reset by a connect, so the people
 let in before the last disconnect stay forgotten however often the bot is
 saved afterwards.
 

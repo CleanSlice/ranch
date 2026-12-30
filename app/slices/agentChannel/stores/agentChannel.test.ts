@@ -129,6 +129,76 @@ describe('the state read', () => {
   });
 });
 
+/** A service call that answers when it is let go, with what it is told to. */
+function held2<T>() {
+  const waiting: Array<(value: T) => void> = [];
+  return {
+    call: () => new Promise<T>((resolve) => waiting.push(resolve)),
+    answer: (index: number, value: T) => waiting[index](value),
+  };
+}
+
+describe('an answer that is late', () => {
+  const WAITING: IAgentChannelState = {
+    channels: [{ type: 'telegram', state: 'waiting' }],
+    answers: { rule: 'let_in' },
+  };
+
+  test('a state read that answers after a later one is dropped', async () => {
+    const state = held2<IAgentChannelState>();
+    const { store } = fake({ fetchState: state.call });
+
+    const first = store.fetchState(AGENT);
+    const second = store.fetchState(AGENT);
+    state.answer(1, STATE);
+    await second;
+    state.answer(0, WAITING);
+    await first;
+
+    expect(store.stateByAgent.value[AGENT]).toEqual(STATE);
+  });
+
+  test('a state read that answers after a save is dropped: it is about the set before it', async () => {
+    const state = held2<IAgentChannelState>();
+    const { store } = fake({ fetchState: state.call });
+
+    const read = store.fetchState(AGENT);
+    await store.save(AGENT, { type: 'telegram', config: { botToken: TOKEN } });
+    state.answer(0, STATE);
+    await read;
+
+    expect(store.stateByAgent.value[AGENT]).toBe(undefined);
+  });
+
+  test('a list read that started before a save does not put the list from before it back', async () => {
+    const list = held2<IAgentChannel[]>();
+    const { store } = fake({ fetchForAgent: list.call });
+    // The save needs the list first: it gets one, empty.
+    const saved = store.save(AGENT, { type: 'telegram', config: { botToken: TOKEN } });
+    const slow = store.fetch(AGENT);
+    list.answer(0, []);
+    await saved;
+    expect(store.channelsByAgent.value[AGENT]).toEqual([BOT]);
+
+    list.answer(1, []);
+    await slow;
+
+    expect(store.channelsByAgent.value[AGENT]).toEqual([BOT]);
+  });
+
+  test('a state answer that was on its way when the account changed is not kept', async () => {
+    const state = held2<IAgentChannelState>();
+    const { store } = fake({ fetchState: state.call });
+
+    const read = store.fetchState(AGENT);
+    store.resetForAccount();
+    state.answer(0, STATE);
+    await read;
+
+    expect(store.stateByAgent.value).toEqual({});
+  });
+});
+
 describe('another account', () => {
   test('is shown nothing of the previous one, an answer on its way included', async () => {
     let answer!: () => void;

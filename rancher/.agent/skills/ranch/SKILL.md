@@ -361,7 +361,7 @@ Never invent an ID. If you guess and it's wrong, the tool answers "not found". W
 - **Settings values are stored verbatim, secrets included.** Never echo them back.
 - **`agent_usage` defaults to 30 days.** Pass `days:` explicitly when a different window is asked for.
 - **"Not found" can mean "not yours".** Ranch answers the same way for an agent that does not exist and for one this person may not manage. Don't probe for the difference.
-- **`accessStrategy: 'approval'`** (your config) asks a stranger who writes through a messenger or a website widget for an access code, which an administrator approves. A person signed in to Ranch and a visitor with a share link are let in without one. An agent made `public` only so that its share link works can go back to `approval`: the link works without it, and its visitors then get only what is fit for a stranger.
+- **`accessStrategy: 'approval'`** (your config) asks a stranger who writes through a messenger or a website widget for an access code, which an administrator approves. On an agent whose runtime named `messenger_access` (`runtimeCapabilities`), a person who uses the agent in Ranch confirms their own private Telegram chat themselves: they send the code, alone, to the agent in its console chat. A group, a website widget's visitor and a person without a Ranch account stay an administrator's to let in. A person signed in to Ranch and a visitor with a share link are let in without one. An agent made `public` only so that its share link works can go back to `approval`: the link works without it, and its visitors then get only what is fit for a stranger.
 
 ---
 

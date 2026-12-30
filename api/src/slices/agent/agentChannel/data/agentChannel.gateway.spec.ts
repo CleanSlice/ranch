@@ -332,7 +332,91 @@ describe('AgentChannelGateway.setForAgent', () => {
         botToken: OTHER_TOKEN,
         adminIds: '42,43',
         savedAt: NOW,
+        forgetBefore: NOW,
       });
+    });
+  });
+
+  // RANCH-126: the runtime drops the people let in over a messenger before
+  // this time. Ranch writes it at a disconnect; the runtime only reads it.
+  describe('forgetBefore', () => {
+    const LATER = '2026-12-29T12:00:00.000Z';
+    const disconnected = () => ({
+      [TELEGRAM_PATH]: JSON.stringify({
+        removed: true,
+        adminIds: '42',
+        savedAt: EARLIER,
+        forgetBefore: EARLIER,
+      }),
+    });
+
+    test('a disconnect writes the time of the disconnect beside the tombstone', async () => {
+      const { gateway, files } = makeGateway({
+        [TELEGRAM_PATH]: JSON.stringify({ botToken: TOKEN, savedAt: EARLIER }),
+      });
+
+      await gateway.setForAgent('a1', []);
+
+      expect(saved(files)).toEqual({
+        removed: true,
+        savedAt: NOW,
+        forgetBefore: NOW,
+      });
+    });
+
+    test('a connect after a disconnect keeps it, and so does every save after that', async () => {
+      const { gateway, files } = makeGateway(disconnected());
+
+      await gateway.setForAgent('a1', [
+        {
+          type: 'telegram',
+          config: { botToken: TOKEN, botName: 'bakery_bot' },
+        },
+      ]);
+      expect(saved(files).forgetBefore).toBe(EARLIER);
+      expect(saved(files).removed).toBeUndefined();
+
+      jest.setSystemTime(new Date(LATER));
+      await gateway.setForAgent('a1', [
+        { type: 'telegram', config: { botToken: OTHER_TOKEN, adminIds: '' } },
+      ]);
+      expect(saved(files)).toEqual({
+        botToken: OTHER_TOKEN,
+        botName: 'bakery_bot',
+        savedAt: LATER,
+        forgetBefore: EARLIER,
+      });
+    });
+
+    test('the next disconnect replaces it with its own time', async () => {
+      const { gateway, files } = makeGateway({
+        [TELEGRAM_PATH]: JSON.stringify({
+          botToken: TOKEN,
+          savedAt: EARLIER,
+          forgetBefore: EARLIER,
+        }),
+      });
+
+      await gateway.setForAgent('a1', []);
+
+      expect(saved(files).forgetBefore).toBe(NOW);
+    });
+
+    test('a bot connected for the first time has none, and no read answers it', async () => {
+      const { gateway, files } = makeGateway();
+
+      await gateway.setForAgent('a1', [
+        { type: 'telegram', config: { botToken: TOKEN } },
+      ]);
+      expect(saved(files)).not.toHaveProperty('forgetBefore');
+
+      await gateway.setForAgent('a1', []);
+      await gateway.setForAgent('a1', [
+        { type: 'telegram', config: { botToken: TOKEN } },
+      ]);
+      expect(JSON.stringify(await gateway.getForAgent('a1'))).not.toContain(
+        'forgetBefore',
+      );
     });
   });
 
@@ -361,7 +445,7 @@ describe('AgentChannelGateway.setForAgent', () => {
     expect(files[TELEGRAM_PATH]).toBe(tombstone);
   });
 
-  test('omitting a configured channel writes a tombstone instead of deleting: the admin chat ids and the time stay, the token, the name and the groups go', async () => {
+  test('omitting a configured channel writes a tombstone instead of deleting: the admin chat ids stay, the times are the disconnect’s, the token, the name and the groups go', async () => {
     const { gateway, files } = makeGateway({
       [TELEGRAM_PATH]: JSON.stringify({
         botToken: TOKEN,
@@ -378,6 +462,7 @@ describe('AgentChannelGateway.setForAgent', () => {
       removed: true,
       adminIds: '42',
       savedAt: NOW,
+      forgetBefore: NOW,
     });
     expect(result).toEqual([]);
   });
@@ -395,6 +480,7 @@ describe('AgentChannelGateway.setForAgent', () => {
       removed: true,
       adminIds: '42',
       savedAt: NOW,
+      forgetBefore: NOW,
     });
     // legacy is read-only — still intact
     expect(JSON.parse(files[LEGACY_PATH]).telegram.botToken).toBe(LEGACY_TOKEN);
@@ -407,7 +493,11 @@ describe('AgentChannelGateway.setForAgent', () => {
 
     await gateway.setForAgent('a1', []);
 
-    expect(saved(files)).toEqual({ removed: true, savedAt: NOW });
+    expect(saved(files)).toEqual({
+      removed: true,
+      savedAt: NOW,
+      forgetBefore: NOW,
+    });
   });
 
   test('clearing when nothing is configured writes nothing', async () => {

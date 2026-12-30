@@ -447,7 +447,9 @@ answer.
    says the connection is saved and will work when the agent is started.
 9. **Given** a connected agent, **When** the User disconnects it, **Then**
    they are asked to confirm, the change applies itself, the bot answers
-   nobody, and everyone let in over it is forgotten.
+   nobody, and everyone let in over it is forgotten (all but a chat let
+   in on a runtime older than 0.48.0, whose record notes no messenger: it
+   stays until an operator takes it out of `data/access.json`).
 10. **Given** an agent whose runtime cannot take a code from a person Ranch
     signed in, **When** the User opens its configuration, **Then** connecting
     is not offered. If the agent already has a bot, the block is there to
@@ -498,9 +500,10 @@ everyone gets a new code.
    **Then** the first chat's next message gets a code.
 3. **Given** a visitor of the agent's share link or of its embed, **When**
    they send a code in that conversation, **Then** nobody is let in.
-4. **Given** a code that was given to a group, or to a visitor of a share
-   link or of an embed, **When** a signed-in person who is not a bot
-   administrator sends it, **Then** nobody is let in.
+4. **Given** a code that was given to a group or to a visitor of an embed
+   (a share link's visitor is given none since RANCH-148), **When** a
+   signed-in person who is not a bot administrator sends it, **Then** nobody
+   is let in.
 5. **Given** a chat let in by an account, **When** that account no longer
    reaches the agent, **Then** the chat's next message is not answered and
    the bot says access has ended; the message after that gets a code.
@@ -508,7 +511,9 @@ everyone gets a new code.
    a bot administrator may have, **Then** they are refused as any ordinary
    person is.
 7. **Given** people let in over a bot, **When** the bot is disconnected,
-   **Then** none of them is let in any more, with this bot or the next.
+   **Then** none of them is let in any more, with this bot or the next. A
+   chat let in before the runtime noted its messenger (older than 0.48.0)
+   is the exception: an operator takes it out of `data/access.json`.
 8. **Given** a group the bot was added to, **When** somebody mentions the bot
    there, **Then** the group gets a code and is told that a group is let in
    by the bot's administrator.
@@ -779,14 +784,19 @@ the User reaches and did not create shows no block.
   about a code that matches. A message that matches no code MUST stay an
   ordinary message. An account MUST have at most one chat let in per agent
   and messenger: a second takes the place of the first. The person let in
-  MUST be told so in the messenger they wrote from. A code given to a group,
-  or to a visitor of a share link or of an embed, MUST be accepted from a
-  bot administrator only, and a code sent by such a visitor MUST let nobody
-  in. A code MUST stop working a day after it was given.
+  MUST be told so in the messenger they wrote from. A code given to a group
+  or to a visitor of an embed MUST be accepted from a bot administrator
+  only, and a code sent by a visitor of an embed or of a share link MUST let
+  nobody in. (A share link's visitor is given no code since RANCH-148; an
+  agent on a runtime older than 0.46.0 still gives one, and it is an
+  administrator's to accept too.) A code MUST stop working a day after it
+  was given.
 - **FR-027**: A chat let in by an account MUST be answered only while that
   account is active and reaches the agent; after that it is a newcomer
   again. Disconnecting a bot MUST forget everyone let in over that
-  messenger.
+  messenger. (As released, the runtime forgets the chats whose record notes
+  the messenger; a record made by a runtime older than 0.48.0 notes none and
+  stays, and the admin console says so before a disconnect is confirmed.)
 - **FR-028**: A message that arrives through a messenger from a chat that is
   not a bot administrator's MUST count against the agent's limits where it
   has any. Under "everyone" it MUST also count against a daily allowance of
@@ -882,7 +892,8 @@ the User reaches and did not create shows no block.
   agent's chat. Today it can be neither.
 - **SC-007**: Under "only people let in", a person let in by mistake is out
   after one disconnect, and a person taken off the agent is out with nothing
-  done by anyone.
+  done by anyone. (A person let in on a runtime older than 0.48.0 is out
+  when an operator removes them from `data/access.json`.)
 - **SC-008**: The first messenger added after this feature changes no screen
   other than by its own row and dialog. Checked at that pull request's
   review.

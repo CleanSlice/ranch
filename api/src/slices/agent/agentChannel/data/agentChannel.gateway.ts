@@ -73,7 +73,8 @@ export class AgentChannelGateway extends IAgentChannelGateway {
       const adminIds = desired.adminIds ?? effective?.adminIds;
       const botName = desired.botName ?? connected?.botName;
       // RMW: keep runtime-owned fields (groups) and keys this version does
-      // not know; credentials clear a prior tombstone.
+      // not know; credentials clear a prior tombstone. `forgetBefore` is
+      // kept the same way: a connect after a disconnect must not lose it.
       const current =
         (await this.readJson<ITelegramFileEntry>(agentId, TELEGRAM_PATH)) ?? {};
       const next: ITelegramFileEntry = { ...current, botToken };
@@ -95,8 +96,13 @@ export class AgentChannelGateway extends IAgentChannelGateway {
       // deleted file would let the runtime's env fallback resurrect it on
       // restart), but only when something is actually configured. The admin
       // chat ids stay for the next connect; the token, the name and the
-      // runtime's groups go.
-      const tombstone: ITelegramFileEntry = { removed: true, savedAt };
+      // runtime's groups go. The people let in over this messenger until
+      // now go too: the runtime forgets them by `forgetBefore` (RANCH-126).
+      const tombstone: ITelegramFileEntry = {
+        removed: true,
+        savedAt,
+        forgetBefore: savedAt,
+      };
       if (connected.adminIds) tombstone.adminIds = connected.adminIds;
       await this.files.save(agentId, TELEGRAM_PATH, toJson(tombstone));
     }

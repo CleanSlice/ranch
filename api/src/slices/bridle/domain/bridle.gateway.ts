@@ -57,6 +57,7 @@ import type {
   IBridleMcpConnectedEvent,
   IBridleAgentLimitEvent,
 } from './bridle.types';
+import type { MessengerAnswer } from './messengerMessage';
 
 export interface ISyncAgentResult {
   agentOnline: boolean;
@@ -183,6 +184,47 @@ export abstract class IBridleGateway {
   ): void;
   /** That word, or null: nothing said, or no runtime on the hub. */
   abstract agentTools(agentId: string): 'connecting' | 'limited' | null;
+  /**
+   * This socket proved itself with the agent's own token, and these are the
+   * capabilities its runtime named, the known ones (RANCH-126). Ignored
+   * unless `socketId` owns the current registration. A socket admitted on
+   * the shared hub key alone is never noted here, so the two methods below
+   * answer it nothing and send it nothing.
+   */
+  abstract setAgentCapabilities(
+    agentId: string,
+    socketId: string,
+    capabilities: string[],
+  ): void;
+  /**
+   * May the agent answer this message from a messenger (RANCH-126)? The
+   * runtime's `messenger_message`, asked before the model is. In this order:
+   * with an account named, whether it is active and reaches the agent, the
+   * rule a console message of that person is put to; for a chat the agent
+   * answers only because it answers everyone, the day's allowance of one
+   * visitor, for the person who wrote; then the agent's limits, and the
+   * count, as for a visitor's message. Only an admitted message costs that
+   * person's day. A frame that is not the contract's, and any failure while
+   * answering, is refused: an outage is not free use.
+   *
+   * Null is no answer at all: for a socket that is not the agent's current
+   * one, or that did not prove itself with the agent's own token. The agent
+   * is always the socket's, never the frame's.
+   */
+  abstract answerMessengerMessage(
+    agentId: string,
+    socketId: string,
+    frame: unknown,
+  ): Promise<MessengerAnswer | null>;
+  /**
+   * Tell a running agent that its channels were saved (RANCH-126), once the
+   * file is in storage: it reads its channel folder again, so a replaced
+   * token or a removed bot is taken without a restart, and its own copy no
+   * longer goes back over the save. Sent only to a runtime that named
+   * `messenger_access` on a socket that proved itself with the agent's own
+   * token. Says whether it was sent.
+   */
+  abstract notifyChannelsSaved(agentId: string): boolean;
   /** Whether an agent runtime is currently registered for this agentId. */
   abstract isAgentConnected(agentId: string): boolean;
   /**

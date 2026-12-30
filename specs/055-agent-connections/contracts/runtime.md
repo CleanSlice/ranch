@@ -126,6 +126,11 @@ hub → agent   ack { admitted: true }
   administrator let in.
 - `channel` is the runtime's own name of the messenger. Every channel but
   the console's is asked about.
+- A scheduled job addressed to a chat that is let in arrives as the same
+  question and is answered the same way: it costs the same turn, so it
+  counts against the same limits, and a chat whose account lost the agent
+  gets no scheduled answer either. The hub cannot tell the two apart and
+  does not need to.
 
 ### 3. A person Ranch signed in confirms their own chat
 

@@ -1,6 +1,14 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { AgentLimitService } from '#/agent/limit/domain';
+import type { RUNTIME_CAPABILITIES } from '#/agent/agent/domain/runtimeCapabilities';
 import { limitFallbackLine, visitorLimitLine } from '../domain/limitLine';
+import { ConsoleReachService } from '../domain/consoleReach.service';
+import {
+  MESSENGER_ACCESS_ENDED,
+  MESSENGER_CANNOT_ANSWER,
+  readMessengerMessage,
+  type MessengerAnswer,
+} from '../domain/messengerMessage';
 import { hubTurnPhase, type HubTurnPhases } from '../domain/turnPhase';
 import { Observable, Subject } from 'rxjs';
 import {
@@ -38,6 +46,10 @@ interface IPendingSync {
 }
 
 const DEFAULT_SYNC_TIMEOUT_MS = 15_000;
+
+/** The runtime's promise to take `channels_saved`, among the rest (RANCH-126). */
+const MESSENGER_ACCESS: (typeof RUNTIME_CAPABILITIES)[number] =
+  'messenger_access';
 
 /** How much a reconnecting browser can catch up on — whichever runs out first. */
 const REPLAY_MAX_EVENTS = 500;
@@ -111,6 +123,12 @@ export class BridleGateway extends IBridleGateway {
       connectedAt: number;
       /** What this runtime last said about its tool servers (CLEAN-245). */
       tools: 'connecting' | 'limited' | null;
+      /**
+       * The capabilities this runtime named, once its socket proved itself
+       * with the agent's own token (RANCH-126). Null until then, and for
+       * good on a socket admitted on the shared hub key alone.
+       */
+      capabilities: string[] | null;
     }
   >();
 
@@ -137,8 +155,15 @@ export class BridleGateway extends IBridleGateway {
    * the reference package): without one, nothing is ever refused for a limit.
    * The hub hands itself to the limiter rather than the other way round, so
    * the limit slice never has to import this module.
+   *
+   * `reach` says whether the account behind a messenger chat still reaches
+   * the agent (RANCH-126). Nest must provide it; only a hub built by hand
+   * goes without, and then refuses the question that needs it.
    */
-  constructor(@Optional() private readonly limiter?: AgentLimitService) {
+  constructor(
+    @Optional() private readonly limiter?: AgentLimitService,
+    private readonly reach?: ConsoleReachService,
+  ) {
     super();
     limiter?.attachHub({
       inFlight: (agentId) => this.openTurns(agentId),
@@ -413,6 +438,7 @@ export class BridleGateway extends IBridleGateway {
       send,
       connectedAt: Date.now(),
       tools: null,
+      capabilities: null,
     });
     this.logger.log(
       `Agent registered: agentId=${agentId} socket=${socketId} (total agents: ${this.agents.size})`,
@@ -483,6 +509,90 @@ export class BridleGateway extends IBridleGateway {
 
   agentTools(agentId: string): 'connecting' | 'limited' | null {
     return this.agents.get(agentId)?.tools ?? null;
+  }
+
+  setAgentCapabilities(
+    agentId: string,
+    socketId: string,
+    capabilities: string[],
+  ): void {
+    const current = this.agents.get(agentId);
+    if (!current || current.socketId !== socketId) return;
+    current.capabilities = capabilities;
+  }
+
+  async answerMessengerMessage(
+    agentId: string,
+    socketId: string,
+    frame: unknown,
+  ): Promise<MessengerAnswer | null> {
+    const agent = this.agents.get(agentId);
+    if (!agent || agent.socketId !== socketId || agent.capabilities === null) {
+      return null;
+    }
+    try {
+      const asked = readMessengerMessage(frame);
+      if (!asked) {
+        this.logger.warn(
+          `Refused a messenger_message that is not shaped like one: agentId=${agentId}`,
+        );
+        return MESSENGER_CANNOT_ANSWER;
+      }
+      if (asked.by !== undefined) {
+        if (!this.reach) return MESSENGER_CANNOT_ANSWER;
+        if (!(await this.reach.admitsAccount(asked.by, agentId))) {
+          return MESSENGER_ACCESS_ENDED;
+        }
+      }
+
+      // From here it is a visitor's message, in the order `sendToAgent`
+      // asks: the person's own day first, so one who used theirs does not
+      // spend the agent's shared allowance, and counted only once admitted.
+      const now = Date.now();
+      const person = asked.open
+        ? { channel: asked.channel, from: asked.from }
+        : null;
+      const own = person && this.limiter?.checkVisitor(agentId, person, now);
+      if (own && !own.admitted) {
+        return {
+          admitted: false,
+          line: visitorLimitLine(own.retryAfterMs),
+          retryAfterMs: own.retryAfterMs,
+          window: 'visitor',
+        };
+      }
+      const decision = this.limiter?.check(agentId, 'visitor', now);
+      if (decision && !decision.admitted) {
+        return {
+          admitted: false,
+          line: limitFallbackLine(decision.retryAfterMs),
+          retryAfterMs: decision.retryAfterMs,
+          window: decision.window,
+        };
+      }
+      if (person) this.limiter?.recordVisitor(agentId, person, now);
+      return { admitted: true };
+    } catch (e) {
+      // The kind of the error and no more: its text can name the account
+      // that was asked about.
+      this.logger.warn(
+        `A messenger_message could not be answered and was refused: agentId=${agentId} (${e instanceof Error ? e.name : typeof e})`,
+      );
+      return MESSENGER_CANNOT_ANSWER;
+    }
+  }
+
+  notifyChannelsSaved(agentId: string): boolean {
+    const agent = this.agents.get(agentId);
+    if (!agent?.capabilities?.includes(MESSENGER_ACCESS)) {
+      this.logger.debug(
+        `channels_saved skipped: no runtime that takes it for agentId=${agentId}`,
+      );
+      return false;
+    }
+    agent.send({ type: 'channels_saved' });
+    this.logger.log(`Pushed channels_saved to agent agentId=${agentId}`);
+    return true;
   }
 
   isAgentConnected(agentId: string): boolean {

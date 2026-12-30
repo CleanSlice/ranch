@@ -98,6 +98,7 @@ export class AgentMapper {
       createdBy: 'createdBy' in o ? this.toCreator(o.createdBy) : undefined,
       // The same rule: a frame that does not say leaves what the store knew.
       createdByMe: 'createdByMe' in o ? o.createdByMe === true : undefined,
+      runtimeCapabilities: strList(o.runtimeCapabilities),
       createdAt: typeof o.createdAt === 'string' ? o.createdAt : '',
       updatedAt: typeof o.updatedAt === 'string' ? o.updatedAt : '',
     };

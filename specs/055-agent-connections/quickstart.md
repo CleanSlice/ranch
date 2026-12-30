@@ -166,7 +166,7 @@ request.
 Needs a runtime with RANCH-128.
 
 ```text
-cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/bridle src/slices/agent/limit src/slices/agent/agentChannel src/slices/user/auth/guards/userRoutes.spec.ts src/slices/agent/agent/agent.controller.readers.spec.ts
+cd api && NODE_OPTIONS=--experimental-vm-modules npx jest src/slices/bridle src/slices/agent/limit src/slices/agent/agentChannel src/slices/user/auth/guards/userRoutes.spec.ts src/slices/agent/agent/guards/agentManage.guard.spec.ts src/slices/agent/agent/agent.controller.readers.spec.ts src/slices/agent/agent/domain/runtimeCapabilities.spec.ts src/slices/agent/agent/data/agent.gateway.spec.ts
 cd ../app && bun test slices/agentChannel slices/agent
 npx nuxt typecheck
 cd ../admin && bun test slices/agent
@@ -181,8 +181,9 @@ As the User on `Bakery`, at 390 and at 1440 px, console and network clean:
    (User Story 5.1 to 5.3). At 390 px the block is in the full-screen
    panel, and opening the window closes that panel.
 2. An agent on an older runtime has no Connections block. Give it a bot
-   through the assistant: the block appears, names the bot, and its row
-   offers Disconnect only (5.10).
+   through the assistant and open the agent again: the block appears, names
+   the bot, and its row offers Disconnect only and says that an
+   administrator lets people in (5.10).
 3. The window at 390 px: the dialog fits, Connect stays in reach (5.12). The
    dialog says the agent answers only people let in.
 4. Connect with an accepted token: the launch steps, with no Restart button,
@@ -208,10 +209,11 @@ As the User on `Bakery`, at 390 and at 1440 px, console and network clean:
     reaches `Bakery`, write to the bot and send the code to `Bakery` from
     that account's console chat: let in (6.1). Confirm a second Telegram
     account's code from the same Ranch account: the first chat's next
-    message gets a code (6.2). Open the agent's share link in a private
-    window, take the code it is given, and send it from a signed-in console
-    chat: nobody is let in; send a Telegram code inside the share link's
-    conversation: nobody is let in (6.3, 6.4). As the Owner, take the second
+    message gets a code (6.2). Open the agent's embed as a visitor, take
+    the code it is given, and send it from a signed-in console chat: nobody
+    is let in; send a Telegram code inside the conversation of a share link
+    or of the embed: nobody is let in (6.3, 6.4; a share link's visitor is
+    given no code of their own since RANCH-148). As the Owner, take the second
     account off `Bakery`: its next message to the bot gets "Your access to
     this agent has ended." and no answer, and the message after that gets a
     code (6.5).
@@ -226,8 +228,9 @@ As the User on `Bakery`, at 390 and at 1440 px, console and network clean:
     `check_agent_channels` are refused (6.10). As the User, Connections and
     both tools name no chat.
 14. As the Owner, in the admin console, open `Bakery`'s bot to everyone and
-    restart. As the User, the window says an administrator opened the agent
-    to everyone. **Real bot.** A third Telegram account is answered with no
+    restart. As the User, the row says "Everyone who writes"; after a
+    disconnect and a new connect the window's last step says an
+    administrator opened the agent to everyone. **Real bot.** A third Telegram account is answered with no
     code; after more messages than a visitor's daily allowance it is told
     the limit is reached and the model is not asked (FR-028). The User's own
     chat, confirmed by a code, is not stopped by that allowance.

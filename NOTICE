@@ -36,3 +36,7 @@ notice:
     LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
     FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
     DEALINGS IN THE SOFTWARE.
+
+The messenger mark in app/slices/agentChannel/components/agentChannel/Mark.vue
+is the work of others too. Telegram is from Simple Icons
+(https://github.com/simple-icons/simple-icons), CC0 1.0.

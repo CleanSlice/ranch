@@ -423,7 +423,9 @@ const CALM_SWITCH =
 
       <p class="text-xs text-muted-foreground" data-limits-uncovered>
         Not counted: operators (Owners and Admins, from either console) and
-        other agents. Not covered: Telegram and the agent's scheduled runs.
+        other agents. Not covered: a bot administrator's own chat, a bot on
+        a runtime older than 0.48.0, and the agent's scheduled runs that
+        write to nobody.
       </p>
 
       <!-- RANCH-55: the second, global allowance a visitor meets first. -->
@@ -433,7 +435,9 @@ const CALM_SWITCH =
         same for all agents and counted by address: 30 messages a day unless
         changed in
         <NuxtLink to="/settings/bridle" class="underline underline-offset-2">Settings → Bridle</NuxtLink>.
-        Signed-in people are not counted there.
+        Signed-in people are not counted there. A person who writes to a bot
+        that answers everyone has the same daily limit, counted by their
+        number in the messenger.
       </p>
 
       <!-- Right now and the last hour: the limit store's record, as it is. -->

@@ -72,6 +72,16 @@ const EXPECTED_USER_ROUTES = [
   // server's name and state, never its last error; canManage admits, among
   // Users, only the creator.
   'GET /agents/:id/tool-state',
+  // The Connections block and window of an agent they created (RANCH-126):
+  // the bot it is connected to, connecting and disconnecting one, and what
+  // each connection is right now, with who the agent answers. Never a bot
+  // token, and no admin chat ids, read or set: those are an operator's.
+  // canManage admits, among Users, only the creator. The rule of who the
+  // agent answers (PUT .../channels/answers) is not here: it stays an
+  // Owner's and an Admin's.
+  'GET /agents/:id/channels',
+  'PUT /agents/:id/channels',
+  'GET /agents/:id/channels/state',
   // The chat's limit notice: one boolean, no numbers.
   'GET /agents/:agentId/limits/enabled',
   // Their own pins, on agents they reach (CLEAN-231). Called by the agent

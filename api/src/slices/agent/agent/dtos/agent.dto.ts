@@ -167,6 +167,14 @@ export class AgentDto {
   })
   createdByMe: boolean;
 
+  @ApiProperty({
+    type: [String],
+    description:
+      'What the agent’s runtime said it can do when it last connected to the hub with its own token (RANCH-126). A closed list of one name: `messenger_access`, the runtime takes a code from a person Ranch signed in and asks the hub before it answers a messenger message. Kept while the agent is stopped; empty for a runtime that names nothing. For every reader.',
+    example: ['messenger_access'],
+  })
+  runtimeCapabilities: string[];
+
   @ApiProperty()
   createdAt: Date;
 

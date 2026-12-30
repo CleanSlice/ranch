@@ -73,6 +73,10 @@ model Agent {
   // hash of the current peer set; recorded by AskAgentTool (CLEAN-95).
   peersServedAt   DateTime?
   peersServedHash String?
+  // What the agent's runtime said it can do when it last connected to the hub
+  // with its own token, out of the closed list in domain/runtimeCapabilities.ts
+  // (RANCH-126). Overwritten at every such connect, kept while it is stopped.
+  runtimeCapabilities String[]   @default([])
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 

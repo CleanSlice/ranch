@@ -221,6 +221,14 @@ export class AgentGateway extends IAgentGateway {
     });
   }
 
+  async setRuntimeCapabilities(id: string, names: string[]): Promise<void> {
+    // updateMany, as above: the agent may be deleted while its socket connects.
+    await this.prisma.agent.updateMany({
+      where: { id },
+      data: { runtimeCapabilities: names },
+    });
+  }
+
   async setWorkflowId(
     id: string,
     workflowId: string | null,

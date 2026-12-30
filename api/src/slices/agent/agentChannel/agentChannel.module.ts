@@ -2,6 +2,7 @@ import { Module, forwardRef } from '@nestjs/common';
 import { FileModule } from '#/agent/file/file.module';
 import { AgentModule } from '#/agent/agent/agent.module';
 import { ShareLinkModule } from '#/agent/shareLink/shareLink.module';
+import { BridleModule } from '#/bridle/bridle.module';
 import { AuthModule } from '#/user/auth/auth.module';
 import { AgentChannelController } from './agentChannel.controller';
 import { AgentChannelTool } from './agentChannel.tool';
@@ -32,11 +33,15 @@ import { ChannelStateService } from './domain/channelState.service';
 // share link: the rule of who it answers decides what its visitors get) is a
 // forwardRef for the same cycle: it imports AgentModule, which reaches this
 // module through WorkflowModule.
+//
+// BridleModule (IBridleGateway, to tell a running agent that its channels
+// were saved) is a forwardRef for that cycle too: it imports AgentModule.
 @Module({
   imports: [
     forwardRef(() => FileModule),
     forwardRef(() => AgentModule),
     forwardRef(() => ShareLinkModule),
+    forwardRef(() => BridleModule),
     AuthModule,
   ],
   controllers: [AgentChannelController],

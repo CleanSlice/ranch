@@ -546,9 +546,11 @@ gave the code and takes it back, from a sender it can tell Ranch signed in.
   messenger; a second takes the place of the first. It is the person's own
   chat, not a way to bring others in.
 - **Which codes.** A code given to a private chat on a messenger. A code
-  given to a group, or to a visitor of a share link or an embed, stays a bot
-  administrator's: nothing asks about such a conversation afterwards, so the
-  account's reach would never be checked.
+  given to a group or to a visitor of an embed stays a bot administrator's:
+  nothing asks about such a conversation afterwards, so the account's reach
+  would never be checked. A share link's visitor is given no code at all
+  since RANCH-148 (runtime 0.46.0); the code an older runtime gives one is
+  an administrator's as well.
 - **What is taken as a code.** A whole message of six characters of a code's
   own alphabet that equals a waiting chat's code, before commands and
   without the model. Anything else is an ordinary message and goes on: a
@@ -608,6 +610,16 @@ is part of it: Ranch says "channels saved", and the running agent reads its
 channel folder again. It closes the race in which a running agent writes its
 copy of the channel file over a token replaced, or a bot disconnected, from
 a console.
+
+**As built (runtime 0.48.0)**: reading the folder again also takes what it
+holds, so a runtime with RANCH-128 starts, replaces or stops its bot at once
+and forgets the people a disconnect names, with no restart. The consoles
+still restart after a save, for three reasons: the state read compares the
+save with the agent's last start and cannot know that a running agent took
+the change; admin chat ids reach an agent only at a start; and an older
+runtime takes nothing live. Skipping the restart where the runtime took the
+change needs the runtime to say that it did, which is not part of this
+feature.
 
 ## R17. Opening a bot to everyone stays an operator's
 

@@ -23,8 +23,9 @@ internals is not. Cross-slice needs go through the owning slice's public surface
 
 ### II. Twin consoles (NON-NEGOTIABLE)
 
-Seven slices exist in both consoles: `agent`, `bridle`, `chat`, `common`,
-`setup`, `share`, `user`. A change to any of them is unfinished until its twin
+Eight slices exist in both consoles: `agent`, `agentChannel`, `bridle`, `chat`,
+`common`, `setup`, `share`, `user` (`agentChannel` under `agent` in admin, at
+the top level in app). A change to any of them is unfinished until its twin
 has been looked at. Grep the symbol in both trees. The plan states which console
 is affected; the PR states which was checked and why the other needed nothing.
 
@@ -144,4 +145,4 @@ change what is required. When an amendment makes `CLAUDE.md` or a file under
 A principle that is waived in three consecutive plans is not being followed, and
 should be amended or removed rather than quietly ignored.
 
-**Version**: 1.1.2 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-19
+**Version**: 1.2.0 | **Ratified**: 2026-09-28 | **Last Amended**: 2026-12-30

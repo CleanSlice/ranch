@@ -71,8 +71,10 @@ a fetch or a live feed. An entity lives once in its Pinia store: fetches upsert,
 pushes patch, components render by id, `useAsyncData` is for loading state only,
 optimistic changes go through the store's `patch()` with a rollback.
 
-**Twin consoles (`admin` + `app`):** seven slices exist in both — `agent`,
-`bridle`, `chat`, `common`, `setup`, `share`, `user`. Touching one of them is
+**Twin consoles (`admin` + `app`):** eight slices exist in both — `agent`,
+`agentChannel`, `bridle`, `chat`, `common`, `setup`, `share`, `user`.
+`agentChannel` sits under `agent` in admin and at the top level in app, where
+a slice under another slice does not register. Touching one of them is
 not finished until you have looked at its twin. Grep the symbol in both trees,
 and say in the PR which console you checked and why the other needed nothing.
 Shared behaviour gets copied rather than shared, and the copies drift silently:
@@ -80,7 +82,10 @@ Shared behaviour gets copied rather than shared, and the copies drift silently:
 different token encoding, because CLEAN-104 and CLEAN-110 fixed the same problem
 a day apart without meeting — CLEAN-111 went back and collapsed them. A fix that
 lands in one console and leaves the other behind is half a fix, and the missing
-half is the one the user clicks.
+half is the one the user clicks. Where a twin file can be the same text in both
+consoles (no imports, no sentences), it is, and a test compares the copies:
+`scripts/agent-channel-twin.test.ts` holds the list of messengers and the
+shape of a bot token.
 
 **Error tracking (`api` + `admin` + `app`):** read
 `docs/operations/error-tracking.md` before changing what is reported. The rules
@@ -193,6 +198,17 @@ fetched document named goes through `api/src/slices/setup/outsideAddress/`:
 https, public, no redirects followed unchecked. Do not write another check in
 a slice, and do not add a switch that turns this one off; the Owner's
 internal host list is the only exception. Why: `docs/adr/outside-addresses.md`.
+
+**Runtime capabilities (`api`):** an installation runs agents on different
+runtime images at once, so what one agent's runtime can do is never worked out
+from a version or a release date. The runtime names it in its hub handshake
+(`auth.capabilities`), Ranch keeps the names it knows on the agent
+(`Agent.runtimeCapabilities`), and the hub says back what it answers
+(`welcome`); both only on a socket that proved itself with the agent's own
+token. A feature that needs the runtime adds one name to the closed list in
+`api/src/slices/agent/agent/domain/runtimeCapabilities.ts` and is offered by a
+console only where the agent has the name. A name widens what a console
+offers, never what a route allows. Why: `docs/adr/runtime-capabilities.md`.
 
 **Decision records:** a decision that outlives its pull request is written
 down as an ADR: about one slice, in that slice as `ADR.md`; about the whole

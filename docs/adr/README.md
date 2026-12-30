@@ -22,6 +22,7 @@ reads it. A record tells you why the rule is there. Write the rule first.
 | [upgrade-start-rules.md](upgrade-start-rules.md) | A released build refuses to start only on what is already unsafe; the rest is reported |
 | [outside-addresses.md](outside-addresses.md) | One rule, in one helper, for every address the API calls on someone's word |
 | [one-tool-server.md](one-tool-server.md) | Ranch has one tool server of its own; who is calling decides the tools, never which server |
+| [runtime-capabilities.md](runtime-capabilities.md) | An agent's runtime names what it can do when it connects, and a console offers a feature only where the name is |
 
 ## Shape
 

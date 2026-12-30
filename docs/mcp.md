@@ -121,7 +121,9 @@ handed its connection.
 - **A person is sent back only where the client said.** The return address
   must be in the client's description, character for character, and be one
   of three kinds: the client's site over https, a program on this computer
-  (http on a loopback address), or an application's own scheme. A client
+  (http on a loopback address), or an application's own scheme. Only the
+  port of a loopback address is not compared: such a program listens on
+  whatever port is free and describes its address without one. A client
   sent back to its own site is marked as checked; one sent back to this
   computer cannot be, and the page warns.
 - **The answer is a code that lives a minute and works once**, bound to the

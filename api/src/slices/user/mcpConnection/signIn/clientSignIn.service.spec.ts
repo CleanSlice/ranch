@@ -232,6 +232,28 @@ describe('browser sign-in for an MCP client (RANCH-123)', () => {
     },
   );
 
+  it('a program on this computer may come back on any port, and only there', async () => {
+    const { service } = harness({
+      document: {
+        client_id: CLIENT,
+        client_name: 'Docs Helper',
+        redirect_uris: ['http://localhost/callback', WEB_BACK],
+      },
+    });
+    const status = async (redirectUri: string) =>
+      (await service.inspect(request({ redirectUri }))).status;
+    expect(await status('http://localhost:54321/callback')).toBe('ok');
+    expect(await status('http://localhost:54321/elsewhere')).toBe(
+      'bad_redirect',
+    );
+    expect(await status('http://127.0.0.1:54321/callback')).toBe(
+      'bad_redirect',
+    );
+    expect(await status(WEB_BACK.replace('.com', '.com:8443'))).toBe(
+      'bad_redirect',
+    );
+  });
+
   it('an application’s own scheme is this computer, like a local port', async () => {
     const own = 'com.example.app:/callback';
     const { service } = harness({

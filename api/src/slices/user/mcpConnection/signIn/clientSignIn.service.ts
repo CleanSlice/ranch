@@ -102,6 +102,26 @@ export function returnAddress(
   return url.protocol.includes('.') ? { url, local: true } : null;
 }
 
+/**
+ * Whether the client described this return address. Character for
+ * character, with one exception: a program on this computer listens on
+ * whatever port is free, so it describes its loopback address without one
+ * and the port is not compared there (RFC 8252, 7.3).
+ */
+export function describedReturn(listed: string[], asked: string): boolean {
+  if (listed.includes(asked)) return true;
+  const portless = (value: string): string | null => {
+    const url = urlOf(value);
+    if (url?.protocol !== 'http:' || !LOOPBACK_HOSTS.has(url.hostname)) {
+      return null;
+    }
+    url.port = '';
+    return url.href;
+  };
+  const wanted = portless(asked);
+  return wanted !== null && listed.some((uri) => portless(uri) === wanted);
+}
+
 /** Keeps a memory to a size: the oldest entry goes first. */
 function remember<K, V>(map: Map<K, V>, key: K, value: V): void {
   map.delete(key);
@@ -424,9 +444,8 @@ export class ClientSignInService implements ISignInHint {
         back.url.host === address.host,
       local: !!back && back.local,
     };
-    // Exactly as the client described it, character for character. The
-    // person is never sent to an address the client did not name itself.
-    if (!back || !document.redirectUris.includes(redirectUri)) {
+    // The person is never sent to an address the client did not name itself.
+    if (!back || !describedReturn(document.redirectUris, redirectUri)) {
       return refuse(
         'bad_redirect',
         { ...client, verified: false, local: false },

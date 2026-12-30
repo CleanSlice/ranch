@@ -14,6 +14,8 @@ export interface IAgentOffer {
   reason: AgentOfferReasonTypes | null;
   /** Null for an operator: Owner and Admin agents are not counted. */
   quota: { quota: number; owned: number } | null;
+  /** False only when the cluster is known to have no free slot (RANCH-156). */
+  hasRoom: boolean;
   templates: ITemplateCard[];
 }
 

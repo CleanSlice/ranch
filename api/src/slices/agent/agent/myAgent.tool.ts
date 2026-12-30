@@ -57,7 +57,9 @@ export class MyAgentTool implements IConditionallyListedTool {
       'no agents of their own), quota_reached (they have as many as they ' +
       'are given) or no_templates (none is offered to them). `quota` says ' +
       'how many they are given and how many they have; it is null for an ' +
-      'Owner or Admin, whose agents are not counted. Each template is a ' +
+      'Owner or Admin, whose agents are not counted. `hasRoom` false means ' +
+      'the cluster has no room for one more agent now, whatever ' +
+      '`canCreate` says. Each template is a ' +
       'card: its `id` and name, what it is for, what it needs, example ' +
       'questions, its size, and how many skills, tool servers and ' +
       'knowledge bases it brings (counts only). Call it before ' +

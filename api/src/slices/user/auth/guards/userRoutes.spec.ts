@@ -37,6 +37,9 @@ jest.mock('@kubernetes/client-node', () => ({
 const EXPECTED_USER_ROUTES = [
   // Their own session.
   'GET /auth/me',
+  // Their own name, in the first steps after sign-up (RANCH-156). The
+  // account is the token's; no parameter names another.
+  'PATCH /auth/me',
   // The agents they reach; CLEAN-231 narrows the list per account.
   'GET /agents',
   'GET /agents/status',

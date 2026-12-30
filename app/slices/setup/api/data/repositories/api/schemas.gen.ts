@@ -42,6 +42,8 @@ export const RegisterDtoSchema = {
     name: {
       type: "string",
       example: "Jane Doe",
+      description:
+        "Without it the account is called by the start of its email.",
     },
     email: {
       type: "string",
@@ -53,7 +55,20 @@ export const RegisterDtoSchema = {
       minLength: 8,
     },
   },
-  required: ["name", "email", "password"],
+  required: ["email", "password"],
+} as const;
+
+export const UpdateMeDtoSchema = {
+  type: "object",
+  properties: {
+    name: {
+      type: "string",
+      example: "Jane Doe",
+      minLength: 2,
+      maxLength: 120,
+    },
+  },
+  required: ["name"],
 } as const;
 
 export const UserRoleTypesSchema = {
@@ -6914,6 +6929,11 @@ export const AgentOfferDtoSchema = {
         },
       ],
     },
+    hasRoom: {
+      type: "boolean",
+      description:
+        "False when the cluster has no free slot for one more agent now: a create would answer NO_ROOM. True when the capacity is unknown, as the create does not refuse then. Does not change canCreate.",
+    },
     templates: {
       type: "array",
       items: {
@@ -6921,7 +6941,7 @@ export const AgentOfferDtoSchema = {
       },
     },
   },
-  required: ["canCreate", "reason", "quota", "templates"],
+  required: ["canCreate", "reason", "quota", "hasRoom", "templates"],
 } as const;
 
 export const CreateMyAgentDtoSchema = {

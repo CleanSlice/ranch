@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { returnPath } from '#auth/utils/returnPath';
+
 const route = useRoute();
 const authStore = useAuthStore();
 const localePath = useLocalePath();
@@ -26,13 +28,7 @@ async function onSubmit(values: { email: string; password: string }) {
   try {
     await authStore.login(values.email, values.password);
     useAnalytics().track('login_completed');
-    const target =
-      typeof route.query.redirect === 'string' &&
-      route.query.redirect.startsWith('/') &&
-      !route.query.redirect.startsWith('//')
-        ? route.query.redirect
-        : localePath('/agents');
-    await navigateTo(target);
+    await navigateTo(returnPath(route.query.redirect) ?? localePath('/agents'));
   } catch (err: unknown) {
     // The gateway maps every failure to an AuthError: what the API said, as
     // received, and the key for what the console says when it said nothing.

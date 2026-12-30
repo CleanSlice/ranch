@@ -132,6 +132,8 @@ export interface IAgentOffer {
   canCreate: boolean;
   reason: AgentOfferReasonTypes | null;
   quota: { quota: number; owned: number } | null;
+  /** False only when the cluster is known to have no place for one more agent. */
+  hasRoom: boolean;
   templates: ITemplateCard[];
 }
 

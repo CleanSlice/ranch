@@ -193,7 +193,7 @@ export class AuthService {
   }
 
   async register(
-    name: string,
+    name: string | undefined,
     email: string,
     password: string,
     surface: SessionSurface | null,
@@ -223,7 +223,8 @@ export class AuthService {
       const user = await tx.user.create({
         data: {
           ...this.mapper.toCreate({
-            name,
+            // The console asks for the name after signing up (RANCH-156).
+            name: name ?? normalizedEmail.split('@')[0],
             email: normalizedEmail,
             password: hashed,
             role: UserRoleTypes.User,
@@ -246,6 +247,16 @@ export class AuthService {
     if (record.status === 'disabled') {
       throw new UnauthorizedException('Account disabled');
     }
+    return this.mapper.toEntity(record);
+  }
+
+  /** A person's own name, for themselves; a gone or disabled account is refused as in `me`. */
+  async rename(userId: string, name: string): Promise<IUserData> {
+    await this.me(userId);
+    const record = await this.prisma.user.update({
+      where: { id: userId },
+      data: { name },
+    });
     return this.mapper.toEntity(record);
   }
 

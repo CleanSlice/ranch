@@ -71,6 +71,7 @@ export class UserAgentService {
 
   /** Whether this person can create, and from which templates (R5). */
   async offer(caller: IAgentCreator): Promise<IAgentOffer> {
+    const room = this.hasRoom();
     if (isOperator(caller)) {
       const templates = (await this.visibility.listFor(party(caller)))
         .filter((t) => !isAssistantOwnTemplate(t))
@@ -79,6 +80,7 @@ export class UserAgentService {
         canCreate: templates.length > 0,
         reason: templates.length > 0 ? null : 'no_templates',
         quota: null,
+        hasRoom: await room,
         templates,
       };
     }
@@ -98,6 +100,7 @@ export class UserAgentService {
       canCreate: reason === null,
       reason,
       quota: { quota: quota.quota, owned: quota.owned },
+      hasRoom: await room,
       templates: templates.map((t) => templateCardOf(t)),
     };
   }
@@ -161,10 +164,7 @@ export class UserAgentService {
       }
     }
 
-    // Unknown capacity (cluster unreachable) does not refuse: the deploy
-    // path already reports a pod that cannot start (research R3).
-    const capacity = await this.status.getCapacity();
-    if (capacity && capacity.freeAgentSlots === 0) {
+    if (!(await this.hasRoom())) {
       throw new UserAgentError(
         UserAgentErrorCodes.NoRoom,
         'No room on the cluster right now. Try again in a while.',
@@ -186,6 +186,16 @@ export class UserAgentService {
       `Agent ${agent?.id ?? '?'} created by ${caller.userId} from template ${template.id}`,
     );
     return agent;
+  }
+
+  /**
+   * Whether one more agent fits. Unknown capacity (cluster unreachable) does
+   * not refuse: the deploy path already reports a pod that cannot start
+   * (research R3).
+   */
+  private async hasRoom(): Promise<boolean> {
+    const capacity = await this.status.getCapacity().catch(() => null);
+    return !capacity || capacity.freeAgentSlots > 0;
   }
 
   /** The template as this caller may build from it, or null. */

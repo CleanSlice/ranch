@@ -779,6 +779,20 @@ describe('AuthService — the stored form of a password (RANCH-79)', () => {
     expect(optional).not.toContain(index);
   });
 
+  it('calls an account that gave no name by the start of its email (RANCH-156)', async () => {
+    const { service, settings } = makeDeps();
+    (settings.findByKey as jest.Mock).mockResolvedValue({ value: true });
+
+    const registered = await service.register(
+      undefined,
+      'Grace@example.com',
+      'correct horse',
+      'app',
+    );
+
+    expect(registered.user.name).toBe('grace');
+  });
+
   it('stores a registered password in the current form, and signs it in', async () => {
     const { service, users, settings, prisma } = makeDeps();
     (settings.findByKey as jest.Mock).mockResolvedValue({ value: true });
@@ -874,5 +888,28 @@ describe('AuthService — an agent’s token says who it is, not what it may do 
     await issue('agent-ranch', true);
 
     expect(signed[0].roles).toEqual(['Agent']);
+  });
+});
+
+describe('AuthService.rename (RANCH-156)', () => {
+  it('changes the name and nothing else of the account', async () => {
+    const user = await makeUser({});
+    const { service, users } = makeDeps({ users: [user] });
+    await expect(service.rename(user.id, 'Alex Morgan')).resolves.toMatchObject(
+      { id: user.id, name: 'Alex Morgan', email: user.email },
+    );
+    expect(users.get(user.id)).toEqual({ ...user, name: 'Alex Morgan' });
+  });
+
+  it('refuses a disabled account and one that is gone', async () => {
+    const user = await makeUser({ status: 'disabled' });
+    const { service, users } = makeDeps({ users: [user] });
+    await expect(service.rename(user.id, 'Alex')).rejects.toThrow(
+      'Account disabled',
+    );
+    await expect(service.rename('user-gone', 'Alex')).rejects.toThrow(
+      'User not found',
+    );
+    expect(users.get(user.id)).toEqual(user);
   });
 });

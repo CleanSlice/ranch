@@ -15,6 +15,7 @@ import type {
   AuthControllerRefreshData,
   AuthControllerLogoutData,
   AuthControllerMeData,
+  AuthControllerUpdateMeData,
   AuthControllerEmbedTokenData,
   SettingControllerFindAllData,
   SettingControllerFindAllResponse,
@@ -687,6 +688,26 @@ export class AuthService {
     >({
       url: "/auth/me",
       ...options,
+    });
+  }
+
+  /**
+   * Change the caller’s own name (RANCH-156). The account is the token’s; nothing else of it changes here.
+   */
+  public static authControllerUpdateMe<ThrowOnError extends boolean = false>(
+    options: Options<AuthControllerUpdateMeData, ThrowOnError>,
+  ) {
+    return (options.client ?? _heyApiClient).patch<
+      unknown,
+      unknown,
+      ThrowOnError
+    >({
+      url: "/auth/me",
+      ...options,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers,
+      },
     });
   }
 

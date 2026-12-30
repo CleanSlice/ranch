@@ -197,14 +197,21 @@ export const useAuthStore = defineStore('auth', () => {
     return user.value;
   }
 
+  /** The person changes their own name (RANCH-156). A refusal is thrown. */
+  async function rename(name: string) {
+    const renamed = await getService().rename(name);
+    // Signed out, or somebody else, while the request was open: not theirs.
+    if (renamed && user.value?.id === renamed.id) user.value = renamed;
+  }
+
   async function login(email: string, password: string) {
     const session = await getService().login(email, password);
     applySession(session);
     return session;
   }
 
-  async function register(name: string, email: string, password: string) {
-    const session = await getService().register(name, email, password);
+  async function register(email: string, password: string) {
+    const session = await getService().register(email, password);
     applySession(session);
     return session;
   }
@@ -322,6 +329,7 @@ export const useAuthStore = defineStore('auth', () => {
     register,
     logout,
     fetchMe,
+    rename,
     refresh,
     ensureFresh,
     endSession,

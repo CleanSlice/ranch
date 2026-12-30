@@ -40,17 +40,26 @@ export class AuthGateway extends BaseGateway implements IAuthGateway {
   }
 
   register(
-    name: string,
     email: string,
     password: string,
   ): Promise<IAuthSession> {
     return this.execute(async () => {
       const res = await AuthApi.authControllerRegister({
         headers: RANCH_CONSOLE_HEADERS,
-        body: { name, email, password },
+        body: { email, password },
         throwOnError: true,
       });
       return this.mapper.toSession(unwrapEnvelope(res.data));
+    });
+  }
+
+  rename(name: string): Promise<IAuthUser | null> {
+    return this.execute(async () => {
+      const res = await AuthApi.authControllerUpdateMe({
+        body: { name },
+        throwOnError: true,
+      });
+      return this.mapper.toUser(unwrapEnvelope(res.data));
     });
   }
 

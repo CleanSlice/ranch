@@ -9,10 +9,11 @@ export abstract class IAuthGateway {
   abstract me(): Promise<IAuthUser | null>;
   abstract login(email: string, password: string): Promise<IAuthSession>;
   abstract register(
-    name: string,
     email: string,
     password: string,
   ): Promise<IAuthSession>;
+  /** Change the signed-in person's own name; answers the account as it is now. */
+  abstract rename(name: string): Promise<IAuthUser | null>;
   /** Renew the access token from the httpOnly session cookie alone. */
   abstract refresh(): Promise<IAuthSession>;
   /** Revoke the session behind the cookie and clear it. Never a 401. */

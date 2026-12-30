@@ -23,6 +23,8 @@ export class BrowserMapper {
   toCreate(data: ICreateBrowserSessionData) {
     return {
       id: `browser-${crypto.randomUUID()}`,
+      // Names this row's own profile folder in the pool (RANCH-154).
+      profileKey: crypto.randomUUID().replace(/-/g, '').slice(0, 16),
       userId: data.userId,
       accountKey: data.accountKey,
       status: BrowserSessionStatusTypes.Idle,

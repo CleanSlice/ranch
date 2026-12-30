@@ -127,12 +127,13 @@ export class BrowserTool {
     destructive: true,
     description:
       'Disconnect the account: the session is removed from the list, as ' +
-      'the console’s Disconnect does. Its profile (cookies, the saved ' +
-      'login) is NOT wiped by this: it stays in the browser pool’s ' +
-      'storage, and a session opened later for the same account may find ' +
-      'the login still there. Say so to the person; to end a login for ' +
-      'good they sign out on the site itself. browser_session_close only ' +
-      'releases a session and keeps it in the list. ' +
+      'the console’s Disconnect does, and a session opened later for the ' +
+      'same account starts with an empty profile: the saved login is not ' +
+      'found again. The old profile’s files are not erased from the ' +
+      'browser pool’s storage by this, they are only never opened again; ' +
+      'to end a login on the site’s side the person signs out there. ' +
+      'browser_session_close only releases a session and keeps it, with ' +
+      'its login, in the list. ' +
       CONFIRM_SENTENCE,
     parameters: z.object({
       sessionId: z.string(),
@@ -156,7 +157,7 @@ export class BrowserTool {
       sessionId,
       deleted: true,
       profile:
-        'Still stored in the browser pool: the saved login is not wiped by this.',
+        'Not opened again: a new session for this account starts empty. Its files are not erased from the browser pool’s storage.',
     });
   }
 

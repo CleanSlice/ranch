@@ -119,6 +119,8 @@ const NOT_A_SECRET: Record<string, string> = {
   'FileChangeProposal.contentKey':
     'where the proposed content lies in storage, not what opens it',
   'BrowserSession.accountKey': A_NAME,
+  'BrowserSession.profileKey':
+    'the name of the session’s profile folder in the pool, not what opens it',
   'IntegrationAccount.accountKey': A_NAME,
   'ChatSession.sessionKey': 'the name of a conversation: channel and visitor',
   'ChatMessageSource.sessionKey':

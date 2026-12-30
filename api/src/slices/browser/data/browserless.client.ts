@@ -84,8 +84,17 @@ export class BrowserlessClient {
    * `/chromium` route uses Puppeteer's launcher, which accepts
    * `--user-data-dir` cleanly (Playwright's launcher would reject it).
    */
-  buildCdpUrl(userId: string, accountKey: string): string {
-    return this.buildCdpUrlAt(this.internalBase, userId, accountKey);
+  buildCdpUrl(
+    userId: string,
+    accountKey: string,
+    profileKey?: string | null,
+  ): string {
+    return this.buildCdpUrlAt(
+      this.internalBase,
+      userId,
+      accountKey,
+      profileKey,
+    );
   }
 
   /**
@@ -93,16 +102,21 @@ export class BrowserlessClient {
    * BrowserWarmerService since the api process runs outside the docker
    * network in dev and needs the mapped host port.
    */
-  buildWarmCdpUrl(userId: string, accountKey: string): string {
-    return this.buildCdpUrlAt(this.warmBase, userId, accountKey);
+  buildWarmCdpUrl(
+    userId: string,
+    accountKey: string,
+    profileKey?: string | null,
+  ): string {
+    return this.buildCdpUrlAt(this.warmBase, userId, accountKey, profileKey);
   }
 
   private buildCdpUrlAt(
     base: string,
     userId: string,
     accountKey: string,
+    profileKey?: string | null,
   ): string {
-    const profilePath = this.profilePath(userId, accountKey);
+    const profilePath = this.profilePath(userId, accountKey, profileKey);
     // No `stealth: true` here: browserless v2's stealth plugin patches the
     // page in a way that conflicts with its own internal page tracking and
     // crashes Chromium with "Requesting main frame too early!" on any
@@ -165,12 +179,22 @@ export class BrowserlessClient {
    * here so no controller, mapper, or runtime can construct it from raw
    * user input — userId always comes from JWT context one frame up.
    */
-  profilePath(userId: string, accountKey: string): string {
+  profilePath(
+    userId: string,
+    accountKey: string,
+    profileKey?: string | null,
+  ): string {
     const safeAccount = BrowserlessClient.slug(accountKey);
     if (!userId || !safeAccount) {
       throw new Error('Refusing to build profile path with empty segments');
     }
-    return `/profiles/${userId}/${safeAccount}`;
+    // A session row carries a key of its own (RANCH-154): a session that
+    // was deleted and made again gets a new folder, so the login of the
+    // deleted one is never opened again. A row from before the key has
+    // none and keeps the folder it always had. The dot cannot come from an
+    // account key, whose slug has no dot.
+    const key = (profileKey ?? '').replace(/[^a-z0-9]/g, '');
+    return `/profiles/${userId}/${safeAccount}${key ? `.${key}` : ''}`;
   }
 
   // Conservative slug — accountKey is user-provided ("instagram:miybot"),

@@ -38,6 +38,29 @@ describe('BrowserlessClient', () => {
       );
     });
 
+    it('a session row with a key has a folder of its own, and one without keeps the old folder (RANCH-154)', () => {
+      const client = new BrowserlessClient(
+        makeConfig({ BROWSER_POOL_TOKEN: 'tok' }),
+        makeJwt(),
+      );
+      expect(client.profilePath('u', 'instagram', 'ab12cd34')).toBe(
+        '/profiles/u/instagram.ab12cd34',
+      );
+      expect(client.profilePath('u', 'instagram', null)).toBe(
+        '/profiles/u/instagram',
+      );
+      // A key is never a way out of the folder.
+      expect(client.profilePath('u', 'instagram', '../../etc')).toBe(
+        '/profiles/u/instagram.etc',
+      );
+      const launch = new URL(
+        client.buildCdpUrl('u', 'instagram', 'ab12cd34'),
+      ).searchParams.get('launch');
+      expect(launch).toContain(
+        '--user-data-dir=/profiles/u/instagram.ab12cd34',
+      );
+    });
+
     it('lowercases and replaces every unsafe character with a dash', () => {
       const client = new BrowserlessClient(
         makeConfig({ BROWSER_POOL_TOKEN: 'tok' }),

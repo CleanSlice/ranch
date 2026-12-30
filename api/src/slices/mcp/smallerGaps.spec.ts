@@ -156,12 +156,12 @@ describe('browser: deleting a session with its profile', () => {
       user(),
     );
     expect(gateway.deleteSession).toHaveBeenCalledWith('u', 's');
-    // The pool keeps the profile: the answer must not promise otherwise.
+    // The pool keeps the files: the answer must not promise they are erased.
     expect(parse(done)).toEqual({
       ok: true,
       sessionId: 's',
       deleted: true,
-      profile: expect.stringContaining('not wiped'),
+      profile: expect.stringContaining('Not opened again'),
     });
   });
 

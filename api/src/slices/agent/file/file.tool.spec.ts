@@ -807,6 +807,41 @@ describe('administrators’ blocks and a person below Admin', () => {
     expect(skip).not.toHaveBeenCalled();
   });
 
+  it('a proposal whose text brings the first administrators’ part into a file is not the creator’s to accept or drop (RANCH-154)', async () => {
+    const h = withBlocks();
+    // The stored file has no such part; the proposed text does.
+    h.proposals.get.mockResolvedValue(pendingRow({ path: 'data/notes.md' }));
+    const content = jest.fn().mockResolvedValue(WITH_BLOCK);
+    const skip = jest.fn();
+    Object.assign(h.proposals, { content, skip });
+    const args = { agentId: 'agent-a', proposalId: 'prop-1' };
+    const dropped = await h.tool.skipAgentFileProposal(
+      args,
+      null,
+      creator('skip_agent_file_proposal'),
+    );
+    const accepted = await h.tool.writeAgentFile(
+      { ...args, path: 'data/notes.md', content: 'x', confirm: true },
+      null,
+      creator('write_agent_file'),
+    );
+    for (const result of [dropped, accepted]) {
+      expect(textOf(result)).toContain('proposed text is kept');
+    }
+    expect(skip).not.toHaveBeenCalled();
+    expect(h.proposals.apply).not.toHaveBeenCalled();
+
+    // A text without such a part is theirs as before.
+    content.mockResolvedValue('plain');
+    skip.mockResolvedValue(pendingRow({ status: 'skipped' }));
+    const plain = await h.tool.skipAgentFileProposal(
+      args,
+      null,
+      creator('skip_agent_file_proposal'),
+    );
+    expect(textOf(plain)).toContain('"status": "skipped"');
+  });
+
   it('skip_agent_file_proposal: a change to a file with an administrators’ part is not the creator’s to drop, and is an operator’s (RANCH-135)', async () => {
     const h = withBlocks();
     h.proposals.get.mockResolvedValue(pendingRow({ path: 'SOUL.md' }));

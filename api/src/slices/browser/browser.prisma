@@ -1,6 +1,6 @@
 // One row per (userId, accountKey) — e.g. "instagram:miybot", "paypal:main".
 // Profile data (cookies, localStorage) lives on the browser-pool PVC at
-// /profiles/<userId>/<accountKey>; this table just tracks lifecycle state
+// /profiles/<userId>/<accountKey>[.<profileKey>]; this table just tracks lifecycle state
 // and surfaces it to admin UI + runtime tools.
 //
 // userId is a foreign key to User by convention (matching apiKey.prisma's
@@ -10,6 +10,11 @@ model BrowserSession {
   id          String   @id
   userId      String
   accountKey  String
+  // Names the folder of this row in the pool: <accountKey>.<profileKey>. A
+  // row from before RANCH-154 has none and keeps <accountKey>. A session
+  // deleted and made again is a new row with a new key, so the login of
+  // the deleted one is never opened again.
+  profileKey  String?
   status      String   @default("idle")
   lastUsedAt  DateTime @default(now())
   createdAt   DateTime @default(now())

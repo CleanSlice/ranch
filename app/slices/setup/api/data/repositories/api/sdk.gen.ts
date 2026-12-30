@@ -5471,7 +5471,7 @@ export class BrowserService {
   }
 
   /**
-   * Disconnect the account — drops the session row and schedules the profile directory for cleanup.
+   * Disconnect the account: drops the session row. A session opened later for the same account gets a new, empty profile, so the saved login is not found again; the old profile’s files stay on the pool’s volume and are never opened again.
    */
   public static deleteBrowserSession<ThrowOnError extends boolean = false>(
     options: Options<DeleteBrowserSessionData, ThrowOnError>,

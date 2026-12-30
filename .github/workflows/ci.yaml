@@ -63,3 +63,8 @@ jobs:
       # code too and have their own tests.
       - name: Test scripts
         run: bun run test:scripts
+
+      # `cli/` is not one of the workspaces either, so it runs on its own.
+      - name: Test CLI
+        working-directory: cli
+        run: bun run test

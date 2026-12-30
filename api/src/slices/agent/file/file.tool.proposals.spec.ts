@@ -132,6 +132,7 @@ function harness() {
       .mockResolvedValue(
         pendingRow({ status: 'applied', result: { etag: 'e2' } }),
       ),
+    skip: jest.fn().mockResolvedValue(pendingRow({ status: 'skipped' })),
   };
   const attachments = {
     fetch: jest.fn().mockResolvedValue({
@@ -339,6 +340,41 @@ describe('write_agent_file / create_agent_file', () => {
     );
     expect(res.isError).toBe(true);
     expect(proposals.propose).not.toHaveBeenCalled();
+  });
+});
+
+describe('skip_agent_file_proposal (RANCH-135)', () => {
+  it('closes the named proposal without writing, and says how it ended', async () => {
+    const { tool, proposals, files } = harness();
+    const said = parse(
+      await tool.skipAgentFileProposal(
+        { agentId: 'agent-a', proposalId: 'prop-1' },
+        undefined,
+        operator(),
+      ),
+    );
+    expect(proposals.skip).toHaveBeenCalledWith('prop-1', 'agent:agent-ops');
+    expect(said.status).toBe('skipped');
+    expect(proposals.apply).not.toHaveBeenCalled();
+    expect(files.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses a proposal of another agent, and an agent the caller does not manage', async () => {
+    const { tool, proposals } = harness();
+    proposals.get.mockResolvedValue(pendingRow({ agentId: 'agent-b' }));
+    const foreign = await tool.skipAgentFileProposal(
+      { agentId: 'agent-a', proposalId: 'prop-1' },
+      undefined,
+      operator(),
+    );
+    expect(textOf(foreign)).toContain('belongs to another agent');
+    const plain = await tool.skipAgentFileProposal(
+      { agentId: 'agent-a', proposalId: 'prop-1' },
+      undefined,
+      plainAgent(),
+    );
+    expect(textOf(plain)).toContain('Agent agent-a not found');
+    expect(proposals.skip).not.toHaveBeenCalled();
   });
 });
 

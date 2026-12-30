@@ -72,6 +72,7 @@ const CLASS_AUDIENCE: Record<string, ToolAudienceTypes> = {
   'log/log.tool.ts': 'manage-agent',
   'mcpServer/mcpProbe.tool.ts': 'admin',
   'mcpServer/mcpServer.tool.ts': 'admin',
+  'mcpServer/ranchTools.tool.ts': 'admin',
   'mcpServer/oauth/mcpOauth.tool.ts': 'admin',
   'paddock/evaluation/evaluation.tool.ts': 'admin',
   'paddock/scenario/scenario.tool.ts': 'admin',
@@ -206,6 +207,7 @@ const MANAGE_AGENT_TOOLS = [
   'get_agent_limits',
   'set_agent_limits',
   'set_agent_visibility',
+  'skip_agent_file_proposal',
   // logs
   'get_agent_logs',
   // peers

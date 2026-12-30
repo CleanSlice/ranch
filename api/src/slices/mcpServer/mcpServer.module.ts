@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { McpServerController } from './mcpServer.controller';
 import { McpServerTool } from './mcpServer.tool';
+import { RanchToolsTool } from './ranchTools.tool';
 import { McpProbeTool } from './mcpProbe.tool';
 import { IMcpServerGateway } from './domain/mcpServer.gateway';
 import { McpServerSeeder } from './domain/mcpServer.seeder';
@@ -38,6 +39,7 @@ import { HiddenToolsService } from './domain/hiddenTools';
     // The chat-side mirror of McpServerController (CLEAN-109). start_mcp_oauth
     // lives in oauth/mcpOauth.tool.ts, because McpOauthModule imports this one.
     McpServerTool,
+    RanchToolsTool,
     // probe_mcp_server (CLEAN-78): the look-before-you-register step. The
     // connector is the SDK half, behind an interface so the service's
     // decisions are tested without a socket.

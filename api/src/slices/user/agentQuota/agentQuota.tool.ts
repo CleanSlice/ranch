@@ -97,6 +97,34 @@ export class AgentQuotaTool implements IConditionallyListedTool {
   }
 
   @Tool({
+    name: 'get_role_offer',
+    topic: ToolTopics.UsersKeys,
+    effect: 'read',
+    title: 'Show what the User role gets',
+    template: 'What does every user get?',
+    description:
+      'What the User role gets: `quota`, how many agents an account ' +
+      'without its own number may own; `templatesForUsers`, how many ' +
+      'templates are offered to users; and `differing`, every user whose ' +
+      'quota or templates differ from the role (their own quota, or null, ' +
+      'and how many templates were added and removed for them). The Owner ' +
+      'only. set_role_agent_quota changes the number.',
+    parameters: z.object({}),
+  })
+  async getRoleOffer(
+    _args: Record<string, never>,
+    _context: unknown,
+    httpRequest: Request,
+  ): Promise<ToolResult> {
+    requireOperator(httpRequest);
+    const party = callerParty(httpRequest);
+    if (party.kind === 'person' && party.role !== UserRoleTypes.Owner) {
+      return err('Only the Owner reads what the User role gets.');
+    }
+    return ok(await this.quotas.roleOffer());
+  }
+
+  @Tool({
     name: 'set_role_agent_quota',
     topic: ToolTopics.UsersKeys,
     effect: 'write',

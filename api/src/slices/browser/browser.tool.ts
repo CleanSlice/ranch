@@ -119,6 +119,42 @@ export class BrowserTool {
   }
 
   @Tool({
+    name: 'browser_session_delete',
+    topic: ToolTopics.Browser,
+    effect: 'write',
+    title: 'Delete a browser session',
+    template: 'Delete the browser session «session» with its profile',
+    destructive: true,
+    description:
+      'Disconnect the account: the session is removed and its profile ' +
+      '(cookies, the saved login) is cleaned up, so the next use starts ' +
+      'with a new login. browser_session_close only releases a session ' +
+      'and keeps the profile. ' +
+      CONFIRM_SENTENCE,
+    parameters: z.object({
+      sessionId: z.string(),
+      confirm: z
+        .boolean()
+        .describe('Set true only after the person confirmed in the chat.'),
+    }),
+  })
+  async remove(
+    args: { sessionId: string; confirm?: boolean },
+    _context: unknown,
+    httpRequest: Request,
+  ) {
+    const { userId } = requirePerson(httpRequest);
+    const { sessionId } = args;
+    const refusal = confirmed(
+      args,
+      `delete the browser session ${sessionId} with its profile`,
+    );
+    if (refusal) return refusal;
+    await this.gateway.deleteSession(userId, sessionId);
+    return ok({ ok: true, sessionId, deleted: true });
+  }
+
+  @Tool({
     name: 'browser_session_reset',
     topic: ToolTopics.Browser,
     effect: 'write',

@@ -807,6 +807,25 @@ describe('administrators’ blocks and a person below Admin', () => {
     expect(skip).not.toHaveBeenCalled();
   });
 
+  it('skip_agent_file_proposal: a change to a file with an administrators’ part is not the creator’s to drop, and is an operator’s (RANCH-135)', async () => {
+    const h = withBlocks();
+    h.proposals.get.mockResolvedValue(pendingRow({ path: 'SOUL.md' }));
+    const skip = jest
+      .fn()
+      .mockResolvedValue(pendingRow({ path: 'SOUL.md', status: 'skipped' }));
+    Object.assign(h.proposals, { skip });
+    const args = { agentId: 'agent-a', proposalId: 'prop-1' };
+    const refused = await h.tool.skipAgentFileProposal(
+      args,
+      null,
+      creator('skip_agent_file_proposal'),
+    );
+    expect(textOf(refused)).toContain(KEPT);
+    expect(skip).not.toHaveBeenCalled();
+    const done = await h.tool.skipAgentFileProposal(args, null, operator());
+    expect(textOf(done)).toContain('"status": "skipped"');
+  });
+
   it('read_agent_file gives the creator the file without the block, and says a part is kept', async () => {
     const h = withBlocks();
     const result = await h.tool.readAgentFile(

@@ -579,6 +579,13 @@ export class FileTool implements IConditionallyListedTool {
         ? storeClosed(httpRequest)
         : null;
     if (closed) return closed;
+    // And a change to a file that holds an administrators' part (RANCH-136)
+    // was proposed by one of them: it is theirs to drop.
+    const kept =
+      row.status === 'pending'
+        ? await this.keptAtConfirm(httpRequest, row)
+        : null;
+    if (kept) return kept;
     try {
       const done = await this.proposals.skip(
         args.proposalId,
